@@ -1,0 +1,110 @@
+package de.lyca.dagny.runtime.xdm;
+
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class XdmCoercionTest {
+
+    @Test
+    void testEffectiveBooleanValueOfEmptySequence() {
+        assertThat(XdmCoercion.effectiveBooleanValue(Sequence.empty())).isFalse();
+    }
+
+    @Test
+    void testEffectiveBooleanValueOfNodeSequence() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+        builder.endElement();
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+
+        NodeItem nodeItem = new NodeItem(store, root);
+        assertThat(XdmCoercion.effectiveBooleanValue(nodeItem)).isTrue();
+
+        NodeSequence nodeSeq = NodeSequence.of(store, new int[]{0, root}, 2);
+        // A sequence starting with a node has EBV == true even if length > 1
+        assertThat(XdmCoercion.effectiveBooleanValue(nodeSeq)).isTrue();
+    }
+
+    @Test
+    void testEffectiveBooleanValueOfAtomicItems() {
+        // Booleans
+        assertThat(XdmCoercion.effectiveBooleanValue(BooleanValue.TRUE)).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(BooleanValue.FALSE)).isFalse();
+
+        // Strings / UntypedAtomic
+        assertThat(XdmCoercion.effectiveBooleanValue(StringValue.of(""))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(StringValue.of("hello"))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(UntypedAtomic.of(""))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(UntypedAtomic.of("false"))).isTrue(); // In XPath, non-empty string is true!
+
+        // Numbers
+        assertThat(XdmCoercion.effectiveBooleanValue(IntegerValue.of(0))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(IntegerValue.of(1))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(0.0))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(-0.0))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(Double.NaN))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(0.0001))).isTrue();
+    }
+
+    @Test
+    void testEffectiveBooleanValueInvalidMultiItemSequence() {
+        Sequence seq = Sequence.of(IntegerValue.of(1), IntegerValue.of(2));
+        // A sequence of multiple items whose first item is NOT a node throws FORG0006
+        assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue(seq))
+                .isInstanceOf(XdmException.class)
+                .hasMessageContaining("FORG0006");
+    }
+
+    @Test
+    void testAtomization() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("greeting");
+        builder.addText("Hello World");
+        builder.endElement();
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+
+        NodeItem nodeItem = new NodeItem(store, root);
+        Sequence atomized = XdmCoercion.atomize(nodeItem);
+
+        assertThat(atomized.size()).isEqualTo(1);
+        assertThat(atomized.head()).isInstanceOf(UntypedAtomic.class);
+        assertThat(atomized.head().stringValue()).isEqualTo("Hello World");
+
+        // Atomic items remain themselves
+        IntegerValue num = IntegerValue.of(42);
+        assertThat(XdmCoercion.atomize(num)).isSameAs(num);
+    }
+
+    @Test
+    void testCasting() {
+        // String -> Integer
+        AtomicItem castInt = XdmCoercion.castAs(StringValue.of("42"), AtomicType.INTEGER);
+        assertThat(castInt).isEqualTo(IntegerValue.of(42));
+
+        // String -> Double
+        AtomicItem castDouble = XdmCoercion.castAs(StringValue.of("3.14"), AtomicType.DOUBLE);
+        assertThat(castDouble).isEqualTo(DoubleValue.of(3.14));
+
+        // String -> Boolean
+        assertThat(XdmCoercion.castAs(StringValue.of("true"), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.TRUE);
+        assertThat(XdmCoercion.castAs(StringValue.of("1"), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.TRUE);
+        assertThat(XdmCoercion.castAs(StringValue.of("false"), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
+        assertThat(XdmCoercion.castAs(StringValue.of("0"), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
+
+        // Numeric -> String
+        assertThat(XdmCoercion.castAs(IntegerValue.of(99), AtomicType.STRING)).isEqualTo(StringValue.of("99"));
+
+        // Invalid cast
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("abc"), AtomicType.INTEGER))
+                .isInstanceOf(XdmException.class)
+                .hasMessageContaining("FORG0001");
+    }
+}

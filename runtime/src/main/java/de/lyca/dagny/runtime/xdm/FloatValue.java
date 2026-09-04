@@ -1,0 +1,66 @@
+package de.lyca.dagny.runtime.xdm;
+
+import java.math.BigDecimal;
+
+/**
+ * An XDM xs:float atomic value backed by a 32-bit IEEE 754 floating point number.
+ */
+public record FloatValue(float value) implements AtomicItem {
+
+    public static final FloatValue ZERO = new FloatValue(0.0f);
+    public static final FloatValue NaN = new FloatValue(Float.NaN);
+
+    public static FloatValue of(float value) {
+        if (Float.floatToRawIntBits(value) == Float.floatToRawIntBits(0.0f)) {
+            return ZERO;
+        }
+        if (Float.isNaN(value)) {
+            return NaN;
+        }
+        return new FloatValue(value);
+    }
+
+    @Override
+    public AtomicType atomicType() {
+        return AtomicType.FLOAT;
+    }
+
+    @Override
+    public float asFloat() {
+        return value;
+    }
+
+    @Override
+    public double asDouble() {
+        return value;
+    }
+
+    @Override
+    public long asLong() {
+        return (long) value;
+    }
+
+    @Override
+    public BigDecimal asBigDecimal() {
+        return BigDecimal.valueOf(value);
+    }
+
+    @Override
+    public String stringValue() {
+        if (Float.isNaN(value)) {
+            return "NaN";
+        }
+        if (value == Float.POSITIVE_INFINITY) {
+            return "INF";
+        }
+        if (value == Float.NEGATIVE_INFINITY) {
+            return "-INF";
+        }
+        return Float.toString(value);
+    }
+
+    @Override
+    public String toString() {
+        return stringValue();
+    }
+}

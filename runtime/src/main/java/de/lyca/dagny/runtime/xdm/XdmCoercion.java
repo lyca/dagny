@@ -1,0 +1,142 @@
+package de.lyca.dagny.runtime.xdm;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+
+/**
+ * Implements W3C XPath 3.1 coercion rules: Effective Boolean Value (EBV), Atomization, and Type Casting.
+ */
+public final class XdmCoercion {
+
+    private XdmCoercion() {}
+
+    /**
+     * Calculates the Effective Boolean Value (EBV) of a sequence according to W3C XPath 3.1 Section 2.4.3.
+     */
+    public static boolean effectiveBooleanValue(Sequence sequence) {
+        if (sequence == null || sequence.isEmpty()) {
+            return false;
+        }
+
+        Item head = sequence.head();
+        if (head instanceof NodeItem) {
+            return true;
+        }
+
+        if (sequence.size() > 1) {
+            throw new XdmException("FORG0006", "Effective boolean value is not defined for a sequence of more than one item starting with an atomic value");
+        }
+
+        if (head instanceof BooleanValue bv) {
+            return bv.asBoolean();
+        }
+
+        if (head instanceof StringValue || head instanceof UntypedAtomic) {
+            return !head.stringValue().isEmpty();
+        }
+
+        if (head instanceof AtomicItem atomic) {
+            AtomicType type = atomic.atomicType();
+            if (type == AtomicType.INTEGER || type == AtomicType.DOUBLE || type == AtomicType.FLOAT || type == AtomicType.DECIMAL) {
+                double val = atomic.asDouble();
+                return !Double.isNaN(val) && val != 0.0;
+            }
+        }
+
+        throw new XdmException("FORG0006", "Effective boolean value is not defined for " + head.getClass().getSimpleName());
+    }
+
+    /**
+     * Atomizes a sequence according to W3C XPath 3.1 (fn:data).
+     */
+    public static Sequence atomize(Sequence sequence) {
+        if (sequence == null || sequence.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        if (sequence instanceof AtomicItem atomic) {
+            return atomic;
+        }
+
+        if (sequence instanceof NodeItem node) {
+            return UntypedAtomic.of(node.stringValue());
+        }
+
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = sequence.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof AtomicItem atomic) {
+                builder.add(atomic);
+            } else if (item instanceof NodeItem node) {
+                builder.add(UntypedAtomic.of(node.stringValue()));
+            } else {
+                throw new XdmException("FOTY0012", "Cannot atomize item: " + item.getClass().getSimpleName());
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Casts an atomic item to a target atomic type according to the XPath 3.1 casting table.
+     */
+    public static AtomicItem castAs(AtomicItem item, AtomicType targetType) {
+        if (item.atomicType() == targetType) {
+            return item;
+        }
+
+        String str = item.stringValue().trim();
+
+        try {
+            return switch (targetType) {
+                case STRING -> StringValue.of(item.stringValue());
+                case UNTYPED_ATOMIC -> UntypedAtomic.of(item.stringValue());
+                case BOOLEAN -> {
+                    if ("true".equals(str) || "1".equals(str)) {
+                        yield BooleanValue.TRUE;
+                    } else if ("false".equals(str) || "0".equals(str)) {
+                        yield BooleanValue.FALSE;
+                    }
+                    throw new XdmException("FORG0001", "Invalid boolean literal: " + str);
+                }
+                case INTEGER -> {
+                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                        yield item.asBoolean() ? IntegerValue.ONE : IntegerValue.ZERO;
+                    }
+                    yield IntegerValue.of(Long.parseLong(str));
+                }
+                case DOUBLE -> {
+                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                        yield item.asBoolean() ? DoubleValue.of(1.0) : DoubleValue.ZERO;
+                    }
+                    if ("INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
+                    if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
+                    if ("NaN".equals(str)) yield DoubleValue.NaN;
+                    yield DoubleValue.of(Double.parseDouble(str));
+                }
+                case FLOAT -> {
+                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                        yield item.asBoolean() ? FloatValue.of(1.0f) : FloatValue.ZERO;
+                    }
+                    if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
+                    if ("-INF".equals(str)) yield FloatValue.of(Float.NEGATIVE_INFINITY);
+                    if ("NaN".equals(str)) yield FloatValue.NaN;
+                    yield FloatValue.of(Float.parseFloat(str));
+                }
+                case DECIMAL -> {
+                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                        yield item.asBoolean() ? DecimalValue.ONE : DecimalValue.ZERO;
+                    }
+                    yield DecimalValue.of(str);
+                }
+                case DATE -> DateValue.of(LocalDate.parse(str));
+                case DATE_TIME -> DateTimeValue.of(LocalDateTime.parse(str));
+                default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
+            };
+        } catch (NumberFormatException | DateTimeParseException e) {
+            throw new XdmException("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
+        }
+    }
+}
