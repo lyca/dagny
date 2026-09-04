@@ -12,7 +12,6 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
-import java.lang.classfile.MethodModel;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -121,5 +120,57 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<h1>Bytecode Power</h1>");
         assertThat(result).contains("</div>");
         assertThat(result).contains("</html>");
+    }
+
+    @Test
+    void testCompileAndExecuteIfAndChoose() throws Exception {
+        String xml = """
+                <catalog>
+                  <item status="active" type="book">Book One</item>
+                  <item status="inactive" type="audio">Audio One</item>
+                  <item status="active" type="video">Video One</item>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="catalog/item"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template match="item">
+                        <xsl:if test="@status = 'active'">
+                            <entry>
+                                <xsl:choose>
+                                    <xsl:when test="@type = 'book'">[BOOK]</xsl:when>
+                                    <xsl:when test="@type = 'audio'">[AUDIO]</xsl:when>
+                                    <xsl:otherwise>[OTHER]</xsl:otherwise>
+                                </xsl:choose>
+                                <xsl:value-of select="."/>
+                            </entry>
+                        </xsl:if>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<entry>[BOOK]Book One</entry>");
+        assertThat(result).doesNotContain("Audio One");
+        assertThat(result).contains("<entry>[OTHER]Video One</entry>");
     }
 }

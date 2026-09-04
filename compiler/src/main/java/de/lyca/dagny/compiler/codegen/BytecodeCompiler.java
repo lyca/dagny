@@ -82,7 +82,6 @@ public final class BytecodeCompiler {
 
             // Synthesize applyTemplatesWithSelect(NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
-                // int[] nodes = BytecodeRuntimeHelper.selectNodes(store, contextNode, select);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.aload(3); // select
@@ -234,14 +233,12 @@ public final class BytecodeCompiler {
 
         for (XsltInstruction inst : instructions) {
             if (inst instanceof LiteralResultElement elem) {
-                // serializer.startElement(prefix, localName)
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
                 cob.loadConstant(elem.localName());
                 cob.invokevirtual(cdXmlSerializer, "startElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
-                // Attributes
                 for (var attr : elem.attributes().entrySet()) {
                     AttributeValueTemplate avt = attr.getValue();
                     if (!avt.hasExpressions()) {
@@ -257,7 +254,6 @@ public final class BytecodeCompiler {
                         cob.invokevirtual(cdXmlSerializer, "attribute",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     } else {
-                        // Dynamic AVT expression
                         cob.aload(3); // serializer
                         cob.loadConstant(attr.getKey());
                         cob.aload(1); // store
@@ -270,10 +266,8 @@ public final class BytecodeCompiler {
                     }
                 }
 
-                // Nested children
                 emitInstructions(cob, thisClass, elem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
 
-                // serializer.endElement(prefix, localName)
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
                 cob.loadConstant(elem.localName());
@@ -281,7 +275,6 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             } else if (inst instanceof LiteralText text) {
-                // serializer.characters(text, false)
                 cob.aload(3);
                 cob.loadConstant(text.text());
                 cob.iconst_0();
@@ -289,7 +282,6 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
 
             } else if (inst instanceof ValueOfInstruction val) {
-                // BytecodeRuntimeHelper.valueOf(store, contextNode, select, serializer)
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.loadConstant(val.select() != null ? val.select() : ".");
@@ -298,7 +290,6 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
 
             } else if (inst instanceof ApplyTemplatesInstruction apply) {
-                // this.applyTemplatesWithSelect(store, contextNode, select, serializer)
                 cob.aload(0); // this
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
@@ -309,6 +300,43 @@ public final class BytecodeCompiler {
                 }
                 cob.aload(3); // serializer
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+
+            } else if (inst instanceof IfInstruction ifInst) {
+                Label endIf = cob.newLabel();
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(ifInst.test());
+                cob.invokestatic(cdHelper, "test",
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.ifeq(endIf);
+
+                emitInstructions(cob, thisClass, ifInst.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+
+                cob.labelBinding(endIf);
+
+            } else if (inst instanceof ChooseInstruction chooseInst) {
+                Label endChoose = cob.newLabel();
+
+                for (ChooseInstruction.WhenClause whenClause : chooseInst.whenClauses()) {
+                    Label nextClause = cob.newLabel();
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(whenClause.test());
+                    cob.invokestatic(cdHelper, "test",
+                            MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.ifeq(nextClause);
+
+                    emitInstructions(cob, thisClass, whenClause.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                    cob.goto_(endChoose);
+
+                    cob.labelBinding(nextClause);
+                }
+
+                if (chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
+                    emitInstructions(cob, thisClass, chooseInst.otherwise(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                }
+
+                cob.labelBinding(endChoose);
             }
         }
     }

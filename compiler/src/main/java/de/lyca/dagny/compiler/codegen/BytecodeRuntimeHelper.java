@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -28,6 +29,59 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, XPathNode> COMPILED_XPATHS = new ConcurrentHashMap<>();
 
     private BytecodeRuntimeHelper() {}
+
+    public static boolean test(NodeStore store, int contextNode, String expr) {
+        if (expr == null || expr.isBlank()) {
+            return false;
+        }
+
+        if (expr.equals("true()")) return true;
+        if (expr.equals("false()")) return false;
+
+        // Fast-path: attribute equality test, e.g. "@status = 'active'" or "@status='active'"
+        if (expr.startsWith("@") && expr.contains("=")) {
+            int eqIdx = expr.indexOf('=');
+            String attrName = expr.substring(1, eqIdx).trim();
+            String val = expr.substring(eqIdx + 1).trim();
+            if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
+                val = val.substring(1, val.length() - 1);
+            }
+            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
+                int code = store.getNameCode(a);
+                if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
+                    return store.getRawValue(a).toString().equals(val);
+                }
+            }
+            return false;
+        }
+
+        // Fast-path: single attribute existence, e.g. "@status"
+        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains(" ")) {
+            String attrName = expr.substring(1);
+            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
+                int code = store.getNameCode(a);
+                if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
+                    return !store.getRawValue(a).isEmpty();
+                }
+            }
+            return false;
+        }
+
+        // Fast-path: single child element existence, e.g. "item"
+        if (expr.indexOf('/') == -1 && !expr.contains("@") && !expr.contains("(") && !expr.contains(" ")) {
+            for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
+                if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, expr)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Full XPath 3.1 fallback
+        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        Sequence result = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        return XdmCoercion.effectiveBooleanValue(result);
+    }
 
     public static void valueOf(NodeStore store, int contextNode, String expr, XmlSerializer serializer) {
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
