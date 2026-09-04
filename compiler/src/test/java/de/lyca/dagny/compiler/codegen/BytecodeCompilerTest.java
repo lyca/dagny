@@ -12,6 +12,8 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,6 +45,31 @@ class BytecodeCompilerTest {
         // Verify with Java 25 Class-File API
         ClassModel model = ClassFile.of().parse(classBytes);
         assertThat(ClassFile.of().verify(model)).isEmpty();
+    }
+
+    @Test
+    void testTemplateMethodsSynthesized() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <html><body><xsl:apply-templates select="catalog/book"/></body></html>
+                    </xsl:template>
+                    <xsl:template match="book">
+                        <div class="book"><xsl:value-of select="title"/></div>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestStylesheet_Methods");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        assertThat(methodNames).contains("transform", "template_0", "template_1");
     }
 
     @Test
