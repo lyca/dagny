@@ -129,12 +129,34 @@ public final class XsltLoader {
                 case "choose" -> parseChoose(elem);
                 case "variable" -> parseVariable(elem);
                 case "call-template" -> parseCallTemplate(elem);
-                case "text" -> new LiteralText(elem.getTextContent());
+                case "element" -> parseElement(elem);
+                case "attribute" -> parseAttribute(elem);
+                case "text" -> parseText(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
             return parseLiteralResultElement(elem);
         }
+    }
+
+    private ElementInstruction parseElement(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        String ns = elem.hasAttribute("namespace") ? elem.getAttribute("namespace").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new ElementInstruction(name, ns, children);
+    }
+
+    private AttributeInstruction parseAttribute(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        String ns = elem.hasAttribute("namespace") ? elem.getAttribute("namespace").trim() : null;
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new AttributeInstruction(name, ns, select, children);
+    }
+
+    private TextInstruction parseText(Element elem) {
+        boolean doe = "yes".equalsIgnoreCase(elem.getAttribute("disable-output-escaping"));
+        return new TextInstruction(elem.getTextContent(), doe);
     }
 
     private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {

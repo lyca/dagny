@@ -12,5 +12,8 @@ public sealed interface XsltInstruction permits
         VariableInstruction,
         LiteralResultElement,
         LiteralText,
-        CallTemplateInstruction {
+        CallTemplateInstruction,
+        ElementInstruction,
+        AttributeInstruction,
+        TextInstruction {
 }

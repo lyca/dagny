@@ -30,6 +30,50 @@ public final class BytecodeRuntimeHelper {
 
     private BytecodeRuntimeHelper() {}
 
+    public static void startElementDynamic(XmlSerializer serializer, String qname) {
+        if (qname == null || qname.isEmpty()) {
+            qname = "element";
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            serializer.startElement(qname.substring(0, colon), qname.substring(colon + 1));
+        } else {
+            serializer.startElement("", qname);
+        }
+    }
+
+    public static void endElementDynamic(XmlSerializer serializer, String qname) {
+        if (qname == null || qname.isEmpty()) {
+            qname = "element";
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            serializer.endElement(qname.substring(0, colon), qname.substring(colon + 1));
+        } else {
+            serializer.endElement("", qname);
+        }
+    }
+
+    public static String evaluateString(NodeStore store, int contextNode, String expr) {
+        if (expr == null || expr.isEmpty() || expr.equals(".")) {
+            return store.getRawValue(contextNode).toString();
+        }
+        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1) {
+            String attrName = expr.substring(1);
+            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
+                int code = store.getNameCode(a);
+                if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
+                    return store.getRawValue(a).toString();
+                }
+            }
+            return "";
+        }
+        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        Sequence res = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        Item h = res.head();
+        return h != null ? h.stringValue() : "";
+    }
+
     public static boolean test(NodeStore store, int contextNode, String expr) {
         if (expr == null || expr.isBlank()) {
             return false;

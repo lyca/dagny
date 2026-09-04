@@ -298,6 +298,10 @@ public final class BytecodeCompiler {
                 collectForEach(fe.body(), result);
             } else if (inst instanceof LiteralResultElement elem) {
                 collectForEach(elem.children(), result);
+            } else if (inst instanceof ElementInstruction dynElem) {
+                collectForEach(dynElem.children(), result);
+            } else if (inst instanceof AttributeInstruction attr) {
+                collectForEach(attr.children(), result);
             } else if (inst instanceof IfInstruction ifInst) {
                 collectForEach(ifInst.body(), result);
             } else if (inst instanceof ChooseInstruction chooseInst) {
@@ -371,6 +375,55 @@ public final class BytecodeCompiler {
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+
+            } else if (inst instanceof TextInstruction textInst) {
+                cob.aload(3); // serializer
+                cob.loadConstant(textInst.text());
+                if (textInst.disableOutputEscaping()) {
+                    cob.iconst_1();
+                } else {
+                    cob.iconst_0();
+                }
+                cob.invokevirtual(cdXmlSerializer, "characters",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+
+            } else if (inst instanceof AttributeInstruction attr) {
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(attr.nameAvt());
+                cob.invokestatic(cdHelper, "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(attr.select() != null ? attr.select() : ".");
+                cob.invokestatic(cdHelper, "evaluateString",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+
+                cob.invokevirtual(cdXmlSerializer, "attribute",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            } else if (inst instanceof ElementInstruction dynElem) {
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(dynElem.nameAvt());
+                cob.invokestatic(cdHelper, "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.invokestatic(cdHelper, "startElementDynamic",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
+
+                emitInstructions(cob, thisClass, dynElem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
+
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(dynElem.nameAvt());
+                cob.invokestatic(cdHelper, "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.invokestatic(cdHelper, "endElementDynamic",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
 
             } else if (inst instanceof ValueOfInstruction val) {
                 cob.aload(1); // store

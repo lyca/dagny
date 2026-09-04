@@ -216,4 +216,42 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<li>Compiler Design: 20</li>");
         assertThat(result).contains("</ul>");
     }
+
+    @Test
+    void testCompileAndExecuteDynamicNodes() throws Exception {
+        String xml = """
+                <source tag="article" attr="category" val="tech">Content here</source>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="source">
+                        <xsl:element name="{@tag}">
+                            <xsl:attribute name="{@attr}" select="@val"/>
+                            <xsl:text disable-output-escaping="yes">&lt;escaped&gt;</xsl:text>
+                            <xsl:value-of select="."/>
+                        </xsl:element>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<article category=\"tech\">");
+        assertThat(result).contains("<escaped>");
+        assertThat(result).contains("Content here");
+        assertThat(result).contains("</article>");
+    }
 }
