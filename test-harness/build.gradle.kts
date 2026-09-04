@@ -48,13 +48,17 @@ val cachedW3cZipFile = File(globalW3cCacheDir, "xslt30-test-$w3cVersion.zip")
 val extractedW3cDir = layout.buildDirectory.dir("w3c-test-suite")
 
 val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
+    inputs.property("url", w3cZipUrl)
     outputs.file(cachedW3cZipFile)
+    val targetFile = cachedW3cZipFile
+    val cacheDir = globalW3cCacheDir
+    val urlStr = w3cZipUrl
     doLast {
-        if (!cachedW3cZipFile.exists()) {
-            globalW3cCacheDir.mkdirs()
-            println("Downloading W3C XSLT 3.0 Test Suite from $w3cZipUrl...")
-            val tempFile = File(globalW3cCacheDir, "download-${System.currentTimeMillis()}.tmp")
-            val conn = URI(w3cZipUrl).toURL().openConnection() as HttpURLConnection
+        if (!targetFile.exists()) {
+            cacheDir.mkdirs()
+            println("Downloading W3C XSLT 3.0 Test Suite from $urlStr...")
+            val tempFile = File(cacheDir, "download-${System.currentTimeMillis()}.tmp")
+            val conn = URI(urlStr).toURL().openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = true
             conn.connect()
             conn.inputStream.use { input ->
@@ -62,13 +66,13 @@ val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
                     input.copyTo(output)
                 }
             }
-            if (!tempFile.renameTo(cachedW3cZipFile)) {
-                tempFile.copyTo(cachedW3cZipFile, overwrite = true)
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
                 tempFile.delete()
             }
-            println("Cached W3C Test Suite in ${cachedW3cZipFile.absolutePath} (${cachedW3cZipFile.length() / (1024 * 1024)} MB)")
+            println("Cached W3C Test Suite in ${targetFile.absolutePath} (${targetFile.length() / (1024 * 1024)} MB)")
         } else {
-            println("Using cached W3C Test Suite: ${cachedW3cZipFile.absolutePath}")
+            println("Using cached W3C Test Suite: ${targetFile.absolutePath}")
         }
     }
 }
@@ -87,6 +91,8 @@ tasks.register<Test>("w3cTest") {
     group = "verification"
     description = "Runs the official W3C XSLT 3.0 Conformance Test Suite from local Gradle cache."
     dependsOn(extractW3cTestSuite)
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
     systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
     (project.findProperty("testSet") as String?)?.let { filter ->
