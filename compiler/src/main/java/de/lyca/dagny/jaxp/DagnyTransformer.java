@@ -1,0 +1,135 @@
+package de.lyca.dagny.jaxp;
+
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+
+import javax.xml.transform.*;
+import javax.xml.transform.stream.StreamResult;
+import javax.xml.transform.stream.StreamSource;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+
+/**
+ * Standard JAXP {@link Transformer} implementation delegating to a {@link CompiledStylesheet}.
+ */
+public final class DagnyTransformer extends Transformer {
+
+    private final CompiledStylesheet compiledStylesheet;
+    private Properties outputProperties;
+    private final Map<String, Object> parameters = new HashMap<>();
+    private URIResolver uriResolver;
+    private ErrorListener errorListener;
+    private final XmlTreeLoader xmlLoader = new XmlTreeLoader();
+
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
+        this.compiledStylesheet = compiledStylesheet;
+        this.outputProperties = outputProperties != null ? outputProperties : new Properties();
+    }
+
+    @Override
+    public void transform(Source xmlSource, Result xmlResult) throws TransformerException {
+        try {
+            FlatNodeStore store = loadSourceToStore(xmlSource);
+            Writer writer = getResultWriter(xmlResult);
+            XmlSerializer serializer = new XmlSerializer(writer);
+
+            compiledStylesheet.transform(store, serializer);
+            writer.flush();
+        } catch (Exception e) {
+            if (errorListener != null) {
+                errorListener.fatalError(new TransformerException(e));
+            }
+            throw new TransformerException("Transformation failed: " + e.getMessage(), e);
+        }
+    }
+
+    private FlatNodeStore loadSourceToStore(Source source) throws Exception {
+        if (source instanceof StreamSource streamSource) {
+            if (streamSource.getReader() != null) {
+                return xmlLoader.load(streamSource.getReader());
+            }
+            if (streamSource.getInputStream() != null) {
+                return xmlLoader.load(streamSource.getInputStream());
+            }
+            if (streamSource.getSystemId() != null) {
+                return xmlLoader.load(java.nio.file.Path.of(streamSource.getSystemId()));
+            }
+        }
+        throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
+    }
+
+    private Writer getResultWriter(Result result) throws IOException {
+        if (result instanceof StreamResult streamResult) {
+            if (streamResult.getWriter() != null) {
+                return streamResult.getWriter();
+            }
+            if (streamResult.getOutputStream() != null) {
+                return new OutputStreamWriter(streamResult.getOutputStream(), StandardCharsets.UTF_8);
+            }
+            if (streamResult.getSystemId() != null) {
+                return new FileWriter(new File(streamResult.getSystemId()), StandardCharsets.UTF_8);
+            }
+        }
+        throw new UnsupportedOperationException("Unsupported JAXP Result type: " + (result != null ? result.getClass().getName() : "null"));
+    }
+
+    @Override
+    public void setParameter(String name, Object value) {
+        parameters.put(name, value);
+    }
+
+    @Override
+    public Object getParameter(String name) {
+        return parameters.get(name);
+    }
+
+    @Override
+    public void clearParameters() {
+        parameters.clear();
+    }
+
+    @Override
+    public void setURIResolver(URIResolver resolver) {
+        this.uriResolver = resolver;
+    }
+
+    @Override
+    public URIResolver getURIResolver() {
+        return uriResolver;
+    }
+
+    @Override
+    public void setOutputProperties(Properties oformat) {
+        this.outputProperties = oformat != null ? (Properties) oformat.clone() : new Properties();
+    }
+
+    @Override
+    public Properties getOutputProperties() {
+        return (Properties) outputProperties.clone();
+    }
+
+    @Override
+    public void setOutputProperty(String name, String value) throws IllegalArgumentException {
+        outputProperties.setProperty(name, value);
+    }
+
+    @Override
+    public String getOutputProperty(String name) throws IllegalArgumentException {
+        return outputProperties.getProperty(name);
+    }
+
+    @Override
+    public void setErrorListener(ErrorListener listener) throws IllegalArgumentException {
+        this.errorListener = listener;
+    }
+
+    @Override
+    public ErrorListener getErrorListener() {
+        return errorListener;
+    }
+}
