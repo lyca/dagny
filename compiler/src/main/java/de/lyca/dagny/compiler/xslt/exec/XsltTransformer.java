@@ -6,7 +6,7 @@ import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
 import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.model.*;
-import de.lyca.dagny.compiler.xslt.output.XmlSerializer;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;

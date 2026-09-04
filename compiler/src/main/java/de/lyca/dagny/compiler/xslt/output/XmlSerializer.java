@@ -1,105 +1,11 @@
 package de.lyca.dagny.compiler.xslt.output;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-
 /**
- * Fast streaming XML serializer writing formatted elements, attributes, and text.
+ * Compatibility alias for {@link de.lyca.dagny.runtime.serializer.XmlSerializer}.
  */
-public final class XmlSerializer {
-
-    private final Appendable out;
-    private boolean insideTag = false;
+public class XmlSerializer extends de.lyca.dagny.runtime.serializer.XmlSerializer {
 
     public XmlSerializer(Appendable out) {
-        this.out = out;
-    }
-
-    public void startElement(String prefix, String localName) {
-        try {
-            closeStartTagIfNeeded();
-            out.append('<');
-            if (prefix != null && !prefix.isEmpty()) {
-                out.append(prefix).append(':');
-            }
-            out.append(localName);
-            insideTag = true;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    public void attribute(String name, String value) {
-        try {
-            if (!insideTag) {
-                throw new IllegalStateException("Cannot write attribute outside of start tag");
-            }
-            out.append(' ').append(name).append("=\"");
-            writeEscapedAttribute(value != null ? value : "");
-            out.append('"');
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    public void characters(CharSequence text, boolean disableOutputEscaping) {
-        if (text == null || text.length() == 0) return;
-        try {
-            closeStartTagIfNeeded();
-            if (disableOutputEscaping) {
-                out.append(text);
-            } else {
-                writeEscapedText(text);
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    public void endElement(String prefix, String localName) {
-        try {
-            closeStartTagIfNeeded();
-            out.append("</");
-            if (prefix != null && !prefix.isEmpty()) {
-                out.append(prefix).append(':');
-            }
-            out.append(localName).append('>');
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private void closeStartTagIfNeeded() throws IOException {
-        if (insideTag) {
-            out.append('>');
-            insideTag = false;
-        }
-    }
-
-    private void writeEscapedText(CharSequence text) throws IOException {
-        int len = text.length();
-        for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '&' -> out.append("&amp;");
-                default -> out.append(c);
-            }
-        }
-    }
-
-    private void writeEscapedAttribute(CharSequence text) throws IOException {
-        int len = text.length();
-        for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '&' -> out.append("&amp;");
-                case '"' -> out.append("&quot;");
-                default -> out.append(c);
-            }
-        }
+        super(out);
     }
 }

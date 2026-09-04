@@ -1,0 +1,18 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+
+/**
+ * Interface implemented by byte-code compiled XSLT stylesheets.
+ */
+public interface CompiledStylesheet {
+
+    /**
+     * Executes the compiled stylesheet transformation over the given XDM {@link NodeStore}.
+     *
+     * @param store the source document tree
+     * @param serializer the destination XML serializer
+     */
+    void transform(NodeStore store, XmlSerializer serializer);
+}

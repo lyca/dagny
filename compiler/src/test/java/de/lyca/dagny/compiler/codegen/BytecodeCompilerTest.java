@@ -1,0 +1,98 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import org.junit.jupiter.api.Test;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class BytecodeCompilerTest {
+
+    @Test
+    void testGenerateValidClassBytes() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <html><body><h1>Generated</h1></body></html>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestStylesheet_01");
+
+        assertThat(classBytes).isNotNull().isNotEmpty();
+        // Magic bytes: 0xCAFEBABE
+        assertThat(classBytes[0]).isEqualTo((byte) 0xCA);
+        assertThat(classBytes[1]).isEqualTo((byte) 0xFE);
+        assertThat(classBytes[2]).isEqualTo((byte) 0xBA);
+        assertThat(classBytes[3]).isEqualTo((byte) 0xBE);
+
+        // Verify with Java 25 Class-File API
+        ClassModel model = ClassFile.of().parse(classBytes);
+        assertThat(ClassFile.of().verify(model)).isEmpty();
+    }
+
+    @Test
+    void testCompileAndExecuteGeneratedStylesheet() throws Exception {
+        String xml = """
+                <catalog>
+                  <book id="99">
+                    <title>Bytecode Power</title>
+                  </book>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <html>
+                            <body>
+                                <xsl:apply-templates select="catalog/book"/>
+                            </body>
+                        </html>
+                    </xsl:template>
+
+                    <xsl:template match="book">
+                        <div class="book" id="{@id}">
+                            <h1><xsl:value-of select="title"/></h1>
+                        </div>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        assertThat(compiled).isNotNull();
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<html>");
+        assertThat(result).contains("<div class=\"book\" id=\"99\">");
+        assertThat(result).contains("<h1>Bytecode Power</h1>");
+        assertThat(result).contains("</div>");
+        assertThat(result).contains("</html>");
+    }
+}
