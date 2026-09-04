@@ -1,0 +1,14 @@
+[versions]
+woodstox = "7.1.0"
+stax2 = "4.2.2"
+antlr = "4.13.2"
+junit = "5.11.4"
+assertj = "3.27.3"
+
+[libraries]
+woodstox-core = { module = "com.fasterxml.woodstox:woodstox-core", version.ref = "woodstox" }
+stax2-api = { module = "org.codehaus.woodstox:stax2-api", version.ref = "stax2" }
+antlr-runtime = { module = "org.antlr:antlr4-runtime", version.ref = "antlr" }
+antlr-tool = { module = "org.antlr:antlr4", version.ref = "antlr" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
