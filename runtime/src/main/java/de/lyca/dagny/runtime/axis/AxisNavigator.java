@@ -1,0 +1,182 @@
+package de.lyca.dagny.runtime.axis;
+
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
+
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.function.IntConsumer;
+
+/**
+ * Primitive axis evaluator executing XPath 3.1 axis navigations over {@link NodeStore}
+ * with zero-allocation scans and O(1) subtree skipping.
+ */
+public final class AxisNavigator {
+
+    private static final int INITIAL_CAPACITY = 16;
+
+    private AxisNavigator() {}
+
+    /**
+     * Traverses the specified axis using a primitive {@link IntConsumer} with zero object allocations.
+     */
+    public static void iterate(AxisKind axis, NodeStore store, int contextNode, NodeFilter filter, IntConsumer consumer) {
+        Objects.requireNonNull(axis, "axis must not be null");
+        Objects.requireNonNull(store, "store must not be null");
+        Objects.requireNonNull(filter, "filter must not be null");
+        Objects.requireNonNull(consumer, "consumer must not be null");
+
+        switch (axis) {
+            case CHILD -> {
+                int curr = store.getFirstChild(contextNode);
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getNextSibling(curr);
+                }
+            }
+            case DESCENDANT -> {
+                int end = store.getSubtreeEnd(contextNode);
+                for (int id = contextNode + 1; id <= end; id++) {
+                    byte kind = store.getNodeKind(id);
+                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                        if (filter.test(store, id)) {
+                            consumer.accept(id);
+                        }
+                    }
+                }
+            }
+            case DESCENDANT_OR_SELF -> {
+                if (filter.test(store, contextNode)) {
+                    consumer.accept(contextNode);
+                }
+                int end = store.getSubtreeEnd(contextNode);
+                for (int id = contextNode + 1; id <= end; id++) {
+                    byte kind = store.getNodeKind(id);
+                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                        if (filter.test(store, id)) {
+                            consumer.accept(id);
+                        }
+                    }
+                }
+            }
+            case PARENT -> {
+                int p = store.getParent(contextNode);
+                if (p != -1 && filter.test(store, p)) {
+                    consumer.accept(p);
+                }
+            }
+            case ATTRIBUTE -> {
+                int curr = store.getFirstAttribute(contextNode);
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getNextAttribute(curr);
+                }
+            }
+            case FOLLOWING_SIBLING -> {
+                int curr = store.getNextSibling(contextNode);
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getNextSibling(curr);
+                }
+            }
+            case PRECEDING_SIBLING -> {
+                int curr = store.getPrevSibling(contextNode);
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getPrevSibling(curr);
+                }
+            }
+            case FOLLOWING -> {
+                int start = store.getSubtreeEnd(contextNode) + 1;
+                int total = store.nodeCount();
+                for (int id = start; id < total; id++) {
+                    byte kind = store.getNodeKind(id);
+                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                        if (filter.test(store, id)) {
+                            consumer.accept(id);
+                        }
+                    }
+                }
+            }
+            case PRECEDING -> {
+                for (int id = contextNode - 1; id >= 1; id--) {
+                    byte kind = store.getNodeKind(id);
+                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                        boolean isAncestor = store.getSubtreeEnd(id) >= contextNode;
+                        if (!isAncestor && filter.test(store, id)) {
+                            consumer.accept(id);
+                        }
+                    }
+                }
+            }
+            case ANCESTOR -> {
+                int curr = store.getParent(contextNode);
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getParent(curr);
+                }
+            }
+            case ANCESTOR_OR_SELF -> {
+                int curr = contextNode;
+                while (curr != -1) {
+                    if (filter.test(store, curr)) {
+                        consumer.accept(curr);
+                    }
+                    curr = store.getParent(curr);
+                }
+            }
+            case SELF -> {
+                if (filter.test(store, contextNode)) {
+                    consumer.accept(contextNode);
+                }
+            }
+            case NAMESPACE -> {
+                // Namespaces if present
+            }
+        }
+    }
+
+    /**
+     * Evaluates the axis and returns the resulting nodes as a {@link NodeSequence}.
+     */
+    public static NodeSequence select(AxisKind axis, NodeStore store, int contextNode, NodeFilter filter) {
+        IntBuffer buffer = new IntBuffer(INITIAL_CAPACITY);
+        iterate(axis, store, contextNode, filter, buffer::add);
+        return NodeSequence.of(store, buffer.toArray(), buffer.size());
+    }
+
+    private static final class IntBuffer {
+        private int[] data;
+        private int size = 0;
+
+        IntBuffer(int capacity) {
+            this.data = new int[capacity];
+        }
+
+        void add(int value) {
+            if (size == data.length) {
+                data = Arrays.copyOf(data, data.length * 2);
+            }
+            data[size++] = value;
+        }
+
+        int size() {
+            return size;
+        }
+
+        int[] toArray() {
+            return data;
+        }
+    }
+}

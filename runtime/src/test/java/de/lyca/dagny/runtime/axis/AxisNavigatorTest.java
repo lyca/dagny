@@ -1,0 +1,147 @@
+package de.lyca.dagny.runtime.axis;
+
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AxisNavigatorTest {
+
+    private FlatNodeStore store;
+    private int rootId;
+    private int a1Id;
+    private int b2Id;
+    private int c3Id;
+    private int a4Id;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        String xml = """
+                <root>
+                  <a id="1"/>
+                  <b id="2">
+                    <c id="3">text in c</c>
+                  </b>
+                  <a id="4"/>
+                </root>
+                """;
+        XmlTreeLoader loader = new XmlTreeLoader();
+        store = loader.load(new StringReader(xml));
+        rootId = store.getFirstChild(0); // Document's child is <root>
+
+        // Resolve element IDs
+        int child = store.getFirstChild(rootId);
+        List<Integer> children = new ArrayList<>();
+        while (child != -1) {
+            if (store.getNodeKind(child) == NodeKind.ELEMENT) {
+                children.add(child);
+            }
+            child = store.getNextSibling(child);
+        }
+        a1Id = children.get(0);
+        b2Id = children.get(1);
+        a4Id = children.get(2);
+
+        int bChild = store.getFirstChild(b2Id);
+        while (bChild != -1 && store.getNodeKind(bChild) != NodeKind.ELEMENT) {
+            bChild = store.getNextSibling(bChild);
+        }
+        c3Id = bChild;
+    }
+
+    @Test
+    void testChildAxis() {
+        NodeSequence allChildren = AxisNavigator.select(AxisKind.CHILD, store, rootId, NodeFilters.elements());
+        assertThat(toList(allChildren)).containsExactly(a1Id, b2Id, a4Id);
+
+        NodeSequence aChildren = AxisNavigator.select(AxisKind.CHILD, store, rootId, NodeFilters.byLocalName("a"));
+        assertThat(toList(aChildren)).containsExactly(a1Id, a4Id);
+
+        NodeSequence cChildren = AxisNavigator.select(AxisKind.CHILD, store, b2Id, NodeFilters.byLocalName("c"));
+        assertThat(toList(cChildren)).containsExactly(c3Id);
+    }
+
+    @Test
+    void testDescendantAndDescendantOrSelfAxis() {
+        NodeSequence descendants = AxisNavigator.select(AxisKind.DESCENDANT, store, rootId, NodeFilters.elements());
+        assertThat(toList(descendants)).containsExactly(a1Id, b2Id, c3Id, a4Id);
+
+        NodeSequence bDescendants = AxisNavigator.select(AxisKind.DESCENDANT, store, b2Id, NodeFilters.elements());
+        assertThat(toList(bDescendants)).containsExactly(c3Id);
+
+        NodeSequence bDescendantOrSelf = AxisNavigator.select(AxisKind.DESCENDANT_OR_SELF, store, b2Id, NodeFilters.elements());
+        assertThat(toList(bDescendantOrSelf)).containsExactly(b2Id, c3Id);
+    }
+
+    @Test
+    void testParentAxis() {
+        NodeSequence cParent = AxisNavigator.select(AxisKind.PARENT, store, c3Id, NodeFilters.anyNode());
+        assertThat(toList(cParent)).containsExactly(b2Id);
+
+        NodeSequence rootParent = AxisNavigator.select(AxisKind.PARENT, store, rootId, NodeFilters.anyNode());
+        assertThat(toList(rootParent)).containsExactly(0); // Document node
+
+        NodeSequence docParent = AxisNavigator.select(AxisKind.PARENT, store, 0, NodeFilters.anyNode());
+        assertThat(docParent.isEmpty()).isTrue();
+    }
+
+    @Test
+    void testAttributeAxis() {
+        NodeSequence a1Attrs = AxisNavigator.select(AxisKind.ATTRIBUTE, store, a1Id, NodeFilters.anyNode());
+        assertThat(a1Attrs.size()).isEqualTo(1);
+        int attrId = toList(a1Attrs).get(0);
+        assertThat(store.getLocalName(attrId)).isEqualTo("id");
+        assertThat(store.getStringValue(attrId)).isEqualTo("1");
+
+        NodeSequence matchingAttr = AxisNavigator.select(AxisKind.ATTRIBUTE, store, a1Id, NodeFilters.byLocalName("id"));
+        assertThat(matchingAttr.size()).isEqualTo(1);
+
+        NodeSequence nonMatching = AxisNavigator.select(AxisKind.ATTRIBUTE, store, a1Id, NodeFilters.byLocalName("missing"));
+        assertThat(nonMatching.isEmpty()).isTrue();
+    }
+
+    @Test
+    void testSiblingAxes() {
+        NodeSequence followSib = AxisNavigator.select(AxisKind.FOLLOWING_SIBLING, store, a1Id, NodeFilters.elements());
+        assertThat(toList(followSib)).containsExactly(b2Id, a4Id);
+
+        NodeSequence precSib = AxisNavigator.select(AxisKind.PRECEDING_SIBLING, store, a4Id, NodeFilters.elements());
+        // Reverse document order for preceding-sibling
+        assertThat(toList(precSib)).containsExactly(b2Id, a1Id);
+    }
+
+    @Test
+    void testFollowingAxisSubtreeSkipping() {
+        // following from a1 should yield b2, c3, a4 (and any text inside c3)
+        NodeSequence followA1 = AxisNavigator.select(AxisKind.FOLLOWING, store, a1Id, NodeFilters.elements());
+        assertThat(toList(followA1)).containsExactly(b2Id, c3Id, a4Id);
+
+        // following from b2 should skip c3 completely (since c3 is a descendant of b2!) and directly yield a4!
+        NodeSequence followB2 = AxisNavigator.select(AxisKind.FOLLOWING, store, b2Id, NodeFilters.elements());
+        assertThat(toList(followB2)).containsExactly(a4Id);
+    }
+
+    @Test
+    void testAncestorAndAncestorOrSelf() {
+        NodeSequence ancestors = AxisNavigator.select(AxisKind.ANCESTOR, store, c3Id, NodeFilters.elements());
+        // Reverse document order for ancestor: b2, root
+        assertThat(toList(ancestors)).containsExactly(b2Id, rootId);
+
+        NodeSequence ancestorOrSelf = AxisNavigator.select(AxisKind.ANCESTOR_OR_SELF, store, c3Id, NodeFilters.elements());
+        assertThat(toList(ancestorOrSelf)).containsExactly(c3Id, b2Id, rootId);
+    }
+
+    private static List<Integer> toList(NodeSequence seq) {
+        List<Integer> list = new ArrayList<>();
+        seq.forEachNodeId(list::add);
+        return list;
+    }
+}
