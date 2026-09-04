@@ -12,6 +12,18 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
         return parts.stream().anyMatch(p -> p instanceof ExpressionPart);
     }
 
+    public String toPattern() {
+        StringBuilder sb = new StringBuilder();
+        for (AvtPart part : parts) {
+            if (part instanceof LiteralPart lit) {
+                sb.append(lit.text());
+            } else if (part instanceof ExpressionPart exp) {
+                sb.append('{').append(exp.expr()).append('}');
+            }
+        }
+        return sb.toString();
+    }
+
     public sealed interface AvtPart permits LiteralPart, ExpressionPart {}
 
     public record LiteralPart(String text) implements AvtPart {}

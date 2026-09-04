@@ -2,10 +2,13 @@ package de.lyca.dagny.benchmark;
 
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.XdmNode;
 import org.openjdk.jmh.annotations.*;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.util.concurrent.TimeUnit;
 
@@ -20,6 +23,7 @@ public class XmlIngestionBenchmark {
     private String xmlPayload;
     private XmlTreeLoader dagnyLoader;
     private DocumentBuilderFactory domFactory;
+    private net.sf.saxon.s9api.DocumentBuilder saxonDocBuilder;
 
     @Setup
     public void setup() throws Exception {
@@ -38,6 +42,9 @@ public class XmlIngestionBenchmark {
         dagnyLoader = new XmlTreeLoader();
         domFactory = DocumentBuilderFactory.newInstance();
         domFactory.setNamespaceAware(true);
+
+        Processor saxonProcessor = new Processor(false);
+        saxonDocBuilder = saxonProcessor.newDocumentBuilder();
     }
 
     @Benchmark
@@ -49,5 +56,10 @@ public class XmlIngestionBenchmark {
     public org.w3c.dom.Document jdkStandardDom() throws Exception {
         DocumentBuilder builder = domFactory.newDocumentBuilder();
         return builder.parse(new org.xml.sax.InputSource(new StringReader(xmlPayload)));
+    }
+
+    @Benchmark
+    public XdmNode saxonTinyTree() throws Exception {
+        return saxonDocBuilder.build(new StreamSource(new StringReader(xmlPayload)));
     }
 }

@@ -3,11 +3,14 @@ package de.lyca.dagny.benchmark;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.Serializer;
+import net.sf.saxon.s9api.Xslt30Transformer;
+import net.sf.saxon.s9api.XsltExecutable;
 import org.openjdk.jmh.annotations.*;
 
 import javax.xml.transform.Templates;
@@ -31,6 +34,8 @@ public class TransformationBenchmark {
     private FlatNodeStore dagnyStore;
     private CompiledStylesheet dagnyCompiled;
     private Templates jdkTemplates;
+    private Processor saxonProcessor;
+    private XsltExecutable saxonExecutable;
 
     @Setup
     public void setup() throws Exception {
@@ -71,6 +76,9 @@ public class TransformationBenchmark {
 
         TransformerFactory jdkFactory = TransformerFactory.newDefaultInstance();
         jdkTemplates = jdkFactory.newTemplates(new StreamSource(new StringReader(xslt)));
+
+        saxonProcessor = new Processor(false);
+        saxonExecutable = saxonProcessor.newXsltCompiler().compile(new StreamSource(new StringReader(xslt)));
     }
 
     @Benchmark
@@ -86,6 +94,15 @@ public class TransformationBenchmark {
         Transformer transformer = jdkTemplates.newTransformer();
         StringWriter writer = new StringWriter(4096);
         transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(writer));
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String saxonTransformerTransform() throws Exception {
+        Xslt30Transformer transformer = saxonExecutable.load30();
+        StringWriter writer = new StringWriter(4096);
+        Serializer out = saxonProcessor.newSerializer(writer);
+        transformer.transform(new StreamSource(new StringReader(xmlPayload)), out);
         return writer.toString();
     }
 }

@@ -17,6 +17,9 @@ class BenchmarkSmokeTest {
 
         var domDoc = benchmark.jdkStandardDom();
         assertThat(domDoc).isNotNull();
+
+        var saxonNode = benchmark.saxonTinyTree();
+        assertThat(saxonNode).isNotNull();
     }
 
     @Test
@@ -46,5 +49,8 @@ class BenchmarkSmokeTest {
         String jdkOutput = benchmark.jdkTransformerTransform();
         assertThat(jdkOutput).contains("<catalog-html>");
         assertThat(jdkOutput).contains("Book 0");
+
+        String saxonOutput = benchmark.saxonTransformerTransform();
+        assertThat(saxonOutput).contains("Book 0");
     }
 }

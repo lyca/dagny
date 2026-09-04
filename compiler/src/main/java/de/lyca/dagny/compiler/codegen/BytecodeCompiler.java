@@ -1,10 +1,12 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -41,8 +43,6 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className) {
-        long stylesheetId = BytecodeTransformerBridge.register(stylesheet);
-
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
         ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
@@ -50,9 +50,14 @@ public final class BytecodeCompiler {
         ClassDesc cdNodeStore = ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
         ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
         ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
-        ClassDesc cdBridge = ClassDesc.of("de.lyca.dagny.compiler.codegen.BytecodeTransformerBridge");
+        ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper");
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
+        MethodTypeDesc transformType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, cdXmlSerializer);
+        MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
+        MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+        );
 
         return ClassFile.of().build(thisClass, clb -> {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
@@ -70,27 +75,163 @@ public final class BytecodeCompiler {
             for (int i = 0; i < stylesheet.templates().size(); i++) {
                 TemplateRule rule = stylesheet.templates().get(i);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    emitInstructions(cob, rule.body(), cdXmlSerializer, cdCharSequence);
+                    emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
                     cob.return_();
                 });
             }
 
-            // transform(NodeStore, XmlSerializer)V
-            MethodTypeDesc transformType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, cdXmlSerializer);
-            MethodTypeDesc bridgeType = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_long, cdNodeStore, cdXmlSerializer);
+            // Synthesize applyTemplatesWithSelect(NodeStore, int, String, XmlSerializer)V
+            clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
+                // int[] nodes = BytecodeRuntimeHelper.selectNodes(store, contextNode, select);
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(3); // select
+                cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.astore(5); // nodes array in slot 5
 
-            clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.loadConstant(stylesheetId);
+                // int i = 0 (slot 6)
+                cob.iconst_0();
+                cob.istore(6);
+
+                Label loopCheck = cob.newLabel();
+                Label loopBody = cob.newLabel();
+
+                cob.goto_(loopCheck);
+
+                cob.labelBinding(loopBody);
+                // this.applyTemplates(store, nodes[i], serializer)
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.aload(5); // nodes
+                cob.iload(6); // i
+                cob.iaload(); // nodes[i]
+                cob.aload(4); // serializer
+                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+
+                // i++
+                cob.iinc(6, 1);
+
+                cob.labelBinding(loopCheck);
+                cob.iload(6); // i
+                cob.aload(5); // nodes
+                cob.arraylength();
+                cob.if_icmplt(loopBody);
+
+                cob.return_();
+            });
+
+            // Synthesize applyTemplates(NodeStore, int, XmlSerializer)V
+            clb.withMethodBody("applyTemplates", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                // byte kind = store.getNodeKind(contextNode);
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.istore(4); // kind in slot 4
+
+                Label notDocument = cob.newLabel();
+                Label notElement = cob.newLabel();
+
+                // If document node (kind == NodeKind.DOCUMENT = 0)
+                cob.iload(4);
+                cob.iconst_0();
+                cob.if_icmpne(notDocument);
+
+                // Find root template (match="/" or "/")
+                boolean hasRootTemplate = false;
+                for (int i = 0; i < stylesheet.templates().size(); i++) {
+                    TemplateRule r = stylesheet.templates().get(i);
+                    if (r.matchPattern() != null && (r.matchPattern().equals("/") || r.matchPattern().equals("root()"))) {
+                        cob.aload(0);
+                        cob.aload(1);
+                        cob.iload(2);
+                        cob.aload(3);
+                        cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        cob.return_();
+                        hasRootTemplate = true;
+                        break;
+                    }
+                }
+                if (!hasRootTemplate) {
+                    // Default document rule: apply-templates on children
+                    cob.aload(0);
+                    cob.aload(1);
+                    cob.iload(2);
+                    cob.aconst_null();
+                    cob.aload(3);
+                    cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                    cob.return_();
+                }
+
+                cob.labelBinding(notDocument);
+                // If element node (kind == NodeKind.ELEMENT = 1)
+                cob.iload(4);
+                cob.iconst_1();
+                cob.if_icmpne(notElement);
+
+                // Check template rules that match elements
+                for (int i = 0; i < stylesheet.templates().size(); i++) {
+                    TemplateRule r = stylesheet.templates().get(i);
+                    String pattern = r.matchPattern();
+                    if (pattern != null && !pattern.equals("/")) {
+                        Label nextRule = cob.newLabel();
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.loadConstant(pattern);
+                        cob.invokestatic(cdHelper, "matchesElement", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                        cob.ifeq(nextRule);
+
+                        // Matched!
+                        cob.aload(0);
+                        cob.aload(1);
+                        cob.iload(2);
+                        cob.aload(3);
+                        cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        cob.return_();
+
+                        cob.labelBinding(nextRule);
+                    }
+                }
+
+                // Default element rule: apply-templates on children
+                cob.aload(0);
                 cob.aload(1);
-                cob.aload(2);
-                cob.invokestatic(cdBridge, "execute", bridgeType);
+                cob.iload(2);
+                cob.aconst_null();
+                cob.aload(3);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+
+                cob.labelBinding(notElement);
+                // Default text rule (kind == NodeKind.TEXT = 2): serializer.characters(store.getRawValue(contextNode), false)
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
+                cob.iconst_0();
+                cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.return_();
+            });
+
+            // Entry point: transform(NodeStore, XmlSerializer)V
+            clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.aload(1); // store
+                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.aload(2); // serializer
+                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
                 cob.return_();
             });
         });
     }
 
-    private void emitInstructions(CodeBuilder cob, List<XsltInstruction> instructions,
-                                  ClassDesc cdXmlSerializer, ClassDesc cdCharSequence) {
+    private void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
+                                  ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
+                                  ClassDesc cdCharSequence, ClassDesc cdHelper) {
+        MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+        );
+
         for (XsltInstruction inst : instructions) {
             if (inst instanceof LiteralResultElement elem) {
                 // serializer.startElement(prefix, localName)
@@ -100,11 +241,12 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(cdXmlSerializer, "startElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
-                // Static attributes
+                // Attributes
                 for (var attr : elem.attributes().entrySet()) {
-                    if (!attr.getValue().hasExpressions()) {
+                    AttributeValueTemplate avt = attr.getValue();
+                    if (!avt.hasExpressions()) {
                         StringBuilder sb = new StringBuilder();
-                        for (var part : attr.getValue().parts()) {
+                        for (var part : avt.parts()) {
                             if (part instanceof AttributeValueTemplate.LiteralPart lit) {
                                 sb.append(lit.text());
                             }
@@ -114,11 +256,22 @@ public final class BytecodeCompiler {
                         cob.loadConstant(sb.toString());
                         cob.invokevirtual(cdXmlSerializer, "attribute",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    } else {
+                        // Dynamic AVT expression
+                        cob.aload(3); // serializer
+                        cob.loadConstant(attr.getKey());
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.loadConstant(avt.toPattern());
+                        cob.invokestatic(cdHelper, "evaluateAvt",
+                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                        cob.invokevirtual(cdXmlSerializer, "attribute",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
                 }
 
                 // Nested children
-                emitInstructions(cob, elem.children(), cdXmlSerializer, cdCharSequence);
+                emitInstructions(cob, thisClass, elem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
 
                 // serializer.endElement(prefix, localName)
                 cob.aload(3);
@@ -126,6 +279,7 @@ public final class BytecodeCompiler {
                 cob.loadConstant(elem.localName());
                 cob.invokevirtual(cdXmlSerializer, "endElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
             } else if (inst instanceof LiteralText text) {
                 // serializer.characters(text, false)
                 cob.aload(3);
@@ -133,6 +287,28 @@ public final class BytecodeCompiler {
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+
+            } else if (inst instanceof ValueOfInstruction val) {
+                // BytecodeRuntimeHelper.valueOf(store, contextNode, select, serializer)
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(val.select() != null ? val.select() : ".");
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "valueOf",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
+
+            } else if (inst instanceof ApplyTemplatesInstruction apply) {
+                // this.applyTemplatesWithSelect(store, contextNode, select, serializer)
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                if (apply.select() != null) {
+                    cob.loadConstant(apply.select());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.aload(3); // serializer
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
             }
         }
     }
