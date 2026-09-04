@@ -190,43 +190,22 @@ public final class BytecodeRuntimeHelper {
             return toIntArray(list);
         }
 
-        // Fast-path: two-step path like "catalog/book"
-        int slash = select.indexOf('/');
-        if (slash > 0 && select.indexOf('/', slash + 1) == -1 && !select.contains("@") && !select.contains("(")) {
-            String step1 = select.substring(0, slash);
-            String step2 = select.substring(slash + 1);
-            List<Integer> list = new ArrayList<>();
-
-            for (int c1 = store.getFirstChild(contextNode); c1 != -1; c1 = store.getNextSibling(c1)) {
-                if (store.getNodeKind(c1) == NodeKind.ELEMENT) {
-                    int code1 = store.getNameCode(c1);
-                    if (code1 != -1 && store.getNamePool().getLocalName(code1).equals(step1)) {
-                        for (int c2 = store.getFirstChild(c1); c2 != -1; c2 = store.getNextSibling(c2)) {
-                            if (store.getNodeKind(c2) == NodeKind.ELEMENT) {
-                                int code2 = store.getNameCode(c2);
-                                if (code2 != -1 && store.getNamePool().getLocalName(code2).equals(step2)) {
-                                    list.add(c2);
-                                }
-                            }
+        // Fast-path: element path without predicates/functions, e.g. "catalog/dept/item"
+        if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/")) {
+            String[] steps = select.split("/");
+            List<Integer> currentNodes = List.of(contextNode);
+            for (String step : steps) {
+                List<Integer> nextNodes = new ArrayList<>();
+                for (int parent : currentNodes) {
+                    for (int c = store.getFirstChild(parent); c != -1; c = store.getNextSibling(c)) {
+                        if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, step)) {
+                            nextNodes.add(c);
                         }
                     }
                 }
+                currentNodes = nextNodes;
             }
-            return toIntArray(list);
-        }
-
-        // Fast-path: single element name "childName"
-        if (select.indexOf('/') == -1 && !select.contains("@") && !select.contains("(")) {
-            List<Integer> list = new ArrayList<>();
-            for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
-                if (store.getNodeKind(c) == NodeKind.ELEMENT) {
-                    int code = store.getNameCode(c);
-                    if (code != -1 && store.getNamePool().getLocalName(code).equals(select)) {
-                        list.add(c);
-                    }
-                }
-            }
-            return toIntArray(list);
+            return toIntArray(currentNodes);
         }
 
         // Fallback to XPathEvaluator

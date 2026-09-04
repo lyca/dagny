@@ -173,4 +173,47 @@ class BytecodeCompilerTest {
         assertThat(result).doesNotContain("Audio One");
         assertThat(result).contains("<entry>[OTHER]Video One</entry>");
     }
+
+    @Test
+    void testCompileAndExecuteForEach() throws Exception {
+        String xml = """
+                <catalog>
+                  <dept name="Books">
+                    <item price="10">Java 25 Guide</item>
+                    <item price="20">Compiler Design</item>
+                  </dept>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <ul>
+                            <xsl:for-each select="catalog/dept/item">
+                                <li><xsl:value-of select="."/>: <xsl:value-of select="@price"/></li>
+                            </xsl:for-each>
+                        </ul>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<ul>");
+        assertThat(result).contains("<li>Java 25 Guide: 10</li>");
+        assertThat(result).contains("<li>Compiler Design: 20</li>");
+        assertThat(result).contains("</ul>");
+    }
 }

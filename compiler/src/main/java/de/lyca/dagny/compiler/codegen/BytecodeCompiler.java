@@ -11,7 +11,10 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -58,6 +61,19 @@ public final class BytecodeCompiler {
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
         );
+        MethodTypeDesc forEachType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+        );
+
+        // Collect all for-each instructions
+        List<ForEachInstruction> forEachList = new ArrayList<>();
+        for (TemplateRule rule : stylesheet.templates()) {
+            collectForEach(rule.body(), forEachList);
+        }
+        Map<ForEachInstruction, Integer> forEachIndexMap = new IdentityHashMap<>();
+        for (int i = 0; i < forEachList.size(); i++) {
+            forEachIndexMap.put(forEachList.get(i), i);
+        }
 
         return ClassFile.of().build(thisClass, clb -> {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
@@ -75,7 +91,58 @@ public final class BytecodeCompiler {
             for (int i = 0; i < stylesheet.templates().size(); i++) {
                 TemplateRule rule = stylesheet.templates().get(i);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                    emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
+                    cob.return_();
+                });
+            }
+
+            // Synthesize methods for each ForEachInstruction: forEach_i and forEachBody_i
+            for (int i = 0; i < forEachList.size(); i++) {
+                ForEachInstruction fe = forEachList.get(i);
+                final int feIdx = i;
+
+                // forEach_i(NodeStore store, int contextNode, String select, XmlSerializer serializer)
+                clb.withMethodBody("forEach_" + feIdx, forEachType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.aload(3); // select
+                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.astore(5); // nodes array in slot 5
+
+                    // int j = 0 (slot 6)
+                    cob.iconst_0();
+                    cob.istore(6);
+
+                    Label loopCheck = cob.newLabel();
+                    Label loopBody = cob.newLabel();
+
+                    cob.goto_(loopCheck);
+
+                    cob.labelBinding(loopBody);
+                    // this.forEachBody_i(store, nodes[j], serializer)
+                    cob.aload(0); // this
+                    cob.aload(1); // store
+                    cob.aload(5); // nodes
+                    cob.iload(6); // j
+                    cob.iaload(); // nodes[j]
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
+
+                    // j++
+                    cob.iinc(6, 1);
+
+                    cob.labelBinding(loopCheck);
+                    cob.iload(6); // j
+                    cob.aload(5); // nodes
+                    cob.arraylength();
+                    cob.if_icmplt(loopBody);
+
+                    cob.return_();
+                });
+
+                // forEachBody_i(NodeStore store, int contextNode, XmlSerializer serializer)
+                clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    emitInstructions(cob, thisClass, fe.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
                     cob.return_();
                 });
             }
@@ -224,10 +291,34 @@ public final class BytecodeCompiler {
         });
     }
 
+    private void collectForEach(List<XsltInstruction> instructions, List<ForEachInstruction> result) {
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof ForEachInstruction fe) {
+                result.add(fe);
+                collectForEach(fe.body(), result);
+            } else if (inst instanceof LiteralResultElement elem) {
+                collectForEach(elem.children(), result);
+            } else if (inst instanceof IfInstruction ifInst) {
+                collectForEach(ifInst.body(), result);
+            } else if (inst instanceof ChooseInstruction chooseInst) {
+                for (var whenClause : chooseInst.whenClauses()) {
+                    collectForEach(whenClause.body(), result);
+                }
+                if (chooseInst.otherwise() != null) {
+                    collectForEach(chooseInst.otherwise(), result);
+                }
+            }
+        }
+    }
+
     private void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
                                   ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
-                                  ClassDesc cdCharSequence, ClassDesc cdHelper) {
+                                  ClassDesc cdCharSequence, ClassDesc cdHelper,
+                                  Map<ForEachInstruction, Integer> forEachIndexMap) {
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+        );
+        MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
         );
 
@@ -266,7 +357,7 @@ public final class BytecodeCompiler {
                     }
                 }
 
-                emitInstructions(cob, thisClass, elem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                emitInstructions(cob, thisClass, elem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
 
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
@@ -301,6 +392,15 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
 
+            } else if (inst instanceof ForEachInstruction fe) {
+                int feIdx = forEachIndexMap.get(fe);
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(fe.select());
+                cob.aload(3); // serializer
+                cob.invokevirtual(thisClass, "forEach_" + feIdx, forEachType);
+
             } else if (inst instanceof IfInstruction ifInst) {
                 Label endIf = cob.newLabel();
                 cob.aload(1); // store
@@ -310,7 +410,7 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                 cob.ifeq(endIf);
 
-                emitInstructions(cob, thisClass, ifInst.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                emitInstructions(cob, thisClass, ifInst.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
 
                 cob.labelBinding(endIf);
 
@@ -326,14 +426,14 @@ public final class BytecodeCompiler {
                             MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                     cob.ifeq(nextClause);
 
-                    emitInstructions(cob, thisClass, whenClause.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                    emitInstructions(cob, thisClass, whenClause.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
                     cob.goto_(endChoose);
 
                     cob.labelBinding(nextClause);
                 }
 
                 if (chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
-                    emitInstructions(cob, thisClass, chooseInst.otherwise(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper);
+                    emitInstructions(cob, thisClass, chooseInst.otherwise(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
                 }
 
                 cob.labelBinding(endChoose);
