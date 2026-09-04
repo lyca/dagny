@@ -1,0 +1,190 @@
+package de.lyca.dagny.compiler.xslt.exec;
+
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
+import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.output.XmlSerializer;
+import de.lyca.dagny.runtime.axis.AxisKind;
+import de.lyca.dagny.runtime.axis.AxisNavigator;
+import de.lyca.dagny.runtime.axis.NodeFilters;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
+
+import java.io.StringWriter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Executes XSLT 3.0 transformations over {@link NodeStore} trees.
+ */
+public final class XsltTransformer {
+
+    public String transform(Stylesheet stylesheet, NodeStore store) {
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        transform(stylesheet, store, serializer);
+        return writer.toString();
+    }
+
+    public void transform(Stylesheet stylesheet, NodeStore store, XmlSerializer serializer) {
+        TemplateDispatcher dispatcher = new TemplateDispatcher(stylesheet);
+        Map<String, Sequence> variables = new HashMap<>();
+
+        // Initialize global variables
+        for (VariableInstruction var : stylesheet.globalVariables()) {
+            Sequence val = var.selectAst() != null
+                    ? XPathEvaluator.eval(var.selectAst(), store, store.getDocumentNode(), variables)
+                    : Sequence.empty();
+            variables.put(var.name(), val);
+        }
+
+        // Apply templates starting from document node
+        applyTemplates(store, store.getDocumentNode(), null, dispatcher, serializer, variables);
+    }
+
+    private void applyTemplates(NodeStore store, int contextNode, String mode,
+                                TemplateDispatcher dispatcher, XmlSerializer serializer,
+                                Map<String, Sequence> variables) {
+        DispatchResult dispatch = dispatcher.dispatch(store, contextNode, mode);
+
+        if (!dispatch.isBuiltIn()) {
+            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables);
+            return;
+        }
+
+        // Handle built-in fallback actions
+        switch (dispatch.builtInAction()) {
+            case APPLY_TEMPLATES_CHILDREN -> {
+                NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
+                children.forEachNodeId(childId ->
+                        applyTemplates(store, childId, mode, dispatcher, serializer, variables)
+                );
+            }
+            case VALUE_OF_STRING -> {
+                String str = store.getStringValue(contextNode);
+                serializer.characters(str, false);
+            }
+            case NO_OP -> {
+                // Ignore comments, PIs, etc.
+            }
+        }
+    }
+
+    private void executeInstructions(List<XsltInstruction> instructions, NodeStore store,
+                                     int contextNode, String mode, TemplateDispatcher dispatcher,
+                                     XmlSerializer serializer, Map<String, Sequence> variables) {
+        for (XsltInstruction inst : instructions) {
+            executeInstruction(inst, store, contextNode, mode, dispatcher, serializer, variables);
+        }
+    }
+
+    private void executeInstruction(XsltInstruction inst, NodeStore store,
+                                    int contextNode, String mode, TemplateDispatcher dispatcher,
+                                    XmlSerializer serializer, Map<String, Sequence> variables) {
+        if (inst instanceof LiteralResultElement elem) {
+            serializer.startElement(elem.prefix(), elem.localName());
+            for (var entry : elem.attributes().entrySet()) {
+                String attrVal = evaluateAvt(entry.getValue(), store, contextNode, variables);
+                serializer.attribute(entry.getKey(), attrVal);
+            }
+            executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables);
+            serializer.endElement(elem.prefix(), elem.localName());
+        } else if (inst instanceof LiteralText text) {
+            serializer.characters(text.text(), false);
+        } else if (inst instanceof ValueOfInstruction valueOf) {
+            Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
+            if (!seq.isEmpty()) {
+                serializer.characters(seq.head().stringValue(), valueOf.disableOutputEscaping());
+            }
+        } else if (inst instanceof ApplyTemplatesInstruction apply) {
+            String targetMode = apply.mode() != null ? apply.mode() : mode;
+            if (apply.selectAst() != null) {
+                Sequence seq = XPathEvaluator.eval(apply.selectAst(), store, contextNode, variables);
+                if (seq instanceof NodeSequence ns) {
+                    ns.forEachNodeId(nodeId ->
+                            applyTemplates(store, nodeId, targetMode, dispatcher, serializer, variables)
+                    );
+                } else {
+                    for (int i = 0; i < seq.size(); i++) {
+                        if (seq.itemAt(i) instanceof NodeItem ni) {
+                            applyTemplates(store, ni.nodeId(), targetMode, dispatcher, serializer, variables);
+                        }
+                    }
+                }
+            } else {
+                NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
+                children.forEachNodeId(childId ->
+                        applyTemplates(store, childId, targetMode, dispatcher, serializer, variables)
+                );
+            }
+        } else if (inst instanceof ForEachInstruction forEach) {
+            Sequence seq = XPathEvaluator.eval(forEach.selectAst(), store, contextNode, variables);
+            if (seq instanceof NodeSequence ns) {
+                ns.forEachNodeId(nodeId ->
+                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables)
+                );
+            } else {
+                for (int i = 0; i < seq.size(); i++) {
+                    if (seq.itemAt(i) instanceof NodeItem ni) {
+                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables);
+                    }
+                }
+            }
+        } else if (inst instanceof IfInstruction ifInst) {
+            Sequence testRes = XPathEvaluator.eval(ifInst.testAst(), store, contextNode, variables);
+            if (XdmCoercion.effectiveBooleanValue(testRes)) {
+                executeInstructions(ifInst.body(), store, contextNode, mode, dispatcher, serializer, variables);
+            }
+        } else if (inst instanceof ChooseInstruction choose) {
+            boolean matched = false;
+            for (var when : choose.whenClauses()) {
+                Sequence testRes = XPathEvaluator.eval(when.testAst(), store, contextNode, variables);
+                if (XdmCoercion.effectiveBooleanValue(testRes)) {
+                    executeInstructions(when.body(), store, contextNode, mode, dispatcher, serializer, variables);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched && !choose.otherwise().isEmpty()) {
+                executeInstructions(choose.otherwise(), store, contextNode, mode, dispatcher, serializer, variables);
+            }
+        } else if (inst instanceof VariableInstruction var) {
+            Sequence val = var.selectAst() != null
+                    ? XPathEvaluator.eval(var.selectAst(), store, contextNode, variables)
+                    : Sequence.empty();
+            variables.put(var.name(), val);
+        }
+    }
+
+    private String evaluateAvt(AttributeValueTemplate avt, NodeStore store, int contextNode, Map<String, Sequence> vars) {
+        if (!avt.hasExpressions()) {
+            StringBuilder sb = new StringBuilder();
+            for (var part : avt.parts()) {
+                if (part instanceof AttributeValueTemplate.LiteralPart lit) {
+                    sb.append(lit.text());
+                }
+            }
+            return sb.toString();
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (var part : avt.parts()) {
+            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
+                sb.append(lit.text());
+            } else if (part instanceof AttributeValueTemplate.ExpressionPart expr) {
+                Sequence seq = XPathEvaluator.eval(expr.ast(), store, contextNode, vars);
+                if (!seq.isEmpty()) {
+                    sb.append(seq.head().stringValue());
+                }
+            }
+        }
+        return sb.toString();
+    }
+}

@@ -16,6 +16,10 @@ public record NodeItem(NodeStore nodeStore, int nodeId) implements Item {
         }
     }
 
+    public static NodeItem of(NodeStore nodeStore, int nodeId) {
+        return new NodeItem(nodeStore, nodeId);
+    }
+
     public byte nodeKind() {
         return nodeStore.getNodeKind(nodeId);
     }
