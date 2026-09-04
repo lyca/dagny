@@ -1,3 +1,6 @@
+import java.net.HttpURLConnection
+import java.net.URI
+
 plugins {
     id("buildlogic.java-library-conventions")
 }
@@ -16,11 +19,17 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+tasks.test {
+    // Keep standard unit test task fast by excluding long-running W3C suite
+    filter {
+        excludeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
+    }
+}
+
 tasks.register<JavaExec>("jmh") {
     dependsOn(tasks.compileJava, tasks.processResources)
     mainClass.set("org.openjdk.jmh.Main")
     classpath = sourceSets["main"].runtimeClasspath
-    // Stable benchmark settings with 5 warmup iterations of 1s and 5 measurement iterations of 1s
     args = (project.findProperty("jmhArgs") as String?)?.split(" ") ?: listOf(
         "-f", "1",
         "-wi", "5",
@@ -29,4 +38,61 @@ tasks.register<JavaExec>("jmh") {
         "-r", "1s",
         ".*TransformationBenchmark.*"
     )
+}
+
+// --- W3C XSLT 3.0 Test Suite Caching & Runner ---
+val w3cVersion = "master"
+val w3cZipUrl = "https://github.com/w3c/xslt30-test/archive/refs/heads/master.zip"
+val globalW3cCacheDir = File(gradle.gradleUserHomeDir, "caches/dagny/w3c-ts")
+val cachedW3cZipFile = File(globalW3cCacheDir, "xslt30-test-$w3cVersion.zip")
+val extractedW3cDir = layout.buildDirectory.dir("w3c-test-suite")
+
+val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
+    outputs.file(cachedW3cZipFile)
+    doLast {
+        if (!cachedW3cZipFile.exists()) {
+            globalW3cCacheDir.mkdirs()
+            println("Downloading W3C XSLT 3.0 Test Suite from $w3cZipUrl...")
+            val tempFile = File(globalW3cCacheDir, "download-${System.currentTimeMillis()}.tmp")
+            val conn = URI(w3cZipUrl).toURL().openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = true
+            conn.connect()
+            conn.inputStream.use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (!tempFile.renameTo(cachedW3cZipFile)) {
+                tempFile.copyTo(cachedW3cZipFile, overwrite = true)
+                tempFile.delete()
+            }
+            println("Cached W3C Test Suite in ${cachedW3cZipFile.absolutePath} (${cachedW3cZipFile.length() / (1024 * 1024)} MB)")
+        } else {
+            println("Using cached W3C Test Suite: ${cachedW3cZipFile.absolutePath}")
+        }
+    }
+}
+
+val extractW3cTestSuite = tasks.register<Copy>("extractW3cTestSuite") {
+    dependsOn(downloadW3cTestSuite)
+    from(zipTree(cachedW3cZipFile)) {
+        eachFile {
+            path = path.substringAfter("/")
+        }
+    }
+    into(extractedW3cDir)
+}
+
+tasks.register<Test>("w3cTest") {
+    group = "verification"
+    description = "Runs the official W3C XSLT 3.0 Conformance Test Suite from local Gradle cache."
+    dependsOn(extractW3cTestSuite)
+    useJUnitPlatform()
+    systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
+    (project.findProperty("testSet") as String?)?.let { filter ->
+        systemProperty("dagny.w3c.filter", filter)
+    }
+    filter {
+        includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
+    }
 }
