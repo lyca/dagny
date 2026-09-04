@@ -1,0 +1,80 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.xdm.Sequence;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Fast O(1) registry and dispatcher for XPath/XQuery functions.
+ */
+public final class FunctionRegistry {
+
+    public static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
+
+    private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
+
+    public FunctionRegistry() {}
+
+    public static FunctionRegistry standard() {
+        FunctionRegistry registry = new FunctionRegistry();
+        registry.registerStandardFunctions();
+        return registry;
+    }
+
+    public void register(String uri, String localName, int arity, XPathFunction fn) {
+        Objects.requireNonNull(localName, "localName must not be null");
+        Objects.requireNonNull(fn, "fn must not be null");
+        functions.put(new FunctionKey(uri, localName, arity), fn);
+    }
+
+    public XPathFunction lookup(String uri, String localName, int arity) {
+        return functions.get(new FunctionKey(uri, localName, arity));
+    }
+
+    private void registerStandardFunctions() {
+        // String functions
+        register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
+        register(FN_URI, "string", 1, args -> BuiltInFunctions.string(args[0]));
+        register(FN_URI, "concat", 2, args -> BuiltInFunctions.concat(args[0], args[1]));
+        register(FN_URI, "concat", 3, args -> BuiltInFunctions.concat(args[0], args[1], args[2]));
+        register(FN_URI, "concat", 4, args -> BuiltInFunctions.concat(args[0], args[1], args[2], args[3]));
+        register(FN_URI, "substring", 2, args -> BuiltInFunctions.substring(args[0], args[1]));
+        register(FN_URI, "substring", 3, args -> BuiltInFunctions.substring(args[0], args[1], args[2]));
+        register(FN_URI, "string-length", 0, args -> BuiltInFunctions.stringLength(null));
+        register(FN_URI, "string-length", 1, args -> BuiltInFunctions.stringLength(args[0]));
+        register(FN_URI, "normalize-space", 0, args -> BuiltInFunctions.normalizeSpace(null));
+        register(FN_URI, "normalize-space", 1, args -> BuiltInFunctions.normalizeSpace(args[0]));
+        register(FN_URI, "contains", 2, args -> BuiltInFunctions.contains(args[0], args[1]));
+        register(FN_URI, "starts-with", 2, args -> BuiltInFunctions.startsWith(args[0], args[1]));
+        register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
+        register(FN_URI, "upper-case", 1, args -> BuiltInFunctions.upperCase(args[0]));
+        register(FN_URI, "lower-case", 1, args -> BuiltInFunctions.lowerCase(args[0]));
+
+        // Boolean functions
+        register(FN_URI, "boolean", 1, args -> BuiltInFunctions.booleanFn(args[0]));
+        register(FN_URI, "not", 1, args -> BuiltInFunctions.not(args[0]));
+        register(FN_URI, "true", 0, args -> BuiltInFunctions.trueFn());
+        register(FN_URI, "false", 0, args -> BuiltInFunctions.falseFn());
+
+        // Sequence functions
+        register(FN_URI, "count", 1, args -> BuiltInFunctions.count(args[0]));
+        register(FN_URI, "empty", 1, args -> BuiltInFunctions.empty(args[0]));
+        register(FN_URI, "exists", 1, args -> BuiltInFunctions.exists(args[0]));
+        register(FN_URI, "head", 1, args -> BuiltInFunctions.head(args[0]));
+        register(FN_URI, "tail", 1, args -> BuiltInFunctions.tail(args[0]));
+
+        // Numeric functions
+        register(FN_URI, "abs", 1, args -> BuiltInFunctions.abs(args[0]));
+        register(FN_URI, "round", 1, args -> BuiltInFunctions.round(args[0]));
+        register(FN_URI, "floor", 1, args -> BuiltInFunctions.floor(args[0]));
+        register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
+    }
+
+    private record FunctionKey(String uri, String localName, int arity) {
+        FunctionKey {
+            uri = uri != null ? uri : FN_URI;
+        }
+    }
+}

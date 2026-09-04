@@ -1,0 +1,91 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.xdm.*;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class BuiltInFunctionsTest {
+
+    @Test
+    void testStringFunctions() {
+        // concat
+        Sequence resConcat = BuiltInFunctions.concat(
+                new Sequence[]{StringValue.of("Dag"), StringValue.of("ný"), StringValue.of(" 3.1")}
+        );
+        assertThat(resConcat).isEqualTo(StringValue.of("Dagný 3.1"));
+
+        // substring (1-based index)
+        Sequence resSub = BuiltInFunctions.substring(
+                StringValue.of("hello world"), IntegerValue.of(2), IntegerValue.of(4)
+        );
+        assertThat(resSub).isEqualTo(StringValue.of("ello"));
+
+        // string-length
+        assertThat(BuiltInFunctions.stringLength(StringValue.of("test"))).isEqualTo(IntegerValue.of(4));
+        assertThat(BuiltInFunctions.stringLength(Sequence.empty())).isEqualTo(IntegerValue.of(0));
+
+        // normalize-space
+        assertThat(BuiltInFunctions.normalizeSpace(StringValue.of("  hello \t  world \n ")))
+                .isEqualTo(StringValue.of("hello world"));
+
+        // contains, starts-with, ends-with
+        assertThat(BuiltInFunctions.contains(StringValue.of("banana"), StringValue.of("nan"))).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.contains(StringValue.of("banana"), StringValue.of("apple"))).isEqualTo(BooleanValue.FALSE);
+        assertThat(BuiltInFunctions.startsWith(StringValue.of("banana"), StringValue.of("ba"))).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.endsWith(StringValue.of("banana"), StringValue.of("na"))).isEqualTo(BooleanValue.TRUE);
+
+        // upper-case, lower-case
+        assertThat(BuiltInFunctions.upperCase(StringValue.of("xml"))).isEqualTo(StringValue.of("XML"));
+        assertThat(BuiltInFunctions.lowerCase(StringValue.of("XML"))).isEqualTo(StringValue.of("xml"));
+    }
+
+    @Test
+    void testBooleanFunctions() {
+        assertThat(BuiltInFunctions.not(BooleanValue.TRUE)).isEqualTo(BooleanValue.FALSE);
+        assertThat(BuiltInFunctions.not(BooleanValue.FALSE)).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.not(Sequence.empty())).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.not(IntegerValue.of(0))).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.not(IntegerValue.of(1))).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(BuiltInFunctions.booleanFn(StringValue.of("non-empty"))).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.booleanFn(StringValue.of(""))).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(BuiltInFunctions.trueFn()).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.falseFn()).isEqualTo(BooleanValue.FALSE);
+    }
+
+    @Test
+    void testSequenceFunctions() {
+        Sequence seq = Sequence.of(IntegerValue.of(1), IntegerValue.of(2), IntegerValue.of(3));
+
+        assertThat(BuiltInFunctions.count(seq)).isEqualTo(IntegerValue.of(3));
+        assertThat(BuiltInFunctions.count(Sequence.empty())).isEqualTo(IntegerValue.of(0));
+
+        assertThat(BuiltInFunctions.empty(Sequence.empty())).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.empty(seq)).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(BuiltInFunctions.exists(seq)).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.exists(Sequence.empty())).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(BuiltInFunctions.head(seq)).isEqualTo(IntegerValue.of(1));
+        assertThat(BuiltInFunctions.head(Sequence.empty())).isEqualTo(Sequence.empty());
+
+        Sequence tail = BuiltInFunctions.tail(seq);
+        assertThat(tail.size()).isEqualTo(2);
+        assertThat(tail.itemAt(0)).isEqualTo(IntegerValue.of(2));
+        assertThat(tail.itemAt(1)).isEqualTo(IntegerValue.of(3));
+    }
+
+    @Test
+    void testNumericFunctions() {
+        assertThat(BuiltInFunctions.abs(IntegerValue.of(-42))).isEqualTo(IntegerValue.of(42));
+        assertThat(BuiltInFunctions.abs(DoubleValue.of(-3.14))).isEqualTo(DoubleValue.of(3.14));
+
+        assertThat(BuiltInFunctions.round(DoubleValue.of(2.5))).isEqualTo(DoubleValue.of(3.0));
+        assertThat(BuiltInFunctions.round(DoubleValue.of(2.4))).isEqualTo(DoubleValue.of(2.0));
+
+        assertThat(BuiltInFunctions.floor(DoubleValue.of(2.9))).isEqualTo(DoubleValue.of(2.0));
+        assertThat(BuiltInFunctions.ceiling(DoubleValue.of(2.1))).isEqualTo(DoubleValue.of(3.0));
+    }
+}
