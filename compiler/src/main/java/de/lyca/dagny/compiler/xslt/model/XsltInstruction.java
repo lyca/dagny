@@ -1,0 +1,16 @@
+package de.lyca.dagny.compiler.xslt.model;
+
+/**
+ * Common interface for all compiled XSLT instructions.
+ */
+public sealed interface XsltInstruction permits
+        ApplyTemplatesInstruction,
+        ValueOfInstruction,
+        ForEachInstruction,
+        IfInstruction,
+        ChooseInstruction,
+        VariableInstruction,
+        LiteralResultElement,
+        LiteralText,
+        CallTemplateInstruction {
+}

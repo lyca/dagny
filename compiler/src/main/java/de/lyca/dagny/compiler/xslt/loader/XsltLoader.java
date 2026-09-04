@@ -1,0 +1,232 @@
+package de.lyca.dagny.compiler.xslt.loader;
+
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.*;
+import org.w3c.dom.*;
+import org.xml.sax.InputSource;
+
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.InputStream;
+import java.io.Reader;
+import java.util.*;
+
+/**
+ * Loads and validates XSLT 3.0 stylesheets into the compiler's semantic model.
+ */
+public final class XsltLoader {
+
+    public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
+
+    public Stylesheet load(Reader reader) throws Exception {
+        return load(new InputSource(reader));
+    }
+
+    public Stylesheet load(InputStream inputStream) throws Exception {
+        return load(new InputSource(inputStream));
+    }
+
+    public Stylesheet load(InputSource source) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        Document doc = builder.parse(source);
+
+        Element root = doc.getDocumentElement();
+        if (!XSLT_NS.equals(root.getNamespaceURI()) ||
+                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
+            throw new IllegalArgumentException("Root element must be <xsl:stylesheet> or <xsl:transform>");
+        }
+
+        String version = root.getAttribute("version");
+        if (version.isEmpty()) {
+            version = "3.0";
+        }
+
+        Map<String, String> namespaces = new HashMap<>();
+        NamedNodeMap rootAttrs = root.getAttributes();
+        for (int i = 0; i < rootAttrs.getLength(); i++) {
+            Node attr = rootAttrs.item(i);
+            if (attr.getNodeName().startsWith("xmlns:")) {
+                namespaces.put(attr.getLocalName(), attr.getNodeValue());
+            } else if ("xmlns".equals(attr.getNodeName())) {
+                namespaces.put("", attr.getNodeValue());
+            }
+        }
+
+        List<TemplateRule> templates = new ArrayList<>();
+        List<VariableInstruction> globalVariables = new ArrayList<>();
+
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE) {
+                continue;
+            }
+            Element elem = (Element) child;
+            if (XSLT_NS.equals(elem.getNamespaceURI())) {
+                String localName = elem.getLocalName();
+                if ("template".equals(localName)) {
+                    templates.add(parseTemplate(elem));
+                } else if ("variable".equals(localName) || "param".equals(localName)) {
+                    globalVariables.add(parseVariable(elem));
+                }
+            }
+        }
+
+        return new Stylesheet(version, namespaces, templates, globalVariables);
+    }
+
+    private TemplateRule parseTemplate(Element elem) {
+        String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
+        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : "#default";
+
+        XPathNode patternAst = null;
+        double priority;
+
+        if (match != null) {
+            patternAst = XPathParser.parse(match);
+            if (elem.hasAttribute("priority")) {
+                priority = Double.parseDouble(elem.getAttribute("priority").trim());
+            } else {
+                priority = PriorityCalculator.calculateDefaultPriority(patternAst);
+            }
+        } else {
+            priority = 0.0;
+        }
+
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new TemplateRule(match, patternAst, priority, mode, name, body);
+    }
+
+    private List<XsltInstruction> parseInstructionList(Element parent) {
+        List<XsltInstruction> instructions = new ArrayList<>();
+        NodeList children = parent.getChildNodes();
+
+        for (int i = 0; i < children.getLength(); i++) {
+            Node node = children.item(i);
+            if (node.getNodeType() == Node.ELEMENT_NODE) {
+                instructions.add(parseInstruction((Element) node));
+            } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String text = node.getNodeValue();
+                if (!text.isBlank()) {
+                    instructions.add(new LiteralText(text));
+                }
+            }
+        }
+        return instructions;
+    }
+
+    private XsltInstruction parseInstruction(Element elem) {
+        if (XSLT_NS.equals(elem.getNamespaceURI())) {
+            return switch (elem.getLocalName()) {
+                case "apply-templates" -> parseApplyTemplates(elem);
+                case "value-of" -> parseValueOf(elem);
+                case "for-each" -> parseForEach(elem);
+                case "if" -> parseIf(elem);
+                case "choose" -> parseChoose(elem);
+                case "variable" -> parseVariable(elem);
+                case "call-template" -> parseCallTemplate(elem);
+                case "text" -> new LiteralText(elem.getTextContent());
+                default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
+            };
+        } else {
+            return parseLiteralResultElement(elem);
+        }
+    }
+
+    private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : null;
+        return new ApplyTemplatesInstruction(select, selectAst, mode);
+    }
+
+    private ValueOfInstruction parseValueOf(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        boolean doe = "yes".equalsIgnoreCase(elem.getAttribute("disable-output-escaping"));
+        return new ValueOfInstruction(select, selectAst, doe);
+    }
+
+    private ForEachInstruction parseForEach(Element elem) {
+        String select = elem.getAttribute("select").trim();
+        XPathNode selectAst = XPathParser.parse(select);
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new ForEachInstruction(select, selectAst, body);
+    }
+
+    private IfInstruction parseIf(Element elem) {
+        String test = elem.getAttribute("test").trim();
+        XPathNode testAst = XPathParser.parse(test);
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new IfInstruction(test, testAst, body);
+    }
+
+    private ChooseInstruction parseChoose(Element elem) {
+        List<ChooseInstruction.WhenClause> whenClauses = new ArrayList<>();
+        List<XsltInstruction> otherwise = List.of();
+
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element childElem = (Element) child;
+            if (XSLT_NS.equals(childElem.getNamespaceURI())) {
+                if ("when".equals(childElem.getLocalName())) {
+                    String test = childElem.getAttribute("test").trim();
+                    XPathNode testAst = XPathParser.parse(test);
+                    whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, parseInstructionList(childElem)));
+                } else if ("otherwise".equals(childElem.getLocalName())) {
+                    otherwise = parseInstructionList(childElem);
+                }
+            }
+        }
+        return new ChooseInstruction(whenClauses, otherwise);
+    }
+
+    private VariableInstruction parseVariable(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new VariableInstruction(name, select, selectAst, body);
+    }
+
+    private CallTemplateInstruction parseCallTemplate(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        Map<String, XPathNode> params = new HashMap<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
+                Element paramElem = (Element) child;
+                String paramName = paramElem.getAttribute("name").trim();
+                String select = paramElem.getAttribute("select").trim();
+                params.put(paramName, XPathParser.parse(select));
+            }
+        }
+        return new CallTemplateInstruction(name, params);
+    }
+
+    private LiteralResultElement parseLiteralResultElement(Element elem) {
+        String prefix = elem.getPrefix();
+        String localName = elem.getLocalName();
+        String uri = elem.getNamespaceURI();
+
+        Map<String, AttributeValueTemplate> attributes = new LinkedHashMap<>();
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            if (attr.getNodeName().startsWith("xmlns")) {
+                continue;
+            }
+            attributes.put(attr.getNodeName(), AttributeValueTemplate.parse(attr.getNodeValue()));
+        }
+
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new LiteralResultElement(prefix, localName, uri, attributes, children);
+    }
+}

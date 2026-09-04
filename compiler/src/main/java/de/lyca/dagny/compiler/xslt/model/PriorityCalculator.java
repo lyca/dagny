@@ -1,0 +1,62 @@
+package de.lyca.dagny.compiler.xslt.model;
+
+import de.lyca.dagny.compiler.xpath.ast.*;
+
+/**
+ * Calculates W3C XSLT 3.0 default template priorities (§ 6.5).
+ */
+public final class PriorityCalculator {
+
+    private PriorityCalculator() {}
+
+    public static double calculateDefaultPriority(XPathNode patternAst) {
+        if (patternAst instanceof PathExpr path) {
+            // Document root pattern: "/"
+            if (path.isAbsolute() && path.steps().isEmpty()) {
+                return -0.5;
+            }
+
+            // A path with leading slash like "/book" counts as multiple steps
+            if (path.isAbsolute()) {
+                return 0.5;
+            }
+
+            if (path.steps().size() == 1) {
+                StepExpr step = path.steps().get(0);
+                if (!step.predicates().isEmpty()) {
+                    return 0.5;
+                }
+
+                NodeTest test = step.nodeTest();
+                if (test instanceof NameTest) {
+                    return 0.0;
+                }
+                if (test instanceof WildcardTest) {
+                    return -0.25;
+                }
+                if (test instanceof KindTest) {
+                    return -0.5;
+                }
+            }
+            return 0.5;
+        }
+
+        if (patternAst instanceof StepExpr step) {
+            if (!step.predicates().isEmpty()) {
+                return 0.5;
+            }
+            NodeTest test = step.nodeTest();
+            if (test instanceof NameTest) {
+                return 0.0;
+            }
+            if (test instanceof WildcardTest) {
+                return -0.25;
+            }
+            if (test instanceof KindTest) {
+                return -0.5;
+            }
+        }
+
+        return 0.5;
+    }
+}

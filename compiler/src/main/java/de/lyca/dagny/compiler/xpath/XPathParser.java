@@ -203,10 +203,10 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitStepExpr(XPath31Parser.StepExprContext ctx) {
-            if (ctx.postfixExpr() != null) {
-                return visit(ctx.postfixExpr());
+            if (ctx.axisStep() != null) {
+                return visit(ctx.axisStep());
             }
-            return visit(ctx.axisStep());
+            return visit(ctx.postfixExpr());
         }
 
         @Override
@@ -284,7 +284,8 @@ public final class XPathParser {
                 if (kt.elementTest() != null) return new KindTest(NodeKind.ELEMENT);
                 if (kt.attributeTest() != null) return new KindTest(NodeKind.ATTRIBUTE);
                 if (kt.documentTest() != null) return new KindTest(NodeKind.DOCUMENT);
-                return new KindTest(NodeKind.DOCUMENT);
+                if (kt.anyKindTest() != null) return new KindTest(NodeKind.ANY);
+                return new KindTest(NodeKind.ANY);
             }
             return new WildcardTest("*");
         }

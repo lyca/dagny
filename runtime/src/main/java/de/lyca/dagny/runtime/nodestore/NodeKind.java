@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.nodestore;
  */
 public final class NodeKind {
 
+    public static final byte ANY = -1;
     public static final byte DOCUMENT = 0;
     public static final byte ELEMENT = 1;
     public static final byte ATTRIBUTE = 2;
@@ -19,6 +20,7 @@ public final class NodeKind {
 
     public static String toString(byte kind) {
         return switch (kind) {
+            case ANY -> "node";
             case DOCUMENT -> "document";
             case ELEMENT -> "element";
             case ATTRIBUTE -> "attribute";

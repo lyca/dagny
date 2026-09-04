@@ -116,8 +116,8 @@ relativePathExpr
     ;
 
 stepExpr
-    : postfixExpr
-    | axisStep
+    : axisStep
+    | postfixExpr
     ;
 
 axisStep
