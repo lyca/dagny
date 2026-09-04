@@ -1,0 +1,84 @@
+package de.lyca.dagny.runtime.nodestore;
+
+import java.io.IOException;
+
+/**
+ * Minimal primitive interface for tree navigation, node tests, and payload retrieval
+ * in the XPath Data Model (XDM) without object allocation.
+ *
+ * All nodes are identified by a 32-bit primitive integer (nodeId).
+ */
+public interface NodeStore {
+
+    /**
+     * Sentinel value representing a non-existent or null node.
+     */
+    int NULL_NODE = -1;
+
+    // --- Navigation & Topology ---
+
+    int getDocumentNode();
+
+    int getFirstChild(int nodeId);
+
+    int getNextSibling(int nodeId);
+
+    int getPrevSibling(int nodeId);
+
+    int getParent(int nodeId);
+
+    int getFirstAttribute(int nodeId);
+
+    int getNextAttribute(int attrId);
+
+    // --- Node Tests ---
+
+    byte getNodeKind(int nodeId);
+
+    int getNameCode(int nodeId);
+
+    int getLocalNameCode(int nodeId);
+
+    int getUriCode(int nodeId);
+
+    NamePool getNamePool();
+
+    default String getLocalName(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? getNamePool().getLocalName(code) : null;
+    }
+
+    default String getUri(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? getNamePool().getUri(code) : null;
+    }
+
+    default String getPrefix(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? getNamePool().getPrefix(code) : null;
+    }
+
+    default String getQName(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? getNamePool().getQName(code) : null;
+    }
+
+    // --- Payload ---
+
+    CharSequence getRawValue(int nodeId);
+
+    default String getStringValue(int nodeId) {
+        CharSequence raw = getRawValue(nodeId);
+        return raw != null ? raw.toString() : "";
+    }
+
+    void writeStringValue(int nodeId, Appendable out) throws IOException;
+
+    // --- Document Order & Subtree ---
+
+    int compareDocumentOrder(int node1, int node2);
+
+    int getSubtreeEnd(int nodeId);
+
+    int nodeCount();
+}

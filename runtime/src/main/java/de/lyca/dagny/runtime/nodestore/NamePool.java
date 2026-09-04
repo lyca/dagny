@@ -1,0 +1,387 @@
+package de.lyca.dagny.runtime.nodestore;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Two-Tier NamePool for zero-allocation QName lookups and comparisons.
+ *
+ * Tier 1 (System-Pool): Predefined static constants &lt; 1024 for common HTML5, SVG,
+ * XML, XSD, and XSLT names.
+ * Tier 2 (Dynamic Document-Pool): Dynamic IDs starting at 1024 for document-specific names.
+ */
+public final class NamePool {
+
+    public static final int NULL_NAME = -1;
+    public static final int DYNAMIC_BASE = 1024;
+
+    // Standard Namespace URI Codes
+    public static final int URI_NONE = 0;
+    public static final int URI_XML = 1;
+    public static final int URI_XMLNS = 2;
+    public static final int URI_XHTML = 3;
+    public static final int URI_SVG = 4;
+    public static final int URI_XSLT = 5;
+    public static final int URI_XPATH_FUNCTIONS = 6;
+    public static final int URI_XML_SCHEMA = 7;
+    public static final int URI_XML_SCHEMA_INSTANCE = 8;
+
+    public static final String NS_NONE = "";
+    public static final String NS_XML = "http://www.w3.org/XML/1998/namespace";
+    public static final String NS_XMLNS = "http://www.w3.org/2000/xmlns/";
+    public static final String NS_XHTML = "http://www.w3.org/1999/xhtml";
+    public static final String NS_SVG = "http://www.w3.org/2000/svg";
+    public static final String NS_XSLT = "http://www.w3.org/1999/XSL/Transform";
+    public static final String NS_XPATH_FUNCTIONS = "http://www.w3.org/2005/xpath-functions";
+    public static final String NS_XML_SCHEMA = "http://www.w3.org/2001/XMLSchema";
+    public static final String NS_XML_SCHEMA_INSTANCE = "http://www.w3.org/2001/XMLSchema-instance";
+
+    // System-Pool Name Codes (HTML5 elements)
+    public static final int HTML_HTML = 1;
+    public static final int HTML_HEAD = 2;
+    public static final int HTML_BODY = 3;
+    public static final int HTML_DIV = 4;
+    public static final int HTML_SPAN = 5;
+    public static final int HTML_P = 6;
+    public static final int HTML_A = 7;
+    public static final int HTML_UL = 8;
+    public static final int HTML_OL = 9;
+    public static final int HTML_LI = 10;
+    public static final int HTML_TABLE = 11;
+    public static final int HTML_TR = 12;
+    public static final int HTML_TD = 13;
+    public static final int HTML_TH = 14;
+    public static final int HTML_H1 = 15;
+    public static final int HTML_H2 = 16;
+    public static final int HTML_H3 = 17;
+    public static final int HTML_H4 = 18;
+    public static final int HTML_H5 = 19;
+    public static final int HTML_H6 = 20;
+    public static final int HTML_IMG = 21;
+    public static final int HTML_INPUT = 22;
+    public static final int HTML_FORM = 23;
+    public static final int HTML_BUTTON = 24;
+    public static final int HTML_SCRIPT = 25;
+    public static final int HTML_STYLE = 26;
+    public static final int HTML_META = 27;
+    public static final int HTML_LINK = 28;
+
+    // System-Pool Name Codes (Standard Attributes)
+    public static final int ATTR_ID = 50;
+    public static final int ATTR_CLASS = 51;
+    public static final int ATTR_STYLE = 52;
+    public static final int ATTR_NAME = 53;
+    public static final int ATTR_TYPE = 54;
+    public static final int ATTR_VALUE = 55;
+    public static final int ATTR_HREF = 56;
+    public static final int ATTR_SRC = 57;
+
+    // System-Pool Name Codes (XSLT Elements)
+    public static final int XSL_STYLESHEET = 100;
+    public static final int XSL_TRANSFORM = 101;
+    public static final int XSL_TEMPLATE = 102;
+    public static final int XSL_APPLY_TEMPLATES = 103;
+    public static final int XSL_CALL_TEMPLATE = 104;
+    public static final int XSL_VALUE_OF = 105;
+    public static final int XSL_FOR_EACH = 106;
+    public static final int XSL_IF = 107;
+    public static final int XSL_CHOOSE = 108;
+    public static final int XSL_WHEN = 109;
+    public static final int XSL_OTHERWISE = 110;
+    public static final int XSL_VARIABLE = 111;
+    public static final int XSL_PARAM = 112;
+    public static final int XSL_WITH_PARAM = 113;
+    public static final int XSL_ELEMENT = 114;
+    public static final int XSL_ATTRIBUTE = 115;
+    public static final int XSL_TEXT = 116;
+    public static final int XSL_COPY = 117;
+    public static final int XSL_COPY_OF = 118;
+    public static final int XSL_SEQUENCE = 119;
+    public static final int XSL_OUTPUT = 120;
+
+    // System-Pool Name Codes (Schema Types)
+    public static final int XS_STRING = 200;
+    public static final int XS_BOOLEAN = 201;
+    public static final int XS_DECIMAL = 202;
+    public static final int XS_INTEGER = 203;
+    public static final int XS_DOUBLE = 204;
+    public static final int XS_FLOAT = 205;
+    public static final int XS_DATE = 206;
+    public static final int XS_TIME = 207;
+    public static final int XS_DATE_TIME = 208;
+    public static final int XS_DURATION = 209;
+    public static final int XS_ANY_URI = 210;
+    public static final int XS_QNAME = 211;
+
+    private static final NamePool DEFAULT_INSTANCE = new NamePool();
+
+    public static NamePool getDefault() {
+        return DEFAULT_INSTANCE;
+    }
+
+    private final ConcurrentHashMap<String, Integer> uriToCode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, String> codeToUri = new ConcurrentHashMap<>();
+    private final AtomicInteger nextUriCode = new AtomicInteger(10);
+
+    private final ConcurrentHashMap<String, Integer> prefixToCode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, String> codeToPrefix = new ConcurrentHashMap<>();
+    private final AtomicInteger nextPrefixCode = new AtomicInteger(1);
+
+    private final ConcurrentHashMap<String, Integer> localNameToCode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, String> codeToLocalName = new ConcurrentHashMap<>();
+    private final AtomicInteger nextLocalNameCode = new AtomicInteger(1);
+
+    private final ConcurrentHashMap<Long, Integer> qNameToCode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, QNameEntry> codeToQName = new ConcurrentHashMap<>();
+    private final AtomicInteger nextDynamicCode = new AtomicInteger(DYNAMIC_BASE);
+
+    public record QNameEntry(int prefixCode, int uriCode, int localNameCode, String prefix, String uri, String localName) {
+        public int fingerprint() {
+            return (uriCode << 16) | (localNameCode & 0xFFFF);
+        }
+
+        public String qName() {
+            if (prefix == null || prefix.isEmpty()) {
+                return localName;
+            }
+            return prefix + ":" + localName;
+        }
+    }
+
+    public NamePool() {
+        registerBuiltInUris();
+        registerBuiltInPrefixes();
+        registerBuiltInNames();
+    }
+
+    private void registerBuiltInUris() {
+        registerUri(URI_NONE, NS_NONE);
+        registerUri(URI_XML, NS_XML);
+        registerUri(URI_XMLNS, NS_XMLNS);
+        registerUri(URI_XHTML, NS_XHTML);
+        registerUri(URI_SVG, NS_SVG);
+        registerUri(URI_XSLT, NS_XSLT);
+        registerUri(URI_XPATH_FUNCTIONS, NS_XPATH_FUNCTIONS);
+        registerUri(URI_XML_SCHEMA, NS_XML_SCHEMA);
+        registerUri(URI_XML_SCHEMA_INSTANCE, NS_XML_SCHEMA_INSTANCE);
+    }
+
+    private void registerUri(int code, String uri) {
+        uriToCode.put(uri, code);
+        codeToUri.put(code, uri);
+    }
+
+    private void registerBuiltInPrefixes() {
+        prefixToCode.put("", 0);
+        codeToPrefix.put(0, "");
+        prefixToCode.put("xml", 1);
+        codeToPrefix.put(1, "xml");
+        prefixToCode.put("xmlns", 2);
+        codeToPrefix.put(2, "xmlns");
+        prefixToCode.put("xsl", 3);
+        codeToPrefix.put(3, "xsl");
+        prefixToCode.put("xs", 4);
+        codeToPrefix.put(4, "xs");
+        prefixToCode.put("fn", 5);
+        codeToPrefix.put(5, "fn");
+        nextPrefixCode.set(6);
+    }
+
+    private void registerBuiltInNames() {
+        registerSystemName(HTML_HTML, "", NS_NONE, "html");
+        registerSystemName(HTML_HEAD, "", NS_NONE, "head");
+        registerSystemName(HTML_BODY, "", NS_NONE, "body");
+        registerSystemName(HTML_DIV, "", NS_NONE, "div");
+        registerSystemName(HTML_SPAN, "", NS_NONE, "span");
+        registerSystemName(HTML_P, "", NS_NONE, "p");
+        registerSystemName(HTML_A, "", NS_NONE, "a");
+        registerSystemName(HTML_UL, "", NS_NONE, "ul");
+        registerSystemName(HTML_OL, "", NS_NONE, "ol");
+        registerSystemName(HTML_LI, "", NS_NONE, "li");
+        registerSystemName(HTML_TABLE, "", NS_NONE, "table");
+        registerSystemName(HTML_TR, "", NS_NONE, "tr");
+        registerSystemName(HTML_TD, "", NS_NONE, "td");
+        registerSystemName(HTML_TH, "", NS_NONE, "th");
+        registerSystemName(HTML_H1, "", NS_NONE, "h1");
+        registerSystemName(HTML_H2, "", NS_NONE, "h2");
+        registerSystemName(HTML_H3, "", NS_NONE, "h3");
+        registerSystemName(HTML_H4, "", NS_NONE, "h4");
+        registerSystemName(HTML_H5, "", NS_NONE, "h5");
+        registerSystemName(HTML_H6, "", NS_NONE, "h6");
+        registerSystemName(HTML_IMG, "", NS_NONE, "img");
+        registerSystemName(HTML_INPUT, "", NS_NONE, "input");
+        registerSystemName(HTML_FORM, "", NS_NONE, "form");
+        registerSystemName(HTML_BUTTON, "", NS_NONE, "button");
+        registerSystemName(HTML_SCRIPT, "", NS_NONE, "script");
+        registerSystemName(HTML_STYLE, "", NS_NONE, "style");
+        registerSystemName(HTML_META, "", NS_NONE, "meta");
+        registerSystemName(HTML_LINK, "", NS_NONE, "link");
+
+        registerSystemName(ATTR_ID, "", NS_NONE, "id");
+        registerSystemName(ATTR_CLASS, "", NS_NONE, "class");
+        registerSystemName(ATTR_STYLE, "", NS_NONE, "style");
+        registerSystemName(ATTR_NAME, "", NS_NONE, "name");
+        registerSystemName(ATTR_TYPE, "", NS_NONE, "type");
+        registerSystemName(ATTR_VALUE, "", NS_NONE, "value");
+        registerSystemName(ATTR_HREF, "", NS_NONE, "href");
+        registerSystemName(ATTR_SRC, "", NS_NONE, "src");
+
+        registerSystemName(XSL_STYLESHEET, "xsl", NS_XSLT, "stylesheet");
+        registerSystemName(XSL_TRANSFORM, "xsl", NS_XSLT, "transform");
+        registerSystemName(XSL_TEMPLATE, "xsl", NS_XSLT, "template");
+        registerSystemName(XSL_APPLY_TEMPLATES, "xsl", NS_XSLT, "apply-templates");
+        registerSystemName(XSL_CALL_TEMPLATE, "xsl", NS_XSLT, "call-template");
+        registerSystemName(XSL_VALUE_OF, "xsl", NS_XSLT, "value-of");
+        registerSystemName(XSL_FOR_EACH, "xsl", NS_XSLT, "for-each");
+        registerSystemName(XSL_IF, "xsl", NS_XSLT, "if");
+        registerSystemName(XSL_CHOOSE, "xsl", NS_XSLT, "choose");
+        registerSystemName(XSL_WHEN, "xsl", NS_XSLT, "when");
+        registerSystemName(XSL_OTHERWISE, "xsl", NS_XSLT, "otherwise");
+        registerSystemName(XSL_VARIABLE, "xsl", NS_XSLT, "variable");
+        registerSystemName(XSL_PARAM, "xsl", NS_XSLT, "param");
+        registerSystemName(XSL_WITH_PARAM, "xsl", NS_XSLT, "with-param");
+        registerSystemName(XSL_ELEMENT, "xsl", NS_XSLT, "element");
+        registerSystemName(XSL_ATTRIBUTE, "xsl", NS_XSLT, "attribute");
+        registerSystemName(XSL_TEXT, "xsl", NS_XSLT, "text");
+        registerSystemName(XSL_COPY, "xsl", NS_XSLT, "copy");
+        registerSystemName(XSL_COPY_OF, "xsl", NS_XSLT, "copy-of");
+        registerSystemName(XSL_SEQUENCE, "xsl", NS_XSLT, "sequence");
+        registerSystemName(XSL_OUTPUT, "xsl", NS_XSLT, "output");
+
+        registerSystemName(XS_STRING, "xs", NS_XML_SCHEMA, "string");
+        registerSystemName(XS_BOOLEAN, "xs", NS_XML_SCHEMA, "boolean");
+        registerSystemName(XS_DECIMAL, "xs", NS_XML_SCHEMA, "decimal");
+        registerSystemName(XS_INTEGER, "xs", NS_XML_SCHEMA, "integer");
+        registerSystemName(XS_DOUBLE, "xs", NS_XML_SCHEMA, "double");
+        registerSystemName(XS_FLOAT, "xs", NS_XML_SCHEMA, "float");
+        registerSystemName(XS_DATE, "xs", NS_XML_SCHEMA, "date");
+        registerSystemName(XS_TIME, "xs", NS_XML_SCHEMA, "time");
+        registerSystemName(XS_DATE_TIME, "xs", NS_XML_SCHEMA, "dateTime");
+        registerSystemName(XS_DURATION, "xs", NS_XML_SCHEMA, "duration");
+        registerSystemName(XS_ANY_URI, "xs", NS_XML_SCHEMA, "anyURI");
+        registerSystemName(XS_QNAME, "xs", NS_XML_SCHEMA, "QName");
+    }
+
+    private void registerSystemName(int code, String prefix, String uri, String localName) {
+        int pCode = allocatePrefixCode(prefix);
+        int uCode = allocateUriCode(uri);
+        int lCode = allocateLocalNameCode(localName);
+        long key = packKey(pCode, uCode, lCode);
+        qNameToCode.put(key, code);
+        codeToQName.put(code, new QNameEntry(pCode, uCode, lCode, prefix, uri, localName));
+    }
+
+    private static long packKey(int prefixCode, int uriCode, int localNameCode) {
+        return (((long) prefixCode) << 42) | (((long) uriCode) << 24) | (localNameCode & 0xFFFFFFL);
+    }
+
+    public int allocateUriCode(String uri) {
+        if (uri == null || uri.isEmpty()) {
+            return URI_NONE;
+        }
+        return uriToCode.computeIfAbsent(uri, u -> {
+            int c = nextUriCode.getAndIncrement();
+            codeToUri.put(c, u);
+            return c;
+        });
+    }
+
+    public int allocatePrefixCode(String prefix) {
+        if (prefix == null || prefix.isEmpty()) {
+            return 0;
+        }
+        return prefixToCode.computeIfAbsent(prefix, p -> {
+            int c = nextPrefixCode.getAndIncrement();
+            codeToPrefix.put(c, p);
+            return c;
+        });
+    }
+
+    public int allocateLocalNameCode(String localName) {
+        if (localName == null) {
+            throw new IllegalArgumentException("localName cannot be null");
+        }
+        return localNameToCode.computeIfAbsent(localName, l -> {
+            int c = nextLocalNameCode.getAndIncrement();
+            codeToLocalName.put(c, l);
+            return c;
+        });
+    }
+
+    public int allocate(String prefix, String uri, String localName) {
+        String p = prefix == null ? "" : prefix;
+        String u = uri == null ? "" : uri;
+        int pCode = allocatePrefixCode(p);
+        int uCode = allocateUriCode(u);
+        int lCode = allocateLocalNameCode(localName);
+
+        long key = packKey(pCode, uCode, lCode);
+        Integer existing = qNameToCode.get(key);
+        if (existing != null) {
+            return existing;
+        }
+
+        int newCode = nextDynamicCode.getAndIncrement();
+        QNameEntry entry = new QNameEntry(pCode, uCode, lCode, p, u, localName);
+        Integer previous = qNameToCode.putIfAbsent(key, newCode);
+        if (previous != null) {
+            return previous;
+        }
+        codeToQName.put(newCode, entry);
+        return newCode;
+    }
+
+    public int allocate(String localName) {
+        return allocate("", "", localName);
+    }
+
+    public QNameEntry getEntry(int nameCode) {
+        return codeToQName.get(nameCode);
+    }
+
+    public String getLocalName(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.localName() : null;
+    }
+
+    public String getUri(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.uri() : null;
+    }
+
+    public String getPrefix(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.prefix() : null;
+    }
+
+    public String getQName(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.qName() : null;
+    }
+
+    public int getLocalNameCode(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.localNameCode() : -1;
+    }
+
+    public int getUriCode(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.uriCode() : -1;
+    }
+
+    public int getPrefixCode(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.prefixCode() : -1;
+    }
+
+    public int getFingerprint(int nameCode) {
+        QNameEntry entry = codeToQName.get(nameCode);
+        return entry != null ? entry.fingerprint() : -1;
+    }
+
+    public int getFingerprint(String uri, String localName) {
+        int uCode = allocateUriCode(uri);
+        int lCode = allocateLocalNameCode(localName);
+        return (uCode << 16) | (lCode & 0xFFFF);
+    }
+}

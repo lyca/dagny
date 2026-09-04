@@ -1,0 +1,240 @@
+package de.lyca.dagny.runtime.nodestore;
+
+import java.io.IOException;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+
+/**
+ * High-performance Struct-of-Arrays (SoA) implementation of {@link NodeStore}.
+ * Stores topology, metadata, and string offsets in primitive flat arrays.
+ */
+public final class FlatNodeStore implements NodeStore {
+
+    private final int[] parent;
+    private final int[] firstChild;
+    private final int[] nextSibling;
+    private final int[] prevSibling;
+    private final int[] firstAttribute;
+    private final int[] nextAttribute;
+    private final byte[] nodeKind;
+    private final int[] nameCode;
+    private final int[] valueOffset;
+    private final int[] valueLength;
+    private final int[] subtreeEnd;
+
+    private final char[] textBuffer;
+    private final MemorySegment memorySegment;
+    private final NamePool namePool;
+    private final int nodeCount;
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            char[] textBuffer,
+            MemorySegment memorySegment,
+            NamePool namePool,
+            int nodeCount
+    ) {
+        this.parent = Objects.requireNonNull(parent);
+        this.firstChild = Objects.requireNonNull(firstChild);
+        this.nextSibling = Objects.requireNonNull(nextSibling);
+        this.prevSibling = Objects.requireNonNull(prevSibling);
+        this.firstAttribute = Objects.requireNonNull(firstAttribute);
+        this.nextAttribute = Objects.requireNonNull(nextAttribute);
+        this.nodeKind = Objects.requireNonNull(nodeKind);
+        this.nameCode = Objects.requireNonNull(nameCode);
+        this.valueOffset = Objects.requireNonNull(valueOffset);
+        this.valueLength = Objects.requireNonNull(valueLength);
+        this.subtreeEnd = Objects.requireNonNull(subtreeEnd);
+        this.textBuffer = textBuffer;
+        this.memorySegment = memorySegment;
+        this.namePool = Objects.requireNonNull(namePool);
+        this.nodeCount = nodeCount;
+    }
+
+    public static FlatNodeStoreBuilder builder() {
+        return new FlatNodeStoreBuilder(NamePool.getDefault());
+    }
+
+    public static FlatNodeStoreBuilder builder(NamePool namePool) {
+        return new FlatNodeStoreBuilder(namePool);
+    }
+
+    @Override
+    public int getDocumentNode() {
+        return 0;
+    }
+
+    @Override
+    public int getFirstChild(int nodeId) {
+        checkNodeId(nodeId);
+        return firstChild[nodeId];
+    }
+
+    @Override
+    public int getNextSibling(int nodeId) {
+        checkNodeId(nodeId);
+        return nextSibling[nodeId];
+    }
+
+    @Override
+    public int getPrevSibling(int nodeId) {
+        checkNodeId(nodeId);
+        return prevSibling[nodeId];
+    }
+
+    @Override
+    public int getParent(int nodeId) {
+        checkNodeId(nodeId);
+        return parent[nodeId];
+    }
+
+    @Override
+    public int getFirstAttribute(int nodeId) {
+        checkNodeId(nodeId);
+        return firstAttribute[nodeId];
+    }
+
+    @Override
+    public int getNextAttribute(int attrId) {
+        checkNodeId(attrId);
+        return nextAttribute[attrId];
+    }
+
+    @Override
+    public byte getNodeKind(int nodeId) {
+        checkNodeId(nodeId);
+        return nodeKind[nodeId];
+    }
+
+    @Override
+    public int getNameCode(int nodeId) {
+        checkNodeId(nodeId);
+        return nameCode[nodeId];
+    }
+
+    @Override
+    public int getLocalNameCode(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getLocalNameCode(code) : -1;
+    }
+
+    @Override
+    public int getUriCode(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getUriCode(code) : -1;
+    }
+
+    @Override
+    public NamePool getNamePool() {
+        return namePool;
+    }
+
+    @Override
+    public CharSequence getRawValue(int nodeId) {
+        checkNodeId(nodeId);
+        byte kind = nodeKind[nodeId];
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) {
+            int len = valueLength[nodeId];
+            if (len == 0) {
+                return CharSequenceSlice.EMPTY;
+            }
+            int off = valueOffset[nodeId];
+            if (textBuffer != null) {
+                return new CharSequenceSlice(textBuffer, off, len);
+            } else if (memorySegment != null) {
+                byte[] bytes = memorySegment.asSlice(off, len).toArray(ValueLayout.JAVA_BYTE);
+                return new String(bytes, StandardCharsets.UTF_8);
+            }
+            return "";
+        } else if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
+            StringBuilder sb = new StringBuilder();
+            try {
+                writeStringValue(nodeId, sb);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+            return sb.toString();
+        }
+        return "";
+    }
+
+    @Override
+    public void writeStringValue(int nodeId, Appendable out) throws IOException {
+        checkNodeId(nodeId);
+        byte kind = nodeKind[nodeId];
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) {
+            writeDirectValue(nodeId, out);
+        } else if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
+            int end = subtreeEnd[nodeId];
+            for (int i = nodeId + 1; i <= end; i++) {
+                if (nodeKind[i] == NodeKind.TEXT) {
+                    writeDirectValue(i, out);
+                }
+            }
+        }
+    }
+
+    private void writeDirectValue(int nodeId, Appendable out) throws IOException {
+        int len = valueLength[nodeId];
+        if (len == 0) return;
+        int off = valueOffset[nodeId];
+        if (textBuffer != null) {
+            if (out instanceof StringBuilder sb) {
+                sb.append(textBuffer, off, len);
+            } else if (out instanceof java.io.Writer w) {
+                w.write(textBuffer, off, len);
+            } else {
+                for (int i = 0; i < len; i++) {
+                    out.append(textBuffer[off + i]);
+                }
+            }
+        } else if (memorySegment != null) {
+            byte[] bytes = memorySegment.asSlice(off, len).toArray(ValueLayout.JAVA_BYTE);
+            out.append(new String(bytes, StandardCharsets.UTF_8));
+        }
+    }
+
+    @Override
+    public int compareDocumentOrder(int node1, int node2) {
+        checkNodeId(node1);
+        checkNodeId(node2);
+        return Integer.compare(node1, node2);
+    }
+
+    @Override
+    public int getSubtreeEnd(int nodeId) {
+        checkNodeId(nodeId);
+        return subtreeEnd[nodeId];
+    }
+
+    @Override
+    public int nodeCount() {
+        return nodeCount;
+    }
+
+    public char[] getTextBuffer() {
+        return textBuffer;
+    }
+
+    public MemorySegment getMemorySegment() {
+        return memorySegment;
+    }
+
+    private void checkNodeId(int nodeId) {
+        if (nodeId < 0 || nodeId >= nodeCount) {
+            throw new IndexOutOfBoundsException("nodeId: " + nodeId + ", nodeCount: " + nodeCount);
+        }
+    }
+}
