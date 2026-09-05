@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.io.StringReader;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class XsltLoaderTest {
 
@@ -236,5 +237,57 @@ class XsltLoaderTest {
         assertThat(h1.children().get(0)).isInstanceOf(SequenceInstruction.class);
         SequenceInstruction seq = (SequenceInstruction) h1.children().get(0);
         assertThat(seq.select()).isEqualTo("$title");
+    }
+
+    @Test
+    void testLoadFunctionDefinition() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:f="http://example.com/functions">
+
+                    <xsl:function name="f:double" as="xs:integer" visibility="public">
+                        <xsl:param name="x" as="xs:integer"/>
+                        <xsl:sequence select="$x * 2"/>
+                    </xsl:function>
+
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="f:double(21)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        assertThat(stylesheet.functions()).hasSize(1);
+        FunctionDefinition func = stylesheet.functions().get(0);
+        assertThat(func.name()).isEqualTo("f:double");
+        assertThat(func.asType()).isEqualTo("xs:integer");
+        assertThat(func.visibility()).isEqualTo("public");
+        assertThat(func.arity()).isEqualTo(1);
+        assertThat(func.params()).hasSize(1);
+        assertThat(func.params().get(0).name()).isEqualTo("x");
+        assertThat(func.body()).hasSize(1);
+        assertThat(func.body().get(0)).isInstanceOf(SequenceInstruction.class);
+    }
+
+    @Test
+    void testFunctionWithoutPrefixThrowsError() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+
+                    <xsl:function name="double">
+                        <xsl:param name="x"/>
+                        <xsl:sequence select="$x * 2"/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must have a namespace prefix");
     }
 }

@@ -57,6 +57,7 @@ public final class XsltLoader {
 
         List<TemplateRule> templates = new ArrayList<>();
         List<VariableInstruction> globalVariables = new ArrayList<>();
+        List<FunctionDefinition> functions = new ArrayList<>();
 
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -71,11 +72,13 @@ public final class XsltLoader {
                     templates.addAll(parseTemplate(elem));
                 } else if ("variable".equals(localName) || ("param".equals(localName))) {
                     globalVariables.add(parseVariable(elem));
+                } else if ("function".equals(localName)) {
+                    functions.add(parseFunction(elem));
                 }
             }
         }
 
-        return new Stylesheet(version, namespaces, templates, globalVariables);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions);
     }
 
     private List<TemplateRule> parseTemplate(Element elem) {
@@ -324,6 +327,37 @@ public final class XsltLoader {
                 select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
                 groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, sorts, body
         );
+    }
+
+    private FunctionDefinition parseFunction(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        if (!name.contains(":")) {
+            throw new IllegalArgumentException("The name of an xsl:function must have a namespace prefix: " + name);
+        }
+        String asType = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
+
+        List<ParamInstruction> params = new ArrayList<>();
+        List<XsltInstruction> body = new ArrayList<>();
+
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
+                    params.add(parseParam(childElem));
+                } else {
+                    body.add(parseInstruction(childElem));
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String text = child.getNodeValue();
+                if (!text.isBlank()) {
+                    body.add(new LiteralText(text));
+                }
+            }
+        }
+        return new FunctionDefinition(name, asType, visibility, params, body);
     }
 
     private SortInstruction parseSort(Element elem) {
