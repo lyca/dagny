@@ -1253,6 +1253,94 @@ public final class BytecodeRuntimeHelper {
         return selectMsg + " " + bodyMsg;
     }
 
+    public static final class IterateScope {
+        final Map<String, String> currentParams = new HashMap<>();
+        final Map<String, String> nextParams = new HashMap<>();
+        boolean breakTriggered = false;
+    }
+
+    private static final ThreadLocal<Deque<IterateScope>> ITERATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushIterateScope() {
+        ITERATE_STACK.get().push(new IterateScope());
+    }
+
+    public static void popIterateScope() {
+        ITERATE_STACK.get().pop();
+    }
+
+    public static void bindIterateParam(NodeStore store, int contextNode, String name, String select) {
+        String val = evaluateString(store, contextNode, select);
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.currentParams.put(name, val);
+            scope.nextParams.put(name, val);
+        }
+    }
+
+    public static void bindIterateParamLiteral(String name, String value) {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.currentParams.put(name, value);
+            scope.nextParams.put(name, value);
+        }
+    }
+
+    public static void setNextIterateParam(NodeStore store, int contextNode, String name, String select) {
+        String val = evaluateString(store, contextNode, select);
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.nextParams.put(name, val);
+        }
+    }
+
+    public static void setNextIterateParamLiteral(String name, String value) {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.nextParams.put(name, value);
+        }
+    }
+
+    public static void advanceIterateParams() {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.currentParams.putAll(scope.nextParams);
+        }
+    }
+
+    public static void enterIterateBody() {
+        pushScope();
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            for (Map.Entry<String, String> entry : scope.currentParams.entrySet()) {
+                bindVariableLiteral(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    public static void exitIterateBody() {
+        popScope();
+    }
+
+    public static void triggerIterateBreak() {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.breakTriggered = true;
+        }
+    }
+
+    public static boolean isIterateBreak() {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        return scope != null && scope.breakTriggered;
+    }
+
+    public static void clearIterateBreak() {
+        IterateScope scope = ITERATE_STACK.get().peek();
+        if (scope != null) {
+            scope.breakTriggered = false;
+        }
+    }
+
     public static String bindErrorVariables(Throwable t) {
         String msg = t != null ? t.getMessage() : "";
         if (msg == null) msg = "";

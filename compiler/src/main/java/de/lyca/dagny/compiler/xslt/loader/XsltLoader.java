@@ -226,6 +226,10 @@ public final class XsltLoader {
                 case "copy-of" -> parseCopyOf(elem);
                 case "message" -> parseMessage(elem);
                 case "try" -> parseTry(elem);
+                case "iterate" -> parseIterate(elem);
+                case "next-iteration" -> parseNextIteration(elem);
+                case "break" -> parseBreak(elem);
+                case "on-completion" -> parseOnCompletion(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
@@ -574,6 +578,76 @@ public final class XsltLoader {
         }
 
         return new TryCatchInstruction(select, rollback, tryBody, catchClauses);
+    }
+
+    private IterateInstruction parseIterate(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        if (select == null || select.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0010: xsl:iterate must have a select attribute");
+        }
+
+        List<ParamInstruction> params = new ArrayList<>();
+        List<XsltInstruction> body = new ArrayList<>();
+        OnCompletionInstruction onCompletion = null;
+
+        NodeList children = elem.getChildNodes();
+        boolean inBody = false;
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
+                    if (inBody) {
+                        throw new IllegalArgumentException("XTSE0010: xsl:param must appear before other instructions in xsl:iterate");
+                    }
+                    params.add(parseParam(childElem));
+                } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "on-completion".equals(childElem.getLocalName())) {
+                    if (onCompletion != null) {
+                        throw new IllegalArgumentException("XTSE0010: xsl:iterate can contain at most one xsl:on-completion element");
+                    }
+                    onCompletion = parseOnCompletion(childElem);
+                    inBody = true;
+                } else {
+                    inBody = true;
+                    body.add(parseInstruction(childElem));
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String text = child.getNodeValue();
+                if (!text.isBlank()) {
+                    inBody = true;
+                    body.add(new LiteralText(text));
+                }
+            }
+        }
+
+        return new IterateInstruction(select, params, body, onCompletion);
+    }
+
+    private NextIterationInstruction parseNextIteration(Element elem) {
+        List<WithParamInstruction> withParams = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
+                    withParams.add(parseWithParam(childElem));
+                }
+            }
+        }
+        return new NextIterationInstruction(withParams);
+    }
+
+    private BreakInstruction parseBreak(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new BreakInstruction(select, body);
+    }
+
+    private OnCompletionInstruction parseOnCompletion(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new OnCompletionInstruction(select, body);
     }
 
     private ModeDeclaration parseMode(Element elem) {

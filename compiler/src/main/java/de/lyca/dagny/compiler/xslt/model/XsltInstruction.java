@@ -24,5 +24,9 @@ public sealed interface XsltInstruction permits
         CopyOfInstruction,
         SequenceInstruction,
         MessageInstruction,
-        TryCatchInstruction {
+        TryCatchInstruction,
+        IterateInstruction,
+        NextIterationInstruction,
+        BreakInstruction,
+        OnCompletionInstruction {
 }
