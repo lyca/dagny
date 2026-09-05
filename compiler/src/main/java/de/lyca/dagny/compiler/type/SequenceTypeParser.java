@@ -53,6 +53,14 @@ public final class SequenceTypeParser {
         if ("node()".equals(s) || s.startsWith("node(")) {
             return AnyNodeType.INSTANCE;
         }
+        if (s.startsWith("schema-element(") && s.endsWith(")")) {
+            String inside = s.substring("schema-element(".length(), s.length() - 1).trim();
+            return new ElementTest(inside);
+        }
+        if (s.startsWith("schema-attribute(") && s.endsWith(")")) {
+            String inside = s.substring("schema-attribute(".length(), s.length() - 1).trim();
+            return new AttributeTest(inside);
+        }
         if (s.startsWith("element(") && s.endsWith(")")) {
             String inside = s.substring("element(".length(), s.length() - 1).trim();
             if (inside.isEmpty() || "*".equals(inside)) {
@@ -100,7 +108,7 @@ public final class SequenceTypeParser {
         }
 
         return switch (typeName) {
-            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName" -> AtomicItemType.STRING;
+            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> AtomicItemType.STRING;
             case "boolean" -> AtomicItemType.BOOLEAN;
             case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
                  "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",

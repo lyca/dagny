@@ -51,22 +51,8 @@ public enum AtomicItemType implements ItemType {
                     || itemType == AtomicType.DOUBLE
                     || itemType == AtomicType.FLOAT;
         }
-        if (this == DOUBLE) {
-            return itemType == AtomicType.DOUBLE
-                    || itemType == AtomicType.FLOAT
-                    || itemType == AtomicType.DECIMAL
-                    || itemType == AtomicType.INTEGER;
-        }
-        if (this == FLOAT) {
-            return itemType == AtomicType.FLOAT
-                    || itemType == AtomicType.DECIMAL
-                    || itemType == AtomicType.INTEGER;
-        }
         if (this == DECIMAL) {
             return itemType == AtomicType.DECIMAL || itemType == AtomicType.INTEGER;
-        }
-        if (this == STRING) {
-            return itemType == AtomicType.STRING || itemType == AtomicType.ANY_URI;
         }
         return itemType == targetAtomicType;
     }

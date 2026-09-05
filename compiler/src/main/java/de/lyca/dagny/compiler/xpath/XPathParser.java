@@ -7,6 +7,8 @@ import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.compiler.xpath.parser.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.*;
@@ -99,6 +101,10 @@ public final class XPathParser {
                 XPathNode right = visit(ctx.stringConcatExpr(1));
                 BinaryOp op = parseCompOp(ctx);
                 return new BinaryExpr(op, node, right);
+            }
+            if (ctx.INSTANCE() != null && ctx.sequenceType() != null) {
+                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
+                return new InstanceOfExpr(node, seqType);
             }
             return node;
         }

@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -968,8 +970,12 @@ public final class XsltLoader {
             Sequence staticVal = inferStaticSequence(selectAst);
             if (staticVal != null) {
                 if (!asType.matches(staticVal)) {
-                    throw new XsltTypeError("XTTE0570",
-                            "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
+                    try {
+                        BytecodeRuntimeHelper.validateAndCoerce(name, staticVal, asType.toString());
+                    } catch (Exception e) {
+                        throw new XsltTypeError("XTTE0570",
+                                "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
+                    }
                 }
             }
         }

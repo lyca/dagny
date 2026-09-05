@@ -54,7 +54,12 @@ public final class MapItem implements FunctionItem {
         return entries.containsKey(new ItemKey(key));
     }
 
+    @Override
     public int size() {
+        return 1;
+    }
+
+    public int mapSize() {
         return entries.size();
     }
 

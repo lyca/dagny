@@ -399,7 +399,7 @@ public final class BuiltInFunctions {
         if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
             return IntegerValue.ZERO;
         }
-        return IntegerValue.of(mapItem.size());
+        return IntegerValue.of(mapItem.mapSize());
     }
 
     public static Sequence mapMerge(Sequence mapsSeq) {
@@ -454,7 +454,7 @@ public final class BuiltInFunctions {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
             return IntegerValue.ZERO;
         }
-        return IntegerValue.of(arrayItem.size());
+        return IntegerValue.of(arrayItem.arrayLength());
     }
 
     public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
@@ -485,7 +485,7 @@ public final class BuiltInFunctions {
             return ArrayItem.EMPTY;
         }
         int start = (int) Math.round(toDouble(startSeq));
-        return arrayItem.subarray(start, arrayItem.size() - start + 1);
+        return arrayItem.subarray(start, arrayItem.arrayLength() - start + 1);
     }
 
     public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq, Sequence lenSeq) {
@@ -508,8 +508,8 @@ public final class BuiltInFunctions {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
             return ArrayItem.EMPTY;
         }
-        if (arrayItem.size() <= 1) return ArrayItem.EMPTY;
-        return arrayItem.subarray(2, arrayItem.size() - 1);
+        if (arrayItem.arrayLength() <= 1) return ArrayItem.EMPTY;
+        return arrayItem.subarray(2, arrayItem.arrayLength() - 1);
     }
 
     public static Sequence arrayReverse(Sequence arraySeq) {

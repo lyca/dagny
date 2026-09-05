@@ -84,6 +84,12 @@ public final class XPathEvaluator {
             return evalBinary(bin, ctx);
         }
 
+        if (node instanceof InstanceOfExpr instOf) {
+            Sequence val = eval(instOf.expr(), ctx);
+            boolean matches = instOf.sequenceType().matches(val);
+            return BooleanValue.of(matches);
+        }
+
         if (node instanceof ArrowExpr arrow) {
             Sequence targetSeq = eval(arrow.target(), ctx);
             List<Sequence> allArgs = new ArrayList<>();
@@ -529,7 +535,7 @@ public final class XPathEvaluator {
                     while (kit.hasNext()) {
                         Item k = kit.next();
                         int idx = (int) Math.round(Double.parseDouble(k.stringValue()));
-                        if (idx >= 1 && idx <= arrayItem.size()) {
+                        if (idx >= 1 && idx <= arrayItem.arrayLength()) {
                             Sequence val = arrayItem.get(idx);
                             if (val != null && !val.isEmpty()) {
                                 SequenceIterator vit = val.iterate();

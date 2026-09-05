@@ -35,7 +35,12 @@ public final class ArrayItem implements FunctionItem {
         return new ArrayItem(list);
     }
 
+    @Override
     public int size() {
+        return 1;
+    }
+
+    public int arrayLength() {
         return members.size();
     }
 

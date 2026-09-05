@@ -50,7 +50,9 @@ andExpr
     ;
 
 comparisonExpr
-    : stringConcatExpr ((generalComp | valueComp | nodeComp) stringConcatExpr)?
+    : stringConcatExpr ( ((generalComp | valueComp | nodeComp) stringConcatExpr)
+                       | (INSTANCE OF sequenceType)
+                       )?
     ;
 
 generalComp
