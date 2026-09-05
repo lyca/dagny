@@ -27,6 +27,7 @@ import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.io.StringWriter;
 import java.util.HashMap;
@@ -59,9 +60,22 @@ public final class XsltTransformer {
 
         // Initialize global variables
         for (VariableInstruction var : stylesheet.globalVariables()) {
-            Sequence val = var.selectAst() != null
-                    ? XPathEvaluator.eval(var.selectAst(), store, store.getDocumentNode(), variables)
-                    : Sequence.empty();
+            Sequence val;
+            if (var.selectAst() != null) {
+                val = XPathEvaluator.eval(var.selectAst(), store, store.getDocumentNode(), variables);
+            } else if (var.body() != null && !var.body().isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (XsltInstruction child : var.body()) {
+                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                }
+                val = StringValue.of(sb.toString());
+            } else {
+                val = var.asType() != null ? Sequence.empty() : StringValue.EMPTY;
+            }
+            if (var.asType() != null) {
+                val = BytecodeRuntimeHelper.validateAndCoerce(var.name(), val, var.asType().toString());
+            }
             variables.put(var.name(), val);
         }
 
@@ -127,6 +141,9 @@ public final class XsltTransformer {
                 Sequence val = wp.selectAst() != null
                         ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
                         : Sequence.empty();
+                if (wp.asType() != null) {
+                    val = BytecodeRuntimeHelper.validateAndCoerce(wp.name(), val, wp.asType().toString());
+                }
                 localVars.put(wp.name(), val);
             }
             int targetContext = contextNode;
@@ -208,6 +225,9 @@ public final class XsltTransformer {
                     Sequence val = wp.selectAst() != null
                             ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
                             : Sequence.empty();
+                    if (wp.asType() != null) {
+                        val = BytecodeRuntimeHelper.validateAndCoerce(wp.name(), val, wp.asType().toString());
+                    }
                     callVars.put(wp.name(), val);
                 }
                 executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
@@ -348,9 +368,22 @@ public final class XsltTransformer {
             }
             serializer.attribute(name, val);
         } else if (inst instanceof VariableInstruction var) {
-            Sequence val = var.selectAst() != null
-                    ? XPathEvaluator.eval(var.selectAst(), store, contextNode, variables)
-                    : Sequence.empty();
+            Sequence val;
+            if (var.selectAst() != null) {
+                val = XPathEvaluator.eval(var.selectAst(), store, contextNode, variables);
+            } else if (var.body() != null && !var.body().isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (XsltInstruction child : var.body()) {
+                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                }
+                val = StringValue.of(sb.toString());
+            } else {
+                val = var.asType() != null ? Sequence.empty() : StringValue.EMPTY;
+            }
+            if (var.asType() != null) {
+                val = BytecodeRuntimeHelper.validateAndCoerce(var.name(), val, var.asType().toString());
+            }
             variables.put(var.name(), val);
         }
     }

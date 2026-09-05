@@ -1,6 +1,8 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.runtime.error.*;
+import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceType;
 
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
@@ -489,8 +491,31 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    private static final ConcurrentHashMap<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
+
+    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
+        if (asTypeStr == null || asTypeStr.isBlank()) {
+            return val;
+        }
+        SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr, SequenceTypeParser::parse);
+        if (st.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, asTypeStr);
+        if (!st.matches(coerced)) {
+            throw new XsltTypeError("XTTE0570",
+                    "Value for $" + name + " (" + val + ") does not match declared type " + asTypeStr);
+        }
+        return coerced;
+    }
+
     public static void passParam(NodeStore store, int contextNode, String name, String select) {
+        passParam(store, contextNode, name, select, null);
+    }
+
+    public static void passParam(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         Sequence val = evalSequence(store, contextNode, select);
+        val = validateAndCoerce(name, val, asTypeStr);
         Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -498,26 +523,49 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passParamLiteral(String name, String text) {
+        passParamLiteral(name, text, null);
+    }
+
+    public static void passParamLiteral(String name, String text, String asTypeStr) {
+        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
         Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
         if (!stack.isEmpty()) {
-            stack.peek().put(name, StringValue.of(text));
+            stack.peek().put(name, val);
         }
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
+        bindParam(store, contextNode, name, defaultSelect, null);
+    }
+
+    public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
         if (!curr.variables.containsKey(name)) {
             Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
-                    : StringValue.EMPTY;
+                    : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+            val = validateAndCoerce(name, val, asTypeStr);
+            curr.set(name, val);
+        } else {
+            Sequence val = curr.variables.get(name);
+            val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         }
     }
 
     public static void bindParamLiteral(String name, String text) {
+        bindParamLiteral(name, text, null);
+    }
+
+    public static void bindParamLiteral(String name, String text, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
         if (!curr.variables.containsKey(name)) {
-            curr.set(name, StringValue.of(text));
+            Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+            curr.set(name, val);
+        } else {
+            Sequence val = curr.variables.get(name);
+            val = validateAndCoerce(name, val, asTypeStr);
+            curr.set(name, val);
         }
     }
 
@@ -535,7 +583,12 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passTunnelParam(NodeStore store, int contextNode, String name, String select) {
+        passTunnelParam(store, contextNode, name, select, null);
+    }
+
+    public static void passTunnelParam(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         Sequence val = evalSequence(store, contextNode, select);
+        val = validateAndCoerce(name, val, asTypeStr);
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -543,48 +596,75 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passTunnelParamLiteral(String name, String text) {
+        passTunnelParamLiteral(name, text, null);
+    }
+
+    public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
+        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
-            stack.peek().put(name, StringValue.of(text));
+            stack.peek().put(name, val);
         }
     }
 
     public static void bindTunnelParam(NodeStore store, int contextNode, String name, String defaultSelect) {
+        bindTunnelParam(store, contextNode, name, defaultSelect, null);
+    }
+
+    public static void bindTunnelParam(NodeStore store, int contextNode, String name, String defaultSelect, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
         if (val != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         } else {
             Sequence defVal = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
-                    : StringValue.EMPTY;
+                    : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+            defVal = validateAndCoerce(name, defVal, asTypeStr);
             curr.set(name, defVal);
         }
     }
 
     public static void bindTunnelParamLiteral(String name, String text) {
+        bindTunnelParamLiteral(name, text, null);
+    }
+
+    public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
         if (val != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         } else {
-            curr.set(name, StringValue.of(text));
+            Sequence defVal = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+            curr.set(name, defVal);
         }
     }
 
     public static void bindVariable(NodeStore store, int contextNode, String name, String select) {
+        bindVariable(store, contextNode, name, select, null);
+    }
+
+    public static void bindVariable(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         Sequence val = (select != null && !select.isEmpty())
                 ? evalSequence(store, contextNode, select)
-                : StringValue.EMPTY;
+                : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+        val = validateAndCoerce(name, val, asTypeStr);
         CURRENT_SCOPE.get().set(name, val);
     }
 
     public static void bindVariableLiteral(String name, String text) {
-        CURRENT_SCOPE.get().set(name, StringValue.of(text));
+        bindVariableLiteral(name, text, null);
+    }
+
+    public static void bindVariableLiteral(String name, String text, String asTypeStr) {
+        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+        CURRENT_SCOPE.get().set(name, val);
     }
 
     public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {

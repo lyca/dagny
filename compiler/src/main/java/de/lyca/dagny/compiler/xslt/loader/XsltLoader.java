@@ -7,6 +7,9 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceType;
 
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 
@@ -15,7 +18,8 @@ import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
 import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.compiler.xslt.model.*;
 import org.w3c.dom.*;
 import org.xml.sax.InputSource;
@@ -708,7 +712,9 @@ public final class XsltLoader {
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new ParamInstruction(name, select, selectAst, tunnel, body);
+        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        validateStaticSequenceType(name, asType, select, selectAst, body, true);
+        return new ParamInstruction(name, select, selectAst, tunnel, body, asType);
     }
 
     private WithParamInstruction parseWithParam(Element elem) {
@@ -717,7 +723,9 @@ public final class XsltLoader {
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new WithParamInstruction(name, select, selectAst, tunnel, body);
+        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        validateStaticSequenceType(name, asType, select, selectAst, body, false);
+        return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
     }
 
     private ValueOfInstruction parseValueOf(Element elem) {
@@ -865,7 +873,96 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new VariableInstruction(name, select, selectAst, body);
+        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        validateStaticSequenceType(name, asType, select, selectAst, body, false);
+        return new VariableInstruction(name, select, selectAst, body, asType);
+    }
+
+    private void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, boolean isParam) {
+        if (asType == null) {
+            return;
+        }
+
+        if (select == null && (body == null || body.isEmpty())) {
+            if (!isParam && !asType.matches(Sequence.empty())) {
+                throw new XsltTypeError("XTTE0570",
+                        "Default value () of variable $" + name + " does not match declared type " + asType);
+            }
+            return;
+        }
+
+        if (selectAst != null) {
+            Sequence staticVal = inferStaticSequence(selectAst);
+            if (staticVal != null) {
+                if (!asType.matches(staticVal)) {
+                    throw new XsltTypeError("XTTE0570",
+                            "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
+                }
+            }
+        }
+    }
+
+    private Sequence inferStaticSequence(XPathNode node) {
+        if (node == null) {
+            return null;
+        }
+        if (node instanceof EmptySequenceExpr) {
+            return Sequence.empty();
+        }
+        if (node instanceof LiteralExpr lit) {
+            return lit.value();
+        }
+        if (node instanceof SequenceConstructorExpr seq) {
+            Sequence.Builder builder = Sequence.builder();
+            for (XPathNode child : seq.items()) {
+                Sequence s = inferStaticSequence(child);
+                if (s == null) {
+                    return null;
+                }
+                builder.addSequence(s);
+            }
+            return builder.build();
+        }
+        if (node instanceof UnaryExpr unary) {
+            Sequence operand = inferStaticSequence(unary.operand());
+            if (operand instanceof IntegerValue iv) {
+                if (unary.op() == UnaryOp.MINUS) {
+                    return IntegerValue.of(-iv.asLong());
+                } else if (unary.op() == UnaryOp.PLUS) {
+                    return iv;
+                }
+            } else if (operand instanceof DoubleValue dv) {
+                if (unary.op() == UnaryOp.MINUS) {
+                    return DoubleValue.of(-dv.asDouble());
+                } else if (unary.op() == UnaryOp.PLUS) {
+                    return dv;
+                }
+            } else if (operand instanceof DecimalValue dec) {
+                if (unary.op() == UnaryOp.MINUS) {
+                    return DecimalValue.of(dec.asBigDecimal().negate());
+                } else if (unary.op() == UnaryOp.PLUS) {
+                    return dec;
+                }
+            }
+        }
+        if (node instanceof BinaryExpr binary) {
+            Sequence leftSeq = inferStaticSequence(binary.left());
+            Sequence rightSeq = inferStaticSequence(binary.right());
+            if (leftSeq instanceof IntegerValue left && rightSeq instanceof IntegerValue right) {
+                return switch (binary.op()) {
+                    case PLUS -> IntegerValue.of(left.asLong() + right.asLong());
+                    case MINUS -> IntegerValue.of(left.asLong() - right.asLong());
+                    case MULTIPLY -> IntegerValue.of(left.asLong() * right.asLong());
+                    case IDIV -> right.asLong() != 0 ? IntegerValue.of(left.asLong() / right.asLong()) : null;
+                    case MOD -> right.asLong() != 0 ? IntegerValue.of(left.asLong() % right.asLong()) : null;
+                    default -> null;
+                };
+            }
+            if (binary.op() == BinaryOp.CONCAT && leftSeq != null && rightSeq != null) {
+                return StringValue.of(leftSeq.head().stringValue() + rightSeq.head().stringValue());
+            }
+        }
+        return null;
     }
 
     private CallTemplateInstruction parseCallTemplate(Element elem) {
@@ -1384,6 +1481,12 @@ public final class XsltLoader {
                             try {
                                 XPathNode ast = XPathParser.parse(select);
                                 Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+                                if (elem.hasAttribute("as")) {
+                                    SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
+                                    if (!asType.matches(val)) {
+                                        throw new XsltTypeError("XTTE0570", "Static variable $" + name + " value does not match type " + asType);
+                                    }
+                                }
                                 staticVars.put(name, val);
                                 staticVars.put("$" + name, val);
                             } catch (Exception ignored) {}

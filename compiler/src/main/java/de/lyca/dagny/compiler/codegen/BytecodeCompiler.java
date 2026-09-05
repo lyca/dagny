@@ -918,23 +918,36 @@ public final class BytecodeCompiler {
 
                 // Bind global variables
                 for (VariableInstruction gv : stylesheet.globalVariables()) {
-                    cob.aload(1); // store
-                    cob.aload(1); // store
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                    cob.loadConstant(gv.name());
                     if (gv.select() != null) {
+                        cob.aload(1); // store
+                        cob.aload(1); // store
+                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.loadConstant(gv.name());
                         cob.loadConstant(gv.select());
-                        cob.invokestatic(cdHelper, "bindVariable",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (gv.asType() != null) {
+                            cob.loadConstant(gv.asType().toString());
+                            cob.invokestatic(cdHelper, "bindVariable",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindVariable",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : gv.body()) {
                             if (child instanceof LiteralText lt) sb.append(lt.text());
                             else if (child instanceof TextInstruction ti) sb.append(ti.text());
                         }
+                        cob.loadConstant(gv.name());
                         cob.loadConstant(sb.toString());
-                        cob.invokestatic(cdHelper, "bindVariableLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (gv.asType() != null) {
+                            cob.loadConstant(gv.asType().toString());
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     }
                 }
 
@@ -1145,6 +1158,72 @@ public final class BytecodeCompiler {
         }
     }
 
+    private static void emitPassParam(CodeBuilder cob, ClassDesc cdNodeStore, ClassDesc cdHelper, WithParamInstruction wp) {
+        if (wp.select() != null) {
+            cob.aload(1); // store
+            cob.iload(2); // contextNode
+            cob.loadConstant(wp.name());
+            cob.loadConstant(wp.select());
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+                cob.invokestatic(cdHelper, "passParam",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(cdHelper, "passParam",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (XsltInstruction child : wp.body()) {
+                if (child instanceof LiteralText lt) sb.append(lt.text());
+                else if (child instanceof TextInstruction ti) sb.append(ti.text());
+            }
+            cob.loadConstant(wp.name());
+            cob.loadConstant(sb.toString());
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+                cob.invokestatic(cdHelper, "passParamLiteral",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(cdHelper, "passParamLiteral",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
+        }
+    }
+
+    private static void emitPassTunnelParam(CodeBuilder cob, ClassDesc cdNodeStore, ClassDesc cdHelper, WithParamInstruction wp) {
+        if (wp.select() != null) {
+            cob.aload(1); // store
+            cob.iload(2); // contextNode
+            cob.loadConstant(wp.name());
+            cob.loadConstant(wp.select());
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+                cob.invokestatic(cdHelper, "passTunnelParam",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(cdHelper, "passTunnelParam",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (XsltInstruction child : wp.body()) {
+                if (child instanceof LiteralText lt) sb.append(lt.text());
+                else if (child instanceof TextInstruction ti) sb.append(ti.text());
+            }
+            cob.loadConstant(wp.name());
+            cob.loadConstant(sb.toString());
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+                cob.invokestatic(cdHelper, "passTunnelParamLiteral",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(cdHelper, "passTunnelParamLiteral",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
+        }
+    }
+
     private void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
                                   ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
                                   ClassDesc cdCharSequence, ClassDesc cdHelper,
@@ -1180,8 +1259,14 @@ public final class BytecodeCompiler {
                     cob.iload(2); // contextNode
                     cob.loadConstant(var.name());
                     cob.loadConstant(var.select());
-                    cob.invokestatic(cdHelper, "bindVariable",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    if (var.asType() != null) {
+                        cob.loadConstant(var.asType().toString());
+                        cob.invokestatic(cdHelper, "bindVariable",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    } else {
+                        cob.invokestatic(cdHelper, "bindVariable",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    }
                 } else {
                     StringBuilder sb = new StringBuilder();
                     for (XsltInstruction child : var.body()) {
@@ -1190,8 +1275,14 @@ public final class BytecodeCompiler {
                     }
                     cob.loadConstant(var.name());
                     cob.loadConstant(sb.toString());
-                    cob.invokestatic(cdHelper, "bindVariableLiteral",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    if (var.asType() != null) {
+                        cob.loadConstant(var.asType().toString());
+                        cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    } else {
+                        cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    }
                 }
 
             } else if (inst instanceof ParamInstruction param) {
@@ -1201,8 +1292,14 @@ public final class BytecodeCompiler {
                         cob.iload(2); // contextNode
                         cob.loadConstant(param.name());
                         cob.loadConstant(param.select());
-                        cob.invokestatic(cdHelper, "bindTunnelParam",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (param.asType() != null) {
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindTunnelParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindTunnelParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : param.body()) {
@@ -1211,8 +1308,14 @@ public final class BytecodeCompiler {
                         }
                         cob.loadConstant(param.name());
                         cob.loadConstant(sb.toString());
-                        cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (param.asType() != null) {
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     }
                 } else {
                     if (param.select() != null) {
@@ -1220,8 +1323,14 @@ public final class BytecodeCompiler {
                         cob.iload(2); // contextNode
                         cob.loadConstant(param.name());
                         cob.loadConstant(param.select());
-                        cob.invokestatic(cdHelper, "bindParam",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (param.asType() != null) {
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : param.body()) {
@@ -1230,8 +1339,14 @@ public final class BytecodeCompiler {
                         }
                         cob.loadConstant(param.name());
                         cob.loadConstant(sb.toString());
-                        cob.invokestatic(cdHelper, "bindParamLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (param.asType() != null) {
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     }
                 }
 
@@ -1248,48 +1363,14 @@ public final class BytecodeCompiler {
                     if (!nonTunnel.isEmpty()) {
                         cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                         for (WithParamInstruction wp : nonTunnel) {
-                            if (wp.select() != null) {
-                                cob.aload(1); // store
-                                cob.iload(2); // contextNode
-                                cob.loadConstant(wp.name());
-                                cob.loadConstant(wp.select());
-                                cob.invokestatic(cdHelper, "passParam",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            } else {
-                                StringBuilder sb = new StringBuilder();
-                                for (XsltInstruction child : wp.body()) {
-                                    if (child instanceof LiteralText lt) sb.append(lt.text());
-                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                                }
-                                cob.loadConstant(wp.name());
-                                cob.loadConstant(sb.toString());
-                                cob.invokestatic(cdHelper, "passParamLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            }
+                            emitPassParam(cob, cdNodeStore, cdHelper, wp);
                         }
                     }
 
                     if (!tunnel.isEmpty()) {
                         cob.invokestatic(cdHelper, "pushTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                         for (WithParamInstruction wp : tunnel) {
-                            if (wp.select() != null) {
-                                cob.aload(1); // store
-                                cob.iload(2); // contextNode
-                                cob.loadConstant(wp.name());
-                                cob.loadConstant(wp.select());
-                                cob.invokestatic(cdHelper, "passTunnelParam",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            } else {
-                                StringBuilder sb = new StringBuilder();
-                                for (XsltInstruction child : wp.body()) {
-                                    if (child instanceof LiteralText lt) sb.append(lt.text());
-                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                                }
-                                cob.loadConstant(wp.name());
-                                cob.loadConstant(sb.toString());
-                                cob.invokestatic(cdHelper, "passTunnelParamLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            }
+                            emitPassTunnelParam(cob, cdNodeStore, cdHelper, wp);
                         }
                     }
 
@@ -1562,24 +1643,7 @@ public final class BytecodeCompiler {
                 if (!evalInst.withParams().isEmpty()) {
                     cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                     for (WithParamInstruction wp : evalInst.withParams()) {
-                        if (wp.select() != null) {
-                            cob.aload(1); // store
-                            cob.iload(2); // contextNode
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(wp.select());
-                            cob.invokestatic(cdHelper, "passParam",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        } else {
-                            StringBuilder sb = new StringBuilder();
-                            for (XsltInstruction child : wp.body()) {
-                                if (child instanceof LiteralText lt) sb.append(lt.text());
-                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                            }
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(sb.toString());
-                            cob.invokestatic(cdHelper, "passParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        }
+                        emitPassParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
                 cob.aload(1); // store
@@ -1595,24 +1659,7 @@ public final class BytecodeCompiler {
                 if (applyImports.withParams() != null && !applyImports.withParams().isEmpty()) {
                     cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                     for (WithParamInstruction wp : applyImports.withParams()) {
-                        if (wp.select() != null) {
-                            cob.aload(1); // store
-                            cob.iload(2); // contextNode
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(wp.select());
-                            cob.invokestatic(cdHelper, "passParam",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        } else {
-                            StringBuilder sb = new StringBuilder();
-                            for (XsltInstruction child : wp.body()) {
-                                if (child instanceof LiteralText lt) sb.append(lt.text());
-                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                            }
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(sb.toString());
-                            cob.invokestatic(cdHelper, "passParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        }
+                        emitPassParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
 
@@ -1638,48 +1685,14 @@ public final class BytecodeCompiler {
                 if (!nonTunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                     for (WithParamInstruction wp : nonTunnel) {
-                        if (wp.select() != null) {
-                            cob.aload(1); // store
-                            cob.iload(2); // contextNode
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(wp.select());
-                            cob.invokestatic(cdHelper, "passParam",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        } else {
-                            StringBuilder sb = new StringBuilder();
-                            for (XsltInstruction child : wp.body()) {
-                                if (child instanceof LiteralText lt) sb.append(lt.text());
-                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                            }
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(sb.toString());
-                            cob.invokestatic(cdHelper, "passParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        }
+                        emitPassParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
 
                 if (!tunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "pushTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                     for (WithParamInstruction wp : tunnel) {
-                        if (wp.select() != null) {
-                            cob.aload(1); // store
-                            cob.iload(2); // contextNode
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(wp.select());
-                            cob.invokestatic(cdHelper, "passTunnelParam",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        } else {
-                            StringBuilder sb = new StringBuilder();
-                            for (XsltInstruction child : wp.body()) {
-                                if (child instanceof LiteralText lt) sb.append(lt.text());
-                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                            }
-                            cob.loadConstant(wp.name());
-                            cob.loadConstant(sb.toString());
-                            cob.invokestatic(cdHelper, "passTunnelParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                        }
+                        emitPassTunnelParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
 
