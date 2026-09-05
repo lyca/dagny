@@ -294,4 +294,104 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<body lang=\"en\"><p>Deep copy text</p></body>");
         assertThat(result).contains("</article>");
     }
+
+    @Test
+    void testTemplateConflictResolutionAndPriorities() throws Exception {
+        String xml = """
+                <catalog>
+                    <item id="1">Generic</item>
+                    <item id="2" priority="high">HighPrio</item>
+                    <other>Other</other>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="catalog/*"/></out>
+                    </xsl:template>
+
+                    <!-- Wildcard has default priority -0.5 -->
+                    <xsl:template match="*">
+                        <wildcard><xsl:value-of select="."/></wildcard>
+                    </xsl:template>
+
+                    <!-- item has default priority 0.0, so it overrides * -->
+                    <xsl:template match="item">
+                        <item-default><xsl:value-of select="."/></item-default>
+                    </xsl:template>
+
+                    <!-- explicit priority 1.0 overrides item-default for high items -->
+                    <xsl:template match="item[@priority='high']" priority="1.0">
+                        <item-high><xsl:value-of select="."/></item-high>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        // item 1 should be caught by item-default (priority 0.0 > -0.5)
+        assertThat(result).contains("<item-default>Generic</item-default>");
+        // item 2 should be caught by item-high (priority 1.0 > 0.0)
+        assertThat(result).contains("<item-high>HighPrio</item-high>");
+        // other should be caught by wildcard (priority -0.5)
+        assertThat(result).contains("<wildcard>Other</wildcard>");
+    }
+
+    @Test
+    void testTemplateUnionPatterns() throws Exception {
+        String xml = """
+                <catalog>
+                    <book>Book Content</book>
+                    <article>Article Content</article>
+                    <news>News Content</news>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="catalog/*"/></out>
+                    </xsl:template>
+
+                    <xsl:template match="book | article">
+                        <pub><xsl:value-of select="."/></pub>
+                    </xsl:template>
+
+                    <xsl:template match="news">
+                        <feed><xsl:value-of select="."/></feed>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<pub>Book Content</pub>");
+        assertThat(result).contains("<pub>Article Content</pub>");
+        assertThat(result).contains("<feed>News Content</feed>");
+    }
 }

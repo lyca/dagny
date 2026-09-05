@@ -22,41 +22,36 @@ public final class PriorityCalculator {
             }
 
             if (path.steps().size() == 1) {
-                StepExpr step = path.steps().get(0);
-                if (!step.predicates().isEmpty()) {
-                    return 0.5;
-                }
-
-                NodeTest test = step.nodeTest();
-                if (test instanceof NameTest) {
-                    return 0.0;
-                }
-                if (test instanceof WildcardTest) {
-                    return -0.25;
-                }
-                if (test instanceof KindTest) {
-                    return -0.5;
-                }
+                return calculateStepPriority(path.steps().get(0));
             }
             return 0.5;
         }
 
         if (patternAst instanceof StepExpr step) {
-            if (!step.predicates().isEmpty()) {
-                return 0.5;
-            }
-            NodeTest test = step.nodeTest();
-            if (test instanceof NameTest) {
-                return 0.0;
-            }
-            if (test instanceof WildcardTest) {
-                return -0.25;
-            }
-            if (test instanceof KindTest) {
-                return -0.5;
-            }
+            return calculateStepPriority(step);
         }
 
+        return 0.5;
+    }
+
+    private static double calculateStepPriority(StepExpr step) {
+        if (!step.predicates().isEmpty()) {
+            return 0.5;
+        }
+
+        NodeTest test = step.nodeTest();
+        if (test instanceof NameTest) {
+            return 0.0;
+        }
+        if (test instanceof WildcardTest wt) {
+            if (wt.prefix() != null) {
+                return -0.25; // prefix:*
+            }
+            return -0.5; // * or @*
+        }
+        if (test instanceof KindTest) {
+            return -0.5;
+        }
         return 0.5;
     }
 }

@@ -12,6 +12,7 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,8 @@ public final class BytecodeCompiler {
         }
     }
 
+    private record PrioritizedRule(TemplateRule rule, int originalIndex, int declarationOrder) {}
+
     public byte[] generateClassBytes(Stylesheet stylesheet, String className) {
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
@@ -74,6 +77,16 @@ public final class BytecodeCompiler {
         for (int i = 0; i < forEachList.size(); i++) {
             forEachIndexMap.put(forEachList.get(i), i);
         }
+
+        // Sort rules according to W3C conflict resolution: highest priority first, then declaration order descending
+        List<PrioritizedRule> sortedRules = new ArrayList<>();
+        for (int i = 0; i < stylesheet.templates().size(); i++) {
+            sortedRules.add(new PrioritizedRule(stylesheet.templates().get(i), i, i));
+        }
+        sortedRules.sort(Comparator
+                .<PrioritizedRule>comparingDouble(r -> r.rule().priority())
+                .thenComparingInt(PrioritizedRule::declarationOrder)
+                .reversed());
 
         return ClassFile.of().build(thisClass, clb -> {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
@@ -194,56 +207,18 @@ public final class BytecodeCompiler {
                 cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
                 cob.istore(4); // kind in slot 4
 
-                Label notDocument = cob.newLabel();
-                Label notElement = cob.newLabel();
-
-                // If document node (kind == NodeKind.DOCUMENT = 0)
-                cob.iload(4);
-                cob.iconst_0();
-                cob.if_icmpne(notDocument);
-
-                // Find root template (match="/" or "/")
-                boolean hasRootTemplate = false;
-                for (int i = 0; i < stylesheet.templates().size(); i++) {
-                    TemplateRule r = stylesheet.templates().get(i);
-                    if (r.matchPattern() != null && (r.matchPattern().equals("/") || r.matchPattern().equals("root()"))) {
-                        cob.aload(0);
-                        cob.aload(1);
-                        cob.iload(2);
-                        cob.aload(3);
-                        cob.invokevirtual(thisClass, "template_" + i, templateType);
-                        cob.return_();
-                        hasRootTemplate = true;
-                        break;
-                    }
-                }
-                if (!hasRootTemplate) {
-                    // Default document rule: apply-templates on children
-                    cob.aload(0);
-                    cob.aload(1);
-                    cob.iload(2);
-                    cob.aconst_null();
-                    cob.aload(3);
-                    cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
-                    cob.return_();
-                }
-
-                cob.labelBinding(notDocument);
-                // If element node (kind == NodeKind.ELEMENT = 1)
-                cob.iload(4);
-                cob.iconst_1();
-                cob.if_icmpne(notElement);
-
-                // Check template rules that match elements
-                for (int i = 0; i < stylesheet.templates().size(); i++) {
-                    TemplateRule r = stylesheet.templates().get(i);
+                // Prioritized user template rules dispatch
+                for (PrioritizedRule pr : sortedRules) {
+                    TemplateRule r = pr.rule();
+                    int i = pr.originalIndex();
                     String pattern = r.matchPattern();
-                    if (pattern != null && !pattern.equals("/")) {
+                    if (pattern != null) {
                         Label nextRule = cob.newLabel();
                         cob.aload(1); // store
                         cob.iload(2); // contextNode
                         cob.loadConstant(pattern);
-                        cob.invokestatic(cdHelper, "matchesElement", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "matchesPattern",
+                                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                         cob.ifeq(nextRule);
 
                         // Matched!
@@ -258,7 +233,15 @@ public final class BytecodeCompiler {
                     }
                 }
 
-                // Default element rule: apply-templates on children
+                // If no user template rule matched, execute W3C default built-in rules:
+                Label notDocument = cob.newLabel();
+                Label notElement = cob.newLabel();
+
+                // Document (kind == 0)
+                cob.iload(4);
+                cob.iconst_0();
+                cob.if_icmpne(notDocument);
+
                 cob.aload(0);
                 cob.aload(1);
                 cob.iload(2);
@@ -267,8 +250,22 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.return_();
 
+                // Element (kind == 1)
+                cob.labelBinding(notDocument);
+                cob.iload(4);
+                cob.iconst_1();
+                cob.if_icmpne(notElement);
+
+                cob.aload(0);
+                cob.aload(1);
+                cob.iload(2);
+                cob.aconst_null();
+                cob.aload(3);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+
+                // Text (kind == 2) or Attribute (kind == 3) -> serializer.characters(store.getRawValue(contextNode), false)
                 cob.labelBinding(notElement);
-                // Default text rule (kind == NodeKind.TEXT = 2): serializer.characters(store.getRawValue(contextNode), false)
                 cob.aload(3); // serializer
                 cob.aload(1); // store
                 cob.iload(2); // contextNode

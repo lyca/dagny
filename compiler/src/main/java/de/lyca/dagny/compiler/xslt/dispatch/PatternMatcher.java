@@ -1,9 +1,13 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
+import java.util.Collections;
 import java.util.Objects;
 
 /**
@@ -84,10 +88,28 @@ public final class PatternMatcher {
             if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
                 return false;
             }
-        } else if (test instanceof WildcardTest) {
-            // Matches any element or attribute depending on axis
+        } else if (test instanceof WildcardTest wt) {
+            if (wt.prefix() != null) {
+                int code = store.getNameCode(nodeId);
+                if (code != -1) {
+                    String p = store.getNamePool().getPrefix(code);
+                    if (!Objects.equals(wt.prefix(), p)) {
+                        return false;
+                    }
+                }
+            }
         } else {
             return false;
+        }
+
+        // Evaluate predicates if present
+        if (!step.predicates().isEmpty()) {
+            for (XPathNode pred : step.predicates()) {
+                Sequence res = XPathEvaluator.eval(pred, store, nodeId, Collections.emptyMap());
+                if (!XdmCoercion.effectiveBooleanValue(res)) {
+                    return false;
+                }
+            }
         }
 
         return true;

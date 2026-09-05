@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -27,8 +28,36 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BytecodeRuntimeHelper {
 
     private static final Map<String, XPathNode> COMPILED_XPATHS = new ConcurrentHashMap<>();
+    private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
     private BytecodeRuntimeHelper() {}
+
+    public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
+        if (pattern == null || pattern.isEmpty()) return false;
+        byte kind = store.getNodeKind(nodeId);
+
+        if (pattern.equals("/")) return kind == NodeKind.DOCUMENT;
+        if (pattern.equals("*")) return kind == NodeKind.ELEMENT;
+        if (pattern.equals("node()")) return true;
+        if (pattern.equals("text()")) return kind == NodeKind.TEXT;
+        if (pattern.equals("@*")) return kind == NodeKind.ATTRIBUTE;
+
+        // Fast-path: single element name "book"
+        if (pattern.indexOf('/') == -1 && !pattern.contains("@") && !pattern.contains("(") && !pattern.contains("[")) {
+            return matchesElement(store, nodeId, pattern);
+        }
+
+        // Fast-path: single attribute name "@id"
+        if (pattern.startsWith("@") && pattern.length() > 1 && pattern.indexOf('/') == -1 && !pattern.contains("[")) {
+            if (kind != NodeKind.ATTRIBUTE) return false;
+            int code = store.getNameCode(nodeId);
+            return code != -1 && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
+        }
+
+        // General pattern matcher
+        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(pattern, XPathParser::parse);
+        return PatternMatcher.matches(ast, store, nodeId);
+    }
 
     public static void copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
         byte kind = store.getNodeKind(contextNode);

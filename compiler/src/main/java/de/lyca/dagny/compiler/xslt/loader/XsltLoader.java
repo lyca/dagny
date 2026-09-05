@@ -68,7 +68,7 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("template".equals(localName)) {
-                    templates.add(parseTemplate(elem));
+                    templates.addAll(parseTemplate(elem));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 }
@@ -78,27 +78,55 @@ public final class XsltLoader {
         return new Stylesheet(version, namespaces, templates, globalVariables);
     }
 
-    private TemplateRule parseTemplate(Element elem) {
+    private List<TemplateRule> parseTemplate(Element elem) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : "#default";
 
-        XPathNode patternAst = null;
-        double priority;
+        List<XsltInstruction> body = parseInstructionList(elem);
 
-        if (match != null) {
-            patternAst = XPathParser.parse(match);
+        if (match == null) {
+            return List.of(new TemplateRule(null, null, 0.0, mode, name, body));
+        }
+
+        List<String> subPatterns = splitUnionPatterns(match);
+        List<TemplateRule> rules = new ArrayList<>();
+
+        for (String subPattern : subPatterns) {
+            XPathNode patternAst = XPathParser.parse(subPattern);
+            double priority;
             if (elem.hasAttribute("priority")) {
                 priority = Double.parseDouble(elem.getAttribute("priority").trim());
             } else {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
-        } else {
-            priority = 0.0;
+            rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body));
         }
+        return rules;
+    }
 
-        List<XsltInstruction> body = parseInstructionList(elem);
-        return new TemplateRule(match, patternAst, priority, mode, name, body);
+    public static List<String> splitUnionPatterns(String match) {
+        List<String> result = new ArrayList<>();
+        int bracketDepth = 0;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        int start = 0;
+
+        for (int i = 0; i < match.length(); i++) {
+            char c = match.charAt(i);
+            if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
+            else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
+            else if (!inSingleQuote && !inDoubleQuote) {
+                if (c == '[') bracketDepth++;
+                else if (c == ']') bracketDepth--;
+                else if (c == '|' && bracketDepth == 0) {
+                    result.add(match.substring(start, i).trim());
+                    start = i + 1;
+                }
+            }
+        }
+        result.add(match.substring(start).trim());
+        return result;
     }
 
     private List<XsltInstruction> parseInstructionList(Element parent) {
