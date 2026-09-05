@@ -367,7 +367,8 @@ class BytecodeCompilerTest {
                     </xsl:template>
 
                     <xsl:template match="book | article">
-                        <pub><xsl:value-of select="."/></pub>\n                    </xsl:template>
+                        <pub><xsl:value-of select="."/></pub>
+                    </xsl:template>
 
                     <xsl:template match="news">
                         <feed><xsl:value-of select="."/></feed>
@@ -657,5 +658,103 @@ class BytecodeCompilerTest {
         assertThat(result).contains("theme=\"dark\"");
         assertThat(result).contains("nonTunnel=\"default-leaf\"");
         assertThat(result).contains(">Hello</item>");
+    }
+
+    @Test
+    void testCompileAndExecuteForEachSort() throws Exception {
+        String xml = """
+                <catalog>
+                  <item name="Book" price="25"/>
+                  <item name="Pen" price="3"/>
+                  <item name="Laptop" price="1200"/>
+                  <item name="Notebook" price="15"/>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <catalog>
+                            <xsl:for-each select="catalog/item">
+                                <xsl:sort select="@price" data-type="number" order="descending"/>
+                                <product price="{@price}"><xsl:value-of select="@name"/></product>
+                            </xsl:for-each>
+                        </catalog>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        // Should be sorted by price descending: Laptop (1200), Book (25), Notebook (15), Pen (3)
+        assertThat(result).contains(
+                "<product price=\"1200\">Laptop</product>" +
+                "<product price=\"25\">Book</product>" +
+                "<product price=\"15\">Notebook</product>" +
+                "<product price=\"3\">Pen</product>"
+        );
+    }
+
+    @Test
+    void testCompileAndExecuteApplyTemplatesSort() throws Exception {
+        String xml = """
+                <org>
+                  <emp dept="Sales" rank="2">Bob</emp>
+                  <emp dept="Engineering" rank="1">Alice</emp>
+                  <emp dept="Sales" rank="1">Charlie</emp>
+                  <emp dept="Engineering" rank="2">Dave</emp>
+                </org>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <roster>
+                            <xsl:apply-templates select="org/emp">
+                                <xsl:sort select="@dept" order="ascending"/>
+                                <xsl:sort select="@rank" data-type="number" order="ascending"/>
+                            </xsl:apply-templates>
+                        </roster>
+                    </xsl:template>
+
+                    <xsl:template match="emp">
+                        <entry dept="{@dept}" rank="{@rank}"><xsl:value-of select="."/></entry>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        // Engineering 1 (Alice), Engineering 2 (Dave), Sales 1 (Charlie), Sales 2 (Bob)
+        assertThat(result).contains(
+                "<entry dept=\"Engineering\" rank=\"1\">Alice</entry>" +
+                "<entry dept=\"Engineering\" rank=\"2\">Dave</entry>" +
+                "<entry dept=\"Sales\" rank=\"1\">Charlie</entry>" +
+                "<entry dept=\"Sales\" rank=\"2\">Bob</entry>"
+        );
     }
 }

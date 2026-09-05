@@ -67,6 +67,17 @@ public final class BytecodeCompiler {
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
         );
+        MethodTypeDesc applyTemplatesSelectAndSortType = MethodTypeDesc.of(
+                ConstantDescs.CD_void,
+                cdNodeStore,
+                ConstantDescs.CD_int,
+                ConstantDescs.CD_String,
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String,
+                cdXmlSerializer
+        );
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
         );
@@ -135,6 +146,21 @@ public final class BytecodeCompiler {
                     cob.aload(3); // select
                     cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                     cob.astore(5); // nodes array in slot 5
+
+                    if (fe.sorts() != null && !fe.sorts().isEmpty()) {
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.aload(5); // nodes
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::select).toList());
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::order).toList());
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::dataType).toList());
+                        cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
+                                ConstantDescs.CD_int.arrayType(),
+                                cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
+                                ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()
+                        ));
+                        cob.astore(5); // sorted nodes in slot 5
+                    }
 
                     // int j = 0 (slot 6)
                     cob.iconst_0();
@@ -210,6 +236,59 @@ public final class BytecodeCompiler {
                 cob.labelBinding(loopCheck);
                 cob.iload(7); // i
                 cob.aload(6); // nodes
+                cob.arraylength();
+                cob.if_icmplt(loopBody);
+
+                cob.return_();
+            });
+
+            // Synthesize applyTemplatesWithSelectAndSort
+            clb.withMethodBody("applyTemplatesWithSelectAndSort", applyTemplatesSelectAndSortType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(3); // select
+                cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.astore(9); // nodes in slot 9
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(9); // nodes
+                cob.aload(4); // sortSelects
+                cob.aload(5); // sortOrders
+                cob.aload(6); // sortDataTypes
+                cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
+                        ConstantDescs.CD_int.arrayType(),
+                        cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
+                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()
+                ));
+                cob.astore(9); // sorted nodes in slot 9
+
+                // int i = 0 (slot 10)
+                cob.iconst_0();
+                cob.istore(10);
+
+                Label loopCheck = cob.newLabel();
+                Label loopBody = cob.newLabel();
+
+                cob.goto_(loopCheck);
+
+                cob.labelBinding(loopBody);
+                // this.applyTemplates(store, nodes[i], mode, serializer)
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.aload(9); // nodes
+                cob.iload(10); // i
+                cob.iaload(); // nodes[i]
+                cob.aload(7); // mode
+                cob.aload(8); // serializer
+                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+
+                // i++
+                cob.iinc(10, 1);
+
+                cob.labelBinding(loopCheck);
+                cob.iload(10); // i
+                cob.aload(9); // nodes
                 cob.arraylength();
                 cob.if_icmplt(loopBody);
 
@@ -383,6 +462,17 @@ public final class BytecodeCompiler {
         }
     }
 
+    private static void emitStringArray(CodeBuilder cob, List<String> list) {
+        cob.loadConstant(list.size());
+        cob.anewarray(ConstantDescs.CD_String);
+        for (int i = 0; i < list.size(); i++) {
+            cob.dup();
+            cob.loadConstant(i);
+            cob.loadConstant(list.get(i) != null ? list.get(i) : "");
+            cob.aastore();
+        }
+    }
+
     private void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
                                   ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
                                   ClassDesc cdCharSequence, ClassDesc cdHelper,
@@ -391,6 +481,17 @@ public final class BytecodeCompiler {
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
+        );
+        MethodTypeDesc applyTemplatesSelectAndSortType = MethodTypeDesc.of(
+                ConstantDescs.CD_void,
+                cdNodeStore,
+                ConstantDescs.CD_int,
+                ConstantDescs.CD_String,
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String,
+                cdXmlSerializer
         );
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
@@ -728,26 +829,49 @@ public final class BytecodeCompiler {
                     }
                 }
 
-                cob.aload(0); // this
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                if (apply.select() != null) {
-                    cob.loadConstant(apply.select());
+                if (apply.sorts() != null && !apply.sorts().isEmpty()) {
+                    cob.aload(0); // this
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    if (apply.select() != null) {
+                        cob.loadConstant(apply.select());
+                    } else {
+                        cob.aconst_null();
+                    }
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::select).toList());
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::order).toList());
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::dataType).toList());
+                    if (apply.mode() == null || apply.mode().isEmpty()) {
+                        cob.loadConstant("#default");
+                    } else if ("#current".equals(apply.mode())) {
+                        cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+                    } else {
+                        cob.loadConstant(apply.mode());
+                    }
+                    cob.aload(3); // serializer
+                    cob.invokevirtual(thisClass, "applyTemplatesWithSelectAndSort", applyTemplatesSelectAndSortType);
                 } else {
-                    cob.aconst_null();
-                }
+                    cob.aload(0); // this
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    if (apply.select() != null) {
+                        cob.loadConstant(apply.select());
+                    } else {
+                        cob.aconst_null();
+                    }
 
-                // Mode parameter
-                if (apply.mode() == null || apply.mode().isEmpty()) {
-                    cob.loadConstant("#default");
-                } else if ("#current".equals(apply.mode())) {
-                    cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
-                } else {
-                    cob.loadConstant(apply.mode());
-                }
+                    // Mode parameter
+                    if (apply.mode() == null || apply.mode().isEmpty()) {
+                        cob.loadConstant("#default");
+                    } else if ("#current".equals(apply.mode())) {
+                        cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+                    } else {
+                        cob.loadConstant(apply.mode());
+                    }
 
-                cob.aload(3); // serializer
-                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                    cob.aload(3); // serializer
+                    cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                }
 
                 if (!tunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "popTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));

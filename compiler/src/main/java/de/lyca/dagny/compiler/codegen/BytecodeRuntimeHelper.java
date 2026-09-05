@@ -19,6 +19,7 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -607,6 +608,92 @@ public final class BytecodeRuntimeHelper {
             }
         }
         return toIntArray(list);
+    }
+
+    public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
+                                  String[] selects, String[] orders, String[] dataTypes) {
+        if (nodes == null || nodes.length <= 1 || selects == null || selects.length == 0) {
+            return nodes;
+        }
+
+        int numKeys = selects.length;
+        int n = nodes.length;
+
+        // Precompute sort keys for each node: keys[i][k]
+        Object[][] keys = new Object[n][numKeys];
+        Map<String, Sequence> vars = currentVariables();
+
+        for (int i = 0; i < n; i++) {
+            int nodeId = nodes[i];
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, n, vars);
+            for (int k = 0; k < numKeys; k++) {
+                String select = selects[k];
+                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(select, XPathParser::parse);
+                Sequence seq = XPathEvaluator.eval(ast, ctx);
+                Item head = seq.head();
+                String rawStr = head != null ? head.stringValue() : "";
+                String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : "text";
+                if (dataType.contains("{")) {
+                    dataType = evaluateAvt(store, contextNode, dataType);
+                }
+
+                if ("number".equalsIgnoreCase(dataType)) {
+                    try {
+                        keys[i][k] = Double.parseDouble(rawStr.trim());
+                    } catch (Exception e) {
+                        keys[i][k] = Double.NaN;
+                    }
+                } else {
+                    keys[i][k] = rawStr;
+                }
+            }
+        }
+
+        Integer[] indices = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            indices[i] = i;
+        }
+
+        Arrays.sort(indices, (i1, i2) -> {
+            for (int k = 0; k < numKeys; k++) {
+                String order = orders != null && k < orders.length ? orders[k] : "ascending";
+                if (order.contains("{")) {
+                    order = evaluateAvt(store, contextNode, order);
+                }
+                boolean descending = "descending".equalsIgnoreCase(order);
+
+                Object v1 = keys[i1][k];
+                Object v2 = keys[i2][k];
+                int cmp = 0;
+                if (v1 instanceof Double d1 && v2 instanceof Double d2) {
+                    if (Double.isNaN(d1) && Double.isNaN(d2)) {
+                        cmp = 0;
+                    } else if (Double.isNaN(d1)) {
+                        cmp = -1; // In XSLT, NaN is treated as less than any number
+                    } else if (Double.isNaN(d2)) {
+                        cmp = 1;
+                    } else {
+                        cmp = Double.compare(d1, d2);
+                    }
+                } else {
+                    String s1 = v1 != null ? v1.toString() : "";
+                    String s2 = v2 != null ? v2.toString() : "";
+                    cmp = s1.compareTo(s2);
+                }
+
+                if (cmp != 0) {
+                    return descending ? -cmp : cmp;
+                }
+            }
+            // Stable sort: keep original document order if all sort keys are equal
+            return Integer.compare(i1, i2);
+        });
+
+        int[] result = new int[n];
+        for (int i = 0; i < n; i++) {
+            result[i] = nodes[indices[i]];
+        }
+        return result;
     }
 
     public static boolean matchesElement(NodeStore store, int nodeId, String expectedLocalName) {

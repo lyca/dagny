@@ -8,10 +8,15 @@ public record ApplyTemplatesInstruction(
         String select,
         XPathNode selectAst,
         String mode,
-        List<WithParamInstruction> withParams
+        List<WithParamInstruction> withParams,
+        List<SortInstruction> sorts
 ) implements XsltInstruction {
 
+    public ApplyTemplatesInstruction(String select, XPathNode selectAst, String mode, List<WithParamInstruction> withParams) {
+        this(select, selectAst, mode, withParams, List.of());
+    }
+
     public ApplyTemplatesInstruction(String select, XPathNode selectAst, String mode) {
-        this(select, selectAst, mode, List.of());
+        this(select, selectAst, mode, List.of(), List.of());
     }
 }

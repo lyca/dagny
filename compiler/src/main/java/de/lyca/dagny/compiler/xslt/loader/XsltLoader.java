@@ -159,6 +159,7 @@ public final class XsltLoader {
                 case "apply-templates" -> parseApplyTemplates(elem);
                 case "value-of" -> parseValueOf(elem);
                 case "for-each" -> parseForEach(elem);
+                case "sort" -> parseSort(elem);
                 case "if" -> parseIf(elem);
                 case "choose" -> parseChoose(elem);
                 case "variable" -> parseVariable(elem);
@@ -221,14 +222,20 @@ public final class XsltLoader {
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : null;
         List<WithParamInstruction> withParams = new ArrayList<>();
+        List<SortInstruction> sorts = new ArrayList<>();
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
-            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
-                withParams.add(parseWithParam((Element) child));
+            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI())) {
+                Element childElem = (Element) child;
+                if ("with-param".equals(childElem.getLocalName())) {
+                    withParams.add(parseWithParam(childElem));
+                } else if ("sort".equals(childElem.getLocalName())) {
+                    sorts.add(parseSort(childElem));
+                }
             }
         }
-        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams);
+        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts);
     }
 
     private ParamInstruction parseParam(Element elem) {
@@ -259,8 +266,37 @@ public final class XsltLoader {
     private ForEachInstruction parseForEach(Element elem) {
         String select = elem.getAttribute("select").trim();
         XPathNode selectAst = XPathParser.parse(select);
-        List<XsltInstruction> body = parseInstructionList(elem);
-        return new ForEachInstruction(select, selectAst, body);
+        List<SortInstruction> sorts = new ArrayList<>();
+        List<XsltInstruction> body = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    sorts.add(parseSort(childElem));
+                    continue;
+                }
+                body.add(parseInstruction(childElem));
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String text = child.getNodeValue();
+                if (!text.isBlank()) {
+                    body.add(new LiteralText(text));
+                }
+            }
+        }
+        return new ForEachInstruction(select, selectAst, sorts, body);
+    }
+
+    private SortInstruction parseSort(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : ".";
+        XPathNode selectAst = XPathParser.parse(select);
+        String order = elem.hasAttribute("order") ? elem.getAttribute("order").trim() : "ascending";
+        String dataType = elem.hasAttribute("data-type") ? elem.getAttribute("data-type").trim() : "text";
+        String caseOrder = elem.hasAttribute("case-order") ? elem.getAttribute("case-order").trim() : null;
+        String lang = elem.hasAttribute("lang") ? elem.getAttribute("lang").trim() : null;
+        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
+        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation);
     }
 
     private IfInstruction parseIf(Element elem) {

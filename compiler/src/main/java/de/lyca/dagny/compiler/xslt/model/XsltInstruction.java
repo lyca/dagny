@@ -7,6 +7,7 @@ public sealed interface XsltInstruction permits
         ApplyTemplatesInstruction,
         ValueOfInstruction,
         ForEachInstruction,
+        SortInstruction,
         IfInstruction,
         ChooseInstruction,
         VariableInstruction,
