@@ -1098,13 +1098,21 @@ public final class BytecodeRuntimeHelper {
     public static void sequence(NodeStore store, int contextNode, String select, XmlSerializer serializer) {
         if (select == null || select.isEmpty()) return;
         Sequence s = evalSequence(store, contextNode, select);
+        if (s == null || s.isEmpty()) return;
+        recordTemplateItems(s);
         SequenceIterator it = s.iterate();
+        boolean prevWasAtomic = false;
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
                 serializeNodeSubtree(store, ni.nodeId(), serializer);
+                prevWasAtomic = false;
             } else {
+                if (prevWasAtomic) {
+                    serializer.characters(" ", false);
+                }
                 serializer.characters(item.stringValue(), false);
+                prevWasAtomic = true;
             }
         }
     }

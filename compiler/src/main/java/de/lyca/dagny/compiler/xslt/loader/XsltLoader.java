@@ -820,9 +820,23 @@ public final class XsltLoader {
     }
 
     private SequenceInstruction parseSequence(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                if (!"select".equals(name)) {
+                    throw new XsltStaticError("XTSE0020", "xsl:sequence must not have a '" + name + "' attribute");
+                }
+            }
+        }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE3185", "xsl:sequence cannot have both a select attribute and non-empty content");
+        }
         return new SequenceInstruction(select, selectAst, children);
     }
 

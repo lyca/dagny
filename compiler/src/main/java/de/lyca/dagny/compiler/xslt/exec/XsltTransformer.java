@@ -22,6 +22,7 @@ import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -362,15 +363,21 @@ public final class XsltTransformer {
                 Sequence result = XPathEvaluator.eval(seq.selectAst(), store, contextNode, variables);
                 if (result != null && !result.isEmpty()) {
                     BytecodeRuntimeHelper.recordTemplateItems(result);
-                    StringBuilder sb = new StringBuilder();
                     SequenceIterator it = result.iterate();
-                    boolean first = true;
+                    boolean prevWasAtomic = false;
                     while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
+                        Item item = it.next();
+                        if (item instanceof NodeItem ni) {
+                            BytecodeRuntimeHelper.serializeNodeSubtree(store, ni.nodeId(), serializer);
+                            prevWasAtomic = false;
+                        } else {
+                            if (prevWasAtomic) {
+                                serializer.characters(" ", false);
+                            }
+                            serializer.characters(item.stringValue(), false);
+                            prevWasAtomic = true;
+                        }
                     }
-                    serializer.characters(sb.toString(), false);
                 }
             }
             if (seq.children() != null && !seq.children().isEmpty()) {
