@@ -61,9 +61,11 @@ public final class BytecodeCompiler {
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc transformType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, cdXmlSerializer);
-        MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
-        MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
+        MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+        );
+        MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
         );
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
@@ -174,17 +176,17 @@ public final class BytecodeCompiler {
                 });
             }
 
-            // Synthesize applyTemplatesWithSelect(NodeStore, int, String, XmlSerializer)V
+            // Synthesize applyTemplatesWithSelect(NodeStore store, int contextNode, String select, String mode, XmlSerializer serializer)V
             clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.aload(3); // select
                 cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                cob.astore(5); // nodes array in slot 5
+                cob.astore(6); // nodes array in slot 6
 
-                // int i = 0 (slot 6)
+                // int i = 0 (slot 7)
                 cob.iconst_0();
-                cob.istore(6);
+                cob.istore(7);
 
                 Label loopCheck = cob.newLabel();
                 Label loopBody = cob.newLabel();
@@ -192,34 +194,35 @@ public final class BytecodeCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
-                // this.applyTemplates(store, nodes[i], serializer)
+                // this.applyTemplates(store, nodes[i], mode, serializer)
                 cob.aload(0); // this
                 cob.aload(1); // store
-                cob.aload(5); // nodes
-                cob.iload(6); // i
+                cob.aload(6); // nodes
+                cob.iload(7); // i
                 cob.iaload(); // nodes[i]
-                cob.aload(4); // serializer
+                cob.aload(4); // mode
+                cob.aload(5); // serializer
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
 
                 // i++
-                cob.iinc(6, 1);
+                cob.iinc(7, 1);
 
                 cob.labelBinding(loopCheck);
-                cob.iload(6); // i
-                cob.aload(5); // nodes
+                cob.iload(7); // i
+                cob.aload(6); // nodes
                 cob.arraylength();
                 cob.if_icmplt(loopBody);
 
                 cob.return_();
             });
 
-            // Synthesize applyTemplates(NodeStore, int, XmlSerializer)V
+            // Synthesize applyTemplates(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("applyTemplates", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
                 // byte kind = store.getNodeKind(contextNode);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
-                cob.istore(4); // kind in slot 4
+                cob.istore(5); // kind in slot 5
 
                 // Prioritized user template rules dispatch
                 for (PrioritizedRule pr : sortedRules) {
@@ -228,6 +231,16 @@ public final class BytecodeCompiler {
                     String pattern = r.matchPattern();
                     if (pattern != null) {
                         Label nextRule = cob.newLabel();
+
+                        // Check mode applicability: #all or exact mode match
+                        if (!"#all".equals(r.mode())) {
+                            cob.loadConstant(r.mode());
+                            cob.aload(3); // mode
+                            cob.invokevirtual(ConstantDescs.CD_String, "equals",
+                                    MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            cob.ifeq(nextRule);
+                        }
+
                         cob.aload(1); // store
                         cob.iload(2); // contextNode
                         cob.loadConstant(pattern);
@@ -236,11 +249,14 @@ public final class BytecodeCompiler {
                         cob.ifeq(nextRule);
 
                         // Matched!
-                        cob.aload(0);
-                        cob.aload(1);
-                        cob.iload(2);
-                        cob.aload(3);
+                        cob.aload(3); // mode
+                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.aload(0); // this
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
                         cob.return_();
 
                         cob.labelBinding(nextRule);
@@ -251,36 +267,38 @@ public final class BytecodeCompiler {
                 Label notDocument = cob.newLabel();
                 Label notElement = cob.newLabel();
 
-                // Document (kind == 0)
-                cob.iload(4);
+                // Document (kind == 0) -> apply-templates to children in current mode
+                cob.iload(5);
                 cob.iconst_0();
                 cob.if_icmpne(notDocument);
 
-                cob.aload(0);
-                cob.aload(1);
-                cob.iload(2);
-                cob.aconst_null();
-                cob.aload(3);
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aconst_null(); // select == null -> all children
+                cob.aload(3); // mode
+                cob.aload(4); // serializer
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.return_();
 
-                // Element (kind == 1)
+                // Element (kind == 1) -> apply-templates to children in current mode
                 cob.labelBinding(notDocument);
-                cob.iload(4);
+                cob.iload(5);
                 cob.iconst_1();
                 cob.if_icmpne(notElement);
 
-                cob.aload(0);
-                cob.aload(1);
-                cob.iload(2);
-                cob.aconst_null();
-                cob.aload(3);
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aconst_null(); // select == null -> all children
+                cob.aload(3); // mode
+                cob.aload(4); // serializer
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.return_();
 
                 // Text (kind == 2) or Attribute (kind == 3) -> serializer.characters(store.getRawValue(contextNode), false)
                 cob.labelBinding(notElement);
-                cob.aload(3); // serializer
+                cob.aload(4); // serializer
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
@@ -319,6 +337,7 @@ public final class BytecodeCompiler {
                 cob.aload(1); // store
                 cob.aload(1); // store
                 cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.loadConstant("#default"); // initial mode
                 cob.aload(2); // serializer
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
                 cob.return_();
@@ -371,7 +390,7 @@ public final class BytecodeCompiler {
                                   Map<String, String> namedTemplateMethodMap) {
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
         );
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
@@ -633,6 +652,16 @@ public final class BytecodeCompiler {
                 } else {
                     cob.aconst_null();
                 }
+
+                // Mode parameter
+                if (apply.mode() == null || apply.mode().isEmpty()) {
+                    cob.loadConstant("#default");
+                } else if ("#current".equals(apply.mode())) {
+                    cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+                } else {
+                    cob.loadConstant(apply.mode());
+                }
+
                 cob.aload(3); // serializer
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
 

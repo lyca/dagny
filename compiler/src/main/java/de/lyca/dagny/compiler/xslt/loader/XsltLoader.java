@@ -81,16 +81,20 @@ public final class XsltLoader {
     private List<TemplateRule> parseTemplate(Element elem) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
-        String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : "#default";
+        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : "#default";
+        String[] modes = modeAttr.isEmpty() ? new String[]{"#default"} : modeAttr.split("\\s+");
 
         List<XsltInstruction> body = parseInstructionList(elem);
 
+        List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
-            return List.of(new TemplateRule(null, null, 0.0, mode, name, body));
+            for (String mode : modes) {
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body));
+            }
+            return rules;
         }
 
         List<String> subPatterns = splitUnionPatterns(match);
-        List<TemplateRule> rules = new ArrayList<>();
 
         for (String subPattern : subPatterns) {
             XPathNode patternAst = XPathParser.parse(subPattern);
@@ -100,7 +104,9 @@ public final class XsltLoader {
             } else {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
-            rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body));
+            for (String mode : modes) {
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body));
+            }
         }
         return rules;
     }

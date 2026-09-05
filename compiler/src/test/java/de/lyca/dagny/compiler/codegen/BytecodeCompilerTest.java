@@ -367,8 +367,7 @@ class BytecodeCompilerTest {
                     </xsl:template>
 
                     <xsl:template match="book | article">
-                        <pub><xsl:value-of select="."/></pub>
-                    </xsl:template>
+                        <pub><xsl:value-of select="."/></pub>\n                    </xsl:template>
 
                     <xsl:template match="news">
                         <feed><xsl:value-of select="."/></feed>
@@ -541,5 +540,61 @@ class BytecodeCompilerTest {
         // Attribute node produced by sequence inside product element creates attribute:
         assertThat(result).contains("<product name=\"Widget\">");
         assertThat(result).contains("</root>");
+    }
+
+    @Test
+    void testCompileAndExecuteModalTemplates() throws Exception {
+        String xml = """
+                <catalog>
+                    <item id="1"><title>Alpha</title></item>
+                    <item id="2"><title>Beta</title></item>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <toc>
+                                <xsl:apply-templates select="catalog/item" mode="toc"/>
+                            </toc>
+                            <details>
+                                <xsl:apply-templates select="catalog/item"/>
+                            </details>
+                        </out>
+                    </xsl:template>
+
+                    <!-- Default mode template -->
+                    <xsl:template match="item">
+                        <detail id="{@id}"><xsl:value-of select="title"/></detail>
+                    </xsl:template>
+
+                    <!-- Modal template with mode="#current" recursive call -->
+                    <xsl:template match="item" mode="toc">
+                        <li><xsl:apply-templates select="title" mode="#current"/></li>
+                    </xsl:template>
+
+                    <xsl:template match="title" mode="toc">
+                        <xsl:value-of select="."/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<toc><li>Alpha</li><li>Beta</li></toc>");
+        assertThat(result).contains("<details><detail id=\"1\">Alpha</detail><detail id=\"2\">Beta</detail></details>");
     }
 }

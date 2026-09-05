@@ -63,6 +63,7 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
     private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     private BytecodeRuntimeHelper() {}
 
@@ -72,6 +73,8 @@ public final class BytecodeRuntimeHelper {
         CURRENT_SCOPE.set(global);
         TEMPLATE_STACK.get().clear();
         PENDING_PARAMS_STACK.get().clear();
+        MODE_STACK.get().clear();
+        MODE_STACK.get().push("#default");
     }
 
     public static void enterTemplate() {
@@ -102,6 +105,22 @@ public final class BytecodeRuntimeHelper {
         if (curr.parent != null) {
             CURRENT_SCOPE.set(curr.parent);
         }
+    }
+
+    public static void pushMode(String mode) {
+        MODE_STACK.get().push(mode != null && !mode.isEmpty() ? mode : "#default");
+    }
+
+    public static void popMode() {
+        Deque<String> stack = MODE_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static String getCurrentMode() {
+        Deque<String> stack = MODE_STACK.get();
+        return stack.isEmpty() ? "#default" : stack.peek();
     }
 
     public static void pushPendingParams() {
