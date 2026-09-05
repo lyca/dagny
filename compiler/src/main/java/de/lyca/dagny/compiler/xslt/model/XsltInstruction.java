@@ -10,6 +10,8 @@ public sealed interface XsltInstruction permits
         IfInstruction,
         ChooseInstruction,
         VariableInstruction,
+        ParamInstruction,
+        WithParamInstruction,
         LiteralResultElement,
         LiteralText,
         CallTemplateInstruction,

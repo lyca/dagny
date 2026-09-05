@@ -68,8 +68,8 @@ class XsltLoaderTest {
 
         // title -> NameTest -> 0.0
         assertThat(stylesheet.templates().get(0).priority()).isEqualTo(0.0);
-        // * -> Wildcard -> -0.25
-        assertThat(stylesheet.templates().get(1).priority()).isEqualTo(-0.25);
+        // * -> Wildcard -> -0.5
+        assertThat(stylesheet.templates().get(1).priority()).isEqualTo(-0.5);
         // node() -> KindTest -> -0.5
         assertThat(stylesheet.templates().get(2).priority()).isEqualTo(-0.5);
         // text() -> KindTest -> -0.5
@@ -154,5 +154,41 @@ class XsltLoaderTest {
         AttributeValueTemplate avtId = div.attributes().get("data-id");
         assertThat(avtId.hasExpressions()).isTrue();
         assertThat(avtId.parts()).hasSize(1); // expression "id"
+    }
+
+    @Test
+    void testParamAndWithParam() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:apply-templates select="catalog/item">
+                            <xsl:with-param name="taxRate" select="0.19"/>
+                        </xsl:apply-templates>
+                    </xsl:template>
+
+                    <xsl:template match="item">
+                        <xsl:param name="taxRate" select="0.0"/>
+                        <price><xsl:value-of select="price * (1 + $taxRate)"/></price>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        assertThat(stylesheet.templates()).hasSize(2);
+
+        TemplateRule root = stylesheet.templates().get(0);
+        assertThat(root.body().get(0)).isInstanceOf(ApplyTemplatesInstruction.class);
+        ApplyTemplatesInstruction apply = (ApplyTemplatesInstruction) root.body().get(0);
+        assertThat(apply.withParams()).hasSize(1);
+        assertThat(apply.withParams().get(0).name()).isEqualTo("taxRate");
+        assertThat(apply.withParams().get(0).select()).isEqualTo("0.19");
+
+        TemplateRule itemRule = stylesheet.templates().get(1);
+        assertThat(itemRule.body().get(0)).isInstanceOf(ParamInstruction.class);
+        ParamInstruction param = (ParamInstruction) itemRule.body().get(0);
+        assertThat(param.name()).isEqualTo("taxRate");
+        assertThat(param.select()).isEqualTo("0.0");
     }
 }

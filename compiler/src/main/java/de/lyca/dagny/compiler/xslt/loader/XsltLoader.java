@@ -156,6 +156,8 @@ public final class XsltLoader {
                 case "if" -> parseIf(elem);
                 case "choose" -> parseChoose(elem);
                 case "variable" -> parseVariable(elem);
+                case "param" -> parseParam(elem);
+                case "with-param" -> parseWithParam(elem);
                 case "call-template" -> parseCallTemplate(elem);
                 case "element" -> parseElement(elem);
                 case "attribute" -> parseAttribute(elem);
@@ -204,7 +206,31 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : null;
-        return new ApplyTemplatesInstruction(select, selectAst, mode);
+        List<WithParamInstruction> withParams = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
+                withParams.add(parseWithParam((Element) child));
+            }
+        }
+        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams);
+    }
+
+    private ParamInstruction parseParam(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new ParamInstruction(name, select, selectAst, body);
+    }
+
+    private WithParamInstruction parseWithParam(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        List<XsltInstruction> body = parseInstructionList(elem);
+        return new WithParamInstruction(name, select, selectAst, body);
     }
 
     private ValueOfInstruction parseValueOf(Element elem) {
