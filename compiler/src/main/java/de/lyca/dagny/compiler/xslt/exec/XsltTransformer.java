@@ -357,6 +357,25 @@ public final class XsltTransformer {
                     }
                 }
             }
+        } else if (inst instanceof SequenceInstruction seq) {
+            if (seq.selectAst() != null) {
+                Sequence result = XPathEvaluator.eval(seq.selectAst(), store, contextNode, variables);
+                if (result != null && !result.isEmpty()) {
+                    BytecodeRuntimeHelper.recordTemplateItems(result);
+                    StringBuilder sb = new StringBuilder();
+                    SequenceIterator it = result.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
+                    serializer.characters(sb.toString(), false);
+                }
+            }
+            if (seq.children() != null && !seq.children().isEmpty()) {
+                executeInstructions(seq.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            }
         } else if (inst instanceof IfInstruction ifInst) {
             Sequence testRes = XPathEvaluator.eval(ifInst.testAst(), store, contextNode, variables);
             if (XdmCoercion.effectiveBooleanValue(testRes)) {

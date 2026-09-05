@@ -54,6 +54,108 @@ public final class XsltLoader {
     private URIResolver uriResolver;
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private boolean parseExpandTextValue(String val) {
+        if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
+            return true;
+        } else if ("no".equals(val) || "false".equals(val) || "0".equals(val)) {
+            return false;
+        } else {
+            throw new XsltStaticError("XTSE0020", "Invalid value for [xsl:]expand-text: " + val);
+        }
+    }
+
+    private void expandTvtInto(String raw, List<XsltInstruction> instructions, boolean doe) {
+        if (raw == null || raw.isEmpty()) return;
+        int len = raw.length();
+        int i = 0;
+        StringBuilder currentText = new StringBuilder();
+
+        while (i < len) {
+            char c = raw.charAt(i);
+            if (c == '{') {
+                if (i + 1 < len && raw.charAt(i + 1) == '{') {
+                    currentText.append('{');
+                    i += 2;
+                } else {
+                    if (!currentText.isEmpty()) {
+                        instructions.add(doe ? new TextInstruction(currentText.toString(), true)
+                                             : new LiteralText(currentText.toString()));
+                        currentText.setLength(0);
+                    }
+                    int close = raw.indexOf('}', i + 1);
+                    if (close == -1) {
+                        throw new XsltStaticError("XTSE0020", "Unclosed '{' in text value template: " + raw);
+                    }
+                    String expr = raw.substring(i + 1, close).trim();
+                    if (expr.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "Empty expression in text value template");
+                    }
+                    XPathNode ast;
+                    try {
+                        ast = XPathParser.parse(expr);
+                    } catch (Exception e) {
+                        throw new XsltStaticError("XTSE0350", "Invalid XPath expression in text value template: " + expr, e);
+                    }
+                    instructions.add(new ValueOfInstruction(expr, ast, doe));
+                    i = close + 1;
+                }
+            } else if (c == '}') {
+                if (i + 1 < len && raw.charAt(i + 1) == '}') {
+                    currentText.append('}');
+                    i += 2;
+                } else {
+                    throw new XsltStaticError("XTSE0020", "Unmatched '}' in text value template: " + raw);
+                }
+            } else {
+                currentText.append(c);
+                i++;
+            }
+        }
+        if (!currentText.isEmpty()) {
+            instructions.add(doe ? new TextInstruction(currentText.toString(), true)
+                                 : new LiteralText(currentText.toString()));
+        }
+    }
+
+    private void addTextNode(Node node, List<XsltInstruction> instructions) {
+        String text = node.getNodeValue();
+        if (!text.isBlank()) {
+            if (node.getNodeType() == Node.TEXT_NODE && Boolean.TRUE.equals(expandTextStack.get().peek())) {
+                expandTvtInto(text, instructions, false);
+            } else {
+                instructions.add(new LiteralText(text));
+            }
+        }
+    }
+
+    private void parseTextInto(Element elem, List<XsltInstruction> instructions) {
+        boolean doe = false;
+        if (elem.hasAttribute("disable-output-escaping")) {
+            String val = elem.getAttribute("disable-output-escaping").trim();
+            if ("yes".equals(val)) {
+                doe = true;
+            } else if ("no".equals(val)) {
+                doe = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
+            }
+        }
+
+        boolean expandText = Boolean.TRUE.equals(expandTextStack.get().peek());
+        if (elem.hasAttribute("expand-text")) {
+            String val = elem.getAttribute("expand-text").trim();
+            expandText = parseExpandTextValue(val);
+        }
+
+        String content = elem.getTextContent();
+        if (expandText) {
+            expandTvtInto(content, instructions, doe);
+        } else {
+            instructions.add(new TextInstruction(content, doe));
+        }
+    }
 
     public void setURIResolver(URIResolver uriResolver) {
         this.uriResolver = uriResolver;
@@ -138,6 +240,13 @@ public final class XsltLoader {
         if (version.isEmpty()) {
             version = "3.0";
         }
+
+        boolean rootExpand = false;
+        if (root.hasAttribute("expand-text")) {
+            rootExpand = parseExpandTextValue(root.getAttribute("expand-text").trim());
+        }
+        expandTextStack.get().push(rootExpand);
+        try {
 
         Map<String, String> namespaces = new HashMap<>();
         NamedNodeMap rootAttrs = root.getAttributes();
@@ -308,6 +417,9 @@ public final class XsltLoader {
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
+        } finally {
+            expandTextStack.get().pop();
+        }
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -331,6 +443,13 @@ public final class XsltLoader {
 
         String version = root.getAttribute("version");
         if (version.isEmpty()) version = "3.0";
+
+        boolean rootExpand = false;
+        if (root.hasAttribute("expand-text")) {
+            rootExpand = parseExpandTextValue(root.getAttribute("expand-text").trim());
+        }
+        expandTextStack.get().push(rootExpand);
+        try {
 
         Map<String, String> namespaces = new HashMap<>();
         NamedNodeMap rootAttrs = root.getAttributes();
@@ -446,6 +565,9 @@ public final class XsltLoader {
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
+        } finally {
+            expandTextStack.get().pop();
+        }
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -609,21 +731,42 @@ public final class XsltLoader {
     }
 
     private List<XsltInstruction> parseInstructionList(Element parent) {
-        List<XsltInstruction> instructions = new ArrayList<>();
-        NodeList children = parent.getChildNodes();
-
-        for (int i = 0; i < children.getLength(); i++) {
-            Node node = children.item(i);
-            if (node.getNodeType() == Node.ELEMENT_NODE) {
-                instructions.add(parseInstruction((Element) node));
-            } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
-                String text = node.getNodeValue();
-                if (!text.isBlank()) {
-                    instructions.add(new LiteralText(text));
-                }
+        Boolean previousExpand = expandTextStack.get().peek();
+        Boolean currentExpand = previousExpand;
+        if (XSLT_NS.equals(parent.getNamespaceURI())) {
+            if (parent.hasAttribute("expand-text")) {
+                currentExpand = parseExpandTextValue(parent.getAttribute("expand-text").trim());
+            }
+        } else {
+            if (parent.hasAttributeNS(XSLT_NS, "expand-text")) {
+                currentExpand = parseExpandTextValue(parent.getAttributeNS(XSLT_NS, "expand-text").trim());
+            } else if (parent.hasAttribute("xsl:expand-text")) {
+                currentExpand = parseExpandTextValue(parent.getAttribute("xsl:expand-text").trim());
             }
         }
-        return instructions;
+
+        expandTextStack.get().push(currentExpand);
+        try {
+            List<XsltInstruction> instructions = new ArrayList<>();
+            NodeList children = parent.getChildNodes();
+
+            for (int i = 0; i < children.getLength(); i++) {
+                Node node = children.item(i);
+                if (node.getNodeType() == Node.ELEMENT_NODE) {
+                    Element childElem = (Element) node;
+                    if (XSLT_NS.equals(childElem.getNamespaceURI()) && "text".equals(childElem.getLocalName())) {
+                        parseTextInto(childElem, instructions);
+                    } else {
+                        instructions.add(parseInstruction(childElem));
+                    }
+                } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
+                    addTextNode(node, instructions);
+                }
+            }
+            return instructions;
+        } finally {
+            expandTextStack.get().pop();
+        }
     }
 
     private XsltInstruction parseInstruction(Element elem) {
@@ -711,19 +854,12 @@ public final class XsltLoader {
         return new AttributeInstruction(name, ns, select, children);
     }
 
-    private TextInstruction parseText(Element elem) {
-        boolean doe = false;
-        if (elem.hasAttribute("disable-output-escaping")) {
-            String val = elem.getAttribute("disable-output-escaping").trim();
-            if ("yes".equals(val)) {
-                doe = true;
-            } else if ("no".equals(val)) {
-                doe = false;
-            } else {
-                throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
-            }
-        }
-        return new TextInstruction(elem.getTextContent(), doe);
+    private XsltInstruction parseText(Element elem) {
+        List<XsltInstruction> list = new ArrayList<>();
+        parseTextInto(elem, list);
+        if (list.isEmpty()) return new TextInstruction("", false);
+        if (list.size() == 1) return list.get(0);
+        return new SequenceInstruction(null, null, list);
     }
 
     private NextMatchInstruction parseNextMatch(Element elem) {
@@ -878,10 +1014,7 @@ public final class XsltLoader {
                 }
                 body.add(parseInstruction(childElem));
             } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
-                String text = child.getNodeValue();
-                if (!text.isBlank()) {
-                    body.add(new LiteralText(text));
-                }
+                addTextNode(child, body);
             }
         }
         return new ForEachInstruction(select, selectAst, sorts, body);
@@ -912,10 +1045,7 @@ public final class XsltLoader {
                 }
                 body.add(parseInstruction(childElem));
             } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
-                String text = child.getNodeValue();
-                if (!text.isBlank()) {
-                    body.add(new LiteralText(text));
-                }
+                addTextNode(child, body);
             }
         }
         return new ForEachGroupInstruction(
@@ -974,10 +1104,7 @@ public final class XsltLoader {
                     body.add(parseInstruction(childElem));
                 }
             } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
-                String text = child.getNodeValue();
-                if (!text.isBlank()) {
-                    body.add(new LiteralText(text));
-                }
+                addTextNode(child, body);
             }
         }
         return new FunctionDefinition(name, asTypeStr, visibility, params, body, asType);
@@ -1174,6 +1301,10 @@ public final class XsltLoader {
             if ("xsl:use-attribute-sets".equals(attr.getNodeName()) ||
                     (XSLT_NS.equals(attr.getNamespaceURI()) && "use-attribute-sets".equals(attr.getLocalName()))) {
                 useAttributeSets = parseUseAttributeSets(attr.getNodeValue());
+                continue;
+            }
+            if ("xsl:expand-text".equals(attr.getNodeName()) ||
+                    (XSLT_NS.equals(attr.getNamespaceURI()) && "expand-text".equals(attr.getLocalName()))) {
                 continue;
             }
             String attrName = attr.getNodeName();
@@ -1458,10 +1589,7 @@ public final class XsltLoader {
                     tryBody.add(parseInstruction(childElem));
                 }
             } else if (!inCatch && (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE)) {
-                String text = child.getNodeValue();
-                if (!text.isBlank()) {
-                    tryBody.add(new LiteralText(text));
-                }
+                addTextNode(child, tryBody);
             }
         }
 
@@ -1505,9 +1633,9 @@ public final class XsltLoader {
                 }
             } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
                 String text = child.getNodeValue();
-                if (!text.isBlank()) {
+                if (text != null && !text.isBlank()) {
                     inBody = true;
-                    body.add(new LiteralText(text));
+                    addTextNode(child, body);
                 }
             }
         }
