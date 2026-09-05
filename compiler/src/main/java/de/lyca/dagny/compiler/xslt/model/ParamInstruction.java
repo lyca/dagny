@@ -8,6 +8,11 @@ public record ParamInstruction(
         String name,
         String select,
         XPathNode selectAst,
+        boolean tunnel,
         List<XsltInstruction> body
 ) implements XsltInstruction {
+
+    public ParamInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
+        this(name, select, selectAst, false, body);
+    }
 }

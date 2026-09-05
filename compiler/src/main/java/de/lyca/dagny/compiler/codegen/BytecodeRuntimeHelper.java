@@ -63,6 +63,7 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
     private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     private BytecodeRuntimeHelper() {}
@@ -73,6 +74,8 @@ public final class BytecodeRuntimeHelper {
         CURRENT_SCOPE.set(global);
         TEMPLATE_STACK.get().clear();
         PENDING_PARAMS_STACK.get().clear();
+        TUNNEL_STACK.get().clear();
+        TUNNEL_STACK.get().push(new HashMap<>());
         MODE_STACK.get().clear();
         MODE_STACK.get().push("#default");
     }
@@ -83,11 +86,16 @@ public final class BytecodeRuntimeHelper {
         if (!pendingStack.isEmpty()) {
             scope.variables.putAll(pendingStack.peek());
         }
+        pendingStack.push(new HashMap<>());
         TEMPLATE_STACK.get().push(scope);
         CURRENT_SCOPE.set(scope);
     }
 
     public static void exitTemplate() {
+        Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
+        if (!pendingStack.isEmpty()) {
+            pendingStack.pop();
+        }
         Deque<VariableScope> stack = TEMPLATE_STACK.get();
         if (!stack.isEmpty()) {
             stack.pop();
@@ -162,6 +170,61 @@ public final class BytecodeRuntimeHelper {
     public static void bindParamLiteral(String name, String text) {
         VariableScope curr = CURRENT_SCOPE.get();
         if (!curr.variables.containsKey(name)) {
+            curr.set(name, StringValue.of(text));
+        }
+    }
+
+    public static void pushTunnelParams() {
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        Map<String, Sequence> current = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
+        stack.push(new HashMap<>(current));
+    }
+
+    public static void popTunnelParams() {
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static void passTunnelParam(NodeStore store, int contextNode, String name, String select) {
+        Sequence val = evalSequence(store, contextNode, select);
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.peek().put(name, val);
+        }
+    }
+
+    public static void passTunnelParamLiteral(String name, String text) {
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.peek().put(name, StringValue.of(text));
+        }
+    }
+
+    public static void bindTunnelParam(NodeStore store, int contextNode, String name, String defaultSelect) {
+        VariableScope curr = CURRENT_SCOPE.get();
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
+        Sequence val = active.get(name);
+        if (val != null) {
+            curr.set(name, val);
+        } else {
+            Sequence defVal = (defaultSelect != null && !defaultSelect.isEmpty())
+                    ? evalSequence(store, contextNode, defaultSelect)
+                    : StringValue.EMPTY;
+            curr.set(name, defVal);
+        }
+    }
+
+    public static void bindTunnelParamLiteral(String name, String text) {
+        VariableScope curr = CURRENT_SCOPE.get();
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
+        Sequence val = active.get(name);
+        if (val != null) {
+            curr.set(name, val);
+        } else {
             curr.set(name, StringValue.of(text));
         }
     }

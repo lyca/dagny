@@ -235,16 +235,18 @@ public final class XsltLoader {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new ParamInstruction(name, select, selectAst, body);
+        return new ParamInstruction(name, select, selectAst, tunnel, body);
     }
 
     private WithParamInstruction parseWithParam(Element elem) {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new WithParamInstruction(name, select, selectAst, body);
+        return new WithParamInstruction(name, select, selectAst, tunnel, body);
     }
 
     private ValueOfInstruction parseValueOf(Element elem) {

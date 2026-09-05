@@ -94,10 +94,11 @@ tasks.register<Test>("w3cTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
-    (project.findProperty("testSet") as String?)?.let { filter ->
-        systemProperty("dagny.w3c.filter", filter)
+    testLogging {
+        showStandardStreams = true
     }
+    systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
+    systemProperty("dagny.w3c.filter", providers.gradleProperty("testSet").getOrElse("apply-templates"))
     filter {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }

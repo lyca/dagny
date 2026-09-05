@@ -597,4 +597,65 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<toc><li>Alpha</li><li>Beta</li></toc>");
         assertThat(result).contains("<details><detail id=\"1\">Alpha</detail><detail id=\"2\">Beta</detail></details>");
     }
+
+    @Test
+    void testCompileAndExecuteTunnelParameters() throws Exception {
+        String xml = """
+                <wrapper>
+                    <container>
+                        <leaf val="Hello"/>
+                    </container>
+                </wrapper>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="wrapper/container">
+                                <xsl:with-param name="theme" select="'dark'" tunnel="yes"/>
+                                <xsl:with-param name="nonTunnel" select="'initial'"/>
+                            </xsl:apply-templates>
+                        </out>
+                    </xsl:template>
+
+                    <!-- container does NOT declare theme tunnel param or forward it explicitly -->
+                    <xsl:template match="container">
+                        <xsl:param name="nonTunnel" select="'default-container'"/>
+                        <box containerParam="{$nonTunnel}">
+                            <xsl:apply-templates select="leaf"/>
+                        </box>
+                    </xsl:template>
+
+                    <!-- leaf declares theme tunnel param and nonTunnel param -->
+                    <xsl:template match="leaf">
+                        <xsl:param name="theme" select="'light'" tunnel="yes"/>
+                        <xsl:param name="nonTunnel" select="'default-leaf'"/>
+                        <item theme="{$theme}" nonTunnel="{$nonTunnel}"><xsl:value-of select="@val"/></item>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        // container received nonTunnel="initial"
+        assertThat(result).contains("<box containerParam=\"initial\">");
+        // leaf received tunnel="dark" transparently through container, and nonTunnel="default-leaf"
+        assertThat(result).contains("<item");
+        assertThat(result).contains("theme=\"dark\"");
+        assertThat(result).contains("nonTunnel=\"default-leaf\"");
+        assertThat(result).contains(">Hello</item>");
+    }
 }
