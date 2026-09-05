@@ -4,7 +4,7 @@ import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -21,6 +21,41 @@ public final class BytecodeRuntimeHelper {
 
     private static final Map<String, XPathNode> COMPILED_XPATHS = new ConcurrentHashMap<>();
     private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
+
+    private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Map<String, FunctionDefinition>> ACTIVE_FUNCTIONS = ThreadLocal.withInitial(HashMap::new);
+
+    public static void registerStylesheetFunctions(String className, List<FunctionDefinition> functions) {
+        if (functions != null) {
+            STYLESHEET_FUNCTIONS.put(className, functions);
+        }
+    }
+
+    public static void initStylesheetFunctions(String className) {
+        List<FunctionDefinition> funcs = STYLESHEET_FUNCTIONS.get(className);
+        if (funcs != null) {
+            for (FunctionDefinition f : funcs) {
+                registerFunction(f);
+            }
+        }
+    }
+
+    public static void registerFunction(FunctionDefinition func) {
+        ACTIVE_FUNCTIONS.get().put(func.name() + "#" + func.arity(), func);
+        int colon = func.name().indexOf(':');
+        if (colon > 0) {
+            String local = func.name().substring(colon + 1);
+            ACTIVE_FUNCTIONS.get().putIfAbsent(local + "#" + func.arity(), func);
+        }
+    }
+
+    public static boolean hasFunction(String name, int arity) {
+        return ACTIVE_FUNCTIONS.get().containsKey(name + "#" + arity);
+    }
+
+    public static FunctionDefinition getFunction(String name, int arity) {
+        return ACTIVE_FUNCTIONS.get().get(name + "#" + arity);
+    }
 
     public static final class VariableScope {
         final VariableScope parent;
@@ -119,6 +154,7 @@ public final class BytecodeRuntimeHelper {
         MODE_STACK.get().push("#default");
         ITERATION_STACK.get().clear();
         GROUPING_STACK.get().clear();
+        ACTIVE_FUNCTIONS.get().clear();
     }
 
     public static void enterTemplate() {
@@ -289,6 +325,188 @@ public final class BytecodeRuntimeHelper {
 
     public static Map<String, Sequence> currentVariables() {
         return CURRENT_SCOPE.get().asMap();
+    }
+
+    public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
+        int arity = args != null ? args.size() : 0;
+        FunctionDefinition func = getFunction(name, arity);
+        if (func == null && name.contains(":")) {
+            func = getFunction(name.substring(name.indexOf(':') + 1), arity);
+        }
+        if (func == null) {
+            throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
+        }
+
+        pushScope();
+        try {
+            for (int i = 0; i < func.params().size(); i++) {
+                ParamInstruction param = func.params().get(i);
+                Sequence val = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
+                CURRENT_SCOPE.get().set(param.name(), val);
+                int colon = param.name().indexOf(':');
+                if (colon > 0) {
+                    CURRENT_SCOPE.get().set(param.name().substring(colon + 1), val);
+                }
+            }
+
+            List<Item> resultItems = new ArrayList<>();
+            evaluateFunctionInstructions(store, contextNode, func.body(), resultItems);
+
+            Sequence result = Sequence.of(resultItems.toArray(Item[]::new));
+            if (func.asType() != null) {
+                result = coerceToType(result, func.asType());
+            }
+            return result;
+        } finally {
+            popScope();
+        }
+    }
+
+    private static void evaluateFunctionInstructions(
+            NodeStore store,
+            int contextNode,
+            List<XsltInstruction> instructions,
+            List<Item> resultItems
+    ) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof SequenceInstruction seq) {
+                if (seq.select() != null) {
+                    Sequence val = evalSequence(store, contextNode, seq.select());
+                    for (int i = 0; i < val.size(); i++) {
+                        resultItems.add(val.itemAt(i));
+                    }
+                } else if (seq.children() != null) {
+                    evaluateFunctionInstructions(store, contextNode, seq.children(), resultItems);
+                }
+            } else if (inst instanceof ValueOfInstruction valOf) {
+                Sequence val = evalSequence(store, contextNode, valOf.select());
+                String str = val.head() != null ? val.head().stringValue() : "";
+                resultItems.add(StringValue.of(str));
+            } else if (inst instanceof TextInstruction ti) {
+                resultItems.add(StringValue.of(ti.text()));
+            } else if (inst instanceof LiteralText lt) {
+                resultItems.add(StringValue.of(lt.text()));
+            } else if (inst instanceof VariableInstruction var) {
+                if (var.select() != null) {
+                    bindVariable(store, contextNode, var.name(), var.select());
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    for (XsltInstruction child : var.body()) {
+                        if (child instanceof LiteralText clt) sb.append(clt.text());
+                        else if (child instanceof TextInstruction cti) sb.append(cti.text());
+                    }
+                    bindVariableLiteral(var.name(), sb.toString());
+                }
+            } else if (inst instanceof IfInstruction ifInst) {
+                if (evalEffectiveBooleanValue(store, contextNode, ifInst.test())) {
+                    evaluateFunctionInstructions(store, contextNode, ifInst.body(), resultItems);
+                }
+            } else if (inst instanceof ChooseInstruction choose) {
+                boolean matched = false;
+                for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
+                    if (evalEffectiveBooleanValue(store, contextNode, wc.test())) {
+                        evaluateFunctionInstructions(store, contextNode, wc.body(), resultItems);
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched && choose.otherwise() != null && !choose.otherwise().isEmpty()) {
+                    evaluateFunctionInstructions(store, contextNode, choose.otherwise(), resultItems);
+                }
+            } else if (inst instanceof ForEachInstruction fe) {
+                int[] nodes = selectNodes(store, contextNode, fe.select());
+                if (fe.sorts() != null && !fe.sorts().isEmpty()) {
+                    nodes = sortNodes(store, contextNode, nodes,
+                            fe.sorts().stream().map(SortInstruction::select).toArray(String[]::new),
+                            fe.sorts().stream().map(SortInstruction::order).toArray(String[]::new),
+                            fe.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new));
+                }
+                for (int j = 0; j < nodes.length; j++) {
+                    pushIteration(j + 1, nodes.length);
+                    pushScope();
+                    try {
+                        evaluateFunctionInstructions(store, nodes[j], fe.body(), resultItems);
+                    } finally {
+                        popScope();
+                        popIteration();
+                    }
+                }
+            } else if (inst instanceof ForEachGroupInstruction feg) {
+                GroupExecutionState state = prepareForEachGroup(
+                        store, contextNode, feg.select(), feg.groupBy(), feg.groupAdjacent(),
+                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::select).toArray(String[]::new) : null,
+                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
+                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
+                );
+                for (int g = 0; g < state.groupCount(); g++) {
+                    state.enterGroup(g, feg.bindGroup(), feg.bindGroupingKey());
+                    try {
+                        evaluateFunctionInstructions(store, state.getGroupInitialNode(g), feg.body(), resultItems);
+                    } finally {
+                        state.exitGroup();
+                    }
+                }
+            } else if (inst instanceof LiteralResultElement lre) {
+                evaluateFunctionInstructions(store, contextNode, lre.children(), resultItems);
+            } else if (inst instanceof ElementInstruction elem) {
+                evaluateFunctionInstructions(store, contextNode, elem.children(), resultItems);
+            }
+        }
+    }
+
+    private static Sequence coerceToType(Sequence seq, String asType) {
+        if (asType == null || asType.isEmpty() || seq.isEmpty()) {
+            return seq;
+        }
+        String type = asType.trim();
+        if (type.equals("item()*") || type.equals("item()+") || type.equals("item()")) {
+            return seq;
+        }
+        if (type.equals("xs:integer") || type.endsWith(":integer")) {
+            Item head = seq.head();
+            if (head instanceof IntegerValue) return seq;
+            if (head != null) {
+                try {
+                    return IntegerValue.of((long) Double.parseDouble(head.stringValue().trim()));
+                } catch (NumberFormatException e) {
+                    return seq;
+                }
+            }
+        } else if (type.equals("xs:double") || type.endsWith(":double")) {
+            Item head = seq.head();
+            if (head instanceof DoubleValue) return seq;
+            if (head != null) {
+                try {
+                    return DoubleValue.of(Double.parseDouble(head.stringValue().trim()));
+                } catch (NumberFormatException e) {
+                    return seq;
+                }
+            }
+        } else if (type.equals("xs:decimal") || type.endsWith(":decimal")) {
+            Item head = seq.head();
+            if (head instanceof DecimalValue) return seq;
+            if (head != null) {
+                try {
+                    return DecimalValue.of(new java.math.BigDecimal(head.stringValue().trim()));
+                } catch (NumberFormatException e) {
+                    return seq;
+                }
+            }
+        } else if (type.equals("xs:boolean") || type.endsWith(":boolean")) {
+            Item head = seq.head();
+            if (head instanceof BooleanValue) return seq;
+            if (head != null) {
+                return BooleanValue.of(Boolean.parseBoolean(head.stringValue().trim()));
+            }
+        } else if (type.equals("xs:string") || type.endsWith(":string")) {
+            Item head = seq.head();
+            if (head instanceof StringValue) return seq;
+            if (head != null) {
+                return StringValue.of(head.stringValue());
+            }
+        }
+        return seq;
     }
 
     public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
@@ -505,6 +723,10 @@ public final class BytecodeRuntimeHelper {
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         return XdmCoercion.effectiveBooleanValue(result);
+    }
+
+    public static boolean evalEffectiveBooleanValue(NodeStore store, int contextNode, String expr) {
+        return test(store, contextNode, expr);
     }
 
     public static void valueOf(NodeStore store, int contextNode, String expr, XmlSerializer serializer) {

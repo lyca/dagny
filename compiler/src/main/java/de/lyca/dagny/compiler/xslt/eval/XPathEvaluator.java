@@ -60,7 +60,10 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof VariableRefExpr var) {
-            Sequence val = ctx.vars().get(var.localName());
+            Sequence val = ctx.vars().get(var.name());
+            if (val == null) {
+                val = ctx.vars().get(var.localName());
+            }
             return val != null ? val : Sequence.empty();
         }
 
@@ -91,24 +94,27 @@ public final class XPathEvaluator {
                     }
                 }
             }
-        } else if (path.isAbsolute()) {
-            current = List.of(ctx.store().getDocumentNode());
         } else {
-            current = List.of(ctx.contextNode());
+            current = path.isAbsolute()
+                    ? List.of(ctx.store().getDocumentNode())
+                    : List.of(ctx.contextNode());
         }
 
         for (StepExpr step : path.steps()) {
             Sequence nextSeq = evalStep(current, step, ctx);
-            if (nextSeq.isEmpty()) {
-                return Sequence.empty();
-            }
+            List<Integer> next = new ArrayList<>();
             if (nextSeq instanceof NodeSequence ns) {
-                List<Integer> nextList = new ArrayList<>(ns.size());
-                ns.forEachNodeId(nextList::add);
-                current = nextList;
+                ns.forEachNodeId(next::add);
             } else {
-                return nextSeq;
+                SequenceIterator it = nextSeq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof NodeItem ni) {
+                        next.add(ni.nodeId());
+                    }
+                }
             }
+            current = next;
         }
 
         int[] nodeIds = current.stream().mapToInt(Integer::intValue).toArray();
@@ -176,6 +182,10 @@ public final class XPathEvaluator {
             case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
+            case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
+            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b);
+            case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b));
+            case MOD -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a % b);
             default -> Sequence.empty();
         };
     }
@@ -195,9 +205,15 @@ public final class XPathEvaluator {
 
     private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
-        double d1 = Double.parseDouble(left.head().stringValue());
-        double d2 = Double.parseDouble(right.head().stringValue());
-        return DoubleValue.of(op.apply(d1, d2));
+        Item l = left.head();
+        Item r = right.head();
+        double d1 = Double.parseDouble(l.stringValue());
+        double d2 = Double.parseDouble(r.stringValue());
+        double res = op.apply(d1, d2);
+        if (l instanceof IntegerValue && r instanceof IntegerValue) {
+            return IntegerValue.of((long) res);
+        }
+        return DoubleValue.of(res);
     }
 
     private static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
@@ -228,7 +244,7 @@ public final class XPathEvaluator {
             return BytecodeRuntimeHelper.getCurrentGroupingKey();
         }
 
-        // 0-arity context-item defaulting functions
+        // 0-arity context functions
         if (fn.arguments().isEmpty()) {
             if (name.equals("string")) {
                 return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
@@ -282,6 +298,18 @@ public final class XPathEvaluator {
         for (XPathNode arg : fn.arguments()) {
             argValues.add(eval(arg, ctx));
         }
+
+        // Check user stylesheet function
+        String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
+                ? fn.prefix() + ":" + fn.localName()
+                : fn.localName();
+        if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
+            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
+        }
+        if (BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
+            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
+        }
+
         XPathFunction func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, name, argValues.size());
         if (func != null) {
             return func.call(argValues.toArray(new Sequence[0]));

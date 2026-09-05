@@ -37,6 +37,7 @@ public final class BytecodeCompiler {
 
     public CompiledStylesheet compile(Stylesheet stylesheet) {
         String className = "de.lyca.dagny.generated.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
+        BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
         byte[] bytes = generateClassBytes(stylesheet, className);
         try {
             Class<?> clazz = classLoader.defineClass(className, bytes);
@@ -500,6 +501,8 @@ public final class BytecodeCompiler {
             // Entry point: transform(NodeStore, XmlSerializer)V
             clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.loadConstant(className);
+                cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
                 // Bind global variables
                 for (VariableInstruction gv : stylesheet.globalVariables()) {

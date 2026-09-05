@@ -146,6 +146,43 @@ public final class XPathParser {
         }
 
         @Override
+        public XPathNode visitMultiplicativeExpr(XPath31Parser.MultiplicativeExprContext ctx) {
+            XPathNode node = visit(ctx.unionExpr(0));
+            for (int i = 1; i < ctx.unionExpr().size(); i++) {
+                String opText = ctx.getChild(2 * i - 1).getText();
+                BinaryOp op = switch (opText) {
+                    case "*" -> BinaryOp.MULTIPLY;
+                    case "div" -> BinaryOp.DIV;
+                    case "idiv" -> BinaryOp.IDIV;
+                    case "mod" -> BinaryOp.MOD;
+                    default -> BinaryOp.MULTIPLY;
+                };
+                node = new BinaryExpr(op, node, visit(ctx.unionExpr(i)));
+            }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitUnionExpr(XPath31Parser.UnionExprContext ctx) {
+            XPathNode node = visit(ctx.intersectExceptExpr(0));
+            for (int i = 1; i < ctx.intersectExceptExpr().size(); i++) {
+                node = new BinaryExpr(BinaryOp.UNION, node, visit(ctx.intersectExceptExpr(i)));
+            }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitIntersectExceptExpr(XPath31Parser.IntersectExceptExprContext ctx) {
+            XPathNode node = visit(ctx.arrowExpr(0));
+            for (int i = 1; i < ctx.arrowExpr().size(); i++) {
+                String opText = ctx.getChild(2 * i - 1).getText();
+                BinaryOp op = "intersect".equals(opText) ? BinaryOp.INTERSECT : BinaryOp.EXCEPT;
+                node = new BinaryExpr(op, node, visit(ctx.arrowExpr(i)));
+            }
+            return node;
+        }
+
+        @Override
         public XPathNode visitArrowExpr(XPath31Parser.ArrowExprContext ctx) {
             XPathNode target = visit(ctx.unaryExpr());
             for (var arrowCall : ctx.arrowFunctionCall()) {
