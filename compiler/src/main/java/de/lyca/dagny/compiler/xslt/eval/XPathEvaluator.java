@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
+import de.lyca.dagny.runtime.error.*;
+
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.axis.AxisKind;
@@ -154,7 +156,7 @@ public final class XPathEvaluator {
             for (MapEntry entry : mapExpr.entries()) {
                 Sequence keySeq = eval(entry.key(), ctx);
                 if (keySeq == null || keySeq.isEmpty()) {
-                    throw new IllegalArgumentException("XPTY0004: Map key cannot be empty");
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty");
                 }
                 Sequence valSeq = eval(entry.value(), ctx);
                 map.put(new MapItem.ItemKey(keySeq.head()), valSeq != null ? valSeq : Sequence.empty());
@@ -429,7 +431,7 @@ public final class XPathEvaluator {
     private static Sequence evalDynamicFunctionCall(DynamicFunctionCallExpr dynCall, DynamicContext ctx) {
         Sequence targetSeq = eval(dynCall.functionExpr(), ctx);
         if (!(targetSeq.head() instanceof FunctionItem fnItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expression in dynamic function call does not evaluate to a function item: " + targetSeq);
+            throw new XsltTypeError("XPTY0004", "Expression in dynamic function call does not evaluate to a function item: " + targetSeq);
         }
 
         boolean isPartial = false;
@@ -620,7 +622,7 @@ public final class XPathEvaluator {
         }
         if (name.equals("key")) {
             if (fn.arguments().size() < 2 || fn.arguments().size() > 3) {
-                throw new IllegalArgumentException("XPST0017: key() expects 2 or 3 arguments");
+                throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
             }
             Sequence keyName = eval(fn.arguments().get(0), ctx);
             Sequence keyValue = eval(fn.arguments().get(1), ctx);
@@ -629,7 +631,7 @@ public final class XPathEvaluator {
         }
         if (name.equals("id")) {
             if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
-                throw new IllegalArgumentException("XPST0017: id() expects 1 or 2 arguments");
+                throw new XsltStaticError("XPST0017", "id() expects 1 or 2 arguments");
             }
             Sequence idRefs = eval(fn.arguments().get(0), ctx);
             Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;

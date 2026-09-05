@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.error.*;
+
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.NodeTest;
@@ -1575,7 +1577,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void raiseMultipleMatchError(String mode, int contextNode) {
-        throw new RuntimeException("XTDE0540: More than one template rule matches node " + contextNode + " in mode " + mode + " with the same highest priority");
+        throw new XsltDynamicError("XTDE0540", "More than one template rule matches node " + contextNode + " in mode " + mode + " with the same highest priority");
     }
 
     public static String getModeOnNoMatch(String className, String mode) {
@@ -1610,7 +1612,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void raiseNoMatchError(String mode, int contextNode) {
-        throw new RuntimeException("XTDE0570: No template rule matches node " + contextNode + " in mode " + mode);
+        throw new XsltDynamicError("XTDE0570", "No template rule matches node " + contextNode + " in mode " + mode);
     }
 
     public static String combineMessage(String selectMsg, String bodyMsg) {
@@ -1716,12 +1718,23 @@ public final class BytecodeRuntimeHelper {
         if (msg == null) msg = "";
         String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
         String desc = msg;
-        int colonIdx = msg.indexOf(':');
-        if (colonIdx > 0) {
-            String candidateCode = msg.substring(0, colonIdx).trim();
-            if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
-                code = candidateCode;
-                desc = msg.substring(colonIdx + 1).trim();
+
+        if (t instanceof XsltException xe && xe.errorCode() != null) {
+            code = xe.errorCode();
+            desc = t.getMessage();
+            if (desc != null && desc.startsWith("[" + code + "] ")) {
+                desc = desc.substring(code.length() + 3).trim();
+            } else if (desc != null && desc.startsWith(code + ": ")) {
+                desc = desc.substring(code.length() + 2).trim();
+            }
+        } else {
+            int colonIdx = msg.indexOf(':');
+            if (colonIdx > 0) {
+                String candidateCode = msg.substring(0, colonIdx).trim();
+                if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
+                    code = candidateCode;
+                    desc = msg.substring(colonIdx + 1).trim();
+                }
             }
         }
         bindVariableLiteral("err:code", code);
@@ -1770,7 +1783,7 @@ public final class BytecodeRuntimeHelper {
         boolean isTerminate = "yes".equalsIgnoreCase(terminate) || "true".equalsIgnoreCase(terminate) || "1".equals(terminate);
         if (isTerminate) {
             String code = (errorCode != null && !errorCode.isEmpty()) ? errorCode : "Q{http://www.w3.org/2005/xqt-errors}XTMM9000";
-            throw new RuntimeException(code + ": " + (message != null ? message : ""));
+            throw new XsltDynamicError(code, message);
         } else {
             System.err.println("[xsl:message] " + (message != null ? message : ""));
         }

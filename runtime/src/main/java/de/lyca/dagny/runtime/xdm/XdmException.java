@@ -1,23 +1,17 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 /**
  * Exception raised during XDM evaluation, coercion, or casting.
  */
-public class XdmException extends RuntimeException {
-
-    private final String errorCode;
+public class XdmException extends XsltDynamicError {
 
     public XdmException(String errorCode, String message) {
-        super("[" + errorCode + "] " + message);
-        this.errorCode = errorCode;
+        super(errorCode, message);
     }
 
     public XdmException(String errorCode, String message, Throwable cause) {
-        super("[" + errorCode + "] " + message, cause);
-        this.errorCode = errorCode;
-    }
-
-    public String errorCode() {
-        return errorCode;
+        super(errorCode, message, cause);
     }
 }

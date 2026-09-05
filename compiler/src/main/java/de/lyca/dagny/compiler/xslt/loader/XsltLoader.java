@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.runtime.error.XsltStaticError;
+
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 
 import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
@@ -94,7 +96,7 @@ public final class XsltLoader {
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-            throw new IllegalArgumentException("Root element must be <xsl:stylesheet> or <xsl:transform>");
+            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
         }
 
         String version = root.getAttribute("version");
@@ -137,7 +139,7 @@ public final class XsltLoader {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
                     if (seenNonImport) {
-                        throw new IllegalArgumentException("XTSE0190: xsl:import must precede all other top-level elements");
+                        throw new XsltStaticError("XTSE0190", "xsl:import must precede all other top-level elements");
                     }
                     importElements.add(elem);
                 } else {
@@ -166,7 +168,7 @@ public final class XsltLoader {
         for (Element importElem : importElements) {
             String href = importElem.getAttribute("href").trim();
             if (href.isEmpty()) {
-                throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:import");
+                throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
             }
             InputSource importSource = resolveSource(href, canonicalUri);
             Stylesheet imported = loadInternal(importSource, importSource.getSystemId(), visitedUris, precedenceCounter);
@@ -199,7 +201,7 @@ public final class XsltLoader {
                 if ("include".equals(localName)) {
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
-                        throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:include");
+                        throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence);
@@ -238,7 +240,7 @@ public final class XsltLoader {
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
                     if (existing != null) {
                         if (!existing.equals(modeDecl)) {
-                            throw new IllegalArgumentException("XTSE0545: Conflicting declarations for mode '" + modeDecl.name() + "'");
+                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
                         }
                     } else {
                         declaredModes.put(modeDecl.name(), modeDecl);
@@ -273,7 +275,7 @@ public final class XsltLoader {
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-            throw new IllegalArgumentException("Root element must be <xsl:stylesheet> or <xsl:transform>");
+            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
         }
 
         String version = root.getAttribute("version");
@@ -321,7 +323,7 @@ public final class XsltLoader {
                 if ("include".equals(localName)) {
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
-                        throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:include");
+                        throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence);
@@ -360,7 +362,7 @@ public final class XsltLoader {
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
                     if (existing != null) {
                         if (!existing.equals(modeDecl)) {
-                            throw new IllegalArgumentException("XTSE0545: Conflicting declarations for mode '" + modeDecl.name() + "'");
+                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
                         }
                     } else {
                         declaredModes.put(modeDecl.name(), modeDecl);
@@ -442,7 +444,7 @@ public final class XsltLoader {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0550: mode attribute on xsl:template cannot be empty");
+            throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
         String[] rawModes = modeAttr.split("\s+");
         Set<String> seen = new HashSet<>();
@@ -450,13 +452,13 @@ public final class XsltLoader {
         boolean hasAll = false;
         for (String m : rawModes) {
             if ("#current".equals(m)) {
-                throw new IllegalArgumentException("XTSE0550: #current cannot be used in xsl:template mode attribute");
+                throw new XsltStaticError("XTSE0550", "#current cannot be used in xsl:template mode attribute");
             }
             if ("#all".equals(m)) {
                 hasAll = true;
             }
             if (!seen.add(m)) {
-                throw new IllegalArgumentException("XTSE0550: duplicate token '" + m + "' in mode attribute");
+                throw new XsltStaticError("XTSE0550", "duplicate token '" + m + "' in mode attribute");
             }
             if (!"#all".equals(m) && !"#default".equals(m) && !"#unnamed".equals(m)) {
                 if (!isValidQName(m)) {
@@ -466,7 +468,7 @@ public final class XsltLoader {
             modes.add("#unnamed".equals(m) ? "#default" : m);
         }
         if (hasAll && modes.size() > 1) {
-            throw new IllegalArgumentException("XTSE0550: #all cannot appear together with any other mode");
+            throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
         }
 
         List<XsltInstruction> body = parseInstructionList(elem);
@@ -568,7 +570,7 @@ public final class XsltLoader {
                 case "on-completion" -> parseOnCompletion(elem);
                 case "evaluate" -> parseEvaluate(elem);
                 case "result-document" -> parseResultDocument(elem);
-                default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
+                default -> throw new XsltStaticError("XTSE0010", "Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
             return parseLiteralResultElement(elem);
@@ -649,7 +651,7 @@ public final class XsltLoader {
         if (elem.hasAttribute("mode")) {
             mode = elem.getAttribute("mode").trim();
             if (mode.isEmpty()) {
-                throw new IllegalArgumentException("XTSE0020: mode attribute on xsl:apply-templates cannot be empty");
+                throw new XsltStaticError("XTSE0020", "mode attribute on xsl:apply-templates cannot be empty");
             }
             if ("#unnamed".equals(mode)) {
                 mode = "#default";
@@ -762,7 +764,7 @@ public final class XsltLoader {
     private FunctionDefinition parseFunction(Element elem) {
         String name = elem.getAttribute("name").trim();
         if (!name.contains(":")) {
-            throw new IllegalArgumentException("The name of an xsl:function must have a namespace prefix: " + name);
+            throw new XsltStaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
         }
         String asType = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
@@ -910,7 +912,7 @@ public final class XsltLoader {
     private NamespaceInstruction parseNamespace(Element elem) {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty() && !elem.hasAttribute("name")) {
-            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:namespace");
+            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:namespace");
         }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
@@ -920,7 +922,7 @@ public final class XsltLoader {
     private CharacterMapDefinition parseCharacterMap(Element elem, int precedence) {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:character-map");
+            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:character-map");
         }
         List<String> useCharMaps = new ArrayList<>();
         if (elem.hasAttribute("use-character-maps")) {
@@ -938,7 +940,7 @@ public final class XsltLoader {
                     String character = childElem.getAttribute("character");
                     String string = childElem.getAttribute("string");
                     if (character.isEmpty()) {
-                        throw new IllegalArgumentException("XTSE0020: character attribute on xsl:output-character cannot be empty");
+                        throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character cannot be empty");
                     }
                     mappings.put(character.charAt(0), string);
                 }
@@ -1010,15 +1012,15 @@ public final class XsltLoader {
     private KeyDefinition parseKey(Element elem) {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:key");
+            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:key");
         }
         String match = elem.getAttribute("match").trim();
         if (match.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0020: Missing match attribute on xsl:key");
+            throw new XsltStaticError("XTSE0020", "Missing match attribute on xsl:key");
         }
         String use = elem.getAttribute("use").trim();
         if (use.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0020: Missing use attribute on xsl:key");
+            throw new XsltStaticError("XTSE0020", "Missing use attribute on xsl:key");
         }
         XPathNode matchAst = XPathParser.parse(match);
         XPathNode useAst = XPathParser.parse(use);
@@ -1030,7 +1032,7 @@ public final class XsltLoader {
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0020: name attribute missing on xsl:attribute-set");
+            throw new XsltStaticError("XTSE0020", "name attribute missing on xsl:attribute-set");
         }
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<AttributeInstruction> attributes = new ArrayList<>();
@@ -1155,7 +1157,7 @@ public final class XsltLoader {
                     catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchBody));
                 } else {
                     if (inCatch) {
-                        throw new IllegalArgumentException("XTSE3140: Non-catch instruction cannot follow xsl:catch in xsl:try");
+                        throw new XsltStaticError("XTSE3140", "Non-catch instruction cannot follow xsl:catch in xsl:try");
                     }
                     tryBody.add(parseInstruction(childElem));
                 }
@@ -1168,7 +1170,7 @@ public final class XsltLoader {
         }
 
         if (catchClauses.isEmpty()) {
-            throw new IllegalArgumentException("XTSE3140: xsl:try must contain at least one xsl:catch clause");
+            throw new XsltStaticError("XTSE3140", "xsl:try must contain at least one xsl:catch clause");
         }
 
         return new TryCatchInstruction(select, rollback, tryBody, catchClauses);
@@ -1177,7 +1179,7 @@ public final class XsltLoader {
     private IterateInstruction parseIterate(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         if (select == null || select.isEmpty()) {
-            throw new IllegalArgumentException("XTSE0010: xsl:iterate must have a select attribute");
+            throw new XsltStaticError("XTSE0010", "xsl:iterate must have a select attribute");
         }
 
         List<ParamInstruction> params = new ArrayList<>();
@@ -1192,12 +1194,12 @@ public final class XsltLoader {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
                     if (inBody) {
-                        throw new IllegalArgumentException("XTSE0010: xsl:param must appear before other instructions in xsl:iterate");
+                        throw new XsltStaticError("XTSE0010", "xsl:param must appear before other instructions in xsl:iterate");
                     }
                     params.add(parseParam(childElem));
                 } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "on-completion".equals(childElem.getLocalName())) {
                     if (onCompletion != null) {
-                        throw new IllegalArgumentException("XTSE0010: xsl:iterate can contain at most one xsl:on-completion element");
+                        throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
                     }
                     onCompletion = parseOnCompletion(childElem);
                     inBody = true;
@@ -1270,12 +1272,12 @@ public final class XsltLoader {
         if (elem.hasAttribute("name")) {
             name = elem.getAttribute("name").trim();
             if (name.isEmpty()) {
-                throw new IllegalArgumentException("XTSE0020: mode name on xsl:mode cannot be empty");
+                throw new XsltStaticError("XTSE0020", "mode name on xsl:mode cannot be empty");
             }
             if ("#unnamed".equals(name)) {
                 name = "#default";
             } else if ("#current".equals(name) || "#all".equals(name)) {
-                throw new IllegalArgumentException("XTSE0550: " + name + " cannot be used in xsl:mode name attribute");
+                throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
             } else if (!"#default".equals(name) && !isValidQName(name)) {
                 throw new IllegalArgumentException("XTSE0550: invalid mode name: " + name);
             }
