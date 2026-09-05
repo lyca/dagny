@@ -579,4 +579,116 @@ public final class BuiltInFunctions {
         }
         return StringValue.of(sb.toString());
     }
+
+    // --- System / Introspection Functions ---
+    public static Sequence systemProperty(Sequence propSeq) {
+        if (propSeq == null || propSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String prop = propSeq.head().stringValue().trim();
+        String local = prop;
+        if (local.contains("}")) {
+            local = local.substring(local.indexOf('}') + 1);
+        } else if (local.contains(":")) {
+            local = local.substring(local.indexOf(':') + 1);
+        }
+
+        return switch (local) {
+            case "version" -> StringValue.of("3.0");
+            case "vendor" -> StringValue.of("Dagný");
+            case "vendor-url" -> StringValue.of("https://github.com/lyca/dagny");
+            case "product-name" -> StringValue.of("Dagný");
+            case "product-version" -> StringValue.of("1.0.0");
+            case "is-schema-aware" -> StringValue.of("no");
+            case "supports-streaming" -> StringValue.of("no");
+            case "supports-backwards-compatibility" -> StringValue.of("yes");
+            case "supports-serialization" -> StringValue.of("yes");
+            case "xpath-version" -> StringValue.of("3.1");
+            default -> StringValue.EMPTY;
+        };
+    }
+
+    public static Sequence functionAvailable(Sequence nameSeq) {
+        return functionAvailable(nameSeq, null);
+    }
+
+    public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq) {
+        if (nameSeq == null || nameSeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        String name = nameSeq.head().stringValue().trim();
+        int arity = aritySeq != null && !aritySeq.isEmpty() ? (int) Math.round(toDouble(aritySeq)) : -1;
+        String local = name;
+        String uri = null;
+        if (name.startsWith("Q{")) {
+            int end = name.indexOf('}');
+            uri = name.substring(2, end);
+            local = name.substring(end + 1);
+        } else if (name.contains(":")) {
+            String prefix = name.substring(0, name.indexOf(':'));
+            local = name.substring(name.indexOf(':') + 1);
+            if ("fn".equals(prefix)) uri = FunctionRegistry.FN_URI;
+            else if ("map".equals(prefix)) uri = FunctionRegistry.MAP_URI;
+            else if ("array".equals(prefix)) uri = FunctionRegistry.ARRAY_URI;
+            else if ("xs".equals(prefix)) uri = "http://www.w3.org/2001/XMLSchema";
+        }
+        if (uri == null || uri.isEmpty()) uri = FunctionRegistry.FN_URI;
+
+        if (arity >= 0) {
+            return BooleanValue.of(FunctionRegistry.standard().lookup(uri, local, arity) != null);
+        }
+        for (int a = 0; a <= 5; a++) {
+            if (FunctionRegistry.standard().lookup(uri, local, a) != null) {
+                return BooleanValue.TRUE;
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    private static final java.util.Set<String> KNOWN_XSLT_ELEMENTS = java.util.Set.of(
+            "apply-imports", "apply-templates", "attribute", "attribute-set", "break",
+            "call-template", "catch", "character-map", "choose", "comment", "copy",
+            "copy-of", "element", "evaluate", "fallback", "for-each", "for-each-group",
+            "fork", "function", "if", "import", "include", "iterate", "key", "matching-substring",
+            "message", "mode", "namespace", "namespace-alias", "next-iteration", "next-match",
+            "non-matching-substring", "number", "on-completion", "otherwise", "output",
+            "output-character", "package", "param", "perform-sort", "preserve-space",
+            "processing-instruction", "result-document", "sequence", "sort", "strip-space",
+            "stylesheet", "template", "text", "transform", "try", "use-package", "value-of",
+            "variable", "when", "with-param"
+    );
+
+    public static Sequence elementAvailable(Sequence nameSeq) {
+        if (nameSeq == null || nameSeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        String name = nameSeq.head().stringValue().trim();
+        String local = name;
+        if (local.contains("}")) {
+            local = local.substring(local.indexOf('}') + 1);
+        } else if (local.contains(":")) {
+            local = local.substring(local.indexOf(':') + 1);
+        }
+        return BooleanValue.of(KNOWN_XSLT_ELEMENTS.contains(local));
+    }
+
+    private static final java.util.Set<String> KNOWN_SCHEMA_TYPES = java.util.Set.of(
+            "string", "integer", "int", "long", "short", "byte", "decimal", "float", "double",
+            "boolean", "date", "dateTime", "time", "anyURI", "QName", "untypedAtomic", "untyped",
+            "anyAtomicType", "item", "node", "element", "attribute", "text", "comment", "processing-instruction"
+    );
+
+    public static Sequence typeAvailable(Sequence nameSeq) {
+        if (nameSeq == null || nameSeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        String name = nameSeq.head().stringValue().trim();
+        String local = name;
+        if (local.contains("}")) {
+            local = local.substring(local.indexOf('}') + 1);
+        } else if (local.contains(":")) {
+            local = local.substring(local.indexOf(':') + 1);
+        }
+        return BooleanValue.of(KNOWN_SCHEMA_TYPES.contains(local));
+    }
 }

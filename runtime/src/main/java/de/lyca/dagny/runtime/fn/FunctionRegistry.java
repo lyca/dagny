@@ -125,6 +125,13 @@ public final class FunctionRegistry {
         register(FN_URI, "fold-left", 3, args -> BuiltInFunctions.foldLeft(args[0], args[1], args[2]));
         register(FN_URI, "fold-right", 3, args -> BuiltInFunctions.foldRight(args[0], args[1], args[2]));
         register(FN_URI, "for-each-pair", 3, args -> BuiltInFunctions.forEachPair(args[0], args[1], args[2]));
+
+        // Introspection / Static context functions
+        register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));
+        register(FN_URI, "function-available", 1, args -> BuiltInFunctions.functionAvailable(args[0]));
+        register(FN_URI, "function-available", 2, args -> BuiltInFunctions.functionAvailable(args[0], args[1]));
+        register(FN_URI, "element-available", 1, args -> BuiltInFunctions.elementAvailable(args[0]));
+        register(FN_URI, "type-available", 1, args -> BuiltInFunctions.typeAvailable(args[0]));
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

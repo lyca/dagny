@@ -1,5 +1,11 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
 import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
@@ -96,8 +102,30 @@ public final class XsltLoader {
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+            String xslVersion = root.getAttributeNS(XSLT_NS, "version");
+            if (xslVersion.isEmpty()) {
+                xslVersion = root.getAttribute("xsl:version");
+            }
+            if (!xslVersion.isEmpty()) {
+                Document newDoc = builder.newDocument();
+                Element newRoot = newDoc.createElementNS(XSLT_NS, "xsl:stylesheet");
+                newRoot.setAttribute("version", xslVersion);
+                Element tmpl = newDoc.createElementNS(XSLT_NS, "xsl:template");
+                tmpl.setAttribute("match", "/");
+                Node importedRoot = newDoc.importNode(root, true);
+                tmpl.appendChild(importedRoot);
+                newRoot.appendChild(tmpl);
+                newDoc.appendChild(newRoot);
+                doc = newDoc;
+                root = newRoot;
+            } else {
+                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+            }
         }
+
+        Map<String, Sequence> staticVars = new HashMap<>();
+        NodeStore dummyStore = FlatNodeStore.builder().build();
+        preprocessUseWhen(root, staticVars, dummyStore);
 
         String version = root.getAttribute("version");
         if (version.isEmpty()) {
@@ -1314,4 +1342,68 @@ public final class XsltLoader {
         return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
     }
 
+
+    private void preprocessUseWhen(Node node, Map<String, Sequence> staticVars, NodeStore dummyStore) {
+        // Collect static variables at this level if any
+        Node child = node.getFirstChild();
+        while (child != null) {
+            Node next = child.getNextSibling();
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element elem = (Element) child;
+                String useWhenExpr = null;
+                Attr useWhenAttr = null;
+
+                if (elem.hasAttributeNS(XSLT_NS, "use-when")) {
+                    useWhenAttr = elem.getAttributeNodeNS(XSLT_NS, "use-when");
+                    useWhenExpr = useWhenAttr.getValue();
+                } else if (elem.hasAttribute("xsl:use-when")) {
+                    useWhenAttr = elem.getAttributeNode("xsl:use-when");
+                    useWhenExpr = useWhenAttr.getValue();
+                } else if (XSLT_NS.equals(elem.getNamespaceURI()) && elem.hasAttribute("use-when")) {
+                    useWhenAttr = elem.getAttributeNode("use-when");
+                    useWhenExpr = useWhenAttr.getValue();
+                }
+
+                if (useWhenExpr != null && !useWhenExpr.isBlank()) {
+                    boolean keep = evaluateUseWhen(useWhenExpr, elem, staticVars, dummyStore);
+                    if (!keep) {
+                        node.removeChild(elem);
+                        child = next;
+                        continue;
+                    } else {
+                        elem.removeAttributeNode(useWhenAttr);
+                    }
+                }
+
+                if (XSLT_NS.equals(elem.getNamespaceURI()) && ("variable".equals(elem.getLocalName()) || "param".equals(elem.getLocalName()))) {
+                    String isStatic = elem.getAttribute("static");
+                    if ("yes".equals(isStatic) || "true".equals(isStatic)) {
+                        String name = elem.getAttribute("name");
+                        String select = elem.getAttribute("select");
+                        if (!name.isEmpty() && !select.isEmpty()) {
+                            try {
+                                XPathNode ast = XPathParser.parse(select);
+                                Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+                                staticVars.put(name, val);
+                                staticVars.put("$" + name, val);
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                }
+
+                preprocessUseWhen(elem, staticVars, dummyStore);
+            }
+            child = next;
+        }
+    }
+
+    private boolean evaluateUseWhen(String expr, Element elem, Map<String, Sequence> staticVars, NodeStore dummyStore) {
+        try {
+            XPathNode ast = XPathParser.parse(expr);
+            Sequence result = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+            return XdmCoercion.effectiveBooleanValue(result);
+        } catch (Exception e) {
+            throw new XsltStaticError("XTSE0550", "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
+        }
+    }
 }
