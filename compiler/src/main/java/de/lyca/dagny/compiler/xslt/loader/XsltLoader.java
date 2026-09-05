@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
+
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.*;
@@ -151,6 +153,7 @@ public final class XsltLoader {
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
+        List<OutputDefinition> outputs = new ArrayList<>();
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -170,6 +173,7 @@ public final class XsltLoader {
             attributeSets.addAll(imported.attributeSets());
             keys.addAll(imported.keys());
             namespaceAliases.addAll(imported.namespaceAliases());
+            outputs.addAll(imported.outputs());
             currentAliases.get().addAll(imported.namespaceAliases());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
@@ -204,8 +208,11 @@ public final class XsltLoader {
                         }
                     }
 
+
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("output".equals(localName)) {
+                    outputs.add(parseOutput(elem, thisPrecedence));
                 } else if ("namespace-alias".equals(localName)) {
                     NamespaceAliasDefinition alias = parseNamespaceAlias(elem, thisPrecedence);
                     namespaceAliases.add(alias);
@@ -238,7 +245,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, defaultMode);
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -290,6 +297,7 @@ public final class XsltLoader {
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
+        List<OutputDefinition> outputs = new ArrayList<>();
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -314,6 +322,7 @@ public final class XsltLoader {
                     attributeSets.addAll(incStylesheet.attributeSets());
                     keys.addAll(incStylesheet.keys());
                     namespaceAliases.addAll(incStylesheet.namespaceAliases());
+                    outputs.addAll(incStylesheet.outputs());
                     currentAliases.get().addAll(incStylesheet.namespaceAliases());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
@@ -321,6 +330,12 @@ public final class XsltLoader {
                             modes.add(md);
                         }
                     }
+                } else if ("output".equals(localName)) {
+                    outputs.add(parseOutput(elem, precedence));
+                } else if ("namespace-alias".equals(localName)) {
+                    NamespaceAliasDefinition alias = parseNamespaceAlias(elem, precedence);
+                    namespaceAliases.add(alias);
+                    currentAliases.get().add(alias);
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, precedence));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
@@ -347,7 +362,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, defaultMode);
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -873,6 +888,33 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         return new NamespaceInstruction(name, select, children);
+    }
+
+    private OutputDefinition parseOutput(Element elem, int precedence) {
+        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
+        String byteOrderMark = elem.hasAttribute("byte-order-mark") ? elem.getAttribute("byte-order-mark").trim() : null;
+        Set<String> cdata = new HashSet<>();
+        if (elem.hasAttribute("cdata-section-elements")) {
+            for (String s : elem.getAttribute("cdata-section-elements").trim().split("\\s+")) {
+                if (!s.isEmpty()) cdata.add(s);
+            }
+        }
+        String doctypePublic = elem.hasAttribute("doctype-public") ? elem.getAttribute("doctype-public").trim() : null;
+        String doctypeSystem = elem.hasAttribute("doctype-system") ? elem.getAttribute("doctype-system").trim() : null;
+        String encoding = elem.hasAttribute("encoding") ? elem.getAttribute("encoding").trim() : null;
+        String indent = elem.hasAttribute("indent") ? elem.getAttribute("indent").trim() : null;
+        String mediaType = elem.hasAttribute("media-type") ? elem.getAttribute("media-type").trim() : null;
+        String omitXmlDecl = elem.hasAttribute("omit-xml-declaration") ? elem.getAttribute("omit-xml-declaration").trim() : null;
+        String standalone = elem.hasAttribute("standalone") ? elem.getAttribute("standalone").trim() : null;
+        String ver = elem.hasAttribute("version") ? elem.getAttribute("version").trim() : null;
+        List<String> charMaps = new ArrayList<>();
+        if (elem.hasAttribute("use-character-maps")) {
+            for (String s : elem.getAttribute("use-character-maps").trim().split("\\s+")) {
+                if (!s.isEmpty()) charMaps.add(s);
+            }
+        }
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence);
     }
 
     private KeyDefinition parseKey(Element elem) {
