@@ -394,4 +394,45 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<pub>Article Content</pub>");
         assertThat(result).contains("<feed>News Content</feed>");
     }
+
+    @Test
+    void testCompileAndExecutePositionAndNumericPredicates() throws Exception {
+        String xml = """
+                <catalog>
+                    <item id="1">First</item>
+                    <item id="2">Second</item>
+                    <item id="3">Third</item>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <first><xsl:value-of select="catalog/item[1]"/></first>
+                            <last><xsl:value-of select="catalog/item[last()]"/></last>
+                            <middle><xsl:value-of select="catalog/item[position() = 2]"/></middle>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<first>First</first>");
+        assertThat(result).contains("<last>Third</last>");
+        assertThat(result).contains("<middle>Second</middle>");
+    }
 }

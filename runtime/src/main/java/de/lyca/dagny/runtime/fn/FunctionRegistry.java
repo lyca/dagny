@@ -49,6 +49,8 @@ public final class FunctionRegistry {
         register(FN_URI, "contains", 2, args -> BuiltInFunctions.contains(args[0], args[1]));
         register(FN_URI, "starts-with", 2, args -> BuiltInFunctions.startsWith(args[0], args[1]));
         register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
+        register(FN_URI, "matches", 2, args -> BuiltInFunctions.matches(args[0], args[1]));
+        register(FN_URI, "replace", 3, args -> BuiltInFunctions.replace(args[0], args[1], args[2]));
         register(FN_URI, "upper-case", 1, args -> BuiltInFunctions.upperCase(args[0]));
         register(FN_URI, "lower-case", 1, args -> BuiltInFunctions.lowerCase(args[0]));
 
@@ -66,6 +68,8 @@ public final class FunctionRegistry {
         register(FN_URI, "tail", 1, args -> BuiltInFunctions.tail(args[0]));
 
         // Numeric functions
+        register(FN_URI, "number", 0, args -> BuiltInFunctions.number(null));
+        register(FN_URI, "number", 1, args -> BuiltInFunctions.number(args[0]));
         register(FN_URI, "abs", 1, args -> BuiltInFunctions.abs(args[0]));
         register(FN_URI, "round", 1, args -> BuiltInFunctions.round(args[0]));
         register(FN_URI, "floor", 1, args -> BuiltInFunctions.floor(args[0]));

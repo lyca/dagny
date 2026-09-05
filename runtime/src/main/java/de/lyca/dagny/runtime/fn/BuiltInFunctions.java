@@ -118,6 +118,19 @@ public final class BuiltInFunctions {
         return BooleanValue.of(str.endsWith(suffix));
     }
 
+    public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
+        String input = toString(inputSeq);
+        String regex = toString(patternSeq);
+        return BooleanValue.of(Pattern.compile(regex).matcher(input).find());
+    }
+
+    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replaceSeq) {
+        String input = toString(inputSeq);
+        String regex = toString(patternSeq);
+        String replacement = toString(replaceSeq);
+        return StringValue.of(Pattern.compile(regex).matcher(input).replaceAll(replacement));
+    }
+
     public static Sequence upperCase(Sequence seq) {
         return StringValue.of(toString(seq).toUpperCase());
     }
@@ -177,6 +190,17 @@ public final class BuiltInFunctions {
     }
 
     // --- Numeric Functions ---
+
+    public static Sequence number(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return DoubleValue.of(Double.NaN);
+        }
+        try {
+            return DoubleValue.of(Double.parseDouble(seq.head().stringValue().trim()));
+        } catch (NumberFormatException e) {
+            return DoubleValue.of(Double.NaN);
+        }
+    }
 
     public static Sequence abs(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
