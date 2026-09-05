@@ -230,10 +230,32 @@ primaryExpr
     | varRef
     | parenthesizedExpr
     | contextItemExpr
+    | functionItemExpr
     | functionCall
     | mapConstructor
     | arrayConstructor
     | unaryLookup
+    ;
+
+functionItemExpr
+    : namedFunctionRef
+    | inlineFunctionExpr
+    ;
+
+namedFunctionRef
+    : eqName HASH IntegerLiteral
+    ;
+
+inlineFunctionExpr
+    : FUNCTION LPAREN (param (COMMA param)*)? RPAREN enclosedExpr
+    ;
+
+param
+    : DOLLAR eqName
+    ;
+
+enclosedExpr
+    : LBRACE expr? RBRACE
     ;
 
 literal
@@ -327,7 +349,7 @@ localPart
     | FOR | LET | SOME | EVERY | IN | RETURN | SATISFIES
     | IF | THEN | ELSE | OR | AND | TO | DIV | IDIV | MOD
     | UNION | INTERSECT | EXCEPT | INSTANCE | OF | TREAT | AS | CASTABLE | CAST
-    | MAP | ARRAY
+    | MAP | ARRAY | FUNCTION
     | EQ_V | NE_V | LT_V | LE_V | GT_V | GE_V | IS
     | CHILD | DESCENDANT | ATTRIBUTE | SELF | DESCENDANT_OR_SELF
     | FOLLOWING_SIBLING | FOLLOWING | NAMESPACE | PARENT | ANCESTOR
@@ -365,6 +387,7 @@ CASTABLE: 'castable';
 CAST: 'cast';
 MAP: 'map';
 ARRAY: 'array';
+FUNCTION: 'function';
 
 // Value comparisons
 EQ_V: 'eq';
@@ -431,6 +454,7 @@ RBRACKET: ']';
 LBRACE: '{';
 RBRACE: '}';
 AT: '@';
+HASH: '#';
 
 // Literals
 IntegerLiteral

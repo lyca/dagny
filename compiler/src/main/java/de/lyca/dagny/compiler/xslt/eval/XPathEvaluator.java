@@ -75,6 +75,18 @@ public final class XPathEvaluator {
             return evalFunction(fn, ctx);
         }
 
+        if (node instanceof InlineFunctionExpr inlineFn) {
+            return evalInlineFunction(inlineFn, ctx);
+        }
+
+        if (node instanceof NamedFunctionRefExpr namedRef) {
+            return evalNamedFunctionRef(namedRef, ctx);
+        }
+
+        if (node instanceof DynamicFunctionCallExpr dynCall) {
+            return evalDynamicFunctionCall(dynCall, ctx);
+        }
+
         return Sequence.empty();
     }
 
@@ -214,6 +226,129 @@ public final class XPathEvaluator {
             return IntegerValue.of((long) res);
         }
         return DoubleValue.of(res);
+    }
+
+    private static FunctionItem evalInlineFunction(InlineFunctionExpr inlineFn, DynamicContext ctx) {
+        Map<String, Sequence> capturedVars = new HashMap<>(ctx.vars());
+        return new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                Map<String, Sequence> localVars = new HashMap<>(capturedVars);
+                for (int i = 0; i < inlineFn.paramNames().size(); i++) {
+                    String paramName = inlineFn.paramNames().get(i);
+                    Sequence argVal = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
+                    localVars.put(paramName, argVal);
+                    int colon = paramName.indexOf(':');
+                    if (colon > 0) {
+                        localVars.put(paramName.substring(colon + 1), argVal);
+                    }
+                }
+                DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars);
+                return eval(inlineFn.body(), innerCtx);
+            }
+
+            @Override
+            public int arity() {
+                return inlineFn.paramNames().size();
+            }
+        };
+    }
+
+    private static FunctionItem evalNamedFunctionRef(NamedFunctionRefExpr namedRef, DynamicContext ctx) {
+        String name = namedRef.functionName();
+        int arity = namedRef.arity();
+        String prefix = null;
+        String local = name;
+        int colon = name.indexOf(':');
+        if (colon > 0) {
+            prefix = name.substring(0, colon);
+            local = name.substring(colon + 1);
+        }
+
+        XPathFunction builtin = FUNCTIONS.lookup(prefix, local, arity);
+        if (builtin != null) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    Sequence[] argArray = args != null ? args.toArray(Sequence[]::new) : new Sequence[0];
+                    return builtin.call(argArray);
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
+
+        return new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), name, args);
+            }
+
+            @Override
+            public int arity() {
+                return arity;
+            }
+        };
+    }
+
+    private static Sequence evalDynamicFunctionCall(DynamicFunctionCallExpr dynCall, DynamicContext ctx) {
+        Sequence targetSeq = eval(dynCall.functionExpr(), ctx);
+        if (!(targetSeq.head() instanceof FunctionItem fnItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expression in dynamic function call does not evaluate to a function item: " + targetSeq);
+        }
+
+        boolean isPartial = false;
+        for (XPathNode argNode : dynCall.arguments()) {
+            if (argNode instanceof ArgumentPlaceholder) {
+                isPartial = true;
+                break;
+            }
+        }
+
+        if (isPartial) {
+            List<Object> stagedArgs = new ArrayList<>();
+            for (XPathNode argNode : dynCall.arguments()) {
+                if (argNode instanceof ArgumentPlaceholder) {
+                    stagedArgs.add(ArgumentPlaceholder.INSTANCE);
+                } else {
+                    stagedArgs.add(eval(argNode, ctx));
+                }
+            }
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> suppliedArgs) {
+                    List<Sequence> fullArgs = new ArrayList<>();
+                    int suppliedIdx = 0;
+                    for (Object staged : stagedArgs) {
+                        if (staged instanceof ArgumentPlaceholder) {
+                            Sequence s = (suppliedArgs != null && suppliedIdx < suppliedArgs.size()) ? suppliedArgs.get(suppliedIdx++) : Sequence.empty();
+                            fullArgs.add(s);
+                        } else {
+                            fullArgs.add((Sequence) staged);
+                        }
+                    }
+                    return fnItem.invoke(fullArgs);
+                }
+
+                @Override
+                public int arity() {
+                    int count = 0;
+                    for (Object staged : stagedArgs) {
+                        if (staged instanceof ArgumentPlaceholder) count++;
+                    }
+                    return count;
+                }
+            };
+        }
+
+        List<Sequence> evalArgs = new ArrayList<>();
+        for (XPathNode argNode : dynCall.arguments()) {
+            evalArgs.add(eval(argNode, ctx));
+        }
+        return fnItem.invoke(evalArgs);
     }
 
     private static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {

@@ -355,6 +355,9 @@ public final class XPathParser {
             if (ctx.contextItemExpr() != null) {
                 return ContextItemExpr.INSTANCE;
             }
+            if (ctx.functionItemExpr() != null) {
+                return visit(ctx.functionItemExpr());
+            }
             if (ctx.functionCall() != null) {
                 String qName = ctx.functionCall().eqName().getText();
                 String[] parts = splitQName(qName);
@@ -389,6 +392,65 @@ public final class XPathParser {
                 return visit(ctx.parenthesizedExpr().expr());
             }
             return super.visitPrimaryExpr(ctx);
+        }
+
+        @Override
+        public XPathNode visitNamedFunctionRef(XPath31Parser.NamedFunctionRefContext ctx) {
+            String name = ctx.eqName().getText();
+            int arity = Integer.parseInt(ctx.IntegerLiteral().getText());
+            return new NamedFunctionRefExpr(name, arity);
+        }
+
+        @Override
+        public XPathNode visitInlineFunctionExpr(XPath31Parser.InlineFunctionExprContext ctx) {
+            List<String> paramNames = new ArrayList<>();
+            if (ctx.param() != null) {
+                for (var p : ctx.param()) {
+                    paramNames.add(p.eqName().getText());
+                }
+            }
+            XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : null;
+            return new InlineFunctionExpr(paramNames, body);
+        }
+
+        @Override
+        public XPathNode visitFunctionItemExpr(XPath31Parser.FunctionItemExprContext ctx) {
+            if (ctx.namedFunctionRef() != null) {
+                return visit(ctx.namedFunctionRef());
+            }
+            if (ctx.inlineFunctionExpr() != null) {
+                return visit(ctx.inlineFunctionExpr());
+            }
+            return super.visitFunctionItemExpr(ctx);
+        }
+
+        @Override
+        public XPathNode visitPostfixExpr(XPath31Parser.PostfixExprContext ctx) {
+            XPathNode node = visit(ctx.primaryExpr());
+            for (int i = 1; i < ctx.getChildCount(); i++) {
+                var child = ctx.getChild(i);
+                if (child instanceof XPath31Parser.ArgumentListContext argListCtx) {
+                    List<XPathNode> args = new ArrayList<>();
+                    if (argListCtx.argument() != null) {
+                        for (var arg : argListCtx.argument()) {
+                            if (arg.QUESTION() != null) {
+                                args.add(ArgumentPlaceholder.INSTANCE);
+                            } else {
+                                args.add(visit(arg.exprSingle()));
+                            }
+                        }
+                    }
+                    node = new DynamicFunctionCallExpr(node, args);
+                } else if (child instanceof XPath31Parser.PredicateContext predCtx) {
+                    XPathNode pred = visit(predCtx.expr());
+                    if (node instanceof StepExpr step) {
+                        List<XPathNode> newPreds = new ArrayList<>(step.predicates());
+                        newPreds.add(pred);
+                        node = new StepExpr(step.axis(), step.nodeTest(), newPreds);
+                    }
+                }
+            }
+            return node;
         }
 
         @Override
