@@ -9,6 +9,10 @@ xpath
     : expr EOF
     ;
 
+sequenceTypeTop
+    : sequenceType EOF
+    ;
+
 expr
     : exprSingle (COMMA exprSingle)*
     ;
@@ -217,6 +221,32 @@ typeName
     : eqName
     ;
 
+// --- Sequence Types ---
+sequenceType
+    : EMPTY_SEQUENCE LPAREN RPAREN
+    | itemType occurrenceIndicator?
+    ;
+
+occurrenceIndicator
+    : QUESTION
+    | STAR
+    | PLUS
+    ;
+
+itemType
+    : kindTest
+    | ITEM LPAREN RPAREN
+    | FUNCTION LPAREN (STAR | (sequenceType (COMMA sequenceType)*)? RPAREN AS sequenceType)
+    | MAP LPAREN (STAR | (atomicOrUnionType COMMA sequenceType)) RPAREN
+    | ARRAY LPAREN (STAR | sequenceType) RPAREN
+    | atomicOrUnionType
+    | LPAREN itemType RPAREN
+    ;
+
+atomicOrUnionType
+    : eqName
+    ;
+
 postfixExpr
     : primaryExpr (predicate | argumentList | lookup)*
     ;
@@ -346,6 +376,7 @@ prefix
     | IF | THEN | ELSE | OR | AND | TO | DIV | IDIV | MOD
     | UNION | INTERSECT | EXCEPT | INSTANCE | OF | TREAT | AS | CASTABLE | CAST
     | MAP | ARRAY | FUNCTION
+    | EMPTY_SEQUENCE | ITEM
     ;
 
 localPart
@@ -359,6 +390,7 @@ localPart
     | FOLLOWING_SIBLING | FOLLOWING | NAMESPACE | PARENT | ANCESTOR
     | PRECEDING_SIBLING | PRECEDING | ANCESTOR_OR_SELF
     | NODE | TEXT | COMMENT | PROCESSING_INSTRUCTION | ELEMENT | DOCUMENT_NODE
+    | EMPTY_SEQUENCE | ITEM
     ;
 
 // --- Lexer Rules ---
@@ -392,6 +424,8 @@ CAST: 'cast';
 MAP: 'map';
 ARRAY: 'array';
 FUNCTION: 'function';
+EMPTY_SEQUENCE: 'empty-sequence';
+ITEM: 'item';
 
 // Value comparisons
 EQ_V: 'eq';
