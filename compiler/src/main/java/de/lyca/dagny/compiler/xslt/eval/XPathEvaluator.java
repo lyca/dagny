@@ -87,6 +87,20 @@ public final class XPathEvaluator {
             return evalDynamicFunctionCall(dynCall, ctx);
         }
 
+        if (node instanceof ArrayConstructorExpr arr) {
+            Sequence.Builder builder = Sequence.builder();
+            for (XPathNode itemNode : arr.items()) {
+                Sequence itemSeq = eval(itemNode, ctx);
+                if (itemSeq != null && !itemSeq.isEmpty()) {
+                    SequenceIterator it = itemSeq.iterate();
+                    while (it.hasNext()) {
+                        builder.add(it.next());
+                    }
+                }
+            }
+            return builder.build();
+        }
+
         return Sequence.empty();
     }
 
@@ -391,7 +405,6 @@ public final class XPathEvaluator {
                         }
                     }
                     if (finalBuiltin != null) {
-                        System.out.println("INVOKE BUILTIN: fullArgs=" + fullArgs);
                         return finalBuiltin.call(fullArgs.toArray(Sequence[]::new));
                     }
                     String fullName = fn.prefix() != null ? fn.prefix() + ":" + fn.localName() : fn.localName();

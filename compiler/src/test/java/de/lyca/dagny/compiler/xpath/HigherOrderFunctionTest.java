@@ -129,6 +129,81 @@ class HigherOrderFunctionTest {
         assertThat(result).contains("<out>60</out>");
     }
 
+    @Test
+    void testStandardForEach() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="for-each((1, 2, 3), function($x) { $x * 10 })"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>10 20 30</out>");
+    }
+
+    @Test
+    void testStandardFilter() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="filter((1, 2, 3, 4, 5), function($x) { $x mod 2 = 1 })"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>1 3 5</out>");
+    }
+
+    @Test
+    void testStandardFoldLeft() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="fold-left((1, 2, 3, 4), 0, function($acc, $x) { $acc + $x })"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>10</out>");
+    }
+
+    @Test
+    void testStandardFoldRight() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="fold-right(('A', 'B', 'C'), 'Z', concat#2)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>ABCZ</out>");
+    }
+
+    @Test
+    void testStandardForEachPair() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="for-each-pair(('a', 'b', 'c'), (1, 2, 3), function($x, $y) { concat($x, ':', $y) })"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>a:1 b:2 c:3</out>");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

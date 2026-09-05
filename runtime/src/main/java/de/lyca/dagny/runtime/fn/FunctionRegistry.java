@@ -82,6 +82,13 @@ public final class FunctionRegistry {
         register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
         register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
         register(FN_URI, "sum", 2, args -> BuiltInFunctions.sum(args[0], args[1]));
+
+        // Higher-Order functions
+        register(FN_URI, "for-each", 2, args -> BuiltInFunctions.forEach(args[0], args[1]));
+        register(FN_URI, "filter", 2, args -> BuiltInFunctions.filter(args[0], args[1]));
+        register(FN_URI, "fold-left", 3, args -> BuiltInFunctions.foldLeft(args[0], args[1], args[2]));
+        register(FN_URI, "fold-right", 3, args -> BuiltInFunctions.foldRight(args[0], args[1], args[2]));
+        register(FN_URI, "for-each-pair", 3, args -> BuiltInFunctions.forEachPair(args[0], args[1], args[2]));
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

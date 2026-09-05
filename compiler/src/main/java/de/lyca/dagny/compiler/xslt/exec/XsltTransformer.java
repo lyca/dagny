@@ -14,6 +14,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.StringWriter;
@@ -100,8 +101,20 @@ public final class XsltTransformer {
             serializer.characters(text.text(), false);
         } else if (inst instanceof ValueOfInstruction valueOf) {
             Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
-            if (!seq.isEmpty()) {
-                serializer.characters(seq.head().stringValue(), valueOf.disableOutputEscaping());
+            if (seq != null && !seq.isEmpty()) {
+                if (seq.size() == 1) {
+                    serializer.characters(seq.head().stringValue(), valueOf.disableOutputEscaping());
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    SequenceIterator it = seq.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
+                    serializer.characters(sb.toString(), valueOf.disableOutputEscaping());
+                }
             }
         } else if (inst instanceof ApplyTemplatesInstruction apply) {
             String targetMode = apply.mode() != null ? apply.mode() : mode;

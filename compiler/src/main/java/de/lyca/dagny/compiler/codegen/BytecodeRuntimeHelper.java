@@ -787,9 +787,20 @@ public final class BytecodeRuntimeHelper {
         // Fallback to XPathEvaluator
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
-        Item head = result.head();
-        if (head != null) {
-            serializer.characters(head.stringValue(), false);
+        if (result != null && !result.isEmpty()) {
+            if (result.size() == 1) {
+                serializer.characters(result.head().stringValue(), false);
+            } else {
+                StringBuilder sb = new StringBuilder();
+                SequenceIterator it = result.iterate();
+                boolean first = true;
+                while (it.hasNext()) {
+                    if (!first) sb.append(' ');
+                    sb.append(it.next().stringValue());
+                    first = false;
+                }
+                serializer.characters(sb.toString(), false);
+            }
         }
     }
 

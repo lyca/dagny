@@ -2,6 +2,8 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.xdm.*;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -11,8 +13,7 @@ public final class BuiltInFunctions {
 
     private BuiltInFunctions() {}
 
-    // --- String Functions ---
-
+    // --- String Functions ---\n
     public static Sequence string(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
@@ -62,21 +63,21 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence contains(Sequence sourceSeq, Sequence subSeq) {
-        String source = toString(sourceSeq);
+        String src = toString(sourceSeq);
         String sub = toString(subSeq);
-        return BooleanValue.of(source.contains(sub));
+        return BooleanValue.of(src.contains(sub));
     }
 
-    public static Sequence startsWith(Sequence sourceSeq, Sequence prefixSeq) {
-        String source = toString(sourceSeq);
-        String prefix = toString(prefixSeq);
-        return BooleanValue.of(source.startsWith(prefix));
+    public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq) {
+        String src = toString(sourceSeq);
+        String sub = toString(subSeq);
+        return BooleanValue.of(src.startsWith(sub));
     }
 
-    public static Sequence endsWith(Sequence sourceSeq, Sequence suffixSeq) {
-        String source = toString(sourceSeq);
-        String suffix = toString(suffixSeq);
-        return BooleanValue.of(source.endsWith(suffix));
+    public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq) {
+        String src = toString(sourceSeq);
+        String sub = toString(subSeq);
+        return BooleanValue.of(src.endsWith(sub));
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
@@ -85,10 +86,10 @@ public final class BuiltInFunctions {
         return BooleanValue.of(Pattern.compile(regex).matcher(input).find());
     }
 
-    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replaceSeq) {
+    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq) {
         String input = toString(inputSeq);
         String regex = toString(patternSeq);
-        String replacement = toString(replaceSeq);
+        String replacement = toString(replacementSeq);
         return StringValue.of(Pattern.compile(regex).matcher(input).replaceAll(replacement));
     }
 
@@ -219,6 +220,98 @@ public final class BuiltInFunctions {
             return IntegerValue.of((long) sum);
         }
         return DoubleValue.of(sum);
+    }
+
+    // --- Higher-Order Functions ---
+
+    public static Sequence forEach(Sequence seq, Sequence fnSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new IllegalArgumentException("XPTY0004: Second argument to fn:for-each must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Sequence res = fn.invoke(List.of(item));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator resIt = res.iterate();
+                while (resIt.hasNext()) {
+                    builder.add(resIt.next());
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence filter(Sequence seq, Sequence fnSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new IllegalArgumentException("XPTY0004: Second argument to fn:filter must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Sequence res = fn.invoke(List.of(item));
+            if (XdmCoercion.effectiveBooleanValue(res)) {
+                builder.add(item);
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new IllegalArgumentException("XPTY0004: Third argument to fn:fold-left must be a function item");
+        }
+        Sequence result = zero != null ? zero : Sequence.empty();
+        if (seq == null || seq.isEmpty()) return result;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            result = fn.invoke(List.of(result, item));
+        }
+        return result;
+    }
+
+    public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new IllegalArgumentException("XPTY0004: Third argument to fn:fold-right must be a function item");
+        }
+        Sequence result = zero != null ? zero : Sequence.empty();
+        if (seq == null || seq.isEmpty()) return result;
+        List<Item> items = new ArrayList<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            items.add(it.next());
+        }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            result = fn.invoke(List.of(items.get(i), result));
+        }
+        return result;
+    }
+
+    public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
+        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new IllegalArgumentException("XPTY0004: Third argument to fn:for-each-pair must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it1 = seq1.iterate();
+        SequenceIterator it2 = seq2.iterate();
+        while (it1.hasNext() && it2.hasNext()) {
+            Item item1 = it1.next();
+            Item item2 = it2.next();
+            Sequence res = fn.invoke(List.of(item1, item2));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator resIt = res.iterate();
+                while (resIt.hasNext()) {
+                    builder.add(resIt.next());
+                }
+            }
+        }
+        return builder.build();
     }
 
     // --- Helpers ---
