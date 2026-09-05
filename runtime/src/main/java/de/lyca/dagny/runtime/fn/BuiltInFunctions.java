@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.fn;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -444,6 +445,117 @@ public final class BuiltInFunctions {
                 for (Sequence val : mapItem.asMap().values()) {
                     collectMapFind(val, key, builder);
                 }
+            }
+        }
+    }
+
+    // --- Array Functions ---
+    public static Sequence arraySize(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return IntegerValue.ZERO;
+        }
+        return IntegerValue.of(arrayItem.size());
+    }
+
+    public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return Sequence.empty();
+        }
+        int pos = (int) Math.round(toDouble(posSeq));
+        return arrayItem.get(pos);
+    }
+
+    public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:put");
+        }
+        int pos = (int) Math.round(toDouble(posSeq));
+        return arrayItem.put(pos, member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayAppend(Sequence arraySeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:append");
+        }
+        return arrayItem.append(member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        int start = (int) Math.round(toDouble(startSeq));
+        return arrayItem.subarray(start, arrayItem.size() - start + 1);
+    }
+
+    public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq, Sequence lenSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        int start = (int) Math.round(toDouble(startSeq));
+        int len = (int) Math.round(toDouble(lenSeq));
+        return arrayItem.subarray(start, len);
+    }
+
+    public static Sequence arrayHead(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return Sequence.empty();
+        }
+        return arrayItem.get(1);
+    }
+
+    public static Sequence arrayTail(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        if (arrayItem.size() <= 1) return ArrayItem.EMPTY;
+        return arrayItem.subarray(2, arrayItem.size() - 1);
+    }
+
+    public static Sequence arrayReverse(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        List<Sequence> rev = new ArrayList<>(arrayItem.members());
+        Collections.reverse(rev);
+        return new ArrayItem(rev);
+    }
+
+    public static Sequence arrayJoin(Sequence arraysSeq) {
+        if (arraysSeq == null || arraysSeq.isEmpty()) {
+            return ArrayItem.EMPTY;
+        }
+        List<Sequence> all = new ArrayList<>();
+        SequenceIterator it = arraysSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof ArrayItem arr) {
+                all.addAll(arr.members());
+            }
+        }
+        return new ArrayItem(all);
+    }
+
+    public static Sequence arrayFlatten(Sequence input) {
+        if (input == null || input.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence.Builder builder = Sequence.builder();
+        flattenInput(input, builder);
+        return builder.build();
+    }
+
+    private static void flattenInput(Sequence seq, Sequence.Builder builder) {
+        if (seq == null || seq.isEmpty()) return;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof ArrayItem arr) {
+                for (Sequence member : arr.members()) {
+                    flattenInput(member, builder);
+                }
+            } else {
+                builder.add(item);
             }
         }
     }

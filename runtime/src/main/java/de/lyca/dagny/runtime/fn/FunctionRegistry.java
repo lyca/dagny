@@ -13,6 +13,7 @@ public final class FunctionRegistry {
 
     public static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
     public static final String MAP_URI = "http://www.w3.org/2005/xpath-functions/map";
+    public static final String ARRAY_URI = "http://www.w3.org/2005/xpath-functions/array";
 
     private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
 
@@ -34,6 +35,8 @@ public final class FunctionRegistry {
         String u = uri;
         if ("map".equals(uri)) {
             u = MAP_URI;
+        } else if ("array".equals(uri)) {
+            u = ARRAY_URI;
         } else if (uri == null || uri.isEmpty() || "fn".equals(uri)) {
             u = FN_URI;
         }
@@ -48,6 +51,18 @@ public final class FunctionRegistry {
     }
 
     private void registerStandardFunctions() {
+        // Array functions
+        register(ARRAY_URI, "size", 1, args -> BuiltInFunctions.arraySize(args[0]));
+        register(ARRAY_URI, "get", 2, args -> BuiltInFunctions.arrayGet(args[0], args[1]));
+        register(ARRAY_URI, "put", 3, args -> BuiltInFunctions.arrayPut(args[0], args[1], args[2]));
+        register(ARRAY_URI, "append", 2, args -> BuiltInFunctions.arrayAppend(args[0], args[1]));
+        register(ARRAY_URI, "subarray", 2, args -> BuiltInFunctions.arraySubarray(args[0], args[1]));
+        register(ARRAY_URI, "subarray", 3, args -> BuiltInFunctions.arraySubarray(args[0], args[1], args[2]));
+        register(ARRAY_URI, "head", 1, args -> BuiltInFunctions.arrayHead(args[0]));
+        register(ARRAY_URI, "tail", 1, args -> BuiltInFunctions.arrayTail(args[0]));
+        register(ARRAY_URI, "reverse", 1, args -> BuiltInFunctions.arrayReverse(args[0]));
+        register(ARRAY_URI, "join", 1, args -> BuiltInFunctions.arrayJoin(args[0]));
+        register(ARRAY_URI, "flatten", 1, args -> BuiltInFunctions.arrayFlatten(args[0]));
         // Map functions
         register(MAP_URI, "merge", 1, args -> BuiltInFunctions.mapMerge(args[0]));
         register(MAP_URI, "merge", 2, args -> BuiltInFunctions.mapMerge(args[0], args[1]));

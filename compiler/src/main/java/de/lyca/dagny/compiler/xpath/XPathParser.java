@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
@@ -54,7 +56,7 @@ public final class XPathParser {
             for (var single : ctx.exprSingle()) {
                 items.add(visit(single));
             }
-            return new ArrayConstructorExpr(items);
+            return new SequenceConstructorExpr(items);
         }
 
         @Override
@@ -134,6 +136,24 @@ public final class XPathParser {
                 };
             }
             return BinaryOp.EQ;
+        }
+
+        @Override
+        public XPathNode visitStringConcatExpr(XPath31Parser.StringConcatExprContext ctx) {
+            XPathNode node = visit(ctx.rangeExpr(0));
+            for (int i = 1; i < ctx.rangeExpr().size(); i++) {
+                node = new BinaryExpr(BinaryOp.CONCAT, node, visit(ctx.rangeExpr(i)));
+            }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitRangeExpr(XPath31Parser.RangeExprContext ctx) {
+            XPathNode node = visit(ctx.additiveExpr(0));
+            if (ctx.TO() != null && ctx.additiveExpr().size() > 1) {
+                return new BinaryExpr(BinaryOp.TO, node, visit(ctx.additiveExpr(1)));
+            }
+            return node;
         }
 
         @Override
@@ -385,15 +405,21 @@ public final class XPathParser {
                 return new MapConstructorExpr(entries);
             }
             if (ctx.arrayConstructor() != null) {
-                List<XPathNode> items = new ArrayList<>();
-                for (var itemCtx : ctx.arrayConstructor().exprSingle()) {
-                    items.add(visit(itemCtx));
+                var ac = ctx.arrayConstructor();
+                if (ac.LBRACKET() != null) {
+                    List<XPathNode> items = new ArrayList<>();
+                    for (var itemCtx : ac.exprSingle()) {
+                        items.add(visit(itemCtx));
+                    }
+                    return new ArrayConstructorExpr(items, false);
+                } else {
+                    XPathNode inner = ac.expr() != null ? visit(ac.expr()) : null;
+                    return new ArrayConstructorExpr(inner != null ? List.of(inner) : List.of(), true);
                 }
-                return new ArrayConstructorExpr(items);
             }
             if (ctx.parenthesizedExpr() != null) {
                 if (ctx.parenthesizedExpr().expr() == null) {
-                    return new ArrayConstructorExpr(List.of());
+                    return de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr.INSTANCE;
                 }
                 return visit(ctx.parenthesizedExpr().expr());
             }

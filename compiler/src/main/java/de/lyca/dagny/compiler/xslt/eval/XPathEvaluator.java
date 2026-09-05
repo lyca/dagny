@@ -55,6 +55,10 @@ public final class XPathEvaluator {
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
 
+        if (node instanceof de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr) {
+            return Sequence.empty();
+        }
+
         if (node instanceof LiteralExpr lit) {
             return lit.value();
         }
@@ -105,9 +109,9 @@ public final class XPathEvaluator {
             return evaluateLookup(targetSeq, lookupExpr.keySpecifier(), ctx);
         }
 
-        if (node instanceof ArrayConstructorExpr arr) {
+        if (node instanceof de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr seqExpr) {
             Sequence.Builder builder = Sequence.builder();
-            for (XPathNode itemNode : arr.items()) {
+            for (XPathNode itemNode : seqExpr.items()) {
                 Sequence itemSeq = eval(itemNode, ctx);
                 if (itemSeq != null && !itemSeq.isEmpty()) {
                     SequenceIterator it = itemSeq.iterate();
@@ -117,6 +121,23 @@ public final class XPathEvaluator {
                 }
             }
             return builder.build();
+        }
+
+        if (node instanceof ArrayConstructorExpr arr) {
+            if (arr.isCurly()) {
+                if (arr.items().isEmpty()) {
+                    return ArrayItem.EMPTY;
+                }
+                Sequence innerSeq = eval(arr.items().get(0), ctx);
+                return ArrayItem.ofItems(innerSeq);
+            } else {
+                List<Sequence> members = new ArrayList<>();
+                for (XPathNode itemNode : arr.items()) {
+                    Sequence itemSeq = eval(itemNode, ctx);
+                    members.add(itemSeq != null ? itemSeq : Sequence.empty());
+                }
+                return new ArrayItem(members);
+            }
         }
 
         return Sequence.empty();
@@ -230,6 +251,24 @@ public final class XPathEvaluator {
             case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b);
             case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b));
             case MOD -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a % b);
+            case CONCAT -> {
+                Sequence right = eval(bin.right(), ctx);
+                String s1 = left.isEmpty() ? "" : left.head().stringValue();
+                String s2 = right.isEmpty() ? "" : right.head().stringValue();
+                yield StringValue.of(s1 + s2);
+            }
+            case TO -> {
+                Sequence right = eval(bin.right(), ctx);
+                if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
+                long start = Math.round(Double.parseDouble(left.head().stringValue()));
+                long end = Math.round(Double.parseDouble(right.head().stringValue()));
+                if (start > end) yield Sequence.empty();
+                Sequence.Builder builder = Sequence.builder();
+                for (long i = start; i <= end; i++) {
+                    builder.add(IntegerValue.of(i));
+                }
+                yield builder.build();
+            }
             default -> Sequence.empty();
         };
     }
@@ -410,6 +449,30 @@ public final class XPathEvaluator {
                             SequenceIterator vit = val.iterate();
                             while (vit.hasNext()) {
                                 builder.add(vit.next());
+                            }
+                        }
+                    }
+                }
+            } else if (item instanceof ArrayItem arrayItem) {
+                if (isWildcard) {
+                    for (Sequence member : arrayItem.members()) {
+                        SequenceIterator vit = member.iterate();
+                        while (vit.hasNext()) {
+                            builder.add(vit.next());
+                        }
+                    }
+                } else if (keySeq != null && !keySeq.isEmpty()) {
+                    SequenceIterator kit = keySeq.iterate();
+                    while (kit.hasNext()) {
+                        Item k = kit.next();
+                        int idx = (int) Math.round(Double.parseDouble(k.stringValue()));
+                        if (idx >= 1 && idx <= arrayItem.size()) {
+                            Sequence val = arrayItem.get(idx);
+                            if (val != null && !val.isEmpty()) {
+                                SequenceIterator vit = val.iterate();
+                                while (vit.hasNext()) {
+                                    builder.add(vit.next());
+                                }
                             }
                         }
                     }
