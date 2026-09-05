@@ -435,4 +435,58 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<last>Third</last>");
         assertThat(result).contains("<middle>Second</middle>");
     }
+
+    @Test
+    void testCompileAndExecuteVariablesAndParameters() throws Exception {
+        String xml = """
+                <catalog>
+                    <item id="1"><price>100</price></item>
+                    <item id="2"><price>200</price></item>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:variable name="currency" select="'EUR'"/>
+
+                    <xsl:template match="/">
+                        <out currency="{$currency}">
+                            <xsl:apply-templates select="catalog/item[1]">
+                                <xsl:with-param name="tax" select="19"/>
+                            </xsl:apply-templates>
+                            <xsl:apply-templates select="catalog/item[2]"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template match="item">
+                        <xsl:param name="tax" select="0"/>
+                        <xsl:variable name="discount" select="10"/>
+                        <entry id="{@id}" total="{price + $tax - $discount}">
+                            <xsl:value-of select="price + $tax - $discount"/>
+                        </entry>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        // Global variable in AVT:
+        assertThat(result).contains("<out currency=\"EUR\">");
+        // Item 1 with parameter tax=19, discount=10: 100 + 19 - 10 = 109.0
+        assertThat(result).contains("<entry id=\"1\" total=\"109.0\">109.0</entry>");
+        // Item 2 with default parameter tax=0, discount=10: 200 + 0 - 10 = 190.0
+        assertThat(result).contains("<entry id=\"2\" total=\"190.0\">190.0</entry>");
+    }
 }

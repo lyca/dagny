@@ -13,11 +13,15 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,7 +34,139 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, XPathNode> COMPILED_XPATHS = new ConcurrentHashMap<>();
     private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
+    public static final class VariableScope {
+        final VariableScope parent;
+        final Map<String, Sequence> variables = new HashMap<>();
+
+        public VariableScope(VariableScope parent) {
+            this.parent = parent;
+        }
+
+        public void set(String name, Sequence value) {
+            variables.put(name, value);
+        }
+
+        public Sequence get(String name) {
+            Sequence val = variables.get(name);
+            if (val != null) return val;
+            return parent != null ? parent.get(name) : null;
+        }
+
+        public Map<String, Sequence> asMap() {
+            Map<String, Sequence> map = parent != null ? new HashMap<>(parent.asMap()) : new HashMap<>();
+            map.putAll(variables);
+            return map;
+        }
+    }
+
+    private static final ThreadLocal<VariableScope> GLOBAL_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
+    private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
+    private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
     private BytecodeRuntimeHelper() {}
+
+    public static void initTransform() {
+        VariableScope global = new VariableScope(null);
+        GLOBAL_SCOPE.set(global);
+        CURRENT_SCOPE.set(global);
+        TEMPLATE_STACK.get().clear();
+        PENDING_PARAMS_STACK.get().clear();
+    }
+
+    public static void enterTemplate() {
+        VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
+        Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
+        if (!pendingStack.isEmpty()) {
+            scope.variables.putAll(pendingStack.peek());
+        }
+        TEMPLATE_STACK.get().push(scope);
+        CURRENT_SCOPE.set(scope);
+    }
+
+    public static void exitTemplate() {
+        Deque<VariableScope> stack = TEMPLATE_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+        CURRENT_SCOPE.set(stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek());
+    }
+
+    public static void pushScope() {
+        VariableScope child = new VariableScope(CURRENT_SCOPE.get());
+        CURRENT_SCOPE.set(child);
+    }
+
+    public static void popScope() {
+        VariableScope curr = CURRENT_SCOPE.get();
+        if (curr.parent != null) {
+            CURRENT_SCOPE.set(curr.parent);
+        }
+    }
+
+    public static void pushPendingParams() {
+        PENDING_PARAMS_STACK.get().push(new HashMap<>());
+    }
+
+    public static void popPendingParams() {
+        Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static void passParam(NodeStore store, int contextNode, String name, String select) {
+        Sequence val = evalSequence(store, contextNode, select);
+        Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.peek().put(name, val);
+        }
+    }
+
+    public static void passParamLiteral(String name, String text) {
+        Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.peek().put(name, StringValue.of(text));
+        }
+    }
+
+    public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
+        VariableScope curr = CURRENT_SCOPE.get();
+        if (!curr.variables.containsKey(name)) {
+            Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
+                    ? evalSequence(store, contextNode, defaultSelect)
+                    : StringValue.EMPTY;
+            curr.set(name, val);
+        }
+    }
+
+    public static void bindParamLiteral(String name, String text) {
+        VariableScope curr = CURRENT_SCOPE.get();
+        if (!curr.variables.containsKey(name)) {
+            curr.set(name, StringValue.of(text));
+        }
+    }
+
+    public static void bindVariable(NodeStore store, int contextNode, String name, String select) {
+        Sequence val = (select != null && !select.isEmpty())
+                ? evalSequence(store, contextNode, select)
+                : StringValue.EMPTY;
+        CURRENT_SCOPE.get().set(name, val);
+    }
+
+    public static void bindVariableLiteral(String name, String text) {
+        CURRENT_SCOPE.get().set(name, StringValue.of(text));
+    }
+
+    public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {
+        if (expr == null || expr.isEmpty()) return Sequence.empty();
+        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        return XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+    }
+
+    public static Map<String, Sequence> currentVariables() {
+        return CURRENT_SCOPE.get().asMap();
+    }
 
     public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
         if (pattern == null || pattern.isEmpty()) return false;
@@ -56,7 +192,7 @@ public final class BytecodeRuntimeHelper {
 
         // General pattern matcher
         XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(pattern, XPathParser::parse);
-        return PatternMatcher.matches(ast, store, nodeId);
+        return PatternMatcher.matches(ast, store, nodeId, currentVariables());
     }
 
     public static void copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
@@ -176,7 +312,7 @@ public final class BytecodeRuntimeHelper {
             return "";
         }
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
-        Sequence res = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         Item h = res.head();
         return h != null ? h.stringValue() : "";
     }
@@ -190,7 +326,7 @@ public final class BytecodeRuntimeHelper {
         if (expr.equals("false()")) return false;
 
         // Fast-path: attribute equality test, e.g. "@status = 'active'" or "@status='active'"
-        if (expr.startsWith("@") && expr.contains("=")) {
+        if (expr.startsWith("@") && expr.contains("=") && !expr.contains("$")) {
             int eqIdx = expr.indexOf('=');
             String attrName = expr.substring(1, eqIdx).trim();
             String val = expr.substring(eqIdx + 1).trim();
@@ -207,7 +343,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single attribute existence, e.g. "@status"
-        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains(" ")) {
+        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains(" ") && !expr.contains("$")) {
             String attrName = expr.substring(1);
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int code = store.getNameCode(a);
@@ -219,7 +355,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single child element existence, e.g. "item"
-        if (expr.indexOf('/') == -1 && !expr.contains("@") && !expr.contains("(") && !expr.contains(" ")) {
+        if (expr.indexOf('/') == -1 && !expr.contains("@") && !expr.contains("(") && !expr.contains(" ") && !expr.contains("$")) {
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, expr)) {
                     return true;
@@ -230,7 +366,7 @@ public final class BytecodeRuntimeHelper {
 
         // Full XPath 3.1 fallback
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
-        Sequence result = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         return XdmCoercion.effectiveBooleanValue(result);
     }
 
@@ -263,7 +399,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single attribute name "@attr"
-        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1) {
+        if (expr.startsWith("@") && expr.length() > 1 && expr.indexOf('/') == -1 && !expr.contains("$")) {
             String attrName = expr.substring(1);
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int code = store.getNameCode(a);
@@ -276,7 +412,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single child element name "childName"
-        if (expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains("@")) {
+        if (expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains("@") && !expr.contains("$")) {
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                     int code = store.getNameCode(c);
@@ -291,7 +427,7 @@ public final class BytecodeRuntimeHelper {
 
         // Fallback to XPathEvaluator
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
-        Sequence result = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         Item head = result.head();
         if (head != null) {
             serializer.characters(head.stringValue(), false);
@@ -304,7 +440,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path for simple "{@attr}"
-        if (avtPattern.startsWith("{@") && avtPattern.endsWith("}") && avtPattern.indexOf('{', 1) == -1) {
+        if (avtPattern.startsWith("{@") && avtPattern.endsWith("}") && avtPattern.indexOf('{', 1) == -1 && !avtPattern.contains("$")) {
             String attrName = avtPattern.substring(2, avtPattern.length() - 1);
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int code = store.getNameCode(a);
@@ -322,7 +458,7 @@ public final class BytecodeRuntimeHelper {
                 sb.append(lit.text());
             } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
                 XPathNode ast = COMPILED_XPATHS.computeIfAbsent(exp.expr(), XPathParser::parse);
-                Sequence res = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+                Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
                 Item h = res.head();
                 if (h != null) {
                     sb.append(h.stringValue());
@@ -341,8 +477,8 @@ public final class BytecodeRuntimeHelper {
             return toIntArray(list);
         }
 
-        // Fast-path: element path without predicates/functions, e.g. "catalog/dept/item"
-        if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/")) {
+        // Fast-path: element path without predicates/functions/variables, e.g. "catalog/dept/item"
+        if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/") && !select.contains("$")) {
             String[] steps = select.split("/");
             List<Integer> currentNodes = List.of(contextNode);
             for (String step : steps) {
@@ -361,7 +497,7 @@ public final class BytecodeRuntimeHelper {
 
         // Fallback to XPathEvaluator
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(select, XPathParser::parse);
-        Sequence seq = XPathEvaluator.eval(ast, store, contextNode, Collections.emptyMap());
+        Sequence seq = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         List<Integer> list = new ArrayList<>();
         if (seq instanceof NodeSequence ns) {
             ns.forEachNodeId(list::add);

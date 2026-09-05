@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.Collections;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -18,6 +19,10 @@ public final class PatternMatcher {
     private PatternMatcher() {}
 
     public static boolean matches(XPathNode patternAst, NodeStore store, int nodeId) {
+        return matches(patternAst, store, nodeId, Collections.emptyMap());
+    }
+
+    public static boolean matches(XPathNode patternAst, NodeStore store, int nodeId, Map<String, Sequence> vars) {
         if (patternAst == null) {
             return false;
         }
@@ -35,7 +40,7 @@ public final class PatternMatcher {
             // Path with steps
             int stepCount = path.steps().size();
             StepExpr lastStep = path.steps().get(stepCount - 1);
-            if (!matchesStep(lastStep, store, nodeId)) {
+            if (!matchesStep(lastStep, store, nodeId, vars)) {
                 return false;
             }
 
@@ -50,7 +55,7 @@ public final class PatternMatcher {
             for (int i = stepCount - 2; i >= 0; i--) {
                 StepExpr prevStep = path.steps().get(i);
                 current = store.getParent(current);
-                if (current == NodeStore.NULL_NODE || !matchesStep(prevStep, store, current)) {
+                if (current == NodeStore.NULL_NODE || !matchesStep(prevStep, store, current, vars)) {
                     return false;
                 }
             }
@@ -58,13 +63,13 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof StepExpr step) {
-            return matchesStep(step, store, nodeId);
+            return matchesStep(step, store, nodeId, vars);
         }
 
         return false;
     }
 
-    private static boolean matchesStep(StepExpr step, NodeStore store, int nodeId) {
+    private static boolean matchesStep(StepExpr step, NodeStore store, int nodeId, Map<String, Sequence> vars) {
         byte kind = store.getNodeKind(nodeId);
 
         if (step.axis() == Axis.ATTRIBUTE) {
@@ -105,7 +110,7 @@ public final class PatternMatcher {
         // Evaluate predicates if present
         if (!step.predicates().isEmpty()) {
             for (XPathNode pred : step.predicates()) {
-                Sequence res = XPathEvaluator.eval(pred, store, nodeId, Collections.emptyMap());
+                Sequence res = XPathEvaluator.eval(pred, store, nodeId, vars);
                 if (!XdmCoercion.effectiveBooleanValue(res)) {
                     return false;
                 }
