@@ -140,6 +140,8 @@ public final class XsltTransformer {
             serializer.endElement(elem.prefix(), elem.localName());
         } else if (inst instanceof LiteralText text) {
             serializer.characters(text.text(), false);
+        } else if (inst instanceof TextInstruction textInst) {
+            serializer.characters(textInst.text(), textInst.disableOutputEscaping());
         } else if (inst instanceof EvaluateInstruction evalInst) {
             Map<String, Sequence> localVars = new HashMap<>(variables);
             for (WithParamInstruction wp : evalInst.withParams()) {

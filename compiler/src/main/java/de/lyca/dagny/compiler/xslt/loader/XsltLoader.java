@@ -669,7 +669,17 @@ public final class XsltLoader {
     }
 
     private TextInstruction parseText(Element elem) {
-        boolean doe = "yes".equalsIgnoreCase(elem.getAttribute("disable-output-escaping"));
+        boolean doe = false;
+        if (elem.hasAttribute("disable-output-escaping")) {
+            String val = elem.getAttribute("disable-output-escaping").trim();
+            if ("yes".equals(val)) {
+                doe = true;
+            } else if ("no".equals(val)) {
+                doe = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
+            }
+        }
         return new TextInstruction(elem.getTextContent(), doe);
     }
 
@@ -743,7 +753,17 @@ public final class XsltLoader {
     private ValueOfInstruction parseValueOf(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
-        boolean doe = "yes".equalsIgnoreCase(elem.getAttribute("disable-output-escaping"));
+        boolean doe = false;
+        if (elem.hasAttribute("disable-output-escaping")) {
+            String val = elem.getAttribute("disable-output-escaping").trim();
+            if ("yes".equals(val)) {
+                doe = true;
+            } else if ("no".equals(val)) {
+                doe = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
+            }
+        }
         return new ValueOfInstruction(select, selectAst, doe);
     }
 

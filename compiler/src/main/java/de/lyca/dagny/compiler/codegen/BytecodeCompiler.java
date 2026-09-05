@@ -1635,9 +1635,14 @@ public final class BytecodeCompiler {
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.loadConstant(val.select() != null ? val.select() : ".");
+                if (val.disableOutputEscaping()) {
+                    cob.iconst_1();
+                } else {
+                    cob.iconst_0();
+                }
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "valueOf",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 if (!evalInst.withParams().isEmpty()) {

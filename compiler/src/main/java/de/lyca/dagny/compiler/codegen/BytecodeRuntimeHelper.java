@@ -1154,29 +1154,33 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void valueOf(NodeStore store, int contextNode, String expr, XmlSerializer serializer) {
+        valueOf(store, contextNode, expr, false, serializer);
+    }
+
+    public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, XmlSerializer serializer) {
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
             try {
                 store.writeStringValue(contextNode, new Appendable() {
                     @Override
                     public Appendable append(CharSequence csq) {
-                        serializer.characters(csq, false);
+                        serializer.characters(csq, disableOutputEscaping);
                         return this;
                     }
 
                     @Override
                     public Appendable append(CharSequence csq, int start, int end) {
-                        serializer.characters(csq.subSequence(start, end), false);
+                        serializer.characters(csq.subSequence(start, end), disableOutputEscaping);
                         return this;
                     }
 
                     @Override
                     public Appendable append(char c) {
-                        serializer.characters(String.valueOf(c), false);
+                        serializer.characters(String.valueOf(c), disableOutputEscaping);
                         return this;
                     }
                 });
             } catch (IOException e) {
-                serializer.characters(store.getRawValue(contextNode), false);
+                serializer.characters(store.getRawValue(contextNode), disableOutputEscaping);
             }
             return;
         }
@@ -1187,7 +1191,7 @@ public final class BytecodeRuntimeHelper {
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int code = store.getNameCode(a);
                 if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
-                    serializer.characters(store.getRawValue(a), false);
+                    serializer.characters(store.getRawValue(a), disableOutputEscaping);
                     return;
                 }
             }
@@ -1200,7 +1204,7 @@ public final class BytecodeRuntimeHelper {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                     int code = store.getNameCode(c);
                     if (code != -1 && store.getNamePool().getLocalName(code).equals(expr)) {
-                        serializer.characters(store.getRawValue(c), false);
+                        serializer.characters(store.getRawValue(c), disableOutputEscaping);
                         return;
                     }
                 }
@@ -1213,7 +1217,7 @@ public final class BytecodeRuntimeHelper {
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         if (result != null && !result.isEmpty()) {
             if (result.size() == 1) {
-                serializer.characters(result.head().stringValue(), false);
+                serializer.characters(result.head().stringValue(), disableOutputEscaping);
             } else {
                 StringBuilder sb = new StringBuilder();
                 SequenceIterator it = result.iterate();
@@ -1223,7 +1227,7 @@ public final class BytecodeRuntimeHelper {
                     sb.append(it.next().stringValue());
                     first = false;
                 }
-                serializer.characters(sb.toString(), false);
+                serializer.characters(sb.toString(), disableOutputEscaping);
             }
         }
     }
