@@ -153,7 +153,12 @@ public final class BytecodeCompiler {
                 TemplateRule rule = stylesheet.templates().get(i);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.loadConstant(rule.importPrecedence());
-                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int));
+                    if (rule.asType() != null) {
+                        cob.loadConstant(rule.asType().toString());
+                    } else {
+                        cob.aconst_null();
+                    }
+                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String));
                     emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
                     cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
@@ -1459,6 +1464,9 @@ public final class BytecodeCompiler {
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.loadConstant(text.text());
+                cob.invokestatic(cdHelper, "recordTemplateText",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
 
             } else if (inst instanceof TextInstruction textInst) {
                 cob.aload(3); // serializer
@@ -1470,6 +1478,9 @@ public final class BytecodeCompiler {
                 }
                 cob.invokevirtual(cdXmlSerializer, "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.loadConstant(textInst.text());
+                cob.invokestatic(cdHelper, "recordTemplateText",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
 
             } else if (inst instanceof NamespaceInstruction nsInst) {
                 cob.aload(1); // store

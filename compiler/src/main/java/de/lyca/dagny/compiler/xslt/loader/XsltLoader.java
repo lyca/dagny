@@ -515,12 +515,25 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
         }
 
+        SequenceType asType = null;
+        if (elem.hasAttribute("as")) {
+            String asStr = elem.getAttribute("as").trim();
+            if (asStr.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "The 'as' attribute on xsl:template must not be empty");
+            }
+            try {
+                asType = SequenceTypeParser.parse(asStr);
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0020", "Invalid sequence type in 'as' attribute of xsl:template: " + asStr, e);
+            }
+        }
+
         List<XsltInstruction> body = parseInstructionList(elem);
 
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, asType));
             }
             return rules;
         }
@@ -536,7 +549,7 @@ public final class XsltLoader {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, asType));
             }
         }
         return rules;

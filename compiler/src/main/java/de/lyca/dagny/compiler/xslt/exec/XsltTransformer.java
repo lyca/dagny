@@ -94,7 +94,17 @@ public final class XsltTransformer {
         DispatchResult dispatch = dispatcher.dispatch(store, contextNode, mode);
 
         if (!dispatch.isBuiltIn()) {
-            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables, dispatch.rule().importPrecedence(), stylesheet);
+            TemplateRule rule = dispatch.rule();
+            if (rule.asType() != null) {
+                BytecodeRuntimeHelper.enterTemplate(rule.importPrecedence(), rule.asType().toString());
+                try {
+                    executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
+                } finally {
+                    BytecodeRuntimeHelper.exitTemplate();
+                }
+            } else {
+                executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
+            }
             return;
         }
 
@@ -139,8 +149,10 @@ public final class XsltTransformer {
             executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(elem.prefix(), elem.localName());
         } else if (inst instanceof LiteralText text) {
+            BytecodeRuntimeHelper.recordTemplateText(text.text());
             serializer.characters(text.text(), false);
         } else if (inst instanceof TextInstruction textInst) {
+            BytecodeRuntimeHelper.recordTemplateText(textInst.text());
             serializer.characters(textInst.text(), textInst.disableOutputEscaping());
         } else if (inst instanceof EvaluateInstruction evalInst) {
             Map<String, Sequence> localVars = new HashMap<>(variables);
@@ -189,6 +201,7 @@ public final class XsltTransformer {
         } else if (inst instanceof ValueOfInstruction valueOf) {
             Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
             if (seq != null && !seq.isEmpty()) {
+                BytecodeRuntimeHelper.recordTemplateItems(seq);
                 if (seq.size() == 1) {
                     serializer.characters(seq.head().stringValue(), valueOf.disableOutputEscaping());
                 } else {
@@ -223,6 +236,33 @@ public final class XsltTransformer {
                 children.forEachNodeId(childId ->
                         applyTemplates(store, childId, targetMode, dispatcher, serializer, variables, stylesheet)
                 );
+            }
+        } else if (inst instanceof CallTemplateInstruction call) {
+            TemplateRule target = stylesheet.templates().stream()
+                    .filter(t -> call.name() != null && call.name().equals(t.name()))
+                    .findFirst()
+                    .orElse(null);
+            if (target != null) {
+                Map<String, Sequence> callVars = new HashMap<>(variables);
+                for (WithParamInstruction wp : call.withParams()) {
+                    Sequence pVal = wp.selectAst() != null
+                            ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
+                            : Sequence.empty();
+                    if (wp.asType() != null) {
+                        pVal = BytecodeRuntimeHelper.validateAndCoerce(wp.name(), pVal, wp.asType().toString());
+                    }
+                    callVars.put(wp.name(), pVal);
+                }
+                if (target.asType() != null) {
+                    BytecodeRuntimeHelper.enterTemplate(target.importPrecedence(), target.asType().toString());
+                    try {
+                        executeInstructions(target.body(), store, contextNode, mode, dispatcher, serializer, callVars, target.importPrecedence(), stylesheet);
+                    } finally {
+                        BytecodeRuntimeHelper.exitTemplate();
+                    }
+                } else {
+                    executeInstructions(target.body(), store, contextNode, mode, dispatcher, serializer, callVars, target.importPrecedence(), stylesheet);
+                }
             }
         } else if (inst instanceof ApplyImportsInstruction applyImports) {
             DispatchResult dispatch = dispatcher.dispatchImports(store, contextNode, mode, currentImportPrecedence);

@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.runtime.error.*;
 import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
@@ -413,11 +414,20 @@ public final class BytecodeRuntimeHelper {
         ACTIVE_FUNCTIONS.get().clear();
     }
 
+    private record TemplateFrame(SequenceType asType, List<Item> outputItems) {}
+
+    private static final ThreadLocal<Deque<TemplateFrame>> TEMPLATE_FRAME_STACK =
+            ThreadLocal.withInitial(ArrayDeque::new);
+
     public static void enterTemplate() {
-        enterTemplate(0);
+        enterTemplate(0, null);
     }
 
     public static void enterTemplate(int precedence) {
+        enterTemplate(precedence, null);
+    }
+
+    public static void enterTemplate(int precedence, String asTypeStr) {
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
@@ -427,6 +437,11 @@ public final class BytecodeRuntimeHelper {
         TEMPLATE_STACK.get().push(scope);
         CURRENT_SCOPE.set(scope);
         PRECEDENCE_STACK.get().push(precedence);
+
+        SequenceType asType = (asTypeStr != null && !asTypeStr.isBlank())
+                ? SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse)
+                : null;
+        TEMPLATE_FRAME_STACK.get().push(new TemplateFrame(asType, asType != null ? new ArrayList<>() : null));
     }
 
     public static void exitTemplate() {
@@ -443,6 +458,71 @@ public final class BytecodeRuntimeHelper {
             precStack.pop();
         }
         CURRENT_SCOPE.set(stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek());
+
+        Deque<TemplateFrame> frameStack = TEMPLATE_FRAME_STACK.get();
+        TemplateFrame frame = !frameStack.isEmpty() ? frameStack.pop() : null;
+
+        if (frame != null && frame.asType() != null && frame.outputItems() != null) {
+            Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
+            validateAndCoerceTemplateReturn(null, result, frame.asType());
+        }
+    }
+
+    public static Sequence validateAndCoerceTemplateReturn(String templateName, Sequence result, SequenceType expectedType) {
+        if (expectedType == null) {
+            return result != null ? result : Sequence.empty();
+        }
+        Sequence seq = result != null ? result : Sequence.empty();
+        if (expectedType.matches(seq)) {
+            return seq;
+        }
+        if (expectedType.itemType() instanceof AtomicItemType atomicType) {
+            try {
+                Sequence coerced = coerceToType(seq, expectedType.toString());
+                if (expectedType.matches(coerced)) {
+                    return coerced;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        throw new XsltDynamicError("XTTE0505",
+                "Template " + (templateName != null ? "'" + templateName + "'" : "") +
+                " result does not match required type " + expectedType);
+    }
+
+    public static void recordTemplateText(CharSequence text) {
+        if (text == null) return;
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        if (!stack.isEmpty()) {
+            TemplateFrame frame = stack.peek();
+            if (frame != null && frame.outputItems() != null) {
+                frame.outputItems().add(StringValue.of(text.toString()));
+            }
+        }
+    }
+
+    public static void recordTemplateItem(Item item) {
+        if (item == null) return;
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        if (!stack.isEmpty()) {
+            TemplateFrame frame = stack.peek();
+            if (frame != null && frame.outputItems() != null) {
+                frame.outputItems().add(item);
+            }
+        }
+    }
+
+    public static void recordTemplateItems(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return;
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        if (!stack.isEmpty()) {
+            TemplateFrame frame = stack.peek();
+            if (frame != null && frame.outputItems() != null) {
+                for (int i = 0; i < seq.size(); i++) {
+                    frame.outputItems().add(seq.itemAt(i));
+                }
+            }
+        }
     }
 
     public static int getCurrentPrecedence() {
@@ -1159,29 +1239,9 @@ public final class BytecodeRuntimeHelper {
 
     public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, XmlSerializer serializer) {
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
-            try {
-                store.writeStringValue(contextNode, new Appendable() {
-                    @Override
-                    public Appendable append(CharSequence csq) {
-                        serializer.characters(csq, disableOutputEscaping);
-                        return this;
-                    }
-
-                    @Override
-                    public Appendable append(CharSequence csq, int start, int end) {
-                        serializer.characters(csq.subSequence(start, end), disableOutputEscaping);
-                        return this;
-                    }
-
-                    @Override
-                    public Appendable append(char c) {
-                        serializer.characters(String.valueOf(c), disableOutputEscaping);
-                        return this;
-                    }
-                });
-            } catch (IOException e) {
-                serializer.characters(store.getRawValue(contextNode), disableOutputEscaping);
-            }
+            String val = store.getStringValue(contextNode);
+            recordTemplateText(val);
+            serializer.characters(val, disableOutputEscaping);
             return;
         }
 
@@ -1191,7 +1251,9 @@ public final class BytecodeRuntimeHelper {
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int code = store.getNameCode(a);
                 if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
-                    serializer.characters(store.getRawValue(a), disableOutputEscaping);
+                    String val = store.getRawValue(a).toString();
+                    recordTemplateText(val);
+                    serializer.characters(val, disableOutputEscaping);
                     return;
                 }
             }
@@ -1204,7 +1266,9 @@ public final class BytecodeRuntimeHelper {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                     int code = store.getNameCode(c);
                     if (code != -1 && store.getNamePool().getLocalName(code).equals(expr)) {
-                        serializer.characters(store.getRawValue(c), disableOutputEscaping);
+                        String val = store.getRawValue(c).toString();
+                        recordTemplateText(val);
+                        serializer.characters(val, disableOutputEscaping);
                         return;
                     }
                 }
@@ -1216,6 +1280,7 @@ public final class BytecodeRuntimeHelper {
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         if (result != null && !result.isEmpty()) {
+            recordTemplateItems(result);
             if (result.size() == 1) {
                 serializer.characters(result.head().stringValue(), disableOutputEscaping);
             } else {

@@ -117,7 +117,12 @@ public final class SequenceTypeParser {
             case "QName" -> AtomicItemType.QNAME;
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
             case "anyAtomicType" -> AtomicItemType.ANY_ATOMIC_TYPE;
-            default -> new AtomicNamedType(s);
+            default -> {
+                if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*")) {
+                    throw new IllegalArgumentException("Invalid SequenceType syntax: " + s);
+                }
+                yield new AtomicNamedType(s);
+            }
         };
     }
 
