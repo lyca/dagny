@@ -132,11 +132,24 @@ public final class XsltLoader {
                 case "element" -> parseElement(elem);
                 case "attribute" -> parseAttribute(elem);
                 case "text" -> parseText(elem);
+                case "copy" -> parseCopy(elem);
+                case "copy-of" -> parseCopyOf(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
             return parseLiteralResultElement(elem);
         }
+    }
+
+    private CopyInstruction parseCopy(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new CopyInstruction(select, children);
+    }
+
+    private CopyOfInstruction parseCopyOf(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : ".";
+        return new CopyOfInstruction(select);
     }
 
     private ElementInstruction parseElement(Element elem) {

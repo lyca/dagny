@@ -30,6 +30,84 @@ public final class BytecodeRuntimeHelper {
 
     private BytecodeRuntimeHelper() {}
 
+    public static void copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
+        byte kind = store.getNodeKind(contextNode);
+        if (kind == NodeKind.ELEMENT) {
+            int code = store.getNameCode(contextNode);
+            String local = store.getNamePool().getLocalName(code);
+            String prefix = store.getNamePool().getPrefix(code);
+            serializer.startElement(prefix, local);
+
+            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
+                int aCode = store.getNameCode(a);
+                String aName = store.getNamePool().getLocalName(aCode);
+                serializer.attribute(aName, store.getRawValue(a).toString());
+            }
+        } else if (kind == NodeKind.TEXT) {
+            serializer.characters(store.getRawValue(contextNode), false);
+        } else if (kind == NodeKind.ATTRIBUTE) {
+            int aCode = store.getNameCode(contextNode);
+            String aName = store.getNamePool().getLocalName(aCode);
+            serializer.attribute(aName, store.getRawValue(contextNode).toString());
+        }
+    }
+
+    public static void copyEnd(NodeStore store, int contextNode, XmlSerializer serializer) {
+        byte kind = store.getNodeKind(contextNode);
+        if (kind == NodeKind.ELEMENT) {
+            int code = store.getNameCode(contextNode);
+            String local = store.getNamePool().getLocalName(code);
+            String prefix = store.getNamePool().getPrefix(code);
+            serializer.endElement(prefix, local);
+        }
+    }
+
+    public static void copyOf(NodeStore store, int contextNode, String select, XmlSerializer serializer) {
+        int[] nodes = selectNodes(store, contextNode, select);
+        for (int node : nodes) {
+            serializeNodeSubtree(store, node, serializer);
+        }
+    }
+
+    public static void serializeNodeSubtree(NodeStore store, int nodeId, XmlSerializer serializer) {
+        byte kind = store.getNodeKind(nodeId);
+        switch (kind) {
+            case NodeKind.DOCUMENT -> {
+                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
+                    serializeNodeSubtree(store, c, serializer);
+                }
+            }
+            case NodeKind.ELEMENT -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String prefix = store.getNamePool().getPrefix(code);
+                serializer.startElement(prefix, local);
+
+                for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
+                    int aCode = store.getNameCode(a);
+                    String aName = store.getNamePool().getLocalName(aCode);
+                    serializer.attribute(aName, store.getRawValue(a).toString());
+                }
+
+                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
+                    serializeNodeSubtree(store, c, serializer);
+                }
+
+                serializer.endElement(prefix, local);
+            }
+            case NodeKind.TEXT -> {
+                serializer.characters(store.getRawValue(nodeId), false);
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int aCode = store.getNameCode(nodeId);
+                String aName = store.getNamePool().getLocalName(aCode);
+                serializer.attribute(aName, store.getRawValue(nodeId).toString());
+            }
+            default -> {
+            }
+        }
+    }
+
     public static void startElementDynamic(XmlSerializer serializer, String qname) {
         if (qname == null || qname.isEmpty()) {
             qname = "element";

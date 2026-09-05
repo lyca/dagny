@@ -302,6 +302,8 @@ public final class BytecodeCompiler {
                 collectForEach(dynElem.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEach(attr.children(), result);
+            } else if (inst instanceof CopyInstruction copyInst) {
+                collectForEach(copyInst.children(), result);
             } else if (inst instanceof IfInstruction ifInst) {
                 collectForEach(ifInst.body(), result);
             } else if (inst instanceof ChooseInstruction chooseInst) {
@@ -424,6 +426,29 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                 cob.invokestatic(cdHelper, "endElementDynamic",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
+
+            } else if (inst instanceof CopyInstruction copyInst) {
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "copyStart",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+
+                emitInstructions(cob, thisClass, copyInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap);
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "copyEnd",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+
+            } else if (inst instanceof CopyOfInstruction copyOfInst) {
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(copyOfInst.select());
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "copyOf",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
                 cob.aload(1); // store

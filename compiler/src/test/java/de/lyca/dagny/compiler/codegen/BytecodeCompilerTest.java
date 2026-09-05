@@ -254,4 +254,44 @@ class BytecodeCompilerTest {
         assertThat(result).contains("Content here");
         assertThat(result).contains("</article>");
     }
+
+    @Test
+    void testCompileAndExecuteCopyAndCopyOf() throws Exception {
+        String xml = """
+                <article id="a1">
+                    <title>The Future of Compilers</title>
+                    <body lang="en"><p>Deep copy text</p></body>
+                </article>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="article">
+                        <xsl:copy>
+                            <heading><xsl:value-of select="title"/></heading>
+                            <xsl:copy-of select="body"/>
+                        </xsl:copy>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<article id=\"a1\">");
+        assertThat(result).contains("<heading>The Future of Compilers</heading>");
+        assertThat(result).contains("<body lang=\"en\"><p>Deep copy text</p></body>");
+        assertThat(result).contains("</article>");
+    }
 }
