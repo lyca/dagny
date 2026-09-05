@@ -230,6 +230,7 @@ public final class XsltLoader {
                 case "next-iteration" -> parseNextIteration(elem);
                 case "break" -> parseBreak(elem);
                 case "on-completion" -> parseOnCompletion(elem);
+                case "evaluate" -> parseEvaluate(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
@@ -648,6 +649,27 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         List<XsltInstruction> body = parseInstructionList(elem);
         return new OnCompletionInstruction(select, body);
+    }
+
+
+    private EvaluateInstruction parseEvaluate(Element elem) {
+        String xpath = elem.hasAttribute("xpath") ? elem.getAttribute("xpath").trim() : null;
+        XPathNode xpathAst = xpath != null ? XPathParser.parse(xpath) : null;
+        String contextItem = elem.hasAttribute("context-item") ? elem.getAttribute("context-item").trim() : null;
+        XPathNode contextItemAst = contextItem != null ? XPathParser.parse(contextItem) : null;
+
+        List<WithParamInstruction> withParams = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
+                    withParams.add(parseWithParam(childElem));
+                }
+            }
+        }
+        return new EvaluateInstruction(xpath, xpathAst, contextItem, contextItemAst, withParams);
     }
 
     private ModeDeclaration parseMode(Element elem) {

@@ -952,6 +952,8 @@ public final class BytecodeCompiler {
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 collectIterate(seq.children(), result);
+            } else if (inst instanceof EvaluateInstruction evalInst) {
+                for (WithParamInstruction wp : evalInst.withParams()) { collectIterate(wp.body(), result); }
             }
         }
     }
@@ -992,6 +994,8 @@ public final class BytecodeCompiler {
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 collectForEach(seq.children(), result);
+            } else if (inst instanceof EvaluateInstruction evalInst) {
+                for (WithParamInstruction wp : evalInst.withParams()) { collectForEach(wp.body(), result); }
             }
         }
     }
@@ -1032,6 +1036,8 @@ public final class BytecodeCompiler {
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 collectForEachGroup(seq.children(), result);
+            } else if (inst instanceof EvaluateInstruction evalInst) {
+                for (WithParamInstruction wp : evalInst.withParams()) { collectForEachGroup(wp.body(), result); }
             }
         }
     }
@@ -1349,6 +1355,39 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "valueOf",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
+
+            } else if (inst instanceof EvaluateInstruction evalInst) {
+                if (!evalInst.withParams().isEmpty()) {
+                    cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    for (WithParamInstruction wp : evalInst.withParams()) {
+                        if (wp.select() != null) {
+                            cob.aload(1); // store
+                            cob.iload(2); // contextNode
+                            cob.loadConstant(wp.name());
+                            cob.loadConstant(wp.select());
+                            cob.invokestatic(cdHelper, "passParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            StringBuilder sb = new StringBuilder();
+                            for (XsltInstruction child : wp.body()) {
+                                if (child instanceof LiteralText lt) sb.append(lt.text());
+                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                            }
+                            cob.loadConstant(wp.name());
+                            cob.loadConstant(sb.toString());
+                            cob.invokestatic(cdHelper, "passParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
+                    }
+                }
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(evalInst.xpath() != null ? evalInst.xpath() : "");
+                cob.loadConstant(evalInst.contextItem() != null ? evalInst.contextItem() : "");
+                if (!evalInst.withParams().isEmpty()) cob.iconst_1(); else cob.iconst_0();
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "evaluateDynamic",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ApplyTemplatesInstruction apply) {
                 List<WithParamInstruction> nonTunnel = apply.withParams() != null

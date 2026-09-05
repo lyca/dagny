@@ -99,6 +99,47 @@ public final class XsltTransformer {
             serializer.endElement(elem.prefix(), elem.localName());
         } else if (inst instanceof LiteralText text) {
             serializer.characters(text.text(), false);
+        } else if (inst instanceof EvaluateInstruction evalInst) {
+            Map<String, Sequence> localVars = new HashMap<>(variables);
+            for (WithParamInstruction wp : evalInst.withParams()) {
+                Sequence val = wp.selectAst() != null
+                        ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
+                        : Sequence.empty();
+                localVars.put(wp.name(), val);
+            }
+            int targetContext = contextNode;
+            if (evalInst.contextItemAst() != null) {
+                Sequence targetSeq = XPathEvaluator.eval(evalInst.contextItemAst(), store, contextNode, localVars);
+                if (targetSeq.head() instanceof NodeItem ni) {
+                    targetContext = ni.nodeId();
+                }
+            }
+            String dynamicQuery = evalInst.xpath();
+            if (evalInst.xpathAst() != null) {
+                Sequence querySeq = XPathEvaluator.eval(evalInst.xpathAst(), store, contextNode, localVars);
+                if (!querySeq.isEmpty()) {
+                    dynamicQuery = querySeq.head().stringValue();
+                }
+            }
+            if (dynamicQuery != null && !dynamicQuery.isEmpty()) {
+                XPathNode dynamicAst = XPathParser.parse(dynamicQuery);
+                Sequence result = XPathEvaluator.eval(dynamicAst, store, targetContext, localVars);
+                if (result != null && !result.isEmpty()) {
+                    if (result.size() == 1) {
+                        serializer.characters(result.head().stringValue(), false);
+                    } else {
+                        StringBuilder sb = new StringBuilder();
+                        SequenceIterator it = result.iterate();
+                        boolean first = true;
+                        while (it.hasNext()) {
+                            if (!first) sb.append(' ');
+                            sb.append(it.next().stringValue());
+                            first = false;
+                        }
+                        serializer.characters(sb.toString(), false);
+                    }
+                }
+            }
         } else if (inst instanceof ValueOfInstruction valueOf) {
             Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
             if (seq != null && !seq.isEmpty()) {
