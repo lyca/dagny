@@ -27,6 +27,10 @@ public final class PriorityCalculator {
             return 0.5;
         }
 
+        if (patternAst instanceof WildcardExpr) {
+            return -0.5;
+        }
+
         if (patternAst instanceof StepExpr step) {
             return calculateStepPriority(step);
         }

@@ -4,6 +4,9 @@ import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
@@ -23,8 +26,12 @@ public final class PatternMatcher {
     }
 
     public static boolean matches(XPathNode patternAst, NodeStore store, int nodeId, Map<String, Sequence> vars) {
-        if (patternAst == null) {
+        if (patternAst == null || nodeId == NodeStore.NULL_NODE) {
             return false;
+        }
+
+        if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
+            return matches(bin.left(), store, nodeId, vars) || matches(bin.right(), store, nodeId, vars);
         }
 
         if (patternAst instanceof PathExpr path) {
@@ -37,29 +44,24 @@ public final class PatternMatcher {
                 return false;
             }
 
-            // Path with steps
             int stepCount = path.steps().size();
             StepExpr lastStep = path.steps().get(stepCount - 1);
             if (!matchesStep(lastStep, store, nodeId, vars)) {
                 return false;
             }
 
-            // If absolute single step, e.g. "/book": parent must be document node
+            // Single absolute step, e.g. "/book": parent must be document node
             if (path.isAbsolute() && stepCount == 1) {
                 int parent = store.getParent(nodeId);
                 return parent != NodeStore.NULL_NODE && store.getNodeKind(parent) == NodeKind.DOCUMENT;
             }
 
-            // Multi-step pattern, e.g. "chapter/section"
-            int current = nodeId;
-            for (int i = stepCount - 2; i >= 0; i--) {
-                StepExpr prevStep = path.steps().get(i);
-                current = store.getParent(current);
-                if (current == NodeStore.NULL_NODE || !matchesStep(prevStep, store, current, vars)) {
-                    return false;
-                }
-            }
-            return true;
+            // Multi-step pattern, e.g. "chapter/section" or "doc//item"
+            return matchPathSteps(path.steps(), stepCount - 2, store, nodeId, path.isAbsolute(), vars);
+        }
+
+        if (patternAst instanceof WildcardExpr) {
+            return store.getNodeKind(nodeId) == NodeKind.ELEMENT;
         }
 
         if (patternAst instanceof StepExpr step) {
@@ -67,6 +69,38 @@ public final class PatternMatcher {
         }
 
         return false;
+    }
+
+    private static boolean matchPathSteps(java.util.List<StepExpr> steps, int stepIdx, NodeStore store, int currentNode, boolean isAbsolute, Map<String, Sequence> vars) {
+        if (stepIdx < 0) {
+            if (isAbsolute) {
+                int parent = store.getParent(currentNode);
+                return parent != NodeStore.NULL_NODE && store.getNodeKind(parent) == NodeKind.DOCUMENT;
+            }
+            return true;
+        }
+
+        StepExpr currentStep = steps.get(stepIdx + 1);
+        StepExpr prevStep = steps.get(stepIdx);
+
+        if (currentStep.axis() == Axis.DESCENDANT || currentStep.axis() == Axis.DESCENDANT_OR_SELF) {
+            int ancestor = store.getParent(currentNode);
+            while (ancestor != NodeStore.NULL_NODE) {
+                if (matchesStep(prevStep, store, ancestor, vars)) {
+                    if (matchPathSteps(steps, stepIdx - 1, store, ancestor, isAbsolute, vars)) {
+                        return true;
+                    }
+                }
+                ancestor = store.getParent(ancestor);
+            }
+            return false;
+        } else {
+            int parent = store.getParent(currentNode);
+            if (parent == NodeStore.NULL_NODE || !matchesStep(prevStep, store, parent, vars)) {
+                return false;
+            }
+            return matchPathSteps(steps, stepIdx - 1, store, parent, isAbsolute, vars);
+        }
     }
 
     private static boolean matchesStep(StepExpr step, NodeStore store, int nodeId, Map<String, Sequence> vars) {
@@ -77,46 +111,84 @@ public final class PatternMatcher {
                 return false;
             }
         } else {
-            // child axis patterns cannot match attributes or the document node directly
+            // child axis patterns cannot match attributes or document directly
             if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.DOCUMENT) {
                 return false;
             }
         }
 
-        NodeTest test = step.nodeTest();
-        if (test instanceof NameTest nt) {
-            String local = store.getLocalName(nodeId);
-            if (!Objects.equals(nt.localName(), local)) {
-                return false;
-            }
-        } else if (test instanceof KindTest kt) {
-            if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
-                return false;
-            }
-        } else if (test instanceof WildcardTest wt) {
-            if (wt.prefix() != null) {
-                int code = store.getNameCode(nodeId);
-                if (code != -1) {
-                    String p = store.getNamePool().getPrefix(code);
-                    if (!Objects.equals(wt.prefix(), p)) {
-                        return false;
-                    }
-                }
-            }
-        } else {
+        if (!matchesNodeTest(step.nodeTest(), store, nodeId, step.axis())) {
             return false;
         }
 
         // Evaluate predicates if present
         if (!step.predicates().isEmpty()) {
+            int parent = store.getParent(nodeId);
+            int pos = 1;
+            int total = 1;
+            if (parent != NodeStore.NULL_NODE) {
+                int matchedPos = 0;
+                int count = 0;
+                if (step.axis() == Axis.ATTRIBUTE) {
+                    for (int a = store.getFirstAttribute(parent); a != -1; a = store.getNextAttribute(a)) {
+                        if (matchesNodeTest(step.nodeTest(), store, a, step.axis())) {
+                            count++;
+                            if (a == nodeId) matchedPos = count;
+                        }
+                    }
+                } else {
+                    for (int c = store.getFirstChild(parent); c != -1; c = store.getNextSibling(c)) {
+                        if (matchesNodeTest(step.nodeTest(), store, c, step.axis())) {
+                            count++;
+                            if (c == nodeId) matchedPos = count;
+                        }
+                    }
+                }
+                pos = matchedPos > 0 ? matchedPos : 1;
+                total = count > 0 ? count : 1;
+            }
+
             for (XPathNode pred : step.predicates()) {
-                Sequence res = XPathEvaluator.eval(pred, store, nodeId, vars);
-                if (!XdmCoercion.effectiveBooleanValue(res)) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, pos, total, vars);
+                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Item head = res.head();
+                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    long targetPos = Math.round(ai.asDouble());
+                    if (targetPos != pos) {
+                        return false;
+                    }
+                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
                     return false;
                 }
             }
         }
 
         return true;
+    }
+
+    private static boolean matchesNodeTest(NodeTest test, NodeStore store, int nodeId, Axis axis) {
+        byte kind = store.getNodeKind(nodeId);
+        if (test instanceof NameTest nt) {
+            String local = store.getLocalName(nodeId);
+            return Objects.equals(nt.localName(), local);
+        } else if (test instanceof KindTest kt) {
+            return kt.kind() == NodeKind.ANY || kt.kind() == kind;
+        } else if (test instanceof WildcardTest wt) {
+            if (wt.prefix() != null) {
+                int code = store.getNameCode(nodeId);
+                if (code != -1) {
+                    String p = store.getNamePool().getPrefix(code);
+                    return Objects.equals(wt.prefix(), p);
+                }
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isNumeric(AtomicType type) {
+        return type == AtomicType.INTEGER || type == AtomicType.DECIMAL ||
+               type == AtomicType.DOUBLE || type == AtomicType.FLOAT;
     }
 }

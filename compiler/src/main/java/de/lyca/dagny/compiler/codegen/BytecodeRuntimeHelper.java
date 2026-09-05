@@ -820,7 +820,7 @@ public final class BytecodeRuntimeHelper {
         if (pattern.equals("@*")) return kind == NodeKind.ATTRIBUTE;
 
         // Fast-path: single element name "book"
-        if (pattern.indexOf('/') == -1 && !pattern.contains("@") && !pattern.contains("(") && !pattern.contains("[")) {
+        if (isSimpleNCName(pattern)) {
             return matchesElement(store, nodeId, pattern);
         }
 

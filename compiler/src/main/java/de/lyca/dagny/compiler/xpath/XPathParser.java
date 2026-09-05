@@ -241,21 +241,27 @@ public final class XPathParser {
             }
 
             XPathNode rel = visit(ctx.relativePathExpr());
+            List<StepExpr> steps = new ArrayList<>();
+            XPathNode initialExpr = null;
+
+            if (ctx.SLASH_SLASH() != null) {
+                steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of()));
+            }
+
             if (rel instanceof StepExpr step) {
-                return new PathExpr(isAbsolute, List.of(step));
+                steps.add(step);
+                return new PathExpr(isAbsolute, steps);
             }
             if (rel instanceof PathExpr path) {
-                return isAbsolute ? new PathExpr(true, path.initialExpr(), path.steps()) : path;
+                initialExpr = path.initialExpr();
+                steps.addAll(path.steps());
+                return new PathExpr(isAbsolute, initialExpr, steps);
             }
             return rel;
         }
 
         @Override
         public XPathNode visitRelativePathExpr(XPath31Parser.RelativePathExprContext ctx) {
-            if (ctx.stepExpr().size() == 1) {
-                return visit(ctx.stepExpr(0));
-            }
-
             XPathNode firstStep = visit(ctx.stepExpr(0));
             XPathNode initialExpr = null;
             List<StepExpr> steps = new ArrayList<>();
@@ -263,6 +269,9 @@ public final class XPathParser {
             int startIdx = 0;
             if (firstStep instanceof StepExpr s) {
                 steps.add(s);
+                startIdx = 1;
+            } else if (firstStep instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr wc) {
+                steps.add(new StepExpr(Axis.CHILD, new WildcardTest(null), List.of()));
                 startIdx = 1;
             } else if (firstStep instanceof PathExpr p && p.initialExpr() == null) {
                 steps.addAll(p.steps());
@@ -273,15 +282,21 @@ public final class XPathParser {
             }
 
             for (int i = startIdx; i < ctx.stepExpr().size(); i++) {
+                if (i > 0 && "//".equals(ctx.getChild(2 * i - 1).getText())) {
+                    steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of()));
+                }
                 XPathNode stepNode = visit(ctx.stepExpr(i));
                 if (stepNode instanceof StepExpr step) {
-                    if (i > 0 && "//".equals(ctx.getChild(2 * i - 1).getText())) {
-                        steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.DOCUMENT), List.of()));
-                    }
                     steps.add(step);
                 } else if (stepNode instanceof PathExpr path) {
                     steps.addAll(path.steps());
                 }
+            }
+            if (initialExpr != null && steps.isEmpty()) {
+                return initialExpr;
+            }
+            if (initialExpr == null && steps.size() == 1) {
+                return steps.get(0);
             }
             return new PathExpr(false, initialExpr, steps);
         }
@@ -291,7 +306,11 @@ public final class XPathParser {
             if (ctx.axisStep() != null) {
                 return visit(ctx.axisStep());
             }
-            return visit(ctx.postfixExpr());
+            XPathNode node = visit(ctx.postfixExpr());
+            if (node instanceof WildcardExpr) {
+                return new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());
+            }
+            return node;
         }
 
         @Override
@@ -359,7 +378,12 @@ public final class XPathParser {
                     String[] parts = splitQName(nt.eqName().getText());
                     return new NameTest(parts[0], parts[1]);
                 }
-                return new WildcardTest(nt.wildcard().getText());
+                String wildText = nt.wildcard().getText();
+                if (wildText.contains(":")) {
+                    String[] parts = wildText.split(":", 2);
+                    return new WildcardTest(parts[0]);
+                }
+                return new WildcardTest(null);
             }
             if (ctx.kindTest() != null) {
                 var kt = ctx.kindTest();
@@ -372,7 +396,7 @@ public final class XPathParser {
                 if (kt.anyKindTest() != null) return new KindTest(NodeKind.ANY);
                 return new KindTest(NodeKind.ANY);
             }
-            return new WildcardTest("*");
+            return new WildcardTest(null);
         }
 
         @Override

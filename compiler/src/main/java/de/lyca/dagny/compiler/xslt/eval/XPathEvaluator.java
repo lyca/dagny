@@ -202,6 +202,9 @@ public final class XPathEvaluator {
     }
 
     private static Sequence evalPath(PathExpr path, DynamicContext ctx) {
+        if (path.initialExpr() != null && path.steps().isEmpty()) {
+            return eval(path.initialExpr(), ctx);
+        }
         List<Integer> current;
         if (path.initialExpr() != null) {
             Sequence initSeq = eval(path.initialExpr(), ctx);
