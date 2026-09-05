@@ -15,4 +15,8 @@ public interface CompiledStylesheet {
      * @param serializer the destination XML serializer
      */
     void transform(NodeStore store, XmlSerializer serializer);
+
+    default void transform(NodeStore store, String initialMode, XmlSerializer serializer) {
+        transform(store, serializer);
+    }
 }

@@ -8,9 +8,14 @@ public record Stylesheet(
         Map<String, String> namespaces,
         List<TemplateRule> templates,
         List<VariableInstruction> globalVariables,
-        List<FunctionDefinition> functions
+        List<FunctionDefinition> functions,
+        String defaultMode
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions) {
+        this(version, namespaces, templates, globalVariables, functions, "#default");
+    }
+
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables) {
-        this(version, namespaces, templates, globalVariables, List.of());
+        this(version, namespaces, templates, globalVariables, List.of(), "#default");
     }
 }

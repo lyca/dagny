@@ -55,6 +55,15 @@ public final class XsltLoader {
             }
         }
 
+        String defaultMode = root.hasAttribute("default-mode")
+                ? root.getAttribute("default-mode").trim()
+                : (root.hasAttributeNS(XSLT_NS, "default-mode")
+                        ? root.getAttributeNS(XSLT_NS, "default-mode").trim()
+                        : "#default");
+        if (defaultMode.isEmpty() || "#unnamed".equals(defaultMode)) {
+            defaultMode = "#default";
+        }
+
         List<TemplateRule> templates = new ArrayList<>();
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
@@ -69,7 +78,7 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("template".equals(localName)) {
-                    templates.addAll(parseTemplate(elem));
+                    templates.addAll(parseTemplate(elem, defaultMode));
                 } else if ("variable".equals(localName) || ("param".equals(localName))) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
@@ -78,14 +87,40 @@ public final class XsltLoader {
             }
         }
 
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, defaultMode);
     }
 
-    private List<TemplateRule> parseTemplate(Element elem) {
+    private List<TemplateRule> parseTemplate(Element elem, String defaultMode) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
-        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : "#default";
-        String[] modes = modeAttr.isEmpty() ? new String[]{"#default"} : modeAttr.split("\\s+");
+        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
+        if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0550: mode attribute on xsl:template cannot be empty");
+        }
+        String[] rawModes = modeAttr.split("\s+");
+        Set<String> seen = new HashSet<>();
+        List<String> modes = new ArrayList<>();
+        boolean hasAll = false;
+        for (String m : rawModes) {
+            if ("#current".equals(m)) {
+                throw new IllegalArgumentException("XTSE0550: #current cannot be used in xsl:template mode attribute");
+            }
+            if ("#all".equals(m)) {
+                hasAll = true;
+            }
+            if (!seen.add(m)) {
+                throw new IllegalArgumentException("XTSE0550: duplicate token '" + m + "' in mode attribute");
+            }
+            if (!"#all".equals(m) && !"#default".equals(m) && !"#unnamed".equals(m)) {
+                if (!isValidQName(m)) {
+                    throw new IllegalArgumentException("XTSE0550: invalid mode token: " + m);
+                }
+            }
+            modes.add("#unnamed".equals(m) ? "#default" : m);
+        }
+        if (hasAll && modes.size() > 1) {
+            throw new IllegalArgumentException("XTSE0550: #all cannot appear together with any other mode");
+        }
 
         List<XsltInstruction> body = parseInstructionList(elem);
 
@@ -224,7 +259,16 @@ public final class XsltLoader {
     private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
-        String mode = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : null;
+        String mode = null;
+        if (elem.hasAttribute("mode")) {
+            mode = elem.getAttribute("mode").trim();
+            if (mode.isEmpty()) {
+                throw new IllegalArgumentException("XTSE0020: mode attribute on xsl:apply-templates cannot be empty");
+            }
+            if ("#unnamed".equals(mode)) {
+                mode = "#default";
+            }
+        }
         List<WithParamInstruction> withParams = new ArrayList<>();
         List<SortInstruction> sorts = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -438,5 +482,24 @@ public final class XsltLoader {
 
         List<XsltInstruction> children = parseInstructionList(elem);
         return new LiteralResultElement(prefix, localName, uri, attributes, children);
+    }
+
+    private static boolean isValidQName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String[] parts = name.split(":", -1);
+        if (parts.length > 2) return false;
+        for (String part : parts) {
+            if (part.isEmpty() || !isValidNCName(part)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isValidNCName(String s) {
+        if (s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
+        }
+        return true;
     }
 }
