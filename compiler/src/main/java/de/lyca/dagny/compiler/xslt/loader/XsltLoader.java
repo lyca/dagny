@@ -147,6 +147,7 @@ public final class XsltLoader {
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
         List<ModeDeclaration> modes = new ArrayList<>();
+        List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         // 1. Process imports in post-order precedence assignment
@@ -162,6 +163,7 @@ public final class XsltLoader {
             templates.addAll(imported.templates());
             globalVariables.addAll(imported.globalVariables());
             functions.addAll(imported.functions());
+            attributeSets.addAll(imported.attributeSets());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
                     declaredModes.put(md.name(), md);
@@ -196,6 +198,8 @@ public final class XsltLoader {
                     }
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("attribute-set".equals(localName)) {
+                    attributeSets.add(parseAttributeSet(elem, thisPrecedence));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
@@ -219,7 +223,8 @@ public final class XsltLoader {
             visitedUris.remove(canonicalUri);
         }
 
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, defaultMode);
+        validateNoCircularAttributeSets(attributeSets);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, defaultMode);
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -268,6 +273,7 @@ public final class XsltLoader {
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
         List<ModeDeclaration> modes = new ArrayList<>();
+        List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         NodeList children = root.getChildNodes();
@@ -288,6 +294,7 @@ public final class XsltLoader {
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
                     functions.addAll(incStylesheet.functions());
+                    attributeSets.addAll(incStylesheet.attributeSets());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
                             declaredModes.put(md.name(), md);
@@ -319,7 +326,8 @@ public final class XsltLoader {
             visitedUris.remove(canonicalUri);
         }
 
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, defaultMode);
+        validateNoCircularAttributeSets(attributeSets);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, defaultMode);
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -525,8 +533,9 @@ public final class XsltLoader {
 
     private CopyInstruction parseCopy(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new CopyInstruction(select, children);
+        return new CopyInstruction(select, useAttributeSets, children);
     }
 
     private CopyOfInstruction parseCopyOf(Element elem) {
@@ -537,8 +546,9 @@ public final class XsltLoader {
     private ElementInstruction parseElement(Element elem) {
         String name = elem.getAttribute("name").trim();
         String ns = elem.hasAttribute("namespace") ? elem.getAttribute("namespace").trim() : null;
+        List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new ElementInstruction(name, ns, children);
+        return new ElementInstruction(name, ns, useAttributeSets, children);
     }
 
     private AttributeInstruction parseAttribute(Element elem) {
@@ -783,6 +793,7 @@ public final class XsltLoader {
         String localName = elem.getLocalName();
         String uri = elem.getNamespaceURI();
 
+        List<String> useAttributeSets = List.of();
         Map<String, AttributeValueTemplate> attributes = new LinkedHashMap<>();
         NamedNodeMap attrs = elem.getAttributes();
         for (int i = 0; i < attrs.getLength(); i++) {
@@ -790,11 +801,86 @@ public final class XsltLoader {
             if (attr.getNodeName().startsWith("xmlns")) {
                 continue;
             }
+            if ("xsl:use-attribute-sets".equals(attr.getNodeName()) ||
+                    (XSLT_NS.equals(attr.getNamespaceURI()) && "use-attribute-sets".equals(attr.getLocalName()))) {
+                useAttributeSets = parseUseAttributeSets(attr.getNodeValue());
+                continue;
+            }
             attributes.put(attr.getNodeName(), AttributeValueTemplate.parse(attr.getNodeValue()));
         }
 
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new LiteralResultElement(prefix, localName, uri, attributes, children);
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, children);
+    }
+
+    private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {
+        String name = elem.getAttribute("name").trim();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0020: name attribute missing on xsl:attribute-set");
+        }
+        List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
+        List<AttributeInstruction> attributes = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "attribute".equals(childElem.getLocalName())) {
+                    attributes.add(parseAttribute(childElem));
+                }
+            }
+        }
+        return new AttributeSetDefinition(name, useAttributeSets, attributes, precedence);
+    }
+
+    private static List<String> parseUseAttributeSets(String attrVal) {
+        if (attrVal == null || attrVal.trim().isEmpty()) {
+            return List.of();
+        }
+        String[] parts = attrVal.trim().split("\\s+");
+        List<String> result = new ArrayList<>(parts.length);
+        for (String p : parts) {
+            if (!p.isEmpty()) {
+                result.add(p);
+            }
+        }
+        return result;
+    }
+
+    private void validateNoCircularAttributeSets(List<AttributeSetDefinition> attributeSets) {
+        Map<String, List<String>> graph = new HashMap<>();
+        for (AttributeSetDefinition def : attributeSets) {
+            graph.computeIfAbsent(def.name(), k -> new ArrayList<>()).addAll(def.useAttributeSets());
+        }
+
+        Set<String> visited = new HashSet<>();
+        Set<String> stack = new HashSet<>();
+
+        for (String node : graph.keySet()) {
+            if (hasCycle(node, graph, visited, stack)) {
+                throw new IllegalArgumentException("XTSE0720: Circular reference in xsl:attribute-set: " + node);
+            }
+        }
+    }
+
+    private boolean hasCycle(String node, Map<String, List<String>> graph, Set<String> visited, Set<String> stack) {
+        if (stack.contains(node)) return true;
+        if (visited.contains(node)) return false;
+
+        visited.add(node);
+        stack.add(node);
+
+        List<String> neighbors = graph.get(node);
+        if (neighbors != null) {
+            for (String neighbor : neighbors) {
+                if (hasCycle(neighbor, graph, visited, stack)) {
+                    return true;
+                }
+            }
+        }
+
+        stack.remove(node);
+        return false;
     }
 
     private static boolean isValidQName(String name) {

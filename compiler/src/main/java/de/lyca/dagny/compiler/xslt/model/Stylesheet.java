@@ -10,17 +10,22 @@ public record Stylesheet(
         List<VariableInstruction> globalVariables,
         List<FunctionDefinition> functions,
         List<ModeDeclaration> modes,
+        List<AttributeSetDefinition> attributeSets,
         String defaultMode
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, String defaultMode) {
+        this(version, namespaces, templates, globalVariables, functions, modes, List.of(), defaultMode);
+    }
+
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, String defaultMode) {
-        this(version, namespaces, templates, globalVariables, functions, List.of(), defaultMode);
+        this(version, namespaces, templates, globalVariables, functions, List.of(), List.of(), defaultMode);
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions) {
-        this(version, namespaces, templates, globalVariables, functions, List.of(), "#default");
+        this(version, namespaces, templates, globalVariables, functions, List.of(), List.of(), "#default");
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables) {
-        this(version, namespaces, templates, globalVariables, List.of(), List.of(), "#default");
+        this(version, namespaces, templates, globalVariables, List.of(), List.of(), List.of(), "#default");
     }
 }

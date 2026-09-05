@@ -23,6 +23,64 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
+    private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
+
+    public static void registerStylesheetAttributeSets(String className, List<AttributeSetDefinition> attrSets) {
+        if (attrSets != null) {
+            STYLESHEET_ATTRIBUTE_SETS.put(className, attrSets);
+        }
+    }
+
+    public static void applyAttributeSets(String className, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) {
+        if (setNames == null || setNames.length == 0) return;
+        List<AttributeSetDefinition> allSets = STYLESHEET_ATTRIBUTE_SETS.get(className);
+        if (allSets == null || allSets.isEmpty()) return;
+
+        for (String setName : setNames) {
+            if (setName != null && !setName.isBlank()) {
+                applyAttributeSetRecursive(allSets, setName.trim(), store, contextNode, serializer);
+            }
+        }
+    }
+
+    private static void applyAttributeSetRecursive(List<AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer) {
+        List<AttributeSetDefinition> matching = new ArrayList<>();
+        for (AttributeSetDefinition def : allSets) {
+            if (def.name().equals(setName)) {
+                matching.add(def);
+            }
+        }
+        matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
+
+        for (AttributeSetDefinition def : matching) {
+            if (def.useAttributeSets() != null) {
+                for (String used : def.useAttributeSets()) {
+                    applyAttributeSetRecursive(allSets, used, store, contextNode, serializer);
+                }
+            }
+            for (AttributeInstruction attr : def.attributes()) {
+                String name = evaluateAvt(store, contextNode, attr.nameAvt());
+                String val;
+                if (attr.select() != null && !attr.select().isEmpty()) {
+                    val = evaluateString(store, contextNode, attr.select());
+                } else if (attr.children() != null && !attr.children().isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (XsltInstruction child : attr.children()) {
+                        if (child instanceof LiteralText lt) sb.append(lt.text());
+                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                        else if (child instanceof ValueOfInstruction voi) {
+                            val = evaluateString(store, contextNode, voi.select());
+                            sb.append(val);
+                        }
+                    }
+                    val = sb.toString();
+                } else {
+                    val = "";
+                }
+                serializer.attribute(name, val);
+            }
+        }
+    }
     private static final ThreadLocal<Map<String, FunctionDefinition>> ACTIVE_FUNCTIONS = ThreadLocal.withInitial(HashMap::new);
 
     public static void registerStylesheetFunctions(String className, List<FunctionDefinition> functions) {

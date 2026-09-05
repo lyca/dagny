@@ -38,6 +38,7 @@ public final class BytecodeCompiler {
     public CompiledStylesheet compile(Stylesheet stylesheet) {
         String className = "de.lyca.dagny.generated.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
         BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
+        BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
         byte[] bytes = generateClassBytes(stylesheet, className);
         try {
             Class<?> clazz = classLoader.defineClass(className, bytes);
@@ -1297,6 +1298,16 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(cdXmlSerializer, "startElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
+                if (elem.useAttributeSets() != null && !elem.useAttributeSets().isEmpty()) {
+                    cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    emitStringArray(cob, elem.useAttributeSets());
+                    cob.aload(3); // serializer
+                    cob.invokestatic(cdHelper, "applyAttributeSets",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String.arrayType(), cdXmlSerializer));
+                }
+
                 for (var attr : elem.attributes().entrySet()) {
                     AttributeValueTemplate avt = attr.getValue();
                     if (!avt.hasExpressions()) {
@@ -1377,6 +1388,16 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "startElementDynamic",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
 
+                if (dynElem.useAttributeSets() != null && !dynElem.useAttributeSets().isEmpty()) {
+                    cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    emitStringArray(cob, dynElem.useAttributeSets());
+                    cob.aload(3); // serializer
+                    cob.invokestatic(cdHelper, "applyAttributeSets",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String.arrayType(), cdXmlSerializer));
+                }
+
                 emitInstructions(cob, thisClass, dynElem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
 
                 cob.aload(3); // serializer
@@ -1394,6 +1415,16 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "copyStart",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+
+                if (copyInst.useAttributeSets() != null && !copyInst.useAttributeSets().isEmpty()) {
+                    cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    emitStringArray(cob, copyInst.useAttributeSets());
+                    cob.aload(3); // serializer
+                    cob.invokestatic(cdHelper, "applyAttributeSets",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String.arrayType(), cdXmlSerializer));
+                }
 
                 emitInstructions(cob, thisClass, copyInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
 

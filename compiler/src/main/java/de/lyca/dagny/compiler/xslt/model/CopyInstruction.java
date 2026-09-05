@@ -7,6 +7,10 @@ import java.util.List;
  */
 public record CopyInstruction(
         String select,
+        List<String> useAttributeSets,
         List<XsltInstruction> children
 ) implements XsltInstruction {
+    public CopyInstruction(String select, List<XsltInstruction> children) {
+        this(select, List.of(), children);
+    }
 }

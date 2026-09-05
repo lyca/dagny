@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.exec;
 
+import java.util.Comparator;
+
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
@@ -19,6 +21,7 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.StringWriter;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -47,16 +50,16 @@ public final class XsltTransformer {
         }
 
         // Apply templates starting from document node
-        applyTemplates(store, store.getDocumentNode(), null, dispatcher, serializer, variables);
+        applyTemplates(store, store.getDocumentNode(), null, dispatcher, serializer, variables, stylesheet);
     }
 
     private void applyTemplates(NodeStore store, int contextNode, String mode,
                                 TemplateDispatcher dispatcher, XmlSerializer serializer,
-                                Map<String, Sequence> variables) {
+                                Map<String, Sequence> variables, Stylesheet stylesheet) {
         DispatchResult dispatch = dispatcher.dispatch(store, contextNode, mode);
 
         if (!dispatch.isBuiltIn()) {
-            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables, dispatch.rule().importPrecedence());
+            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables, dispatch.rule().importPrecedence(), stylesheet);
             return;
         }
 
@@ -65,7 +68,7 @@ public final class XsltTransformer {
             case APPLY_TEMPLATES_CHILDREN -> {
                 NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
                 children.forEachNodeId(childId ->
-                        applyTemplates(store, childId, mode, dispatcher, serializer, variables)
+                        applyTemplates(store, childId, mode, dispatcher, serializer, variables, stylesheet)
                 );
             }
             case VALUE_OF_STRING -> {
@@ -81,23 +84,24 @@ public final class XsltTransformer {
     private void executeInstructions(List<XsltInstruction> instructions, NodeStore store,
                                      int contextNode, String mode, TemplateDispatcher dispatcher,
                                      XmlSerializer serializer, Map<String, Sequence> variables,
-                                     int currentImportPrecedence) {
+                                     int currentImportPrecedence, Stylesheet stylesheet) {
         for (XsltInstruction inst : instructions) {
-            executeInstruction(inst, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
+            executeInstruction(inst, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
         }
     }
 
     private void executeInstruction(XsltInstruction inst, NodeStore store,
                                     int contextNode, String mode, TemplateDispatcher dispatcher,
                                     XmlSerializer serializer, Map<String, Sequence> variables,
-                                    int currentImportPrecedence) {
+                                    int currentImportPrecedence, Stylesheet stylesheet) {
         if (inst instanceof LiteralResultElement elem) {
             serializer.startElement(elem.prefix(), elem.localName());
+            applyAttributeSets(elem.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
             for (var entry : elem.attributes().entrySet()) {
                 String attrVal = evaluateAvt(entry.getValue(), store, contextNode, variables);
                 serializer.attribute(entry.getKey(), attrVal);
             }
-            executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
+            executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(elem.prefix(), elem.localName());
         } else if (inst instanceof LiteralText text) {
             serializer.characters(text.text(), false);
@@ -165,19 +169,19 @@ public final class XsltTransformer {
                 Sequence seq = XPathEvaluator.eval(apply.selectAst(), store, contextNode, variables);
                 if (seq instanceof NodeSequence ns) {
                     ns.forEachNodeId(nodeId ->
-                            applyTemplates(store, nodeId, targetMode, dispatcher, serializer, variables)
+                            applyTemplates(store, nodeId, targetMode, dispatcher, serializer, variables, stylesheet)
                     );
                 } else {
                     for (int i = 0; i < seq.size(); i++) {
                         if (seq.itemAt(i) instanceof NodeItem ni) {
-                            applyTemplates(store, ni.nodeId(), targetMode, dispatcher, serializer, variables);
+                            applyTemplates(store, ni.nodeId(), targetMode, dispatcher, serializer, variables, stylesheet);
                         }
                     }
                 }
             } else {
                 NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
                 children.forEachNodeId(childId ->
-                        applyTemplates(store, childId, targetMode, dispatcher, serializer, variables)
+                        applyTemplates(store, childId, targetMode, dispatcher, serializer, variables, stylesheet)
                 );
             }
         } else if (inst instanceof ApplyImportsInstruction applyImports) {
@@ -190,13 +194,13 @@ public final class XsltTransformer {
                             : Sequence.empty();
                     callVars.put(wp.name(), val);
                 }
-                executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence());
+                executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
             } else {
                 switch (dispatch.builtInAction()) {
                     case APPLY_TEMPLATES_CHILDREN -> {
                         NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
                         children.forEachNodeId(childId ->
-                                applyTemplates(store, childId, mode, dispatcher, serializer, variables)
+                                applyTemplates(store, childId, mode, dispatcher, serializer, variables, stylesheet)
                         );
                     }
                     case VALUE_OF_STRING -> {
@@ -210,33 +214,71 @@ public final class XsltTransformer {
             Sequence seq = XPathEvaluator.eval(forEach.selectAst(), store, contextNode, variables);
             if (seq instanceof NodeSequence ns) {
                 ns.forEachNodeId(nodeId ->
-                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence)
+                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet)
                 );
             } else {
                 for (int i = 0; i < seq.size(); i++) {
                     if (seq.itemAt(i) instanceof NodeItem ni) {
-                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables, currentImportPrecedence);
+                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
                     }
                 }
             }
         } else if (inst instanceof IfInstruction ifInst) {
             Sequence testRes = XPathEvaluator.eval(ifInst.testAst(), store, contextNode, variables);
             if (XdmCoercion.effectiveBooleanValue(testRes)) {
-                executeInstructions(ifInst.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
+                executeInstructions(ifInst.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             }
         } else if (inst instanceof ChooseInstruction choose) {
             boolean matched = false;
             for (var when : choose.whenClauses()) {
                 Sequence testRes = XPathEvaluator.eval(when.testAst(), store, contextNode, variables);
                 if (XdmCoercion.effectiveBooleanValue(testRes)) {
-                    executeInstructions(when.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
+                    executeInstructions(when.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
                     matched = true;
                     break;
                 }
             }
             if (!matched && !choose.otherwise().isEmpty()) {
-                executeInstructions(choose.otherwise(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
+                executeInstructions(choose.otherwise(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             }
+        } else if (inst instanceof ElementInstruction dynElem) {
+            String fullName = evaluateAvt(AttributeValueTemplate.parse(dynElem.nameAvt()), store, contextNode, variables);
+            String prefix = "";
+            String local = fullName;
+            int colon = fullName.indexOf(':');
+            if (colon > 0) {
+                prefix = fullName.substring(0, colon);
+                local = fullName.substring(colon + 1);
+            }
+            serializer.startElement(prefix, local);
+            applyAttributeSets(dynElem.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
+            executeInstructions(dynElem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            serializer.endElement(prefix, local);
+        } else if (inst instanceof CopyInstruction copyInst) {
+            String prefix = store.getPrefix(contextNode);
+            String local = store.getLocalName(contextNode);
+            serializer.startElement(prefix, local);
+            applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
+            executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            serializer.endElement(prefix, local);
+        } else if (inst instanceof AttributeInstruction attrInst) {
+            String name = evaluateAvt(AttributeValueTemplate.parse(attrInst.nameAvt()), store, contextNode, variables);
+            String val;
+            if (attrInst.select() != null && !attrInst.select().isEmpty()) {
+                XPathNode ast = XPathParser.parse(attrInst.select());
+                Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+            } else if (attrInst.children() != null && !attrInst.children().isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (XsltInstruction child : attrInst.children()) {
+                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                }
+                val = sb.toString();
+            } else {
+                val = "";
+            }
+            serializer.attribute(name, val);
         } else if (inst instanceof VariableInstruction var) {
             Sequence val = var.selectAst() != null
                     ? XPathEvaluator.eval(var.selectAst(), store, contextNode, variables)
@@ -268,5 +310,53 @@ public final class XsltTransformer {
             }
         }
         return sb.toString();
+    }
+
+    private void applyAttributeSets(List<String> setNames, NodeStore store, int contextNode,
+                                    XmlSerializer serializer, Map<String, Sequence> variables, Stylesheet stylesheet) {
+        if (setNames == null || setNames.isEmpty() || stylesheet == null || stylesheet.attributeSets() == null) return;
+        for (String setName : setNames) {
+            if (setName != null && !setName.isBlank()) {
+                applyAttributeSet(setName.trim(), store, contextNode, serializer, variables, stylesheet);
+            }
+        }
+    }
+
+    private void applyAttributeSet(String setName, NodeStore store, int contextNode,
+                                   XmlSerializer serializer, Map<String, Sequence> variables, Stylesheet stylesheet) {
+        List<AttributeSetDefinition> matching = new ArrayList<>();
+        for (AttributeSetDefinition def : stylesheet.attributeSets()) {
+            if (def.name().equals(setName)) {
+                matching.add(def);
+            }
+        }
+        matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
+
+        for (AttributeSetDefinition def : matching) {
+            if (def.useAttributeSets() != null) {
+                for (String used : def.useAttributeSets()) {
+                    applyAttributeSet(used, store, contextNode, serializer, variables, stylesheet);
+                }
+            }
+            for (AttributeInstruction attr : def.attributes()) {
+                String name = evaluateAvt(AttributeValueTemplate.parse(attr.nameAvt()), store, contextNode, variables);
+                String val;
+                if (attr.select() != null && !attr.select().isEmpty()) {
+                    XPathNode ast = XPathParser.parse(attr.select());
+                    Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                    val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+                } else if (attr.children() != null && !attr.children().isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (XsltInstruction child : attr.children()) {
+                        if (child instanceof LiteralText lt) sb.append(lt.text());
+                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                    }
+                    val = sb.toString();
+                } else {
+                    val = "";
+                }
+                serializer.attribute(name, val);
+            }
+        }
     }
 }

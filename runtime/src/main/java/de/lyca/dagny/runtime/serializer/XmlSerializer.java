@@ -11,6 +11,7 @@ public class XmlSerializer {
 
     private final Appendable out;
     private boolean insideTag = false;
+    private final java.util.Map<String, String> pendingAttributes = new java.util.LinkedHashMap<>();
 
     public XmlSerializer(Appendable out) {
         this.out = out;
@@ -31,16 +32,10 @@ public class XmlSerializer {
     }
 
     public void attribute(String name, String value) {
-        try {
-            if (!insideTag) {
-                throw new IllegalStateException("Cannot write attribute outside of start tag");
-            }
-            out.append(' ').append(name).append("=\"");
-            writeEscapedAttribute(value != null ? value : "");
-            out.append('"');
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        if (!insideTag) {
+            throw new IllegalStateException("Cannot write attribute outside of start tag");
         }
+        pendingAttributes.put(name, value != null ? value : "");
     }
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
@@ -72,6 +67,12 @@ public class XmlSerializer {
 
     private void closeStartTagIfNeeded() throws IOException {
         if (insideTag) {
+            for (var entry : pendingAttributes.entrySet()) {
+                out.append(' ').append(entry.getKey()).append("=\"");
+                writeEscapedAttribute(entry.getValue());
+                out.append('"');
+            }
+            pendingAttributes.clear();
             out.append('>');
             insideTag = false;
         }
