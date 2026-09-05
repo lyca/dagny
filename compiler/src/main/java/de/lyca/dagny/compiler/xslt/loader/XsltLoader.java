@@ -67,6 +67,8 @@ public final class XsltLoader {
         List<TemplateRule> templates = new ArrayList<>();
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
+        List<ModeDeclaration> modes = new ArrayList<>();
+        Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -83,11 +85,22 @@ public final class XsltLoader {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
                     functions.add(parseFunction(elem));
+                } else if ("mode".equals(localName)) {
+                    ModeDeclaration modeDecl = parseMode(elem);
+                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
+                    if (existing != null) {
+                        if (!existing.equals(modeDecl)) {
+                            throw new IllegalArgumentException("XTSE0545: Conflicting declarations for mode '" + modeDecl.name() + "'");
+                        }
+                    } else {
+                        declaredModes.put(modeDecl.name(), modeDecl);
+                        modes.add(modeDecl);
+                    }
                 }
             }
         }
 
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, defaultMode);
     }
 
     private List<TemplateRule> parseTemplate(Element elem, String defaultMode) {
@@ -502,4 +515,62 @@ public final class XsltLoader {
         }
         return true;
     }
+
+    private static final Set<String> VALID_ON_NO_MATCH = Set.of(
+            "shallow-copy", "deep-copy", "text-only-copy", "shallow-skip", "deep-skip", "fail"
+    );
+    private static final Set<String> VALID_ON_MULTIPLE_MATCH = Set.of(
+            "error", "fail", "use-last"
+    );
+    private static final Set<String> VALID_VISIBILITY = Set.of(
+            "public", "private", "final", "abstract"
+    );
+
+    private ModeDeclaration parseMode(Element elem) {
+        String name = "#default";
+        if (elem.hasAttribute("name")) {
+            name = elem.getAttribute("name").trim();
+            if (name.isEmpty()) {
+                throw new IllegalArgumentException("XTSE0020: mode name on xsl:mode cannot be empty");
+            }
+            if ("#unnamed".equals(name)) {
+                name = "#default";
+            } else if ("#current".equals(name) || "#all".equals(name)) {
+                throw new IllegalArgumentException("XTSE0550: " + name + " cannot be used in xsl:mode name attribute");
+            } else if (!"#default".equals(name) && !isValidQName(name)) {
+                throw new IllegalArgumentException("XTSE0550: invalid mode name: " + name);
+            }
+        }
+
+        String onNoMatch = "text-only-copy";
+        if (elem.hasAttribute("on-no-match")) {
+            onNoMatch = elem.getAttribute("on-no-match").trim();
+            if (!VALID_ON_NO_MATCH.contains(onNoMatch)) {
+                throw new IllegalArgumentException("XTSE0020: invalid on-no-match value: " + onNoMatch);
+            }
+        }
+
+        String onMultipleMatch = "fail";
+        if (elem.hasAttribute("on-multiple-match")) {
+            onMultipleMatch = elem.getAttribute("on-multiple-match").trim();
+            if (!VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
+                throw new IllegalArgumentException("XTSE0020: invalid on-multiple-match value: " + onMultipleMatch);
+            }
+        }
+
+        boolean warningOnNoMatch = "yes".equalsIgnoreCase(elem.getAttribute("warning-on-no-match"));
+        boolean warningOnMultipleMatch = !"no".equalsIgnoreCase(elem.getAttribute("warning-on-multiple-match"));
+        boolean streamable = "yes".equalsIgnoreCase(elem.getAttribute("streamable"));
+
+        String visibility = "private";
+        if (elem.hasAttribute("visibility")) {
+            visibility = elem.getAttribute("visibility").trim();
+            if (!VALID_VISIBILITY.contains(visibility)) {
+                throw new IllegalArgumentException("XTSE0020: invalid visibility value: " + visibility);
+            }
+        }
+
+        return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
+    }
+
 }

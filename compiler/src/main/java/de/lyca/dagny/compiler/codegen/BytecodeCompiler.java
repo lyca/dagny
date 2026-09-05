@@ -455,47 +455,182 @@ public final class BytecodeCompiler {
                     }
                 }
 
-                // If no user template rule matched, execute W3C default built-in rules:
-                Label notDocument = cob.newLabel();
-                Label notElement = cob.newLabel();
-
-                // Document (kind == 0) -> apply-templates to children in current mode
-                cob.iload(5);
-                cob.iconst_0();
-                cob.if_icmpne(notDocument);
-
+                // If no user template rule matched, execute built-in rules for the mode:
                 cob.aload(0); // this
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.aconst_null(); // select == null -> all children
                 cob.aload(3); // mode
                 cob.aload(4); // serializer
+                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                cob.return_();
+            });
+
+
+            // Synthesize executeBuiltinRule(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
+            clb.withMethodBody("executeBuiltinRule", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.loadConstant(className);
+                cob.aload(3); // mode
+                cob.invokestatic(cdHelper, "getModeOnNoMatch", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(5); // strategy in slot 5
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.istore(6); // kind in slot 6
+
+                Label checkShallowSkip = cob.newLabel();
+                Label checkFail = cob.newLabel();
+                Label checkShallowCopy = cob.newLabel();
+                Label checkDeepCopy = cob.newLabel();
+                Label checkTextOnlyCopy = cob.newLabel();
+
+                // 1. deep-skip
+                cob.aload(5);
+                cob.loadConstant("deep-skip");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(checkShallowSkip);
+                cob.return_();
+
+                // 2. shallow-skip
+                cob.labelBinding(checkShallowSkip);
+                cob.aload(5);
+                cob.loadConstant("shallow-skip");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(checkFail);
+                Label shallowSkipContainer = cob.newLabel();
+                Label shallowSkipNonContainer = cob.newLabel();
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpeq(shallowSkipContainer);
+                cob.iload(6);
+                cob.iconst_1(); // ELEMENT
+                cob.if_icmpne(shallowSkipNonContainer);
+                cob.labelBinding(shallowSkipContainer);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.labelBinding(shallowSkipNonContainer);
+                cob.return_();
+
+                // 3. fail
+                cob.labelBinding(checkFail);
+                cob.aload(5);
+                cob.loadConstant("fail");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(checkShallowCopy);
+                Label failNonDoc = cob.newLabel();
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpne(failNonDoc);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+                cob.labelBinding(failNonDoc);
+                cob.aload(3); // mode
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "raiseNoMatchError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int));
+                cob.return_();
+
+                // 4. shallow-copy
+                cob.labelBinding(checkShallowCopy);
+                cob.aload(5);
+                cob.loadConstant("shallow-copy");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(checkDeepCopy);
+                Label scNotDoc = cob.newLabel();
+                Label scNotElem = cob.newLabel();
+                Label scNotAttr = cob.newLabel();
+                Label scNotText = cob.newLabel();
+                Label scEnd = cob.newLabel();
+
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpne(scNotDoc);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.return_();
 
-                // Element (kind == 1) -> apply-templates to children in current mode
-                cob.labelBinding(notDocument);
-                cob.iload(5);
-                cob.iconst_1();
-                cob.if_icmpne(notElement);
-
-                cob.aload(0); // this
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                cob.aconst_null(); // select == null -> all children
-                cob.aload(3); // mode
-                cob.aload(4); // serializer
+                cob.labelBinding(scNotDoc);
+                cob.iload(6);
+                cob.iconst_1(); // ELEMENT
+                cob.if_icmpne(scNotElem);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "startElementShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.loadConstant("@*"); cob.aload(3); cob.aload(4);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "endElementShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
                 cob.return_();
 
-                // Text (kind == 2) or Attribute (kind == 3) -> serializer.characters(store.getRawValue(contextNode), false)
-                cob.labelBinding(notElement);
-                cob.aload(4); // serializer
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
+                cob.labelBinding(scNotElem);
+                cob.iload(6);
+                cob.iconst_2(); // ATTRIBUTE
+                cob.if_icmpne(scNotAttr);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "attributeShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.return_();
+
+                cob.labelBinding(scNotAttr);
+                cob.iload(6);
+                cob.iconst_3(); // TEXT
+                cob.if_icmpne(scEnd);
+                cob.aload(4); cob.aload(1); cob.iload(2);
                 cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.labelBinding(scEnd);
+                cob.return_();
+
+                // 5. deep-copy
+                cob.labelBinding(checkDeepCopy);
+                cob.aload(5);
+                cob.loadConstant("deep-copy");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(checkTextOnlyCopy);
+                Label dcNotDoc = cob.newLabel();
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpne(dcNotDoc);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+                cob.labelBinding(dcNotDoc);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "serializeNodeSubtree", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.return_();
+
+                // 6. text-only-copy (default)
+                cob.labelBinding(checkTextOnlyCopy);
+                Label tocContainer = cob.newLabel();
+                Label tocNotElem = cob.newLabel();
+                Label tocTextOrAttr = cob.newLabel();
+                Label tocEnd = cob.newLabel();
+
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpeq(tocContainer);
+                cob.iload(6);
+                cob.iconst_1(); // ELEMENT
+                cob.if_icmpne(tocNotElem);
+                cob.labelBinding(tocContainer);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+
+                cob.labelBinding(tocNotElem);
+                cob.iload(6);
+                cob.iconst_2(); // ATTRIBUTE
+                cob.if_icmpeq(tocTextOrAttr);
+                cob.iload(6);
+                cob.iconst_3(); // TEXT
+                cob.if_icmpne(tocEnd);
+                cob.labelBinding(tocTextOrAttr);
+                cob.aload(4); cob.aload(1); cob.iload(2);
+                cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
+                cob.iconst_0();
+                cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.labelBinding(tocEnd);
                 cob.return_();
             });
 
@@ -504,6 +639,12 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+
+                cob.loadConstant(className);
+                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());
+                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList());
+                cob.invokestatic(cdHelper, "initStylesheetModes",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
 
                 // Bind global variables
                 for (VariableInstruction gv : stylesheet.globalVariables()) {

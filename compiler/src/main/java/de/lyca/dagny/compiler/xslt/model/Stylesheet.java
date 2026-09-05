@@ -9,13 +9,18 @@ public record Stylesheet(
         List<TemplateRule> templates,
         List<VariableInstruction> globalVariables,
         List<FunctionDefinition> functions,
+        List<ModeDeclaration> modes,
         String defaultMode
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, String defaultMode) {
+        this(version, namespaces, templates, globalVariables, functions, List.of(), defaultMode);
+    }
+
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions) {
-        this(version, namespaces, templates, globalVariables, functions, "#default");
+        this(version, namespaces, templates, globalVariables, functions, List.of(), "#default");
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables) {
-        this(version, namespaces, templates, globalVariables, List.of(), "#default");
+        this(version, namespaces, templates, globalVariables, List.of(), List.of(), "#default");
     }
 }

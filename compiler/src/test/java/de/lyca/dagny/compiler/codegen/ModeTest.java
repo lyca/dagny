@@ -252,6 +252,169 @@ class ModeTest {
                 .hasMessageContaining("XTSE0020");
     }
 
+    @Test
+    void testModeShallowCopy() throws Exception {
+        String xml = """
+                <doc><item id="1">Text1</item><special id="2">SpecialText</special></doc>
+                """;
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-no-match="shallow-copy"/>
+
+                    <xsl:template match="special">
+                        <custom-special id="{@id}">MODIFIED</custom-special>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<doc><item id=\"1\">Text1</item><custom-special id=\"2\">MODIFIED</custom-special></doc>");
+    }
+
+    @Test
+    void testModeDeepCopy() throws Exception {
+        String xml = """
+                <doc><item id="1"><subitem>Sub</subitem></item></doc>
+                """;
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="copyMode" on-no-match="deep-copy"/>
+
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="doc/item" mode="copyMode"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><item id=\"1\"><subitem>Sub</subitem></item></out>");
+    }
+
+    @Test
+    void testModeShallowSkip() throws Exception {
+        String xml = """
+                <doc><item id="1">Text1</item><item id="2">Text2</item></doc>
+                """;
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="skipMode" on-no-match="shallow-skip"/>
+
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="doc/item" mode="skipMode"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template match="item[@id='2']" mode="skipMode">
+                        <matched-item>Found 2</matched-item>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        // item 1 has no match -> shallow-skip ignores text and attributes, so produces nothing for item 1
+        assertThat(result).contains("<out><matched-item>Found 2</matched-item></out>");
+        assertThat(result).doesNotContain("Text1");
+    }
+
+    @Test
+    void testModeDeepSkip() throws Exception {
+        String xml = """
+                <doc><item id="1"><subitem>Sub1</subitem></item><item id="2"><subitem>Sub2</subitem></item></doc>
+                """;
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="deepSkipMode" on-no-match="deep-skip"/>
+
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="doc" mode="deepSkipMode"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template match="doc" mode="deepSkipMode">
+                        <doc-matched>
+                            <xsl:apply-templates select="item" mode="deepSkipMode"/>
+                        </doc-matched>
+                    </xsl:template>
+
+                    <xsl:template match="item[@id='1']" mode="deepSkipMode">
+                        <item1/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><doc-matched><item1></item1></doc-matched></out>");
+        assertThat(result).doesNotContain("Sub2");
+    }
+
+    @Test
+    void testModeFailRaisesError() throws Exception {
+        String xml = "<doc><item>Unmatched</item></doc>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="strict" on-no-match="fail"/>
+
+                    <xsl:template match="/">
+                        <xsl:apply-templates select="doc/item" mode="strict"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> transform(xml, xslt))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("XTDE0570");
+    }
+
+    @Test
+    void testXslModeDeclarationValidationErrors() {
+        XsltLoader loader = new XsltLoader();
+
+        // XTSE0545: conflicting xsl:mode declarations
+        String xsltConflict = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="m1" on-no-match="shallow-copy"/>
+                    <xsl:mode name="m1" on-no-match="deep-copy"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltConflict)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("XTSE0545");
+
+        // XTSE0020: invalid on-no-match attribute value
+        String xsltInvalidOnNoMatch = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-no-match="invalid-value"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalidOnNoMatch)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("XTSE0020");
+
+        // XTSE0550: illegal mode name #current
+        String xsltCurrentMode = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="#current"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrentMode)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("XTSE0550");
+
+        // XTSE0550: illegal mode name #all
+        String xsltAllMode = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="#all"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltAllMode)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("XTSE0550");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

@@ -836,6 +836,14 @@ public final class BytecodeRuntimeHelper {
             return toIntArray(list);
         }
 
+        if ("@*".equals(select)) {
+            List<Integer> list = new ArrayList<>();
+            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
+                list.add(a);
+            }
+            return toIntArray(list);
+        }
+
         // Fast-path: element path without predicates/functions/variables, e.g. "catalog/dept/item"
         if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/") && !select.contains("$")) {
             String[] steps = select.split("/");
@@ -1166,4 +1174,52 @@ public final class BytecodeRuntimeHelper {
         }
         return false;
     }
+
+    private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
+
+    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches) {
+        Map<String, String> map = new HashMap<>();
+        if (modeNames != null && onNoMatches != null) {
+            for (int i = 0; i < modeNames.length; i++) {
+                map.put(modeNames[i], onNoMatches[i]);
+            }
+        }
+        STYLESHEET_MODE_ON_NO_MATCH.put(className, map);
+    }
+
+    public static String getModeOnNoMatch(String className, String mode) {
+        Map<String, String> map = STYLESHEET_MODE_ON_NO_MATCH.get(className);
+        if (map != null && mode != null) {
+            String val = map.get(mode);
+            if (val != null) return val;
+        }
+        return "text-only-copy";
+    }
+
+    public static void startElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        serializer.startElement(prefix, local);
+    }
+
+    public static void endElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        serializer.endElement(prefix, local);
+    }
+
+    public static void attributeShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        String fullName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + local : local;
+        serializer.attribute(fullName, store.getRawValue(contextNode).toString());
+    }
+
+    public static void raiseNoMatchError(String mode, int contextNode) {
+        throw new RuntimeException("XTDE0570: No template rule matches node " + contextNode + " in mode " + mode);
+    }
+
 }
