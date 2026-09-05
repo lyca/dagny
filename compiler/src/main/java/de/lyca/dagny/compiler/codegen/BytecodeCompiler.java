@@ -136,6 +136,11 @@ public final class BytecodeCompiler {
                 .thenComparingInt(PrioritizedRule::declarationOrder)
                 .reversed());
 
+        Map<Integer, Integer> originalIndexToRank = new HashMap<>();
+        for (int rank = 0; rank < sortedRules.size(); rank++) {
+            originalIndexToRank.put(sortedRules.get(rank).originalIndex(), rank);
+        }
+
         return ClassFile.of().build(thisClass, clb -> {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
             clb.withSuperclass(superClass);
@@ -151,14 +156,16 @@ public final class BytecodeCompiler {
             // Synthesize dedicated bytecode methods for each template rule: template_0, template_1, ...
             for (int i = 0; i < stylesheet.templates().size(); i++) {
                 TemplateRule rule = stylesheet.templates().get(i);
+                int ruleRank = originalIndexToRank.getOrDefault(i, -1);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.loadConstant(rule.importPrecedence());
+                    cob.loadConstant(ruleRank);
                     if (rule.asType() != null) {
                         cob.loadConstant(rule.asType().toString());
                     } else {
                         cob.aconst_null();
                     }
-                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String));
                     emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
                     cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
@@ -737,6 +744,66 @@ public final class BytecodeCompiler {
                 cob.return_();
             });
 
+
+            // Synthesize nextMatch(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
+            clb.withMethodBody("nextMatch", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.invokestatic(cdHelper, "getCurrentRuleRank", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.istore(5); // currentRank in slot 5
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.istore(6); // kind in slot 6
+
+                for (int rank = 0; rank < sortedRules.size(); rank++) {
+                    PrioritizedRule pr = sortedRules.get(rank);
+                    TemplateRule r = pr.rule();
+                    if (r.matchPattern() == null) continue;
+                    int i = pr.originalIndex();
+                    String pattern = r.matchPattern();
+                    Label nextRule = cob.newLabel();
+
+                    // If currentRank >= rank, skip candidate
+                    cob.iload(5);
+                    cob.loadConstant(rank);
+                    cob.if_icmpge(nextRule);
+
+                    if (!"#all".equals(r.mode())) {
+                        cob.loadConstant(r.mode());
+                        cob.aload(3); // mode
+                        cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                        cob.ifeq(nextRule);
+                    }
+
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(pattern);
+                    cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.ifeq(nextRule);
+
+                    // Matched!
+                    cob.aload(3); // mode
+                    cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    cob.aload(0); // this
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, "template_" + i, templateType);
+                    cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.return_();
+
+                    cob.labelBinding(nextRule);
+                }
+
+                // If no rule matched, execute built-in rule for the mode
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.aload(3); // mode
+                cob.aload(4); // serializer
+                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                cob.return_();
+            });
 
             // Synthesize executeBuiltinRule(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("executeBuiltinRule", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
@@ -1687,6 +1754,25 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(thisClass, "applyImports", applyTemplatesType);
 
                 if (applyImports.withParams() != null && !applyImports.withParams().isEmpty()) {
+                    cob.invokestatic(cdHelper, "popPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+
+            } else if (inst instanceof NextMatchInstruction nextMatch) {
+                if (nextMatch.withParams() != null && !nextMatch.withParams().isEmpty()) {
+                    cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    for (WithParamInstruction wp : nextMatch.withParams()) {
+                        emitPassParam(cob, cdNodeStore, cdHelper, wp);
+                    }
+                }
+
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+                cob.aload(3); // serializer
+                cob.invokevirtual(thisClass, "nextMatch", applyTemplatesType);
+
+                if (nextMatch.withParams() != null && !nextMatch.withParams().isEmpty()) {
                     cob.invokestatic(cdHelper, "popPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 

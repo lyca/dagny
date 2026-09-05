@@ -33,12 +33,16 @@ import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
 
 /**
  * Executes XSLT 3.0 transformations over {@link NodeStore} trees.
  */
 public final class XsltTransformer {
+
+    private final Deque<TemplateRule> ruleStack = new ArrayDeque<>();
     private ResultDocumentHandler resultDocumentHandler;
 
     public void setResultDocumentHandler(ResultDocumentHandler handler) {
@@ -95,15 +99,20 @@ public final class XsltTransformer {
 
         if (!dispatch.isBuiltIn()) {
             TemplateRule rule = dispatch.rule();
-            if (rule.asType() != null) {
-                BytecodeRuntimeHelper.enterTemplate(rule.importPrecedence(), rule.asType().toString());
-                try {
+            ruleStack.push(rule);
+            try {
+                if (rule.asType() != null) {
+                    BytecodeRuntimeHelper.enterTemplate(rule.importPrecedence(), rule.asType().toString());
+                    try {
+                        executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
+                    } finally {
+                        BytecodeRuntimeHelper.exitTemplate();
+                    }
+                } else {
                     executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
-                } finally {
-                    BytecodeRuntimeHelper.exitTemplate();
                 }
-            } else {
-                executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
+            } finally {
+                ruleStack.pop();
             }
             return;
         }
@@ -285,6 +294,41 @@ public final class XsltTransformer {
                     callVars.put(wp.name(), val);
                 }
                 executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
+            } else {
+                switch (dispatch.builtInAction()) {
+                    case APPLY_TEMPLATES_CHILDREN -> {
+                        NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
+                        children.forEachNodeId(childId ->
+                                applyTemplates(store, childId, mode, dispatcher, serializer, variables, stylesheet)
+                        );
+                    }
+                    case VALUE_OF_STRING -> {
+                        String str = store.getStringValue(contextNode);
+                        serializer.characters(str, false);
+                    }
+                    case NO_OP -> {}
+                }
+            }
+        } else if (inst instanceof NextMatchInstruction nextMatch) {
+            TemplateRule currentRule = ruleStack.peek();
+            DispatchResult dispatch = dispatcher.dispatchNextMatch(store, contextNode, mode, currentRule);
+            if (!dispatch.isBuiltIn()) {
+                Map<String, Sequence> callVars = new HashMap<>(variables);
+                for (WithParamInstruction wp : nextMatch.withParams()) {
+                    Sequence val = wp.selectAst() != null
+                            ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
+                            : Sequence.empty();
+                    if (wp.asType() != null) {
+                        val = BytecodeRuntimeHelper.validateAndCoerce(wp.name(), val, wp.asType().toString());
+                    }
+                    callVars.put(wp.name(), val);
+                }
+                ruleStack.push(dispatch.rule());
+                try {
+                    executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
+                } finally {
+                    ruleStack.pop();
+                }
             } else {
                 switch (dispatch.builtInAction()) {
                     case APPLY_TEMPLATES_CHILDREN -> {

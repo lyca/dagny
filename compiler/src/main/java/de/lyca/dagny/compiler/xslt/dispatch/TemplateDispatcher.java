@@ -15,6 +15,11 @@ import java.util.Objects;
  */
 public final class TemplateDispatcher {
 
+    private static final Comparator<IndexedRule> RULE_ORDER = Comparator
+            .<IndexedRule>comparingInt(ir -> ir.rule().importPrecedence())
+            .thenComparingDouble(ir -> ir.rule().priority())
+            .thenComparingInt(IndexedRule::declarationOrder);
+
     private final List<IndexedRule> indexedRules = new ArrayList<>();
 
     public TemplateDispatcher(Stylesheet stylesheet) {
@@ -76,6 +81,41 @@ public final class TemplateDispatcher {
                     .thenComparingInt(IndexedRule::declarationOrder)
                     .reversed());
 
+            return DispatchResult.userRule(candidates.get(0).rule());
+        }
+
+        return fallbackBuiltIn(store, nodeId);
+    }
+
+    public DispatchResult dispatchNextMatch(NodeStore store, int nodeId, String mode, TemplateRule currentRule) {
+        String effectiveMode = (mode == null || mode.isEmpty()) ? "#default" : mode;
+
+        IndexedRule currentIndexed = null;
+        if (currentRule != null) {
+            for (IndexedRule ir : indexedRules) {
+                if (ir.rule() == currentRule) {
+                    currentIndexed = ir;
+                    break;
+                }
+            }
+        }
+
+        List<IndexedRule> candidates = new ArrayList<>();
+        for (IndexedRule indexed : indexedRules) {
+            TemplateRule rule = indexed.rule();
+            if (currentIndexed != null && RULE_ORDER.compare(indexed, currentIndexed) >= 0) {
+                continue;
+            }
+            if (!modeMatches(rule.mode(), effectiveMode)) {
+                continue;
+            }
+            if (rule.patternAst() != null && PatternMatcher.matches(rule.patternAst(), store, nodeId)) {
+                candidates.add(indexed);
+            }
+        }
+
+        if (!candidates.isEmpty()) {
+            candidates.sort(RULE_ORDER.reversed());
             return DispatchResult.userRule(candidates.get(0).rule());
         }
 

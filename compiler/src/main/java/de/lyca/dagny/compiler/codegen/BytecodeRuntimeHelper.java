@@ -344,6 +344,7 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Integer>> PRECEDENCE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Integer>> RULE_RANK_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     public record IterationContext(int position, int size) {}
     private static final ThreadLocal<Deque<IterationContext>> ITERATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
@@ -409,6 +410,7 @@ public final class BytecodeRuntimeHelper {
         MODE_STACK.get().clear();
         MODE_STACK.get().push("#default");
         PRECEDENCE_STACK.get().clear();
+        RULE_RANK_STACK.get().clear();
         ITERATION_STACK.get().clear();
         GROUPING_STACK.get().clear();
         ACTIVE_FUNCTIONS.get().clear();
@@ -427,7 +429,7 @@ public final class BytecodeRuntimeHelper {
         enterTemplate(precedence, null);
     }
 
-    public static void enterTemplate(int precedence, String asTypeStr) {
+    public static void enterTemplate(int precedence, int ruleRank, String asTypeStr) {
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
@@ -437,11 +439,21 @@ public final class BytecodeRuntimeHelper {
         TEMPLATE_STACK.get().push(scope);
         CURRENT_SCOPE.set(scope);
         PRECEDENCE_STACK.get().push(precedence);
+        RULE_RANK_STACK.get().push(ruleRank);
 
         SequenceType asType = (asTypeStr != null && !asTypeStr.isBlank())
                 ? SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse)
                 : null;
         TEMPLATE_FRAME_STACK.get().push(new TemplateFrame(asType, asType != null ? new ArrayList<>() : null));
+    }
+
+    public static void enterTemplate(int precedence, String asTypeStr) {
+        enterTemplate(precedence, -1, asTypeStr);
+    }
+
+    public static int getCurrentRuleRank() {
+        Deque<Integer> stack = RULE_RANK_STACK.get();
+        return stack.isEmpty() ? -1 : stack.peek();
     }
 
     public static void exitTemplate() {
@@ -456,6 +468,10 @@ public final class BytecodeRuntimeHelper {
         Deque<Integer> precStack = PRECEDENCE_STACK.get();
         if (!precStack.isEmpty()) {
             precStack.pop();
+        }
+        Deque<Integer> rankStack = RULE_RANK_STACK.get();
+        if (!rankStack.isEmpty()) {
+            rankStack.pop();
         }
         CURRENT_SCOPE.set(stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek());
 

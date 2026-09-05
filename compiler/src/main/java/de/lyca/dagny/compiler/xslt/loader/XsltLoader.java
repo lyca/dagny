@@ -624,6 +624,7 @@ public final class XsltLoader {
             return switch (elem.getLocalName()) {
                 case "apply-templates" -> parseApplyTemplates(elem);
                 case "apply-imports" -> parseApplyImports(elem);
+                case "next-match" -> parseNextMatch(elem);
                 case "value-of" -> parseValueOf(elem);
                 case "for-each" -> parseForEach(elem);
                 case "for-each-group" -> parseForEachGroup(elem);
@@ -716,6 +717,26 @@ public final class XsltLoader {
             }
         }
         return new TextInstruction(elem.getTextContent(), doe);
+    }
+
+    private NextMatchInstruction parseNextMatch(Element elem) {
+        List<WithParamInstruction> withParams = new ArrayList<>();
+        List<XsltInstruction> fallbacks = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI())) {
+                    if ("with-param".equals(childElem.getLocalName())) {
+                        withParams.add(parseWithParam(childElem));
+                    } else if ("fallback".equals(childElem.getLocalName())) {
+                        fallbacks.addAll(parseInstructionList(childElem));
+                    }
+                }
+            }
+        }
+        return new NextMatchInstruction(withParams, fallbacks);
     }
 
     private ApplyImportsInstruction parseApplyImports(Element elem) {
