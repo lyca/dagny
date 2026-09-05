@@ -87,6 +87,24 @@ public final class XPathEvaluator {
             return evalDynamicFunctionCall(dynCall, ctx);
         }
 
+        if (node instanceof MapConstructorExpr mapExpr) {
+            Map<MapItem.ItemKey, Sequence> map = new LinkedHashMap<>();
+            for (MapEntry entry : mapExpr.entries()) {
+                Sequence keySeq = eval(entry.key(), ctx);
+                if (keySeq == null || keySeq.isEmpty()) {
+                    throw new IllegalArgumentException("XPTY0004: Map key cannot be empty");
+                }
+                Sequence valSeq = eval(entry.value(), ctx);
+                map.put(new MapItem.ItemKey(keySeq.head()), valSeq != null ? valSeq : Sequence.empty());
+            }
+            return new MapItem(map);
+        }
+
+        if (node instanceof LookupExpr lookupExpr) {
+            Sequence targetSeq = eval(lookupExpr.target(), ctx);
+            return evaluateLookup(targetSeq, lookupExpr.keySpecifier(), ctx);
+        }
+
         if (node instanceof ArrayConstructorExpr arr) {
             Sequence.Builder builder = Sequence.builder();
             for (XPathNode itemNode : arr.items()) {
@@ -365,6 +383,42 @@ public final class XPathEvaluator {
         return fnItem.invoke(evalArgs);
     }
 
+    private static Sequence evaluateLookup(Sequence targetSeq, XPathNode keySpec, DynamicContext ctx) {
+        if (targetSeq == null || targetSeq.isEmpty()) return Sequence.empty();
+
+        Sequence.Builder builder = Sequence.builder();
+        boolean isWildcard = keySpec instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+        Sequence keySeq = !isWildcard ? eval(keySpec, ctx) : null;
+
+        SequenceIterator it = targetSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof MapItem mapItem) {
+                if (isWildcard) {
+                    for (Sequence seq : mapItem.asMap().values()) {
+                        SequenceIterator vit = seq.iterate();
+                        while (vit.hasNext()) {
+                            builder.add(vit.next());
+                        }
+                    }
+                } else if (keySeq != null && !keySeq.isEmpty()) {
+                    SequenceIterator kit = keySeq.iterate();
+                    while (kit.hasNext()) {
+                        Item k = kit.next();
+                        Sequence val = mapItem.get(k);
+                        if (val != null && !val.isEmpty()) {
+                            SequenceIterator vit = val.iterate();
+                            while (vit.hasNext()) {
+                                builder.add(vit.next());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return builder.build();
+    }
+
     private static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
         String name = fn.localName();
 
@@ -530,7 +584,10 @@ public final class XPathEvaluator {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
         }
 
-        XPathFunction func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, name, argValues.size());
+        XPathFunction func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
+        if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
+            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, name, argValues.size());
+        }
         if (func != null) {
             return func.call(argValues.toArray(new Sequence[0]));
         }

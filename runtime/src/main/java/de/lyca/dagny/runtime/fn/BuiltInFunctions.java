@@ -329,4 +329,122 @@ public final class BuiltInFunctions {
         }
         return Double.parseDouble(item.stringValue());
     }
+
+    // --- Map Functions ---
+    public static Sequence mapEntry(Sequence key, Sequence value) {
+        if (key == null || key.isEmpty()) {
+            throw new IllegalArgumentException("XPTY0004: Map key cannot be empty");
+        }
+        return MapItem.of(key.head(), value != null ? value : EmptySequence.INSTANCE);
+    }
+
+    public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        return mapItem.get(keySeq.head());
+    }
+
+    public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected map item in map:put");
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            throw new IllegalArgumentException("XPTY0004: Map key cannot be empty in map:put");
+        }
+        return mapItem.put(keySeq.head(), valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
+    }
+
+    public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return BooleanValue.FALSE;
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        return BooleanValue.of(mapItem.contains(keySeq.head()));
+    }
+
+    public static Sequence mapRemove(Sequence mapSeq, Sequence keysSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        if (keysSeq == null || keysSeq.isEmpty()) {
+            return mapItem;
+        }
+        MapItem current = mapItem;
+        SequenceIterator it = keysSeq.iterate();
+        while (it.hasNext()) {
+            current = current.remove(it.next());
+        }
+        return current;
+    }
+
+    public static Sequence mapKeys(Sequence mapSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        Sequence.Builder builder = Sequence.builder();
+        for (Item k : mapItem.keys()) {
+            builder.add(k);
+        }
+        return builder.build();
+    }
+
+    public static Sequence mapSize(Sequence mapSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return IntegerValue.ZERO;
+        }
+        return IntegerValue.of(mapItem.size());
+    }
+
+    public static Sequence mapMerge(Sequence mapsSeq) {
+        return mapMerge(mapsSeq, null);
+    }
+
+    public static Sequence mapMerge(Sequence mapsSeq, Sequence options) {
+        if (mapsSeq == null || mapsSeq.isEmpty()) {
+            return MapItem.EMPTY;
+        }
+        MapItem result = MapItem.EMPTY;
+        SequenceIterator it = mapsSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof MapItem mapItem) {
+                for (var entry : mapItem.asMap().entrySet()) {
+                    result = result.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        return result;
+    }
+
+    public static Sequence mapFind(Sequence input, Sequence keySeq) {
+        if (input == null || input.isEmpty() || keySeq == null || keySeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item key = keySeq.head();
+        Sequence.Builder builder = Sequence.builder();
+        collectMapFind(input, key, builder);
+        return builder.build();
+    }
+
+    private static void collectMapFind(Sequence seq, Item key, Sequence.Builder builder) {
+        if (seq == null || seq.isEmpty()) return;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof MapItem mapItem) {
+                if (mapItem.contains(key)) {
+                    builder.addSequence(mapItem.get(key));
+                }
+                for (Sequence val : mapItem.asMap().values()) {
+                    collectMapFind(val, key, builder);
+                }
+            }
+        }
+    }
 }

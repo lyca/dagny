@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xpath.parser.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -395,6 +397,10 @@ public final class XPathParser {
                 }
                 return visit(ctx.parenthesizedExpr().expr());
             }
+            if (ctx.unaryLookup() != null) {
+                XPathNode key = parseKeySpecifier(ctx.unaryLookup().keySpecifier());
+                return new LookupExpr(ContextItemExpr.INSTANCE, key);
+            }
             return super.visitPrimaryExpr(ctx);
         }
 
@@ -445,6 +451,9 @@ public final class XPathParser {
                         }
                     }
                     node = new DynamicFunctionCallExpr(node, args);
+                } else if (child instanceof XPath31Parser.LookupContext lookupCtx) {
+                    XPathNode key = parseKeySpecifier(lookupCtx.keySpecifier());
+                    node = new LookupExpr(node, key);
                 } else if (child instanceof XPath31Parser.PredicateContext predCtx) {
                     XPathNode pred = visit(predCtx.expr());
                     if (node instanceof StepExpr step) {
@@ -455,6 +464,26 @@ public final class XPathParser {
                 }
             }
             return node;
+        }
+
+        private XPathNode parseKeySpecifier(XPath31Parser.KeySpecifierContext ctx) {
+            if (ctx == null) return new LiteralExpr(StringValue.of(""));
+            if (ctx.NCName() != null) {
+                return new LiteralExpr(StringValue.of(ctx.NCName().getText()));
+            }
+            if (ctx.IntegerLiteral() != null) {
+                return new LiteralExpr(IntegerValue.of(Long.parseLong(ctx.IntegerLiteral().getText())));
+            }
+            if (ctx.STAR() != null) {
+                return de.lyca.dagny.compiler.xpath.ast.WildcardExpr.INSTANCE;
+            }
+            if (ctx.parenthesizedExpr() != null) {
+                if (ctx.parenthesizedExpr().expr() != null) {
+                    return visit(ctx.parenthesizedExpr().expr());
+                }
+                return new LiteralExpr(StringValue.of(""));
+            }
+            return new LiteralExpr(StringValue.of(ctx.getText()));
         }
 
         @Override

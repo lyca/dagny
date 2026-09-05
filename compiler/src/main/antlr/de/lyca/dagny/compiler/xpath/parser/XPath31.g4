@@ -342,6 +342,10 @@ unprefixedName
 
 prefix
     : NCName
+    | FOR | LET | SOME | EVERY | IN | RETURN | SATISFIES
+    | IF | THEN | ELSE | OR | AND | TO | DIV | IDIV | MOD
+    | UNION | INTERSECT | EXCEPT | INSTANCE | OF | TREAT | AS | CASTABLE | CAST
+    | MAP | ARRAY | FUNCTION
     ;
 
 localPart

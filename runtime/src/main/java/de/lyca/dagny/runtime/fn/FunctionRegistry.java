@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FunctionRegistry {
 
     public static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
+    public static final String MAP_URI = "http://www.w3.org/2005/xpath-functions/map";
 
     private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
 
@@ -30,16 +31,34 @@ public final class FunctionRegistry {
     }
 
     public XPathFunction lookup(String uri, String localName, int arity) {
-        if ("concat".equals(localName) && arity >= 2) {
-            String u = (uri == null || uri.isEmpty() || "fn".equals(uri)) ? FN_URI : uri;
-            if (FN_URI.equals(u)) {
-                return BuiltInFunctions::concat;
-            }
+        String u = uri;
+        if ("map".equals(uri)) {
+            u = MAP_URI;
+        } else if (uri == null || uri.isEmpty() || "fn".equals(uri)) {
+            u = FN_URI;
         }
-        return functions.get(new FunctionKey(uri, localName, arity));
+        if ("concat".equals(localName) && arity >= 2 && FN_URI.equals(u)) {
+            return BuiltInFunctions::concat;
+        }
+        XPathFunction fn = functions.get(new FunctionKey(u, localName, arity));
+        if (fn == null && !u.equals(uri)) {
+            fn = functions.get(new FunctionKey(uri, localName, arity));
+        }
+        return fn;
     }
 
     private void registerStandardFunctions() {
+        // Map functions
+        register(MAP_URI, "merge", 1, args -> BuiltInFunctions.mapMerge(args[0]));
+        register(MAP_URI, "merge", 2, args -> BuiltInFunctions.mapMerge(args[0], args[1]));
+        register(MAP_URI, "entry", 2, args -> BuiltInFunctions.mapEntry(args[0], args[1]));
+        register(MAP_URI, "get", 2, args -> BuiltInFunctions.mapGet(args[0], args[1]));
+        register(MAP_URI, "put", 3, args -> BuiltInFunctions.mapPut(args[0], args[1], args[2]));
+        register(MAP_URI, "contains", 2, args -> BuiltInFunctions.mapContains(args[0], args[1]));
+        register(MAP_URI, "remove", 2, args -> BuiltInFunctions.mapRemove(args[0], args[1]));
+        register(MAP_URI, "keys", 1, args -> BuiltInFunctions.mapKeys(args[0]));
+        register(MAP_URI, "size", 1, args -> BuiltInFunctions.mapSize(args[0]));
+        register(MAP_URI, "find", 2, args -> BuiltInFunctions.mapFind(args[0], args[1]));
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
         register(FN_URI, "string", 1, args -> BuiltInFunctions.string(args[0]));
