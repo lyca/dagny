@@ -55,6 +55,11 @@ public final class XsltTransformer {
 
     public void transform(Stylesheet stylesheet, NodeStore store, XmlSerializer serializer) {
         BytecodeRuntimeHelper.setCurrentKeys(stylesheet.keys());
+        if (stylesheet.functions() != null) {
+            for (FunctionDefinition f : stylesheet.functions()) {
+                BytecodeRuntimeHelper.registerFunction(f);
+            }
+        }
         TemplateDispatcher dispatcher = new TemplateDispatcher(stylesheet);
         Map<String, Sequence> variables = new HashMap<>();
 

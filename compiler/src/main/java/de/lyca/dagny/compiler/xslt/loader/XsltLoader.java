@@ -187,6 +187,7 @@ public final class XsltLoader {
         List<TemplateRule> templates = new ArrayList<>();
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
+        Set<String> declaredFunctionKeys = new HashSet<>();
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
@@ -266,7 +267,12 @@ public final class XsltLoader {
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
-                    functions.add(parseFunction(elem));
+                    FunctionDefinition func = parseFunction(elem);
+                    String key = func.name() + "#" + func.arity();
+                    if (!declaredFunctionKeys.add(key)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
+                    }
+                    functions.add(func);
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
@@ -336,6 +342,7 @@ public final class XsltLoader {
         List<TemplateRule> templates = new ArrayList<>();
         List<VariableInstruction> globalVariables = new ArrayList<>();
         List<FunctionDefinition> functions = new ArrayList<>();
+        Set<String> declaredFunctionKeys = new HashSet<>();
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
@@ -388,7 +395,12 @@ public final class XsltLoader {
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
-                    functions.add(parseFunction(elem));
+                    FunctionDefinition func = parseFunction(elem);
+                    String key = func.name() + "#" + func.arity();
+                    if (!declaredFunctionKeys.add(key)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
+                    }
+                    functions.add(func);
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
@@ -802,10 +814,24 @@ public final class XsltLoader {
         if (!name.contains(":")) {
             throw new XsltStaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
         }
-        String asType = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        int colon = name.indexOf(":");
+        String prefix = name.substring(0, colon);
+        String nsUri = elem.lookupNamespaceURI(prefix);
+        if ("xsl".equals(prefix) || "fn".equals(prefix) || "xs".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix)
+                || XSLT_NS.equals(nsUri)
+                || "http://www.w3.org/2001/XMLSchema".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/math".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/map".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/array".equals(nsUri)) {
+            throw new XsltStaticError("XTSE0080", "The name of an xsl:function cannot be in a reserved namespace: " + name);
+        }
+        String asTypeStr = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        SequenceType asType = asTypeStr != null ? SequenceTypeParser.parse(asTypeStr) : null;
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
 
         List<ParamInstruction> params = new ArrayList<>();
+        Set<String> paramNames = new HashSet<>();
         List<XsltInstruction> body = new ArrayList<>();
 
         NodeList children = elem.getChildNodes();
@@ -814,7 +840,21 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
-                    params.add(parseParam(childElem));
+                    if (childElem.hasAttribute("select")) {
+                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + childElem.getAttribute("name"));
+                    }
+                    if ("yes".equalsIgnoreCase(childElem.getAttribute("tunnel"))) {
+                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have tunnel=\"yes\"");
+                    }
+                    String paramName = childElem.getAttribute("name").trim();
+                    if (!paramNames.add(paramName)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate parameter name in xsl:function: " + paramName);
+                    }
+                    ParamInstruction pi = parseParam(childElem);
+                    if (pi.body() != null && !pi.body().isEmpty()) {
+                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a body: " + paramName);
+                    }
+                    params.add(pi);
                 } else {
                     body.add(parseInstruction(childElem));
                 }
@@ -825,7 +865,7 @@ public final class XsltLoader {
                 }
             }
         }
-        return new FunctionDefinition(name, asType, visibility, params, body);
+        return new FunctionDefinition(name, asTypeStr, visibility, params, body, asType);
     }
 
     private SortInstruction parseSort(Element elem) {

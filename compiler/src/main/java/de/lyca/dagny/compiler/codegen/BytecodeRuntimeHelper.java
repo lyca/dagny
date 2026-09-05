@@ -677,6 +677,30 @@ public final class BytecodeRuntimeHelper {
         return CURRENT_SCOPE.get().asMap();
     }
 
+    public static Sequence validateAndCoerceFunctionParam(String desc, Sequence val, SequenceType asType) {
+        if (asType == null || asType.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, asType.toString());
+        if (!asType.matches(coerced)) {
+            throw new XsltTypeError("XTTE0790",
+                    "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
+        }
+        return coerced;
+    }
+
+    public static Sequence validateAndCoerceFunctionReturn(String desc, Sequence val, SequenceType asType) {
+        if (asType == null || asType.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, asType.toString());
+        if (!asType.matches(coerced)) {
+            throw new XsltTypeError("XTTE0780",
+                    "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
+        }
+        return coerced;
+    }
+
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
         int arity = args != null ? args.size() : 0;
         FunctionDefinition func = getFunction(name, arity);
@@ -692,6 +716,9 @@ public final class BytecodeRuntimeHelper {
             for (int i = 0; i < func.params().size(); i++) {
                 ParamInstruction param = func.params().get(i);
                 Sequence val = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
+                if (param.asType() != null) {
+                    val = validateAndCoerceFunctionParam("function " + name + " parameter $" + param.name(), val, param.asType());
+                }
                 CURRENT_SCOPE.get().set(param.name(), val);
                 int colon = param.name().indexOf(':');
                 if (colon > 0) {
@@ -703,8 +730,12 @@ public final class BytecodeRuntimeHelper {
             evaluateFunctionInstructions(store, contextNode, func.body(), resultItems);
 
             Sequence result = Sequence.of(resultItems.toArray(Item[]::new));
-            if (func.asType() != null) {
-                result = coerceToType(result, func.asType());
+            SequenceType returnType = func.asSequenceType();
+            if (returnType == null && func.asType() != null && !func.asType().isBlank()) {
+                returnType = SEQUENCE_TYPE_CACHE.computeIfAbsent(func.asType().trim(), SequenceTypeParser::parse);
+            }
+            if (returnType != null) {
+                result = validateAndCoerceFunctionReturn("function " + name, result, returnType);
             }
             return result;
         } finally {
@@ -842,53 +873,64 @@ public final class BytecodeRuntimeHelper {
             return seq;
         }
         String type = asType.trim();
-        if (type.equals("item()*") || type.equals("item()+") || type.equals("item()")) {
+        String baseType = type;
+        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
+            baseType = baseType.substring(0, baseType.length() - 1).trim();
+        }
+        if (baseType.equals("item()") || baseType.equals("node()")) {
             return seq;
         }
-        if (type.equals("xs:integer") || type.endsWith(":integer")) {
-            Item head = seq.head();
-            if (head instanceof IntegerValue) return seq;
-            if (head != null) {
-                try {
-                    return IntegerValue.of((long) Double.parseDouble(head.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    return seq;
-                }
-            }
-        } else if (type.equals("xs:double") || type.endsWith(":double")) {
-            Item head = seq.head();
-            if (head instanceof DoubleValue) return seq;
-            if (head != null) {
-                try {
-                    return DoubleValue.of(Double.parseDouble(head.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    return seq;
-                }
-            }
-        } else if (type.equals("xs:decimal") || type.endsWith(":decimal")) {
-            Item head = seq.head();
-            if (head instanceof DecimalValue) return seq;
-            if (head != null) {
-                try {
-                    return DecimalValue.of(new java.math.BigDecimal(head.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    return seq;
-                }
-            }
-        } else if (type.equals("xs:boolean") || type.endsWith(":boolean")) {
-            Item head = seq.head();
-            if (head instanceof BooleanValue) return seq;
-            if (head != null) {
-                return BooleanValue.of(Boolean.parseBoolean(head.stringValue().trim()));
-            }
-        } else if (type.equals("xs:string") || type.endsWith(":string")) {
-            Item head = seq.head();
-            if (head instanceof StringValue) return seq;
-            if (head != null) {
-                return StringValue.of(head.stringValue());
+        if (seq.size() == 1) {
+            Item coerced = coerceItemToType(seq.head(), baseType);
+            return coerced != null ? coerced : seq;
+        }
+        Sequence.Builder b = Sequence.builder();
+        boolean changed = false;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Item coerced = coerceItemToType(item, baseType);
+            if (coerced != null && coerced != item) {
+                b.add(coerced);
+                changed = true;
+            } else {
+                b.add(item);
             }
         }
-        return seq;
+        return changed ? b.build() : seq;
+    }
+
+    private static Item coerceItemToType(Item item, String baseType) {
+        if (item == null) return null;
+        if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+            if (item instanceof IntegerValue) return item;
+            try {
+                return IntegerValue.of((long) Double.parseDouble(item.stringValue().trim()));
+            } catch (Exception e) {
+                return item;
+            }
+        } else if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+            if (item instanceof DoubleValue) return item;
+            try {
+                return DoubleValue.of(Double.parseDouble(item.stringValue().trim()));
+            } catch (Exception e) {
+                return item;
+            }
+        } else if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
+            if (item instanceof DecimalValue) return item;
+            try {
+                return DecimalValue.of(new java.math.BigDecimal(item.stringValue().trim()));
+            } catch (Exception e) {
+                return item;
+            }
+        } else if (baseType.equals("xs:boolean") || baseType.endsWith(":boolean")) {
+            if (item instanceof BooleanValue) return item;
+            return BooleanValue.of(Boolean.parseBoolean(item.stringValue().trim()));
+        } else if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
+            if (item instanceof StringValue) return item;
+            return StringValue.of(item.stringValue());
+        }
+        return item;
     }
 
     public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
