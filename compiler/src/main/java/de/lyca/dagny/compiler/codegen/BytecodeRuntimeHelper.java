@@ -211,6 +211,12 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, String select, String defaultText, XmlSerializer serializer) {
+        String prefix = evaluateAvt(store, contextNode, prefixAvt);
+        String uri = (select != null && !select.isEmpty()) ? evaluateString(store, contextNode, select) : (defaultText != null ? defaultText : "");
+        serializer.namespace(prefix, uri);
+    }
+
     public static void registerStylesheetAttributeSets(String className, List<AttributeSetDefinition> attrSets) {
         if (attrSets != null) {
             STYLESHEET_ATTRIBUTE_SETS.put(className, attrSets);

@@ -32,6 +32,7 @@ public final class XsltLoader {
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
     private URIResolver uriResolver;
+    private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
 
     public void setURIResolver(URIResolver uriResolver) {
         this.uriResolver = uriResolver;
@@ -149,6 +150,8 @@ public final class XsltLoader {
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
+        List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
+        currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         // 1. Process imports in post-order precedence assignment
@@ -166,6 +169,8 @@ public final class XsltLoader {
             functions.addAll(imported.functions());
             attributeSets.addAll(imported.attributeSets());
             keys.addAll(imported.keys());
+            namespaceAliases.addAll(imported.namespaceAliases());
+            currentAliases.get().addAll(imported.namespaceAliases());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
                     declaredModes.put(md.name(), md);
@@ -198,8 +203,13 @@ public final class XsltLoader {
                             modes.add(md);
                         }
                     }
+
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("namespace-alias".equals(localName)) {
+                    NamespaceAliasDefinition alias = parseNamespaceAlias(elem, thisPrecedence);
+                    namespaceAliases.add(alias);
+                    currentAliases.get().add(alias);
                 } else if ("key".equals(localName)) {
                     keys.add(parseKey(elem));
                 } else if ("attribute-set".equals(localName)) {
@@ -228,7 +238,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, defaultMode);
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -279,6 +289,8 @@ public final class XsltLoader {
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
         List<KeyDefinition> keys = new ArrayList<>();
+        List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
+        currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         NodeList children = root.getChildNodes();
@@ -301,6 +313,8 @@ public final class XsltLoader {
                     functions.addAll(incStylesheet.functions());
                     attributeSets.addAll(incStylesheet.attributeSets());
                     keys.addAll(incStylesheet.keys());
+                    namespaceAliases.addAll(incStylesheet.namespaceAliases());
+                    currentAliases.get().addAll(incStylesheet.namespaceAliases());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
                             declaredModes.put(md.name(), md);
@@ -333,7 +347,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, defaultMode);
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -512,6 +526,7 @@ public final class XsltLoader {
                 case "call-template" -> parseCallTemplate(elem);
                 case "sequence" -> parseSequence(elem);
                 case "element" -> parseElement(elem);
+                case "namespace" -> parseNamespace(elem);
                 case "attribute" -> parseAttribute(elem);
                 case "text" -> parseText(elem);
                 case "copy" -> parseCopy(elem);
@@ -799,6 +814,15 @@ public final class XsltLoader {
         String localName = elem.getLocalName();
         String uri = elem.getNamespaceURI();
 
+        for (NamespaceAliasDefinition alias : currentAliases.get()) {
+            if ((prefix != null && prefix.equals(alias.stylesheetPrefix())) ||
+                    (uri != null && uri.equals(alias.stylesheetUri()))) {
+                prefix = alias.resultPrefix().isEmpty() ? null : alias.resultPrefix();
+                uri = alias.resultUri();
+                break;
+            }
+        }
+
         List<String> useAttributeSets = List.of();
         Map<String, AttributeValueTemplate> attributes = new LinkedHashMap<>();
         NamedNodeMap attrs = elem.getAttributes();
@@ -812,11 +836,43 @@ public final class XsltLoader {
                 useAttributeSets = parseUseAttributeSets(attr.getNodeValue());
                 continue;
             }
-            attributes.put(attr.getNodeName(), AttributeValueTemplate.parse(attr.getNodeValue()));
+            String attrName = attr.getNodeName();
+            String attrPrefix = attr.getPrefix();
+            String attrUri = attr.getNamespaceURI();
+            for (NamespaceAliasDefinition alias : currentAliases.get()) {
+                if ((attrPrefix != null && attrPrefix.equals(alias.stylesheetPrefix())) ||
+                        (attrUri != null && attrUri.equals(alias.stylesheetUri()))) {
+                    String local = attr.getLocalName() != null ? attr.getLocalName() : attrName;
+                    attrName = alias.resultPrefix().isEmpty() ? local : alias.resultPrefix() + ":" + local;
+                    break;
+                }
+            }
+            attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue()));
         }
 
         List<XsltInstruction> children = parseInstructionList(elem);
         return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, children);
+    }
+
+    private NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence) {
+        String stylesheetPrefix = elem.getAttribute("stylesheet-prefix").trim();
+        String resultPrefix = elem.getAttribute("result-prefix").trim();
+        if ("#default".equals(stylesheetPrefix)) stylesheetPrefix = "";
+        if ("#default".equals(resultPrefix)) resultPrefix = "";
+
+        String stylesheetUri = elem.lookupNamespaceURI(stylesheetPrefix.isEmpty() ? null : stylesheetPrefix);
+        String resultUri = elem.lookupNamespaceURI(resultPrefix.isEmpty() ? null : resultPrefix);
+        return new NamespaceAliasDefinition(stylesheetPrefix, resultPrefix, stylesheetUri, resultUri, precedence);
+    }
+
+    private NamespaceInstruction parseNamespace(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        if (name.isEmpty() && !elem.hasAttribute("name")) {
+            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:namespace");
+        }
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new NamespaceInstruction(name, select, children);
     }
 
     private KeyDefinition parseKey(Element elem) {

@@ -986,6 +986,9 @@ public final class BytecodeCompiler {
                 collectIterate(elem.children(), result);
             } else if (inst instanceof ElementInstruction dynElem) {
                 collectIterate(dynElem.children(), result);
+            } else if (inst instanceof NamespaceInstruction nsInst) {
+                collectIterate(nsInst.children(), result);
+
             } else if (inst instanceof AttributeInstruction attr) {
                 collectIterate(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -1016,6 +1019,7 @@ public final class BytecodeCompiler {
                 for (WithParamInstruction wp : call.withParams()) {
                     collectIterate(wp.body(), result);
                 }
+
             } else if (inst instanceof SequenceInstruction seq) {
                 collectIterate(seq.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
@@ -1077,6 +1081,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(elem.children(), result);
             } else if (inst instanceof ElementInstruction dynElem) {
                 collectForEachGroup(dynElem.children(), result);
+            } else if (inst instanceof NamespaceInstruction ns) {
+                collectForEachGroup(ns.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEachGroup(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -1364,6 +1370,34 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(cdXmlSerializer, "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
 
+            } else if (inst instanceof NamespaceInstruction nsInst) {
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(nsInst.nameAvt());
+                String selectExpr = nsInst.select();
+                String staticText = "";
+                if (selectExpr == null && nsInst.children() != null) {
+                    for (XsltInstruction child : nsInst.children()) {
+                        if (child instanceof ValueOfInstruction voi) {
+                            selectExpr = voi.select();
+                            break;
+                        } else if (child instanceof LiteralText lt) {
+                            staticText += lt.text();
+                        } else if (child instanceof TextInstruction ti) {
+                            staticText += ti.text();
+                        }
+                    }
+                }
+                if (selectExpr != null && !selectExpr.isEmpty()) {
+                    cob.loadConstant(selectExpr);
+                } else {
+                    cob.aconst_null();
+                }
+                cob.loadConstant(staticText);
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "emitNamespace",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
+
             } else if (inst instanceof AttributeInstruction attr) {
                 cob.aload(3); // serializer
                 cob.aload(1); // store
@@ -1372,11 +1406,29 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "evaluateAvt",
                         MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
 
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                cob.loadConstant(attr.select() != null ? attr.select() : ".");
-                cob.invokestatic(cdHelper, "evaluateString",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                String staticVal = "";
+                String selectVal = attr.select();
+                if (selectVal == null && attr.children() != null) {
+                    for (XsltInstruction c : attr.children()) {
+                        if (c instanceof ValueOfInstruction voi) {
+                            selectVal = voi.select();
+                            break;
+                        } else if (c instanceof LiteralText lt) {
+                            staticVal += lt.text();
+                        } else if (c instanceof TextInstruction ti) {
+                            staticVal += ti.text();
+                        }
+                    }
+                }
+                if (selectVal != null && !selectVal.isEmpty()) {
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(selectVal);
+                    cob.invokestatic(cdHelper, "evaluateString",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                } else {
+                    cob.loadConstant(staticVal);
+                }
 
                 cob.invokevirtual(cdXmlSerializer, "attribute",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));

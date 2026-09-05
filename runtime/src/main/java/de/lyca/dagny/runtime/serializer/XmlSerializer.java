@@ -38,6 +38,14 @@ public class XmlSerializer {
         pendingAttributes.put(name, value != null ? value : "");
     }
 
+    public void namespace(String prefix, String uri) {
+        if (!insideTag) {
+            throw new IllegalStateException("Cannot write namespace declaration outside of start tag");
+        }
+        String attrName = (prefix == null || prefix.isEmpty()) ? "xmlns" : "xmlns:" + prefix;
+        pendingAttributes.put(attrName, uri != null ? uri : "");
+    }
+
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null || text.length() == 0) return;
         try {

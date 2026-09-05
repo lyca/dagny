@@ -19,6 +19,7 @@ public sealed interface XsltInstruction permits
         CallTemplateInstruction,
         ElementInstruction,
         AttributeInstruction,
+        NamespaceInstruction,
         TextInstruction,
         CopyInstruction,
         CopyOfInstruction,

@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.exec;
 
+import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
+
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 
 import java.util.Comparator;
@@ -264,6 +266,29 @@ public final class XsltTransformer {
             applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
             executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(prefix, local);
+        } else if (inst instanceof NamespaceInstruction nsInst) {
+            String prefix = evaluateAvt(AttributeValueTemplate.parse(nsInst.nameAvt()), store, contextNode, variables);
+            String uri;
+            if (nsInst.select() != null && !nsInst.select().isEmpty()) {
+                XPathNode ast = XPathParser.parse(nsInst.select());
+                Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                uri = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+            } else if (nsInst.children() != null && !nsInst.children().isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (XsltInstruction child : nsInst.children()) {
+                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                    else if (child instanceof ValueOfInstruction voi) {
+                        XPathNode ast = XPathParser.parse(voi.select());
+                        Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                        if (seq != null && !seq.isEmpty()) sb.append(seq.head().stringValue());
+                    }
+                }
+                uri = sb.toString();
+            } else {
+                uri = "";
+            }
+            serializer.namespace(prefix, uri);
         } else if (inst instanceof AttributeInstruction attrInst) {
             String name = evaluateAvt(AttributeValueTemplate.parse(attrInst.nameAvt()), store, contextNode, variables);
             String val;
