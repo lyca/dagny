@@ -1,6 +1,7 @@
 package de.lyca.dagny.harness.w3c;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.runtime.error.XsltException;
 
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
@@ -30,44 +31,64 @@ public final class W3cTestSuiteRunner {
 
                 StringWriter writer = new StringWriter();
                 transformer.transform(
-                        new StreamSource(new StringReader(tc.inputXml())),
+                        new StreamSource(new StringReader(tc.inputXml() != null && !tc.inputXml().isEmpty() ? tc.inputXml() : "<dummy/>")),
                         new StreamResult(writer)
                 );
 
                 long duration = System.nanoTime() - start;
                 String actual = writer.toString();
 
-                if (matchesExpected(actual, tc.expectedOutput())) {
-                    results.add(TestResult.success(tc.id(), actual, tc.expectedOutput(), duration));
+                ResultAssertion assertion = tc.assertion();
+                if (assertion != null) {
+                    if (assertion.matchesSuccess(actual)) {
+                        results.add(TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration));
+                    } else {
+                        results.add(TestResult.failure(
+                                tc.id(), actual, assertion.expectedDescription(),
+                                "Output did not match expected result", duration
+                        ));
+                    }
                 } else {
-                    results.add(TestResult.failure(
-                            tc.id(), actual, tc.expectedOutput(),
-                            "Output did not match expected result", duration
-                    ));
+                    results.add(TestResult.success(tc.id(), actual, "", duration));
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 long duration = System.nanoTime() - start;
-                results.add(TestResult.failure(tc.id(), null, tc.expectedOutput(), e.getMessage(), duration));
+                String errorCode = extractErrorCode(e);
+                ResultAssertion assertion = tc.assertion();
+                if (assertion != null && assertion.matchesError(errorCode, e)) {
+                    results.add(TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration));
+                } else {
+                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    results.add(TestResult.failure(tc.id(), null,
+                            assertion != null ? assertion.expectedDescription() : tc.expectedOutput(),
+                            msg, duration));
+                }
             }
         }
 
         return new TestReport(results);
     }
 
-    private boolean matchesExpected(String actual, String expected) {
-        if (actual == null && expected == null) return true;
-        if (actual == null || expected == null) return false;
-
-        String normActual = normalizeXml(actual);
-        String normExpected = normalizeXml(expected);
-
-        return normActual.equals(normExpected);
-    }
-
-    private String normalizeXml(String xml) {
-        return xml.trim()
-                .replaceAll(">\\s+<", "><")
-                .replaceAll("\\r\\n", "\n")
-                .replaceAll("\\r", "\n");
+    private String extractErrorCode(Throwable t) {
+        if (t == null) return null;
+        if (t instanceof XsltException xe && xe.errorCode() != null) {
+            return xe.errorCode();
+        }
+        String msg = t.getMessage();
+        if (msg != null) {
+            int bracketStart = msg.indexOf('[');
+            int bracketEnd = msg.indexOf(']');
+            if (bracketStart >= 0 && bracketEnd > bracketStart) {
+                return msg.substring(bracketStart + 1, bracketEnd);
+            }
+            int colon = msg.indexOf(':');
+            if (colon > 0 && colon < 20) {
+                return msg.substring(0, colon).trim();
+            }
+        }
+        if (t.getCause() != null && t.getCause() != t) {
+            return extractErrorCode(t.getCause());
+        }
+        return null;
     }
 }

@@ -11,7 +11,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,7 +53,8 @@ class W3cConformanceTest {
         W3cCatalogLoader loader = new W3cCatalogLoader();
         W3cTestSuiteRunner runner = new W3cTestSuiteRunner();
 
-        List<W3cTestCase> allCases = new ArrayList<>();
+        Map<String, List<W3cTestCase>> testSets = new LinkedHashMap<>();
+        int totalDiscovered = 0;
 
         for (int i = 0; i < testSetNodes.getLength(); i++) {
             Element tsElem = (Element) testSetNodes.item(i);
@@ -63,7 +66,10 @@ class W3cConformanceTest {
                 if (testSetFile.exists()) {
                     try {
                         List<W3cTestCase> cases = loader.load(testSetFile);
-                        allCases.addAll(cases);
+                        if (!cases.isEmpty()) {
+                            testSets.put(name, cases);
+                            totalDiscovered += cases.size();
+                        }
                     } catch (Exception e) {
                         System.err.println("Warning: Failed to load test set " + relFile + ": " + e.getMessage());
                     }
@@ -71,21 +77,57 @@ class W3cConformanceTest {
             }
         }
 
-        System.out.println("Discovered " + allCases.size() + " valid executable test cases for filter '" + filter + "'.");
-        if (allCases.isEmpty()) {
+        System.out.println("Discovered " + totalDiscovered + " valid executable test cases across " + testSets.size() + " test sets for filter '" + filter + "'.");
+        if (totalDiscovered == 0) {
             System.out.println("No matching executable test cases found.");
             return;
         }
 
-        TestReport report = runner.run(allCases);
-        System.out.println("--------------------------------------------------");
-        System.out.printf("W3C Test Suite Run ('%s'):%n", filter);
-        System.out.printf("  Total:  %d%n", report.totalCount());
-        System.out.printf("  Passed: %d (%.1f%%)%n", report.passedCount(),
-                (100.0 * report.passedCount()) / Math.max(1, report.totalCount()));
-        System.out.printf("  Failed: %d%n", report.failedCount());
-        System.out.println("--------------------------------------------------");
+        int globalTotal = 0;
+        int globalPassed = 0;
+        int globalFailed = 0;
 
-        assertThat(report.totalCount()).isGreaterThan(0);
+        Map<String, Integer> failureReasons = new LinkedHashMap<>();
+
+        System.out.println("\n----------------------------------------------------------------------------------");
+        System.out.printf("| %-25s | %-7s | %-7s | %-7s | %-8s |%n", "Test Set", "Total", "Passed", "Failed", "Pass %");
+        System.out.println("----------------------------------------------------------------------------------");
+
+        for (Map.Entry<String, List<W3cTestCase>> entry : testSets.entrySet()) {
+            String tsName = entry.getKey();
+            List<W3cTestCase> cases = entry.getValue();
+            TestReport report = runner.run(cases);
+
+            globalTotal += report.totalCount();
+            globalPassed += report.passedCount();
+            globalFailed += report.failedCount();
+
+            double pct = (100.0 * report.passedCount()) / Math.max(1, report.totalCount());
+            System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%%  |%n",
+                    tsName, report.totalCount(), report.passedCount(), report.failedCount(), pct);
+
+            for (TestResult r : report.results()) {
+                if (!r.success()) {
+                    String reason = r.errorMessage();
+                    if (reason == null) reason = "Unknown failure";
+                    else if (reason.length() > 60) reason = reason.substring(0, 60) + "...";
+                    failureReasons.put(reason, failureReasons.getOrDefault(reason, 0) + 1);
+                }
+            }
+        }
+
+        System.out.println("----------------------------------------------------------------------------------");
+        double totalPct = (100.0 * globalPassed) / Math.max(1, globalTotal);
+        System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%%  |%n",
+                "TOTAL (" + filter + ")", globalTotal, globalPassed, globalFailed, totalPct);
+        System.out.println("----------------------------------------------------------------------------------");
+
+        System.out.println("\nTop failure reasons:");
+        failureReasons.entrySet().stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(10)
+                .forEach(e -> System.out.printf("  - [%d cases] %s%n", e.getValue(), e.getKey()));
+
+        assertThat(globalTotal).isGreaterThan(0);
     }
 }

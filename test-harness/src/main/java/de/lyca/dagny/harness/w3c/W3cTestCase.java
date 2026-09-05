@@ -8,5 +8,11 @@ public record W3cTestCase(
         String description,
         String stylesheetXml,
         String inputXml,
-        String expectedOutput
-) {}
+        String expectedOutput,
+        ResultAssertion assertion
+) {
+    public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput) {
+        this(id, description, stylesheetXml, inputXml, expectedOutput,
+                expectedOutput != null && !expectedOutput.isEmpty() ? new XmlAssertion(expectedOutput) : null);
+    }
+}

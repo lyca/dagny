@@ -2,6 +2,7 @@ package de.lyca.dagny.harness.w3c;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
@@ -79,12 +80,16 @@ public final class W3cCatalogLoader {
 
             // Extract input source
             String input = extractInput(tcElem, environments, baseDir);
+            if (input == null || input.isBlank()) {
+                input = "<dummy/>";
+            }
 
-            // Extract expected result
-            String result = extractResult(tcElem, baseDir);
+            // Extract expected result assertion
+            ResultAssertion assertion = extractResultAssertion(tcElem, baseDir);
 
-            if (!stylesheet.isBlank() && !input.isBlank()) {
-                cases.add(new W3cTestCase(id, desc, stylesheet, input, result));
+            if (!stylesheet.isBlank()) {
+                cases.add(new W3cTestCase(id, desc, stylesheet, input,
+                        assertion != null ? assertion.expectedDescription() : "", assertion));
             }
         }
 
@@ -154,30 +159,96 @@ public final class W3cCatalogLoader {
         return "";
     }
 
-    private String extractResult(Element tcElem, File baseDir) {
-        // Legacy direct result
-        String directResult = getChildText(tcElem, "result");
-        if (!directResult.isEmpty()) return directResult;
-
+    private ResultAssertion extractResultAssertion(Element tcElem, File baseDir) {
         NodeList results = tcElem.getElementsByTagName("result");
         if (results.getLength() > 0) {
             Element resElem = (Element) results.item(0);
-            NodeList asserts = resElem.getElementsByTagName("assert-xml");
-            if (asserts.getLength() > 0) {
-                Element assertElem = (Element) asserts.item(0);
-                String fileAttr = assertElem.getAttribute("file");
-                if (!fileAttr.isEmpty() && baseDir != null) {
-                    File f = new File(baseDir, fileAttr);
-                    if (f.exists()) {
-                        try {
-                            return Files.readString(f.toPath());
-                        } catch (Exception ignored) {}
+            return parseAssertionNode(resElem, baseDir);
+        }
+        String directResult = getChildText(tcElem, "result");
+        if (!directResult.isEmpty()) {
+            return new XmlAssertion(directResult);
+        }
+        return null;
+    }
+
+    private ResultAssertion parseAssertionNode(Element parent, File baseDir) {
+        List<ResultAssertion> children = new ArrayList<>();
+        NodeList nl = parent.getChildNodes();
+        for (int i = 0; i < nl.getLength(); i++) {
+            if (nl.item(i).getNodeType() == Node.ELEMENT_NODE) {
+                Element elem = (Element) nl.item(i);
+                String tag = elem.getLocalName() != null ? elem.getLocalName() : elem.getNodeName();
+                if (tag.contains(":")) tag = tag.substring(tag.indexOf(':') + 1);
+
+                switch (tag) {
+                    case "assert-xml" -> {
+                        String fileAttr = elem.getAttribute("file");
+                        if (!fileAttr.isEmpty() && baseDir != null) {
+                            File f = new File(baseDir, fileAttr);
+                            if (f.exists()) {
+                                try {
+                                    children.add(new XmlAssertion(Files.readString(f.toPath())));
+                                } catch (Exception ignored) {}
+                            }
+                        } else {
+                            children.add(new XmlAssertion(elem.getTextContent().trim()));
+                        }
                     }
+                    case "error", "assert-error" -> {
+                        String code = elem.getAttribute("code");
+                        children.add(new ErrorAssertion(code.isEmpty() ? "*" : code));
+                    }
+                    case "assert-string-value" -> {
+                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                    }
+                    case "assert-serialization" -> {
+                        String fileAttr = elem.getAttribute("file");
+                        if (!fileAttr.isEmpty() && baseDir != null) {
+                            File f = new File(baseDir, fileAttr);
+                            if (f.exists()) {
+                                try {
+                                    children.add(new StringValueAssertion(Files.readString(f.toPath())));
+                                } catch (Exception ignored) {}
+                            }
+                        } else {
+                            children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                        }
+                    }
+                    case "serialization-matches" -> {
+                        children.add(new SerializationMatchesAssertion(elem.getTextContent().trim()));
+                    }
+                    case "any-of" -> {
+                        ResultAssertion sub = parseAssertionNode(elem, baseDir);
+                        if (sub instanceof AnyOfAssertion ao) children.addAll(ao.alternatives());
+                        else if (sub != null) children.add(sub);
+                    }
+                    case "all-of" -> {
+                        ResultAssertion sub = parseAssertionNode(elem, baseDir);
+                        if (sub instanceof AllOfAssertion ao) children.addAll(ao.all());
+                        else if (sub != null) children.add(sub);
+                    }
+                    case "assert" -> {
+                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                    }
+                    default -> {}
                 }
-                return assertElem.getTextContent().trim();
             }
         }
-        return "";
+        if (children.isEmpty()) {
+            String text = parent.getTextContent().trim();
+            if (!text.isEmpty()) {
+                return new XmlAssertion(text);
+            }
+            return null;
+        }
+        if (children.size() == 1) return children.get(0);
+        String tag = parent.getLocalName() != null ? parent.getLocalName() : parent.getNodeName();
+        if (tag.contains(":")) tag = tag.substring(tag.indexOf(':') + 1);
+        if ("all-of".equals(tag)) {
+            return new AllOfAssertion(children);
+        }
+        return new AnyOfAssertion(children);
     }
 
     private String getChildText(Element parent, String childName) {
