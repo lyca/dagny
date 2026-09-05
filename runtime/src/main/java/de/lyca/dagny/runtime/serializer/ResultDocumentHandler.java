@@ -1,0 +1,8 @@
+package de.lyca.dagny.runtime.serializer;
+
+import java.io.IOException;
+
+public interface ResultDocumentHandler {
+    XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException;
+    void closeResultDocument(String href, XmlSerializer serializer) throws IOException;
+}

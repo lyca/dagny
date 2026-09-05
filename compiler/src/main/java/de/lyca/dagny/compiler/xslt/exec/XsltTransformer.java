@@ -1,5 +1,10 @@
 package de.lyca.dagny.compiler.xslt.exec;
 
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
+import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
+
 import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
@@ -33,6 +38,12 @@ import java.util.Map;
  * Executes XSLT 3.0 transformations over {@link NodeStore} trees.
  */
 public final class XsltTransformer {
+    private ResultDocumentHandler resultDocumentHandler;
+
+    public void setResultDocumentHandler(ResultDocumentHandler handler) {
+        this.resultDocumentHandler = handler;
+    }
+
 
     public String transform(Stylesheet stylesheet, NodeStore store) {
         StringWriter writer = new StringWriter();
@@ -266,6 +277,35 @@ public final class XsltTransformer {
             applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
             executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(prefix, local);
+                } else if (inst instanceof ResultDocumentInstruction rd) {
+            String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
+            OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());
+            OutputProperties effectiveProps = new OutputProperties(
+                    rd.method() != null ? rd.method() : baseProps.method(),
+                    baseProps.byteOrderMark(),
+                    baseProps.cdataSectionElements(),
+                    baseProps.doctypePublic(),
+                    baseProps.doctypeSystem(),
+                    rd.encoding() != null ? rd.encoding() : baseProps.encoding(),
+                    rd.indent() != null ? "yes".equalsIgnoreCase(rd.indent()) : baseProps.indent(),
+                    baseProps.mediaType(),
+                    rd.omitXmlDeclaration() != null ? "yes".equalsIgnoreCase(rd.omitXmlDeclaration()) : baseProps.omitXmlDeclaration(),
+                    baseProps.standalone(),
+                    baseProps.version(),
+                    baseProps.characterMaps()
+            );
+            ResultDocumentHandler handler = resultDocumentHandler;
+            if (handler == null) {
+                handler = new InMemoryResultDocumentHandler();
+                this.resultDocumentHandler = handler;
+            }
+            try {
+                XmlSerializer secSerializer = handler.openResultDocument(href, effectiveProps);
+                executeInstructions(rd.children(), store, contextNode, mode, dispatcher, secSerializer, variables, currentImportPrecedence, stylesheet);
+                handler.closeResultDocument(href, secSerializer);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
         } else if (inst instanceof NamespaceInstruction nsInst) {
             String prefix = evaluateAvt(AttributeValueTemplate.parse(nsInst.nameAvt()), store, contextNode, variables);
             String uri;

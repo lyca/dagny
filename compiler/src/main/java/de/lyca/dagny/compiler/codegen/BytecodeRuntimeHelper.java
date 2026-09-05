@@ -1765,4 +1765,59 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+
+    private static final ThreadLocal<de.lyca.dagny.runtime.serializer.ResultDocumentHandler> CURRENT_RESULT_DOCUMENT_HANDLER = new ThreadLocal<>();
+    private static final ThreadLocal<de.lyca.dagny.compiler.xslt.model.Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
+
+    public static void setCurrentResultDocumentHandler(de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler) {
+        CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
+    }
+
+    public static void setCurrentStylesheet(de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
+        CURRENT_STYLESHEET.set(stylesheet);
+    }
+
+    public static XmlSerializer openResultDocument(NodeStore store, int contextNode, String hrefAvt, String format, String method, String indent, String omitXmlDecl, String encoding) {
+        String href = evaluateAvt(store, contextNode, hrefAvt);
+        de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet = CURRENT_STYLESHEET.get();
+        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+
+        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = new de.lyca.dagny.runtime.serializer.OutputProperties(
+                method != null ? method : baseProps.method(),
+                baseProps.byteOrderMark(),
+                baseProps.cdataSectionElements(),
+                baseProps.doctypePublic(),
+                baseProps.doctypeSystem(),
+                encoding != null ? encoding : baseProps.encoding(),
+                indent != null ? "yes".equalsIgnoreCase(indent) : baseProps.indent(),
+                baseProps.mediaType(),
+                omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : baseProps.omitXmlDeclaration(),
+                baseProps.standalone(),
+                baseProps.version(),
+                baseProps.characterMaps()
+        );
+
+        de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = CURRENT_RESULT_DOCUMENT_HANDLER.get();
+        if (handler == null) {
+            handler = new de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler();
+            CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
+        }
+        try {
+            return handler.openResultDocument(href, effectiveProps);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    public static void closeResultDocument(NodeStore store, int contextNode, String hrefAvt, XmlSerializer serializer) {
+        String href = evaluateAvt(store, contextNode, hrefAvt);
+        de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = CURRENT_RESULT_DOCUMENT_HANDLER.get();
+        if (handler != null) {
+            try {
+                handler.closeResultDocument(href, serializer);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+    }
 }

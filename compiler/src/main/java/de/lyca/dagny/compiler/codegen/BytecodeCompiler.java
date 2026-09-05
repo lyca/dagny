@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -988,6 +990,8 @@ public final class BytecodeCompiler {
                 collectIterate(dynElem.children(), result);
             } else if (inst instanceof NamespaceInstruction nsInst) {
                 collectIterate(nsInst.children(), result);
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                collectIterate(rd.children(), result);
 
             } else if (inst instanceof AttributeInstruction attr) {
                 collectIterate(attr.children(), result);
@@ -1039,6 +1043,10 @@ public final class BytecodeCompiler {
                 collectForEach(elem.children(), result);
             } else if (inst instanceof ElementInstruction dynElem) {
                 collectForEach(dynElem.children(), result);
+            } else if (inst instanceof NamespaceInstruction ns) {
+                collectForEach(ns.children(), result);
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                collectForEach(rd.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEach(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -1051,6 +1059,11 @@ public final class BytecodeCompiler {
                 }
                 if (chooseInst.otherwise() != null) {
                     collectForEach(chooseInst.otherwise(), result);
+                }
+            } else if (inst instanceof TryCatchInstruction tc) {
+                collectForEach(tc.tryBody(), result);
+                for (var cc : tc.catchClauses()) {
+                    collectForEach(cc.body(), result);
                 }
             } else if (inst instanceof VariableInstruction var) {
                 collectForEach(var.body(), result);
@@ -1083,6 +1096,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(dynElem.children(), result);
             } else if (inst instanceof NamespaceInstruction ns) {
                 collectForEachGroup(ns.children(), result);
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                collectForEachGroup(rd.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEachGroup(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -1095,6 +1110,11 @@ public final class BytecodeCompiler {
                 }
                 if (chooseInst.otherwise() != null) {
                     collectForEachGroup(chooseInst.otherwise(), result);
+                }
+            } else if (inst instanceof TryCatchInstruction tc) {
+                collectForEachGroup(tc.tryBody(), result);
+                for (var cc : tc.catchClauses()) {
+                    collectForEachGroup(cc.body(), result);
                 }
             } else if (inst instanceof VariableInstruction var) {
                 collectForEachGroup(var.body(), result);
@@ -1397,6 +1417,39 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "emitNamespace",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
+
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                // Save original serializer in slot 15
+                cob.aload(3);
+                cob.astore(15);
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(rd.hrefAvt() != null ? rd.hrefAvt() : "");
+                if (rd.format() != null) cob.loadConstant(rd.format()); else cob.aconst_null();
+                if (rd.method() != null) cob.loadConstant(rd.method()); else cob.aconst_null();
+                if (rd.indent() != null) cob.loadConstant(rd.indent()); else cob.aconst_null();
+                if (rd.omitXmlDeclaration() != null) cob.loadConstant(rd.omitXmlDeclaration()); else cob.aconst_null();
+                if (rd.encoding() != null) cob.loadConstant(rd.encoding()); else cob.aconst_null();
+                cob.invokestatic(cdHelper, "openResultDocument",
+                        MethodTypeDesc.of(cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(3); // replace slot 3 with secondary serializer
+
+                if (rd.children() != null && !rd.children().isEmpty()) {
+                    emitInstructions(cob, thisClass, rd.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+                }
+
+                // Close result document
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(rd.hrefAvt() != null ? rd.hrefAvt() : "");
+                cob.aload(3); // secondary serializer
+                cob.invokestatic(cdHelper, "closeResultDocument",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
+
+                // Restore original serializer in slot 3
+                cob.aload(15);
+                cob.astore(3);
 
             } else if (inst instanceof AttributeInstruction attr) {
                 cob.aload(3); // serializer

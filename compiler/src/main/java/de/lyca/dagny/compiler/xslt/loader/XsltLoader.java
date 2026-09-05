@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+
 import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
 
 import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
@@ -565,11 +567,24 @@ public final class XsltLoader {
                 case "break" -> parseBreak(elem);
                 case "on-completion" -> parseOnCompletion(elem);
                 case "evaluate" -> parseEvaluate(elem);
+                case "result-document" -> parseResultDocument(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
             return parseLiteralResultElement(elem);
         }
+    }
+
+
+    private ResultDocumentInstruction parseResultDocument(Element elem) {
+        String href = elem.hasAttribute("href") ? elem.getAttribute("href").trim() : null;
+        String format = elem.hasAttribute("format") ? elem.getAttribute("format").trim() : null;
+        String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
+        String indent = elem.hasAttribute("indent") ? elem.getAttribute("indent").trim() : null;
+        String omitXmlDecl = elem.hasAttribute("omit-xml-declaration") ? elem.getAttribute("omit-xml-declaration").trim() : null;
+        String encoding = elem.hasAttribute("encoding") ? elem.getAttribute("encoding").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, children);
     }
 
     private SequenceInstruction parseSequence(Element elem) {
