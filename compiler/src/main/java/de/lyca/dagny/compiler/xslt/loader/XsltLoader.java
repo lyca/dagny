@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
+
 import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
@@ -154,6 +156,7 @@ public final class XsltLoader {
         List<KeyDefinition> keys = new ArrayList<>();
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
         List<OutputDefinition> outputs = new ArrayList<>();
+        List<CharacterMapDefinition> characterMaps = new ArrayList<>();
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -174,6 +177,7 @@ public final class XsltLoader {
             keys.addAll(imported.keys());
             namespaceAliases.addAll(imported.namespaceAliases());
             outputs.addAll(imported.outputs());
+            characterMaps.addAll(imported.characterMaps());
             currentAliases.get().addAll(imported.namespaceAliases());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
@@ -211,6 +215,8 @@ public final class XsltLoader {
 
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("character-map".equals(localName)) {
+                    characterMaps.add(parseCharacterMap(elem, thisPrecedence));
                 } else if ("output".equals(localName)) {
                     outputs.add(parseOutput(elem, thisPrecedence));
                 } else if ("namespace-alias".equals(localName)) {
@@ -245,7 +251,8 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, defaultMode);
+        validateNoCircularCharacterMaps(characterMaps);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -298,6 +305,7 @@ public final class XsltLoader {
         List<KeyDefinition> keys = new ArrayList<>();
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
         List<OutputDefinition> outputs = new ArrayList<>();
+        List<CharacterMapDefinition> characterMaps = new ArrayList<>();
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -323,6 +331,7 @@ public final class XsltLoader {
                     keys.addAll(incStylesheet.keys());
                     namespaceAliases.addAll(incStylesheet.namespaceAliases());
                     outputs.addAll(incStylesheet.outputs());
+                    characterMaps.addAll(incStylesheet.characterMaps());
                     currentAliases.get().addAll(incStylesheet.namespaceAliases());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
@@ -330,6 +339,8 @@ public final class XsltLoader {
                             modes.add(md);
                         }
                     }
+                } else if ("character-map".equals(localName)) {
+                    characterMaps.add(parseCharacterMap(elem, precedence));
                 } else if ("output".equals(localName)) {
                     outputs.add(parseOutput(elem, precedence));
                 } else if ("namespace-alias".equals(localName)) {
@@ -362,7 +373,8 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, defaultMode);
+        validateNoCircularCharacterMaps(characterMaps);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -888,6 +900,69 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         return new NamespaceInstruction(name, select, children);
+    }
+
+    private CharacterMapDefinition parseCharacterMap(Element elem, int precedence) {
+        String name = elem.getAttribute("name").trim();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:character-map");
+        }
+        List<String> useCharMaps = new ArrayList<>();
+        if (elem.hasAttribute("use-character-maps")) {
+            for (String s : elem.getAttribute("use-character-maps").trim().split("\\s+")) {
+                if (!s.isEmpty()) useCharMaps.add(s);
+            }
+        }
+        Map<Character, String> mappings = new HashMap<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI())) {
+                Element childElem = (Element) child;
+                if ("output-character".equals(childElem.getLocalName())) {
+                    String character = childElem.getAttribute("character");
+                    String string = childElem.getAttribute("string");
+                    if (character.isEmpty()) {
+                        throw new IllegalArgumentException("XTSE0020: character attribute on xsl:output-character cannot be empty");
+                    }
+                    mappings.put(character.charAt(0), string);
+                }
+            }
+        }
+        return new CharacterMapDefinition(name, useCharMaps, mappings, precedence);
+    }
+
+    private void validateNoCircularCharacterMaps(List<CharacterMapDefinition> maps) {
+        if (maps == null || maps.isEmpty()) return;
+        Map<String, List<String>> adj = new HashMap<>();
+        for (CharacterMapDefinition cmd : maps) {
+            adj.putIfAbsent(cmd.name(), new ArrayList<>());
+            if (cmd.useCharacterMaps() != null) {
+                adj.get(cmd.name()).addAll(cmd.useCharacterMaps());
+            }
+        }
+        Set<String> visited = new HashSet<>();
+        Set<String> recStack = new HashSet<>();
+        for (String name : adj.keySet()) {
+            if (hasCircularCharMap(name, adj, visited, recStack)) {
+                throw new IllegalArgumentException("XTSE1590: Circular character-map reference detected involving " + name);
+            }
+        }
+    }
+
+    private boolean hasCircularCharMap(String current, Map<String, List<String>> adj, Set<String> visited, Set<String> recStack) {
+        if (recStack.contains(current)) return true;
+        if (visited.contains(current)) return false;
+        visited.add(current);
+        recStack.add(current);
+        List<String> neighbors = adj.get(current);
+        if (neighbors != null) {
+            for (String neighbor : neighbors) {
+                if (hasCircularCharMap(neighbor, adj, visited, recStack)) return true;
+            }
+        }
+        recStack.remove(current);
+        return false;
     }
 
     private OutputDefinition parseOutput(Element elem, int precedence) {

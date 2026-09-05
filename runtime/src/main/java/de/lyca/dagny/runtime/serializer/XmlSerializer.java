@@ -181,7 +181,6 @@ public class XmlSerializer {
 
             boolean isHtml = "html".equalsIgnoreCase(properties.method());
             if (isHtml && HTML_VOID_ELEMENTS.contains(localName.toLowerCase())) {
-                // HTML void elements do not have an end tag
                 lastWasStartTag = false;
                 lastWasEndTag = true;
                 lastWasText = false;
@@ -224,8 +223,18 @@ public class XmlSerializer {
 
     private void writeEscapedText(CharSequence text) throws IOException {
         int len = text.length();
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
+            if (hasCharMaps) {
+                String repl = charMaps.get(String.valueOf(c));
+                if (repl != null) {
+                    out.append(repl);
+                    continue;
+                }
+            }
             switch (c) {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
@@ -237,8 +246,18 @@ public class XmlSerializer {
 
     private void writeEscapedAttribute(CharSequence text) throws IOException {
         int len = text.length();
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
+            if (hasCharMaps) {
+                String repl = charMaps.get(String.valueOf(c));
+                if (repl != null) {
+                    out.append(repl);
+                    continue;
+                }
+            }
             switch (c) {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
