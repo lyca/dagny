@@ -1739,10 +1739,23 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ApplyImportsInstruction applyImports) {
-                if (applyImports.withParams() != null && !applyImports.withParams().isEmpty()) {
+                List<WithParamInstruction> nonTunnel = applyImports.withParams() != null
+                        ? applyImports.withParams().stream().filter(wp -> !wp.tunnel()).toList()
+                        : List.of();
+                List<WithParamInstruction> tunnel = applyImports.withParams() != null
+                        ? applyImports.withParams().stream().filter(WithParamInstruction::tunnel).toList()
+                        : List.of();
+
+                if (!nonTunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    for (WithParamInstruction wp : applyImports.withParams()) {
+                    for (WithParamInstruction wp : nonTunnel) {
                         emitPassParam(cob, cdNodeStore, cdHelper, wp);
+                    }
+                }
+                if (!tunnel.isEmpty()) {
+                    cob.invokestatic(cdHelper, "pushTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    for (WithParamInstruction wp : tunnel) {
+                        emitPassTunnelParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
 
@@ -1753,15 +1766,31 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokevirtual(thisClass, "applyImports", applyTemplatesType);
 
-                if (applyImports.withParams() != null && !applyImports.withParams().isEmpty()) {
+                if (!nonTunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "popPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (!tunnel.isEmpty()) {
+                    cob.invokestatic(cdHelper, "popTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 
             } else if (inst instanceof NextMatchInstruction nextMatch) {
-                if (nextMatch.withParams() != null && !nextMatch.withParams().isEmpty()) {
+                List<WithParamInstruction> nonTunnel = nextMatch.withParams() != null
+                        ? nextMatch.withParams().stream().filter(wp -> !wp.tunnel()).toList()
+                        : List.of();
+                List<WithParamInstruction> tunnel = nextMatch.withParams() != null
+                        ? nextMatch.withParams().stream().filter(WithParamInstruction::tunnel).toList()
+                        : List.of();
+
+                if (!nonTunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "pushPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    for (WithParamInstruction wp : nextMatch.withParams()) {
+                    for (WithParamInstruction wp : nonTunnel) {
                         emitPassParam(cob, cdNodeStore, cdHelper, wp);
+                    }
+                }
+                if (!tunnel.isEmpty()) {
+                    cob.invokestatic(cdHelper, "pushTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    for (WithParamInstruction wp : tunnel) {
+                        emitPassTunnelParam(cob, cdNodeStore, cdHelper, wp);
                     }
                 }
 
@@ -1772,8 +1801,11 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokevirtual(thisClass, "nextMatch", applyTemplatesType);
 
-                if (nextMatch.withParams() != null && !nextMatch.withParams().isEmpty()) {
+                if (!nonTunnel.isEmpty()) {
                     cob.invokestatic(cdHelper, "popPendingParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (!tunnel.isEmpty()) {
+                    cob.invokestatic(cdHelper, "popTunnelParams", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 
             } else if (inst instanceof ApplyTemplatesInstruction apply) {

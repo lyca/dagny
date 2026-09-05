@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt;
 
+import de.lyca.dagny.runtime.error.XsltStaticError;
+
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
@@ -280,5 +282,106 @@ public class IncludeImportTest {
         transformer.transform(new StreamSource(new StringReader(XML)), new StreamResult(sw));
 
         assertEquals("<jaxp-out><jaxp-item>Hello</jaxp-item><jaxp-item>World</jaxp-item></jaxp-out>", sw.toString());
+    }
+
+    @Test
+    void testApplyImportsWithParamsAndTunnel() throws Exception {
+        Map<String, String> moduleMap = new HashMap<>();
+        moduleMap.put("base.xsl", """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <xsl:param name="p" select="'default-p'"/>
+                        <xsl:param name="t" tunnel="yes" select="'default-t'"/>
+                        <base-item p="{$p}" t="{$t}"><xsl:value-of select="."/></base-item>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        String mainXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:import href="base.xsl"/>
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match="item">
+                        <override>
+                            <xsl:apply-imports>
+                                <xsl:with-param name="p" select="'passed-p'"/>
+                                <xsl:with-param name="t" tunnel="yes" select="'passed-t'"/>
+                            </xsl:apply-imports>
+                        </override>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        DagnyTransformerFactory factory = new DagnyTransformerFactory();
+        factory.setURIResolver((href, base) -> {
+            String c = moduleMap.get(href);
+            return c != null ? new StreamSource(new StringReader(c), href) : null;
+        });
+
+        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(mainXslt)));
+        StringWriter sw = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader(XML)), new StreamResult(sw));
+
+        assertEquals("<out><override><base-item p=\"passed-p\" t=\"passed-t\">Hello</base-item></override><override><base-item p=\"passed-p\" t=\"passed-t\">World</base-item></override></out>", sw.toString());
+    }
+
+    @Test
+    void testApplyImportsOutsideTemplateThrowsXTSE0010() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:my="http://example.com/my">
+                    <xsl:function name="my:func">
+                        <xsl:apply-imports/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0010", err.getErrorCode());
+    }
+
+    @Test
+    void testApplyImportsWithSelectOrModeThrowsXTSE0020() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <xsl:apply-imports select="."/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0020", err.getErrorCode());
+    }
+
+    @Test
+    void testApplyImportsIllegalChildThrowsXTSE0010() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <xsl:apply-imports>
+                            <xsl:value-of select="'illegal'"/>
+                        </xsl:apply-imports>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0010", err.getErrorCode());
+    }
+
+    @Test
+    void testNextMatchOutsideTemplateThrowsXTSE0010() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:my="http://example.com/my">
+                    <xsl:function name="my:func">
+                        <xsl:next-match/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0010", err.getErrorCode());
     }
 }

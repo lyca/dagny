@@ -53,6 +53,7 @@ public final class XsltLoader {
 
     private URIResolver uriResolver;
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
+    private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
 
     public void setURIResolver(URIResolver uriResolver) {
         this.uriResolver = uriResolver;
@@ -550,7 +551,13 @@ public final class XsltLoader {
             }
         }
 
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
 
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
@@ -720,6 +727,9 @@ public final class XsltLoader {
     }
 
     private NextMatchInstruction parseNextMatch(Element elem) {
+        if (!insideTemplate.get()) {
+            throw new XsltStaticError("XTSE0010", "xsl:next-match is only allowed within an xsl:template");
+        }
         List<WithParamInstruction> withParams = new ArrayList<>();
         List<XsltInstruction> fallbacks = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -740,6 +750,21 @@ public final class XsltLoader {
     }
 
     private ApplyImportsInstruction parseApplyImports(Element elem) {
+        if (!insideTemplate.get()) {
+            throw new XsltStaticError("XTSE0010", "xsl:apply-imports is only allowed within an xsl:template");
+        }
+        org.w3c.dom.NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String attrName = attr.getNodeName();
+            if ("xmlns".equals(attrName) || attrName.startsWith("xmlns:")) {
+                continue;
+            }
+            if ("select".equals(attr.getLocalName()) || "mode".equals(attr.getLocalName())) {
+                throw new XsltStaticError("XTSE0020", "xsl:apply-imports must not have a '" + attr.getLocalName() + "' attribute");
+            }
+        }
+
         List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -748,6 +773,8 @@ public final class XsltLoader {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
                     withParams.add(parseWithParam(childElem));
+                } else {
+                    throw new XsltStaticError("XTSE0010", "xsl:apply-imports allows only xsl:with-param children, but found: " + childElem.getTagName());
                 }
             }
         }
@@ -789,7 +816,13 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, true);
         return new ParamInstruction(name, select, selectAst, tunnel, body, asType);
@@ -800,7 +833,13 @@ public final class XsltLoader {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, false);
         return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
@@ -958,7 +997,13 @@ public final class XsltLoader {
     private IfInstruction parseIf(Element elem) {
         String test = elem.getAttribute("test").trim();
         XPathNode testAst = XPathParser.parse(test);
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         return new IfInstruction(test, testAst, body);
     }
 
@@ -988,7 +1033,13 @@ public final class XsltLoader {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, false);
         return new VariableInstruction(name, select, selectAst, body, asType);
@@ -1481,13 +1532,25 @@ public final class XsltLoader {
 
     private BreakInstruction parseBreak(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         return new BreakInstruction(select, body);
     }
 
     private OnCompletionInstruction parseOnCompletion(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        List<XsltInstruction> body = parseInstructionList(elem);
+        List<XsltInstruction> body;
+        insideTemplate.set(true);
+        try {
+            body = parseInstructionList(elem);
+        } finally {
+            insideTemplate.set(false);
+        }
         return new OnCompletionInstruction(select, body);
     }
 
