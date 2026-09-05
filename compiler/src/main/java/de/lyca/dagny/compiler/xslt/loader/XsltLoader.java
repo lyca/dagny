@@ -840,16 +840,117 @@ public final class XsltLoader {
         return new SequenceInstruction(select, selectAst, children);
     }
 
+    private boolean parseBooleanAttribute(String val, String attrName) {
+        if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
+            return true;
+        } else if ("no".equals(val) || "false".equals(val) || "0".equals(val)) {
+            return false;
+        } else {
+            throw new XsltStaticError("XTSE0020", "Invalid value for " + attrName + ": " + val);
+        }
+    }
+
+    private void validateValidationAttribute(String val, String elemName) {
+        if ("strict".equals(val) || "lax".equals(val)) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (validation=\"" + val + "\" on " + elemName + ")");
+        } else if (!"preserve".equals(val) && !"strip".equals(val)) {
+            throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": " + val);
+        }
+    }
+
     private CopyInstruction parseCopy(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        boolean copyNamespaces = true;
+        boolean inheritNamespaces = true;
+        String validation = null;
+        String type = null;
+
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                switch (name) {
+                    case "select", "use-attribute-sets" -> {}
+                    case "copy-namespaces" -> {
+                        copyNamespaces = parseBooleanAttribute(attr.getNodeValue().trim(), "copy-namespaces");
+                    }
+                    case "inherit-namespaces" -> {
+                        inheritNamespaces = parseBooleanAttribute(attr.getNodeValue().trim(), "inherit-namespaces");
+                    }
+                    case "validation" -> {
+                        validation = attr.getNodeValue().trim();
+                        validateValidationAttribute(validation, "xsl:copy");
+                    }
+                    case "type" -> {
+                        type = attr.getNodeValue().trim();
+                    }
+                    default -> throw new XsltStaticError("XTSE0020", "xsl:copy must not have a '" + name + "' attribute");
+                }
+            }
+        }
+        if (type != null && validation != null) {
+            throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:copy");
+        }
+        if (type != null) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:copy)");
+        }
+
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new CopyInstruction(select, useAttributeSets, children);
+        return new CopyInstruction(select, selectAst, copyNamespaces, inheritNamespaces, useAttributeSets, children);
     }
 
     private CopyOfInstruction parseCopyOf(Element elem) {
-        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : ".";
-        return new CopyOfInstruction(select);
+        NamedNodeMap attrs = elem.getAttributes();
+        boolean copyNamespaces = true;
+        String validation = null;
+        String type = null;
+
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                switch (name) {
+                    case "select" -> {}
+                    case "copy-namespaces" -> {
+                        copyNamespaces = parseBooleanAttribute(attr.getNodeValue().trim(), "copy-namespaces");
+                    }
+                    case "copy-accumulators" -> {
+                        parseBooleanAttribute(attr.getNodeValue().trim(), "copy-accumulators");
+                    }
+                    case "validation" -> {
+                        validation = attr.getNodeValue().trim();
+                        validateValidationAttribute(validation, "xsl:copy-of");
+                    }
+                    case "type" -> {
+                        type = attr.getNodeValue().trim();
+                    }
+                    default -> throw new XsltStaticError("XTSE0020", "xsl:copy-of must not have a '" + name + "' attribute");
+                }
+            }
+        }
+        if (!elem.hasAttribute("select")) {
+            throw new XsltStaticError("XTSE0010", "xsl:copy-of requires a select attribute");
+        }
+        if (type != null && validation != null) {
+            throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:copy-of");
+        }
+        if (type != null) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:copy-of)");
+        }
+
+        List<XsltInstruction> children = parseInstructionList(elem);
+        if (!children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:copy-of element must be empty");
+        }
+
+        String select = elem.getAttribute("select").trim();
+        XPathNode selectAst = XPathParser.parse(select);
+        return new CopyOfInstruction(select, selectAst, copyNamespaces);
     }
 
     private ElementInstruction parseElement(Element elem) {

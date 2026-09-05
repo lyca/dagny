@@ -1679,9 +1679,10 @@ public final class BytecodeCompiler {
             } else if (inst instanceof CopyInstruction copyInst) {
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
+                cob.loadConstant(copyInst.copyNamespaces() ? 1 : 0);
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "copyStart",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_boolean, cdXmlSerializer));
 
                 if (copyInst.useAttributeSets() != null && !copyInst.useAttributeSets().isEmpty()) {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
@@ -1705,9 +1706,10 @@ public final class BytecodeCompiler {
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.loadConstant(copyOfInst.select());
+                cob.loadConstant(copyOfInst.copyNamespaces() ? 1 : 0);
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "copyOf",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
                 cob.aload(1); // store

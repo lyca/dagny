@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,10 +9,17 @@ import java.util.List;
  */
 public record CopyInstruction(
         String select,
+        XPathNode selectAst,
+        boolean copyNamespaces,
+        boolean inheritNamespaces,
         List<String> useAttributeSets,
         List<XsltInstruction> children
 ) implements XsltInstruction {
     public CopyInstruction(String select, List<XsltInstruction> children) {
-        this(select, List.of(), children);
+        this(select, null, true, true, List.of(), children);
+    }
+
+    public CopyInstruction(String select, List<String> useAttributeSets, List<XsltInstruction> children) {
+        this(select, null, true, true, useAttributeSets, children);
     }
 }

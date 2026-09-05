@@ -1057,12 +1057,23 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
+        copyStart(store, contextNode, true, serializer);
+    }
+
+    public static void copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
             int code = store.getNameCode(contextNode);
             String local = store.getNamePool().getLocalName(code);
             String prefix = store.getNamePool().getPrefix(code);
             serializer.startElement(prefix, local);
+
+            if (copyNamespaces) {
+                String uri = store.getNamePool().getUri(code);
+                if (uri != null && !uri.isEmpty()) {
+                    serializer.namespace(prefix, uri);
+                }
+            }
 
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int aCode = store.getNameCode(a);
@@ -1089,9 +1100,20 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void copyOf(NodeStore store, int contextNode, String select, XmlSerializer serializer) {
-        int[] nodes = selectNodes(store, contextNode, select);
-        for (int node : nodes) {
-            serializeNodeSubtree(store, node, serializer);
+        copyOf(store, contextNode, select, true, serializer);
+    }
+
+    public static void copyOf(NodeStore store, int contextNode, String select, boolean copyNamespaces, XmlSerializer serializer) {
+        Sequence s = evalSequence(store, contextNode, select);
+        if (s == null || s.isEmpty()) return;
+        SequenceIterator it = s.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof NodeItem ni) {
+                serializeNodeSubtree(store, ni.nodeId(), copyNamespaces, serializer);
+            } else {
+                serializer.characters(item.stringValue(), false);
+            }
         }
     }
 
@@ -1118,11 +1140,15 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void serializeNodeSubtree(NodeStore store, int nodeId, XmlSerializer serializer) {
+        serializeNodeSubtree(store, nodeId, true, serializer);
+    }
+
+    public static void serializeNodeSubtree(NodeStore store, int nodeId, boolean copyNamespaces, XmlSerializer serializer) {
         byte kind = store.getNodeKind(nodeId);
         switch (kind) {
             case NodeKind.DOCUMENT -> {
                 for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, serializer);
+                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
                 }
             }
             case NodeKind.ELEMENT -> {
@@ -1131,6 +1157,13 @@ public final class BytecodeRuntimeHelper {
                 String prefix = store.getNamePool().getPrefix(code);
                 serializer.startElement(prefix, local);
 
+                if (copyNamespaces) {
+                    String uri = store.getNamePool().getUri(code);
+                    if (uri != null && !uri.isEmpty()) {
+                        serializer.namespace(prefix, uri);
+                    }
+                }
+
                 for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
                     int aCode = store.getNameCode(a);
                     String aName = store.getNamePool().getLocalName(aCode);
@@ -1138,7 +1171,7 @@ public final class BytecodeRuntimeHelper {
                 }
 
                 for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, serializer);
+                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
                 }
 
                 serializer.endElement(prefix, local);

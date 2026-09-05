@@ -415,13 +415,13 @@ public final class XsltTransformer {
             executeInstructions(dynElem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(prefix, local);
         } else if (inst instanceof CopyInstruction copyInst) {
-            String prefix = store.getPrefix(contextNode);
-            String local = store.getLocalName(contextNode);
-            serializer.startElement(prefix, local);
+            BytecodeRuntimeHelper.copyStart(store, contextNode, copyInst.copyNamespaces(), serializer);
             applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
             executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
-            serializer.endElement(prefix, local);
-                } else if (inst instanceof ResultDocumentInstruction rd) {
+            BytecodeRuntimeHelper.copyEnd(store, contextNode, serializer);
+        } else if (inst instanceof CopyOfInstruction copyOfInst) {
+            BytecodeRuntimeHelper.copyOf(store, contextNode, copyOfInst.select(), copyOfInst.copyNamespaces(), serializer);
+        } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());
             OutputProperties effectiveProps = new OutputProperties(
