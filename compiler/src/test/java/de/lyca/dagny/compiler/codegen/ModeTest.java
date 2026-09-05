@@ -370,6 +370,91 @@ class ModeTest {
     }
 
     @Test
+    void testMultipleModesOnTemplate() throws Exception {
+        String xml = """
+                <root>
+                    <item id="1"/>
+                </root>
+                """;
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="root/item" mode="m1"/>
+                            <xsl:apply-templates select="root/item" mode="m2"/>
+                            <xsl:apply-templates select="root/item"/>
+                        </out>
+                    </xsl:template>
+
+                    <!-- Single template with multiple modes -->
+                    <xsl:template match="item" mode="m1 m2 #default">
+                        <item-shared id="{@id}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><item-shared id=\"1\"></item-shared><item-shared id=\"1\"></item-shared><item-shared id=\"1\"></item-shared></out>");
+    }
+
+    @Test
+    void testOnMultipleMatchUseLast() throws Exception {
+        String xml = "<doc><item id=\"1\"/></doc>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="use-last"/>
+
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="doc/item"/>
+                        </out>
+                    </xsl:template>
+
+                    <!-- First rule with priority 1.0 -->
+                    <xsl:template match="item" priority="1.0">
+                        <first-rule/>
+                    </xsl:template>
+
+                    <!-- Second rule with same priority 1.0; use-last should pick this one -->
+                    <xsl:template match="item" priority="1.0">
+                        <second-rule/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><second-rule></second-rule></out>");
+    }
+
+    @Test
+    void testOnMultipleMatchFail() throws Exception {
+        String xml = "<doc><item id=\"1\"/></doc>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
+
+                    <xsl:template match="/">
+                        <xsl:apply-templates select="doc/item"/>
+                    </xsl:template>
+
+                    <!-- First rule with priority 1.0 -->
+                    <xsl:template match="item" priority="1.0">
+                        <first-rule/>
+                    </xsl:template>
+
+                    <!-- Second rule with same priority 1.0; fail should raise error XTDE0540 -->
+                    <xsl:template match="item" priority="1.0">
+                        <second-rule/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> transform(xml, xslt))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("XTDE0540");
+    }
+
+    @Test
     void testXslModeDeclarationValidationErrors() {
         XsltLoader loader = new XsltLoader();
 

@@ -1176,15 +1176,36 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_MULTIPLE_MATCH = new ConcurrentHashMap<>();
 
-    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches) {
-        Map<String, String> map = new HashMap<>();
-        if (modeNames != null && onNoMatches != null) {
+    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches) {
+        Map<String, String> noMatchMap = new HashMap<>();
+        Map<String, String> multipleMatchMap = new HashMap<>();
+        if (modeNames != null) {
             for (int i = 0; i < modeNames.length; i++) {
-                map.put(modeNames[i], onNoMatches[i]);
+                if (onNoMatches != null && i < onNoMatches.length) {
+                    noMatchMap.put(modeNames[i], onNoMatches[i]);
+                }
+                if (onMultipleMatches != null && i < onMultipleMatches.length) {
+                    multipleMatchMap.put(modeNames[i], onMultipleMatches[i]);
+                }
             }
         }
-        STYLESHEET_MODE_ON_NO_MATCH.put(className, map);
+        STYLESHEET_MODE_ON_NO_MATCH.put(className, noMatchMap);
+        STYLESHEET_MODE_ON_MULTIPLE_MATCH.put(className, multipleMatchMap);
+    }
+
+    public static String getModeOnMultipleMatch(String className, String mode) {
+        Map<String, String> map = STYLESHEET_MODE_ON_MULTIPLE_MATCH.get(className);
+        if (map != null && mode != null) {
+            String val = map.get(mode);
+            if (val != null) return val;
+        }
+        return "fail";
+    }
+
+    public static void raiseMultipleMatchError(String mode, int contextNode) {
+        throw new RuntimeException("XTDE0540: More than one template rule matches node " + contextNode + " in mode " + mode + " with the same highest priority");
     }
 
     public static String getModeOnNoMatch(String className, String mode) {

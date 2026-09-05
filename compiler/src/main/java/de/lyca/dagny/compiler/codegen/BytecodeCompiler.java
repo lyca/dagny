@@ -416,12 +416,32 @@ public final class BytecodeCompiler {
                 cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
                 cob.istore(5); // kind in slot 5
 
-                // Prioritized user template rules dispatch
+                // Group sortedRules by priority
+                List<List<PrioritizedRule>> priorityGroups = new ArrayList<>();
+                List<PrioritizedRule> currentGroup = new ArrayList<>();
+                Double currentPriority = null;
                 for (PrioritizedRule pr : sortedRules) {
-                    TemplateRule r = pr.rule();
-                    int i = pr.originalIndex();
-                    String pattern = r.matchPattern();
-                    if (pattern != null) {
+                    if (pr.rule().matchPattern() == null) continue;
+                    if (currentPriority == null || Double.compare(pr.rule().priority(), currentPriority) != 0) {
+                        if (!currentGroup.isEmpty()) {
+                            priorityGroups.add(currentGroup);
+                            currentGroup = new ArrayList<>();
+                        }
+                        currentPriority = pr.rule().priority();
+                    }
+                    currentGroup.add(pr);
+                }
+                if (!currentGroup.isEmpty()) {
+                    priorityGroups.add(currentGroup);
+                }
+
+                // Prioritized user template rules dispatch with on-multiple-match conflict resolution
+                for (List<PrioritizedRule> group : priorityGroups) {
+                    for (int j = 0; j < group.size(); j++) {
+                        PrioritizedRule pr = group.get(j);
+                        TemplateRule r = pr.rule();
+                        int i = pr.originalIndex();
+                        String pattern = r.matchPattern();
                         Label nextRule = cob.newLabel();
 
                         // Check mode applicability: #all or exact mode match
@@ -439,6 +459,43 @@ public final class BytecodeCompiler {
                         cob.invokestatic(cdHelper, "matchesPattern",
                                 MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                         cob.ifeq(nextRule);
+
+                        // If there are other same-priority rules after this one, check on-multiple-match
+                        if (j < group.size() - 1) {
+                            List<PrioritizedRule> otherRules = new ArrayList<>();
+                            for (int k = j + 1; k < group.size(); k++) {
+                                otherRules.add(group.get(k));
+                            }
+                            Label proceedToExecute = cob.newLabel();
+                            cob.loadConstant(className);
+                            cob.aload(3); // mode
+                            cob.invokestatic(cdHelper, "getModeOnMultipleMatch", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            cob.loadConstant("use-last");
+                            cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            cob.ifne(proceedToExecute); // If use-last, jump directly to execution
+
+                            // If fail or error, check if another same-priority rule also matches
+                            for (PrioritizedRule otherPr : otherRules) {
+                                Label checkNextOther = cob.newLabel();
+                                if (!"#all".equals(otherPr.rule().mode())) {
+                                    cob.loadConstant(otherPr.rule().mode());
+                                    cob.aload(3); // mode
+                                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                                    cob.ifeq(checkNextOther);
+                                }
+                                cob.aload(1); // store
+                                cob.iload(2); // contextNode
+                                cob.loadConstant(otherPr.rule().matchPattern());
+                                cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                                cob.ifeq(checkNextOther);
+                                // Another rule matched -> raise XTDE0540
+                                cob.aload(3); // mode
+                                cob.iload(2); // contextNode
+                                cob.invokestatic(cdHelper, "raiseMultipleMatchError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int));
+                                cob.labelBinding(checkNextOther);
+                            }
+                            cob.labelBinding(proceedToExecute);
+                        }
 
                         // Matched!
                         cob.aload(3); // mode
@@ -643,8 +700,9 @@ public final class BytecodeCompiler {
                 cob.loadConstant(className);
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList());
+                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList());
                 cob.invokestatic(cdHelper, "initStylesheetModes",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
 
                 // Bind global variables
                 for (VariableInstruction gv : stylesheet.globalVariables()) {
