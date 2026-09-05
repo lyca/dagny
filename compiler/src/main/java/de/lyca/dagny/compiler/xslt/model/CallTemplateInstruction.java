@@ -1,11 +1,16 @@
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import java.util.List;
 
-import java.util.Map;
-
+/**
+ * Represents an {@code <xsl:call-template>} invocation instruction.
+ */
 public record CallTemplateInstruction(
         String name,
-        Map<String, XPathNode> params
+        List<WithParamInstruction> withParams
 ) implements XsltInstruction {
+
+    public CallTemplateInstruction(String name) {
+        this(name, List.of());
+    }
 }

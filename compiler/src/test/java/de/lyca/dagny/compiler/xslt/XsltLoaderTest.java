@@ -191,4 +191,50 @@ class XsltLoaderTest {
         assertThat(param.name()).isEqualTo("taxRate");
         assertThat(param.select()).isEqualTo("0.0");
     }
+
+    @Test
+    void testNamedTemplateAndCallTemplateAndSequence() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:call-template name="renderHeader">
+                            <xsl:with-param name="title" select="'My Document'"/>
+                        </xsl:call-template>
+                    </xsl:template>
+
+                    <xsl:template name="renderHeader">
+                        <xsl:param name="title" select="'Default Title'"/>
+                        <header>
+                            <h1><xsl:sequence select="$title"/></h1>
+                        </header>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        assertThat(stylesheet.templates()).hasSize(2);
+
+        TemplateRule root = stylesheet.templates().get(0);
+        assertThat(root.body().get(0)).isInstanceOf(CallTemplateInstruction.class);
+        CallTemplateInstruction call = (CallTemplateInstruction) root.body().get(0);
+        assertThat(call.name()).isEqualTo("renderHeader");
+        assertThat(call.withParams()).hasSize(1);
+        assertThat(call.withParams().get(0).name()).isEqualTo("title");
+        assertThat(call.withParams().get(0).select()).isEqualTo("'My Document'");
+
+        TemplateRule named = stylesheet.templates().get(1);
+        assertThat(named.name()).isEqualTo("renderHeader");
+        assertThat(named.matchPattern()).isNull();
+        assertThat(named.body()).hasSize(2);
+        assertThat(named.body().get(0)).isInstanceOf(ParamInstruction.class);
+        assertThat(named.body().get(1)).isInstanceOf(LiteralResultElement.class);
+
+        LiteralResultElement header = (LiteralResultElement) named.body().get(1);
+        LiteralResultElement h1 = (LiteralResultElement) header.children().get(0);
+        assertThat(h1.children().get(0)).isInstanceOf(SequenceInstruction.class);
+        SequenceInstruction seq = (SequenceInstruction) h1.children().get(0);
+        assertThat(seq.select()).isEqualTo("$title");
+    }
 }

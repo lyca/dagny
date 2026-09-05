@@ -69,7 +69,7 @@ public final class XsltLoader {
                 String localName = elem.getLocalName();
                 if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem));
-                } else if ("variable".equals(localName) || "param".equals(localName)) {
+                } else if ("variable".equals(localName) || ("param".equals(localName))) {
                     globalVariables.add(parseVariable(elem));
                 }
             }
@@ -159,6 +159,7 @@ public final class XsltLoader {
                 case "param" -> parseParam(elem);
                 case "with-param" -> parseWithParam(elem);
                 case "call-template" -> parseCallTemplate(elem);
+                case "sequence" -> parseSequence(elem);
                 case "element" -> parseElement(elem);
                 case "attribute" -> parseAttribute(elem);
                 case "text" -> parseText(elem);
@@ -169,6 +170,13 @@ public final class XsltLoader {
         } else {
             return parseLiteralResultElement(elem);
         }
+    }
+
+    private SequenceInstruction parseSequence(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new SequenceInstruction(select, selectAst, children);
     }
 
     private CopyInstruction parseCopy(Element elem) {
@@ -286,18 +294,15 @@ public final class XsltLoader {
 
     private CallTemplateInstruction parseCallTemplate(Element elem) {
         String name = elem.getAttribute("name").trim();
-        Map<String, XPathNode> params = new HashMap<>();
+        List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
-                Element paramElem = (Element) child;
-                String paramName = paramElem.getAttribute("name").trim();
-                String select = paramElem.getAttribute("select").trim();
-                params.put(paramName, XPathParser.parse(select));
+                withParams.add(parseWithParam((Element) child));
             }
         }
-        return new CallTemplateInstruction(name, params);
+        return new CallTemplateInstruction(name, withParams);
     }
 
     private LiteralResultElement parseLiteralResultElement(Element elem) {
