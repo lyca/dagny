@@ -52,7 +52,13 @@ andExpr
 comparisonExpr
     : stringConcatExpr ( ((generalComp | valueComp | nodeComp) stringConcatExpr)
                        | (INSTANCE OF sequenceType)
+                       | (CASTABLE AS singleType)
+                       | (CAST AS singleType)
                        )?
+    ;
+
+singleType
+    : eqName QUESTION?
     ;
 
 generalComp

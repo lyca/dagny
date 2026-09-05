@@ -1,0 +1,112 @@
+package de.lyca.dagny.compiler.xpath;
+
+import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
+import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import org.junit.jupiter.api.Test;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class CastExprTest {
+
+    private Sequence eval(String expr) {
+        return XPathEvaluator.eval(XPathParser.parse(expr), null, -1, Map.of());
+    }
+
+    @Test
+    void testCastAsValid() {
+        assertThat(eval("'123' cast as xs:integer")).isEqualTo(IntegerValue.of(123));
+        assertThat(eval("'123.45' cast as xs:decimal")).isEqualTo(DecimalValue.of("123.45"));
+        assertThat(eval("'true' cast as xs:boolean")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'false' cast as xs:boolean")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("() cast as xs:integer?")).isEqualTo(Sequence.empty());
+    }
+
+    @Test
+    void testCastAsErrors() {
+        // () cast as xs:integer without ? -> XPTY0004
+        assertThatThrownBy(() -> eval("() cast as xs:integer"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XPTY0004");
+
+        // Invalid lexical format -> FORG0001
+        assertThatThrownBy(() -> eval("'abc' cast as xs:integer"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FORG0001");
+
+        // Sequence of > 1 items -> XPTY0004
+        assertThatThrownBy(() -> eval("(1, 2) cast as xs:integer"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void testCastableAs() {
+        assertThat(eval("'123' castable as xs:integer")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'abc' castable as xs:integer")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("() castable as xs:integer?")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("() castable as xs:integer")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("(1, 2) castable as xs:integer")).isEqualTo(BooleanValue.FALSE);
+    }
+
+    @Test
+    void testTargetAnyAtomicTypeStaticallyRejected() {
+        assertThatThrownBy(() -> eval("5 cast as xs:anyAtomicType"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0080");
+
+        assertThatThrownBy(() -> eval("5 castable as xs:anyAtomicType"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0080");
+    }
+
+    @Test
+    void testInStylesheetCompiledAndInterpreted() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <out>
+                            <a><xsl:value-of select="'42' cast as xs:integer"/></a>
+                            <b><xsl:value-of select="'abc' castable as xs:integer"/></b>
+                            <c><xsl:if test="'123' castable as xs:integer">valid</xsl:if></c>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<dummy/>"));
+
+        // Compiled
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw));
+        String compiledOut = sw.toString();
+        assertThat(compiledOut).contains("<a>42</a>");
+        assertThat(compiledOut).contains("<b>false</b>");
+        assertThat(compiledOut).contains("<c>valid</c>");
+
+        // Interpreted
+        String interpOut = new XsltTransformer().transform(stylesheet, store);
+        assertThat(interpOut).contains("<a>42</a>");
+        assertThat(interpOut).contains("<b>false</b>");
+        assertThat(interpOut).contains("<c>valid</c>");
+    }
+}

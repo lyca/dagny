@@ -105,6 +105,13 @@ public final class XdmCoercion {
                     if (item.atomicType() == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? IntegerValue.ONE : IntegerValue.ZERO;
                     }
+                    if (item instanceof DoubleValue || item instanceof FloatValue || item instanceof DecimalValue) {
+                        double d = item.asDouble();
+                        if (Double.isNaN(d) || Double.isInfinite(d)) {
+                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to integer");
+                        }
+                        yield IntegerValue.of((long) d);
+                    }
                     yield IntegerValue.of(Long.parseLong(str));
                 }
                 case DOUBLE -> {
@@ -133,6 +140,7 @@ public final class XdmCoercion {
                 }
                 case DATE -> DateValue.of(LocalDate.parse(str));
                 case DATE_TIME -> DateTimeValue.of(LocalDateTime.parse(str));
+                case TIME, DURATION, ANY_URI, QNAME -> StringValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (NumberFormatException | DateTimeParseException e) {

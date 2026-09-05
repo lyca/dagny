@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
+import de.lyca.dagny.runtime.error.XsltStaticError;
+
 import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
@@ -106,7 +108,25 @@ public final class XPathParser {
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
                 return new InstanceOfExpr(node, seqType);
             }
+            if (ctx.CAST() != null && ctx.singleType() != null) {
+                SingleType st = parseSingleType(ctx.singleType());
+                return new CastExpr(node, st);
+            }
+            if (ctx.CASTABLE() != null && ctx.singleType() != null) {
+                SingleType st = parseSingleType(ctx.singleType());
+                return new CastableExpr(node, st);
+            }
             return node;
+        }
+
+        private SingleType parseSingleType(XPath31Parser.SingleTypeContext ctx) {
+            String typeName = ctx.eqName().getText().trim();
+            if ("xs:anyAtomicType".equals(typeName) || "anyAtomicType".equals(typeName)
+                    || "xs:anySimpleType".equals(typeName) || "anySimpleType".equals(typeName)) {
+                throw new XsltStaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
+            }
+            boolean allowsEmpty = ctx.QUESTION() != null;
+            return new SingleType(typeName, allowsEmpty);
         }
 
         private BinaryOp parseCompOp(XPath31Parser.ComparisonExprContext ctx) {
