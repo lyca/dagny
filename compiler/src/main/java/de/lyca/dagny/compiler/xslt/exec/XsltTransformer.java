@@ -56,7 +56,7 @@ public final class XsltTransformer {
         DispatchResult dispatch = dispatcher.dispatch(store, contextNode, mode);
 
         if (!dispatch.isBuiltIn()) {
-            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables);
+            executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, variables, dispatch.rule().importPrecedence());
             return;
         }
 
@@ -80,22 +80,24 @@ public final class XsltTransformer {
 
     private void executeInstructions(List<XsltInstruction> instructions, NodeStore store,
                                      int contextNode, String mode, TemplateDispatcher dispatcher,
-                                     XmlSerializer serializer, Map<String, Sequence> variables) {
+                                     XmlSerializer serializer, Map<String, Sequence> variables,
+                                     int currentImportPrecedence) {
         for (XsltInstruction inst : instructions) {
-            executeInstruction(inst, store, contextNode, mode, dispatcher, serializer, variables);
+            executeInstruction(inst, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
         }
     }
 
     private void executeInstruction(XsltInstruction inst, NodeStore store,
                                     int contextNode, String mode, TemplateDispatcher dispatcher,
-                                    XmlSerializer serializer, Map<String, Sequence> variables) {
+                                    XmlSerializer serializer, Map<String, Sequence> variables,
+                                    int currentImportPrecedence) {
         if (inst instanceof LiteralResultElement elem) {
             serializer.startElement(elem.prefix(), elem.localName());
             for (var entry : elem.attributes().entrySet()) {
                 String attrVal = evaluateAvt(entry.getValue(), store, contextNode, variables);
                 serializer.attribute(entry.getKey(), attrVal);
             }
-            executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables);
+            executeInstructions(elem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
             serializer.endElement(elem.prefix(), elem.localName());
         } else if (inst instanceof LiteralText text) {
             serializer.characters(text.text(), false);
@@ -178,36 +180,62 @@ public final class XsltTransformer {
                         applyTemplates(store, childId, targetMode, dispatcher, serializer, variables)
                 );
             }
+        } else if (inst instanceof ApplyImportsInstruction applyImports) {
+            DispatchResult dispatch = dispatcher.dispatchImports(store, contextNode, mode, currentImportPrecedence);
+            if (!dispatch.isBuiltIn()) {
+                Map<String, Sequence> callVars = new HashMap<>(variables);
+                for (WithParamInstruction wp : applyImports.withParams()) {
+                    Sequence val = wp.selectAst() != null
+                            ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, variables)
+                            : Sequence.empty();
+                    callVars.put(wp.name(), val);
+                }
+                executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence());
+            } else {
+                switch (dispatch.builtInAction()) {
+                    case APPLY_TEMPLATES_CHILDREN -> {
+                        NodeSequence children = AxisNavigator.select(AxisKind.CHILD, store, contextNode, NodeFilters.anyNode());
+                        children.forEachNodeId(childId ->
+                                applyTemplates(store, childId, mode, dispatcher, serializer, variables)
+                        );
+                    }
+                    case VALUE_OF_STRING -> {
+                        String str = store.getStringValue(contextNode);
+                        serializer.characters(str, false);
+                    }
+                    case NO_OP -> {}
+                }
+            }
         } else if (inst instanceof ForEachInstruction forEach) {
             Sequence seq = XPathEvaluator.eval(forEach.selectAst(), store, contextNode, variables);
             if (seq instanceof NodeSequence ns) {
                 ns.forEachNodeId(nodeId ->
-                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables)
+                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence)
                 );
             } else {
                 for (int i = 0; i < seq.size(); i++) {
                     if (seq.itemAt(i) instanceof NodeItem ni) {
-                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables);
+                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables, currentImportPrecedence);
                     }
                 }
             }
         } else if (inst instanceof IfInstruction ifInst) {
             Sequence testRes = XPathEvaluator.eval(ifInst.testAst(), store, contextNode, variables);
             if (XdmCoercion.effectiveBooleanValue(testRes)) {
-                executeInstructions(ifInst.body(), store, contextNode, mode, dispatcher, serializer, variables);
+                executeInstructions(ifInst.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
             }
         } else if (inst instanceof ChooseInstruction choose) {
             boolean matched = false;
             for (var when : choose.whenClauses()) {
                 Sequence testRes = XPathEvaluator.eval(when.testAst(), store, contextNode, variables);
                 if (XdmCoercion.effectiveBooleanValue(testRes)) {
-                    executeInstructions(when.body(), store, contextNode, mode, dispatcher, serializer, variables);
+                    executeInstructions(when.body(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
                     matched = true;
                     break;
                 }
             }
             if (!matched && !choose.otherwise().isEmpty()) {
-                executeInstructions(choose.otherwise(), store, contextNode, mode, dispatcher, serializer, variables);
+                executeInstructions(choose.otherwise(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence);
             }
         } else if (inst instanceof VariableInstruction var) {
             Sequence val = var.selectAst() != null

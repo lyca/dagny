@@ -29,5 +29,6 @@ public sealed interface XsltInstruction permits
         NextIterationInstruction,
         BreakInstruction,
         OnCompletionInstruction,
-        EvaluateInstruction {
+        EvaluateInstruction,
+        ApplyImportsInstruction {
 }

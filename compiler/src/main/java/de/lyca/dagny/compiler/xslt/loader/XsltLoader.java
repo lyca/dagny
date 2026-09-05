@@ -6,6 +6,18 @@ import de.lyca.dagny.compiler.xslt.model.*;
 import org.w3c.dom.*;
 import org.xml.sax.InputSource;
 
+import javax.xml.transform.Source;
+import javax.xml.transform.URIResolver;
+import javax.xml.transform.stream.StreamSource;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
@@ -19,15 +31,54 @@ public final class XsltLoader {
 
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
+    private URIResolver uriResolver;
+
+    public void setURIResolver(URIResolver uriResolver) {
+        this.uriResolver = uriResolver;
+    }
+
+    public URIResolver getURIResolver() {
+        return this.uriResolver;
+    }
+
     public Stylesheet load(Reader reader) throws Exception {
-        return load(new InputSource(reader));
+        return load(new InputSource(reader), null);
+    }
+
+    public Stylesheet load(Reader reader, String systemId) throws Exception {
+        InputSource is = new InputSource(reader);
+        is.setSystemId(systemId);
+        return load(is, systemId);
     }
 
     public Stylesheet load(InputStream inputStream) throws Exception {
-        return load(new InputSource(inputStream));
+        return load(new InputSource(inputStream), null);
+    }
+
+    public Stylesheet load(InputStream inputStream, String systemId) throws Exception {
+        InputSource is = new InputSource(inputStream);
+        is.setSystemId(systemId);
+        return load(is, systemId);
     }
 
     public Stylesheet load(InputSource source) throws Exception {
+        return load(source, source.getSystemId());
+    }
+
+    public Stylesheet load(InputSource source, String systemId) throws Exception {
+        Set<String> visitedUris = new HashSet<>();
+        AtomicInteger precedenceCounter = new AtomicInteger(0);
+        return loadInternal(source, systemId, visitedUris, precedenceCounter);
+    }
+
+    private Stylesheet loadInternal(InputSource source, String systemId, Set<String> visitedUris, AtomicInteger precedenceCounter) throws Exception {
+        String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
+        if (!canonicalUri.isEmpty()) {
+            if (!visitedUris.add(canonicalUri)) {
+                throw new IllegalArgumentException("XTSE0210: Circular xsl:import or xsl:include detected: " + canonicalUri);
+            }
+        }
+
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         DocumentBuilder builder = factory.newDocumentBuilder();
@@ -64,11 +115,9 @@ public final class XsltLoader {
             defaultMode = "#default";
         }
 
-        List<TemplateRule> templates = new ArrayList<>();
-        List<VariableInstruction> globalVariables = new ArrayList<>();
-        List<FunctionDefinition> functions = new ArrayList<>();
-        List<ModeDeclaration> modes = new ArrayList<>();
-        Map<String, ModeDeclaration> declaredModes = new HashMap<>();
+        List<Element> importElements = new ArrayList<>();
+        List<Element> otherElements = new ArrayList<>();
+        boolean seenNonImport = false;
 
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -79,9 +128,75 @@ public final class XsltLoader {
             Element elem = (Element) child;
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
-                if ("template".equals(localName)) {
-                    templates.addAll(parseTemplate(elem, defaultMode));
-                } else if ("variable".equals(localName) || ("param".equals(localName))) {
+                if ("import".equals(localName)) {
+                    if (seenNonImport) {
+                        throw new IllegalArgumentException("XTSE0190: xsl:import must precede all other top-level elements");
+                    }
+                    importElements.add(elem);
+                } else {
+                    seenNonImport = true;
+                    otherElements.add(elem);
+                }
+            } else {
+                seenNonImport = true;
+                otherElements.add(elem);
+            }
+        }
+
+        List<TemplateRule> templates = new ArrayList<>();
+        List<VariableInstruction> globalVariables = new ArrayList<>();
+        List<FunctionDefinition> functions = new ArrayList<>();
+        List<ModeDeclaration> modes = new ArrayList<>();
+        Map<String, ModeDeclaration> declaredModes = new HashMap<>();
+
+        // 1. Process imports in post-order precedence assignment
+        for (Element importElem : importElements) {
+            String href = importElem.getAttribute("href").trim();
+            if (href.isEmpty()) {
+                throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:import");
+            }
+            InputSource importSource = resolveSource(href, canonicalUri);
+            Stylesheet imported = loadInternal(importSource, importSource.getSystemId(), visitedUris, precedenceCounter);
+
+            namespaces.putAll(imported.namespaces());
+            templates.addAll(imported.templates());
+            globalVariables.addAll(imported.globalVariables());
+            functions.addAll(imported.functions());
+            for (ModeDeclaration md : imported.modes()) {
+                if (!declaredModes.containsKey(md.name())) {
+                    declaredModes.put(md.name(), md);
+                    modes.add(md);
+                }
+            }
+        }
+
+        // 2. Precedence for this stylesheet level
+        int thisPrecedence = precedenceCounter.incrementAndGet();
+
+        // 3. Process other top-level elements and xsl:include
+        for (Element elem : otherElements) {
+            if (XSLT_NS.equals(elem.getNamespaceURI())) {
+                String localName = elem.getLocalName();
+                if ("include".equals(localName)) {
+                    String href = elem.getAttribute("href").trim();
+                    if (href.isEmpty()) {
+                        throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:include");
+                    }
+                    InputSource incSource = resolveSource(href, canonicalUri);
+                    Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence);
+                    namespaces.putAll(included.namespaces());
+                    templates.addAll(included.templates());
+                    globalVariables.addAll(included.globalVariables());
+                    functions.addAll(included.functions());
+                    for (ModeDeclaration md : included.modes()) {
+                        if (!declaredModes.containsKey(md.name())) {
+                            declaredModes.put(md.name(), md);
+                            modes.add(md);
+                        }
+                    }
+                } else if ("template".equals(localName)) {
+                    templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
                     functions.add(parseFunction(elem));
@@ -100,10 +215,172 @@ public final class XsltLoader {
             }
         }
 
+        if (!canonicalUri.isEmpty()) {
+            visitedUris.remove(canonicalUri);
+        }
+
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, defaultMode);
     }
 
-    private List<TemplateRule> parseTemplate(Element elem, String defaultMode) {
+    private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
+        String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
+        if (!canonicalUri.isEmpty()) {
+            if (!visitedUris.add(canonicalUri)) {
+                throw new IllegalArgumentException("XTSE0180: Circular xsl:include detected: " + canonicalUri);
+            }
+        }
+
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        Document doc = builder.parse(source);
+
+        Element root = doc.getDocumentElement();
+        if (!XSLT_NS.equals(root.getNamespaceURI()) ||
+                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
+            throw new IllegalArgumentException("Root element must be <xsl:stylesheet> or <xsl:transform>");
+        }
+
+        String version = root.getAttribute("version");
+        if (version.isEmpty()) version = "3.0";
+
+        Map<String, String> namespaces = new HashMap<>();
+        NamedNodeMap rootAttrs = root.getAttributes();
+        for (int i = 0; i < rootAttrs.getLength(); i++) {
+            Node attr = rootAttrs.item(i);
+            if (attr.getNodeName().startsWith("xmlns:")) {
+                namespaces.put(attr.getLocalName(), attr.getNodeValue());
+            } else if ("xmlns".equals(attr.getNodeName())) {
+                namespaces.put("", attr.getNodeValue());
+            }
+        }
+
+        String defaultMode = root.hasAttribute("default-mode")
+                ? root.getAttribute("default-mode").trim()
+                : (root.hasAttributeNS(XSLT_NS, "default-mode")
+                        ? root.getAttributeNS(XSLT_NS, "default-mode").trim()
+                        : "#default");
+        if (defaultMode.isEmpty() || "#unnamed".equals(defaultMode)) {
+            defaultMode = "#default";
+        }
+
+        List<TemplateRule> templates = new ArrayList<>();
+        List<VariableInstruction> globalVariables = new ArrayList<>();
+        List<FunctionDefinition> functions = new ArrayList<>();
+        List<ModeDeclaration> modes = new ArrayList<>();
+        Map<String, ModeDeclaration> declaredModes = new HashMap<>();
+
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element elem = (Element) child;
+            if (XSLT_NS.equals(elem.getNamespaceURI())) {
+                String localName = elem.getLocalName();
+                if ("include".equals(localName)) {
+                    String href = elem.getAttribute("href").trim();
+                    if (href.isEmpty()) {
+                        throw new IllegalArgumentException("XTSE0165: href attribute missing on xsl:include");
+                    }
+                    InputSource incSource = resolveSource(href, canonicalUri);
+                    Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence);
+                    namespaces.putAll(incStylesheet.namespaces());
+                    templates.addAll(incStylesheet.templates());
+                    globalVariables.addAll(incStylesheet.globalVariables());
+                    functions.addAll(incStylesheet.functions());
+                    for (ModeDeclaration md : incStylesheet.modes()) {
+                        if (!declaredModes.containsKey(md.name())) {
+                            declaredModes.put(md.name(), md);
+                            modes.add(md);
+                        }
+                    }
+                } else if ("template".equals(localName)) {
+                    templates.addAll(parseTemplate(elem, defaultMode, precedence));
+                } else if ("variable".equals(localName) || "param".equals(localName)) {
+                    globalVariables.add(parseVariable(elem));
+                } else if ("function".equals(localName)) {
+                    functions.add(parseFunction(elem));
+                } else if ("mode".equals(localName)) {
+                    ModeDeclaration modeDecl = parseMode(elem);
+                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
+                    if (existing != null) {
+                        if (!existing.equals(modeDecl)) {
+                            throw new IllegalArgumentException("XTSE0545: Conflicting declarations for mode '" + modeDecl.name() + "'");
+                        }
+                    } else {
+                        declaredModes.put(modeDecl.name(), modeDecl);
+                        modes.add(modeDecl);
+                    }
+                }
+            }
+        }
+
+        if (!canonicalUri.isEmpty()) {
+            visitedUris.remove(canonicalUri);
+        }
+
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, defaultMode);
+    }
+
+    private InputSource resolveSource(String href, String baseUri) throws Exception {
+        if (uriResolver != null) {
+            Source source = uriResolver.resolve(href, baseUri);
+            if (source != null) {
+                if (source instanceof StreamSource ss) {
+                    if (ss.getReader() != null) {
+                        InputSource is = new InputSource(ss.getReader());
+                        is.setSystemId(ss.getSystemId() != null ? ss.getSystemId() : href);
+                        return is;
+                    }
+                    if (ss.getInputStream() != null) {
+                        InputSource is = new InputSource(ss.getInputStream());
+                        is.setSystemId(ss.getSystemId() != null ? ss.getSystemId() : href);
+                        return is;
+                    }
+                }
+                if (source.getSystemId() != null) {
+                    href = source.getSystemId();
+                }
+            }
+        }
+
+        if (baseUri != null && !baseUri.isEmpty()) {
+            try {
+                URI base = new URI(baseUri);
+                URI resolved = base.resolve(href);
+                if ("file".equals(resolved.getScheme())) {
+                    File file = new File(resolved);
+                    if (file.exists()) {
+                        InputSource is = new InputSource(new FileInputStream(file));
+                        is.setSystemId(resolved.toString());
+                        return is;
+                    }
+                }
+                URL url = resolved.toURL();
+                InputSource is = new InputSource(url.openStream());
+                is.setSystemId(url.toString());
+                return is;
+            } catch (Exception ignored) {}
+        }
+
+        File file = new File(href);
+        if (file.exists()) {
+            InputSource is = new InputSource(new FileInputStream(file));
+            is.setSystemId(file.toURI().toString());
+            return is;
+        }
+
+        try {
+            URL url = new URL(href);
+            InputSource is = new InputSource(url.openStream());
+            is.setSystemId(url.toString());
+            return is;
+        } catch (Exception e) {
+            throw new FileNotFoundException("Cannot resolve stylesheet module: " + href + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""));
+        }
+    }
+
+    private List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
@@ -140,7 +417,7 @@ public final class XsltLoader {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence));
             }
             return rules;
         }
@@ -156,7 +433,7 @@ public final class XsltLoader {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence));
             }
         }
         return rules;
@@ -208,6 +485,7 @@ public final class XsltLoader {
         if (XSLT_NS.equals(elem.getNamespaceURI())) {
             return switch (elem.getLocalName()) {
                 case "apply-templates" -> parseApplyTemplates(elem);
+                case "apply-imports" -> parseApplyImports(elem);
                 case "value-of" -> parseValueOf(elem);
                 case "for-each" -> parseForEach(elem);
                 case "for-each-group" -> parseForEachGroup(elem);
@@ -274,6 +552,21 @@ public final class XsltLoader {
     private TextInstruction parseText(Element elem) {
         boolean doe = "yes".equalsIgnoreCase(elem.getAttribute("disable-output-escaping"));
         return new TextInstruction(elem.getTextContent(), doe);
+    }
+
+    private ApplyImportsInstruction parseApplyImports(Element elem) {
+        List<WithParamInstruction> withParams = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
+                    withParams.add(parseWithParam(childElem));
+                }
+            }
+        }
+        return new ApplyImportsInstruction(withParams);
     }
 
     private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {

@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Resolves template rules for XDM nodes based on modes, pattern matching, priorities, and declaration order.
+ * Resolves template rules for XDM nodes based on modes, pattern matching, import precedence, priorities, and declaration order.
  */
 public final class TemplateDispatcher {
 
@@ -41,13 +41,48 @@ public final class TemplateDispatcher {
 
         if (!candidates.isEmpty()) {
             candidates.sort(Comparator
-                    .<IndexedRule>comparingDouble(ir -> ir.rule().priority())
+                    .<IndexedRule>comparingInt(ir -> ir.rule().importPrecedence())
+                    .thenComparingDouble(ir -> ir.rule().priority())
                     .thenComparingInt(IndexedRule::declarationOrder)
                     .reversed());
 
             return DispatchResult.userRule(candidates.get(0).rule());
         }
 
+        return fallbackBuiltIn(store, nodeId);
+    }
+
+    public DispatchResult dispatchImports(NodeStore store, int nodeId, String mode, int currentImportPrecedence) {
+        String effectiveMode = (mode == null || mode.isEmpty()) ? "#default" : mode;
+
+        List<IndexedRule> candidates = new ArrayList<>();
+        for (IndexedRule indexed : indexedRules) {
+            TemplateRule rule = indexed.rule();
+            if (rule.importPrecedence() >= currentImportPrecedence) {
+                continue;
+            }
+            if (!modeMatches(rule.mode(), effectiveMode)) {
+                continue;
+            }
+            if (rule.patternAst() != null && PatternMatcher.matches(rule.patternAst(), store, nodeId)) {
+                candidates.add(indexed);
+            }
+        }
+
+        if (!candidates.isEmpty()) {
+            candidates.sort(Comparator
+                    .<IndexedRule>comparingInt(ir -> ir.rule().importPrecedence())
+                    .thenComparingDouble(ir -> ir.rule().priority())
+                    .thenComparingInt(IndexedRule::declarationOrder)
+                    .reversed());
+
+            return DispatchResult.userRule(candidates.get(0).rule());
+        }
+
+        return fallbackBuiltIn(store, nodeId);
+    }
+
+    private DispatchResult fallbackBuiltIn(NodeStore store, int nodeId) {
         // Built-in rule fallback according to W3C XSLT 3.0 § 6.7
         byte kind = store.getNodeKind(nodeId);
         return switch (kind) {

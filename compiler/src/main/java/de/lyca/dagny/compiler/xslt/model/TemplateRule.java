@@ -10,6 +10,10 @@ public record TemplateRule(
         double priority,
         String mode,
         String name,
-        List<XsltInstruction> body
+        List<XsltInstruction> body,
+        int importPrecedence
 ) {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body) {
+        this(matchPattern, patternAst, priority, mode, name, body, 0);
+    }
 }

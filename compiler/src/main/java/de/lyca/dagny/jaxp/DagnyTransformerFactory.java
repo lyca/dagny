@@ -51,7 +51,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     public Templates newTemplates(Source source) throws TransformerConfigurationException {
         try {
             Reader reader = getSourceReader(source);
-            Stylesheet stylesheet = xsltLoader.load(reader);
+            String systemId = source != null ? source.getSystemId() : null;
+            Stylesheet stylesheet = xsltLoader.load(reader, systemId);
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
             return new DagnyTemplates(compiled, new Properties());
         } catch (Exception e) {
@@ -88,6 +89,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public void setURIResolver(URIResolver resolver) {
         this.uriResolver = resolver;
+        this.xsltLoader.setURIResolver(resolver);
     }
 
     @Override

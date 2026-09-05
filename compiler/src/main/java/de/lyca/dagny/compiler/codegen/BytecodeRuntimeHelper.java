@@ -88,6 +88,7 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Integer>> PRECEDENCE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     public record IterationContext(int position, int size) {}
     private static final ThreadLocal<Deque<IterationContext>> ITERATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
@@ -152,12 +153,17 @@ public final class BytecodeRuntimeHelper {
         TUNNEL_STACK.get().push(new HashMap<>());
         MODE_STACK.get().clear();
         MODE_STACK.get().push("#default");
+        PRECEDENCE_STACK.get().clear();
         ITERATION_STACK.get().clear();
         GROUPING_STACK.get().clear();
         ACTIVE_FUNCTIONS.get().clear();
     }
 
     public static void enterTemplate() {
+        enterTemplate(0);
+    }
+
+    public static void enterTemplate(int precedence) {
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
@@ -166,6 +172,7 @@ public final class BytecodeRuntimeHelper {
         pendingStack.push(new HashMap<>());
         TEMPLATE_STACK.get().push(scope);
         CURRENT_SCOPE.set(scope);
+        PRECEDENCE_STACK.get().push(precedence);
     }
 
     public static void exitTemplate() {
@@ -177,8 +184,19 @@ public final class BytecodeRuntimeHelper {
         if (!stack.isEmpty()) {
             stack.pop();
         }
+        Deque<Integer> precStack = PRECEDENCE_STACK.get();
+        if (!precStack.isEmpty()) {
+            precStack.pop();
+        }
         CURRENT_SCOPE.set(stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek());
     }
+
+    public static int getCurrentPrecedence() {
+        Deque<Integer> stack = PRECEDENCE_STACK.get();
+        return stack.isEmpty() ? Integer.MAX_VALUE : stack.peek();
+    }
+
+
 
     public static void pushScope() {
         VariableScope child = new VariableScope(CURRENT_SCOPE.get());
