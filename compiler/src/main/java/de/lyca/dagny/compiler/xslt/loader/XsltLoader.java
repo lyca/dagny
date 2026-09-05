@@ -224,6 +224,7 @@ public final class XsltLoader {
                 case "text" -> parseText(elem);
                 case "copy" -> parseCopy(elem);
                 case "copy-of" -> parseCopyOf(elem);
+                case "message" -> parseMessage(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
@@ -525,6 +526,14 @@ public final class XsltLoader {
     private static final Set<String> VALID_VISIBILITY = Set.of(
             "public", "private", "final", "abstract"
     );
+
+    private MessageInstruction parseMessage(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        String terminate = elem.hasAttribute("terminate") ? elem.getAttribute("terminate").trim() : "no";
+        String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new MessageInstruction(select, terminate, errorCode, children);
+    }
 
     private ModeDeclaration parseMode(Element elem) {
         String name = "#default";

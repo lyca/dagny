@@ -1315,6 +1315,73 @@ public final class BytecodeCompiler {
                 }
 
                 cob.labelBinding(endChoose);
+
+            } else if (inst instanceof MessageInstruction msg) {
+                // Evaluate select string
+                if (msg.select() != null) {
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(msg.select());
+                    cob.invokestatic(cdHelper, "evaluateString",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                } else {
+                    cob.aconst_null();
+                }
+
+                // Evaluate body string using StringBuilder
+                if (msg.body() != null && !msg.body().isEmpty()) {
+                    cob.new_(ClassDesc.of("java.lang.StringBuilder"));
+                    cob.dup();
+                    cob.invokespecial(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
+                    for (XsltInstruction child : msg.body()) {
+                        if (child instanceof LiteralText lt) {
+                            cob.loadConstant(lt.text());
+                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                        } else if (child instanceof TextInstruction ti) {
+                            cob.loadConstant(ti.text());
+                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                        } else if (child instanceof ValueOfInstruction val) {
+                            cob.aload(1); // store
+                            cob.iload(2); // contextNode
+                            cob.loadConstant(val.select() != null ? val.select() : ".");
+                            cob.invokestatic(cdHelper, "evaluateString",
+                                    MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                        }
+                    }
+                    cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "toString",
+                            MethodTypeDesc.of(ConstantDescs.CD_String));
+                } else {
+                    cob.aconst_null();
+                }
+
+                cob.invokestatic(cdHelper, "combineMessage",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+                // Evaluate terminate AVT
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(msg.terminateAvt() != null ? msg.terminateAvt() : "no");
+                cob.invokestatic(cdHelper, "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+
+                // Evaluate error-code AVT
+                if (msg.errorCodeAvt() != null) {
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(msg.errorCodeAvt());
+                    cob.invokestatic(cdHelper, "evaluateAvt",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                } else {
+                    cob.aconst_null();
+                }
+
+                // Emit message
+                cob.invokestatic(cdHelper, "emitMessage",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
         }
     }

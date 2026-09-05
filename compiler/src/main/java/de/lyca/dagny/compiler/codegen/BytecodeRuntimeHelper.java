@@ -1243,4 +1243,24 @@ public final class BytecodeRuntimeHelper {
         throw new RuntimeException("XTDE0570: No template rule matches node " + contextNode + " in mode " + mode);
     }
 
+    public static String combineMessage(String selectMsg, String bodyMsg) {
+        if (selectMsg == null || selectMsg.isEmpty()) {
+            return bodyMsg != null ? bodyMsg : "";
+        }
+        if (bodyMsg == null || bodyMsg.isEmpty()) {
+            return selectMsg;
+        }
+        return selectMsg + " " + bodyMsg;
+    }
+
+    public static void emitMessage(String message, String terminate, String errorCode) {
+        boolean isTerminate = "yes".equalsIgnoreCase(terminate) || "true".equalsIgnoreCase(terminate) || "1".equals(terminate);
+        if (isTerminate) {
+            String code = (errorCode != null && !errorCode.isEmpty()) ? errorCode : "Q{http://www.w3.org/2005/xqt-errors}XTMM9000";
+            throw new RuntimeException(code + ": " + (message != null ? message : ""));
+        } else {
+            System.err.println("[xsl:message] " + (message != null ? message : ""));
+        }
+    }
+
 }

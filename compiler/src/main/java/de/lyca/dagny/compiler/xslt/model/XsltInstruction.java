@@ -22,5 +22,6 @@ public sealed interface XsltInstruction permits
         TextInstruction,
         CopyInstruction,
         CopyOfInstruction,
-        SequenceInstruction {
+        SequenceInstruction,
+        MessageInstruction {
 }
