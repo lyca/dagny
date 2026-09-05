@@ -30,6 +30,12 @@ public final class FunctionRegistry {
     }
 
     public XPathFunction lookup(String uri, String localName, int arity) {
+        if ("concat".equals(localName) && arity >= 2) {
+            String u = (uri == null || uri.isEmpty() || "fn".equals(uri)) ? FN_URI : uri;
+            if (FN_URI.equals(u)) {
+                return BuiltInFunctions::concat;
+            }
+        }
         return functions.get(new FunctionKey(uri, localName, arity));
     }
 
@@ -80,7 +86,7 @@ public final class FunctionRegistry {
 
     private record FunctionKey(String uri, String localName, int arity) {
         FunctionKey {
-            uri = uri != null ? uri : FN_URI;
+            uri = (uri == null || uri.isEmpty() || "fn".equals(uri)) ? FN_URI : uri;
         }
     }
 }

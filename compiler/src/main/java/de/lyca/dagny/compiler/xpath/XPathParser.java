@@ -364,7 +364,11 @@ public final class XPathParser {
                 List<XPathNode> args = new ArrayList<>();
                 if (ctx.functionCall().argumentList() != null && ctx.functionCall().argumentList().argument() != null) {
                     for (var arg : ctx.functionCall().argumentList().argument()) {
-                        args.add(visit(arg.exprSingle()));
+                        if (arg.QUESTION() != null) {
+                            args.add(ArgumentPlaceholder.INSTANCE);
+                        } else {
+                            args.add(visit(arg.exprSingle()));
+                        }
                     }
                 }
                 return new FunctionCallExpr(parts[0], parts[1], args);

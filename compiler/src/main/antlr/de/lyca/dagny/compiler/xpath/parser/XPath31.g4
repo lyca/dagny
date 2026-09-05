@@ -290,8 +290,8 @@ argumentList
     ;
 
 argument
-    : exprSingle
-    | QUESTION
+    : QUESTION
+    | exprSingle
     ;
 
 mapConstructor

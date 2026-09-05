@@ -354,6 +354,61 @@ public final class XPathEvaluator {
     private static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
         String name = fn.localName();
 
+        boolean isPartial = false;
+        for (XPathNode argNode : fn.arguments()) {
+            if (argNode instanceof ArgumentPlaceholder) {
+                isPartial = true;
+                break;
+            }
+        }
+
+        if (isPartial) {
+            List<Object> stagedArgs = new ArrayList<>();
+            for (XPathNode argNode : fn.arguments()) {
+                if (argNode instanceof ArgumentPlaceholder) {
+                    stagedArgs.add(ArgumentPlaceholder.INSTANCE);
+                } else {
+                    stagedArgs.add(eval(argNode, ctx));
+                }
+            }
+            int totalArity = fn.arguments().size();
+            XPathFunction builtin = FUNCTIONS.lookup(fn.prefix(), fn.localName(), totalArity);
+            if (builtin == null && fn.prefix() == null) {
+                builtin = FUNCTIONS.lookup("fn", fn.localName(), totalArity);
+            }
+            final XPathFunction finalBuiltin = builtin;
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> suppliedArgs) {
+                    List<Sequence> fullArgs = new ArrayList<>();
+                    int suppliedIdx = 0;
+                    for (Object staged : stagedArgs) {
+                        if (staged instanceof ArgumentPlaceholder) {
+                            Sequence s = (suppliedArgs != null && suppliedIdx < suppliedArgs.size()) ? suppliedArgs.get(suppliedIdx++) : Sequence.empty();
+                            fullArgs.add(s);
+                        } else {
+                            fullArgs.add((Sequence) staged);
+                        }
+                    }
+                    if (finalBuiltin != null) {
+                        System.out.println("INVOKE BUILTIN: fullArgs=" + fullArgs);
+                        return finalBuiltin.call(fullArgs.toArray(Sequence[]::new));
+                    }
+                    String fullName = fn.prefix() != null ? fn.prefix() + ":" + fn.localName() : fn.localName();
+                    return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullName, fullArgs);
+                }
+
+                @Override
+                public int arity() {
+                    int count = 0;
+                    for (Object staged : stagedArgs) {
+                        if (staged instanceof ArgumentPlaceholder) count++;
+                    }
+                    return count;
+                }
+            };
+        }
+
         // Context-aware functions
         if (name.equals("position") && fn.arguments().isEmpty()) {
             if (ctx.position() > 1 || ctx.size() > 1) {

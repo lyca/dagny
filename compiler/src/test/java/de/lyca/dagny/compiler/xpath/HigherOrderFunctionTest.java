@@ -80,6 +80,55 @@ class HigherOrderFunctionTest {
         assertThat(result).contains("<out>50</out>");
     }
 
+    @Test
+    void testPartialFunctionApplicationBuiltin() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="greeter" select="concat('Hello, ', ?)"/>
+                        <out><xsl:value-of select="$greeter('World!')"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>Hello, World!</out>");
+    }
+
+    @Test
+    void testPartialFunctionApplicationMultiplePlaceholders() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="pair" select="concat('(', ?, ', ', ?, ')')"/>
+                        <out><xsl:value-of select="$pair('A', 'B')"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>(A, B)</out>");
+    }
+
+    @Test
+    void testPartialFunctionApplicationOnDynamicFunction() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="add3" select="function($a, $b, $c) { $a + $b + $c }"/>
+                        <xsl:variable name="addPartial" select="$add3(10, ?, 30)"/>
+                        <out><xsl:value-of select="$addPartial(20)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>60</out>");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
