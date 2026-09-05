@@ -102,6 +102,7 @@ class TemplateDispatcherTest {
     void testDeclarationOrderResolutionForEqualPriority() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="use-last"/>
                     <xsl:template match="book" name="firstBook"/>
                     <xsl:template match="book" name="secondBook"/>
                 </xsl:stylesheet>

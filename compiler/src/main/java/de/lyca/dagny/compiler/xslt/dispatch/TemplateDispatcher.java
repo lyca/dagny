@@ -1,7 +1,9 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
@@ -20,14 +22,46 @@ public final class TemplateDispatcher {
             .thenComparingDouble(ir -> ir.rule().priority())
             .thenComparingInt(IndexedRule::declarationOrder);
 
+    private final Stylesheet stylesheet;
     private final List<IndexedRule> indexedRules = new ArrayList<>();
 
     public TemplateDispatcher(Stylesheet stylesheet) {
-        Objects.requireNonNull(stylesheet, "stylesheet must not be null");
+        this.stylesheet = Objects.requireNonNull(stylesheet, "stylesheet must not be null");
         int order = 0;
         for (TemplateRule rule : stylesheet.templates()) {
             indexedRules.add(new IndexedRule(rule, order++));
         }
+    }
+
+    private String getOnMultipleMatch(String mode) {
+        if (stylesheet != null && stylesheet.modes() != null) {
+            for (ModeDeclaration md : stylesheet.modes()) {
+                if (md.name().equals(mode)) {
+                    return md.onMultipleMatch() != null ? md.onMultipleMatch() : "fail";
+                }
+            }
+        }
+        return "fail";
+    }
+
+    private DispatchResult resolveCandidate(List<IndexedRule> candidates, String effectiveMode, int nodeId) {
+        if (!candidates.isEmpty()) {
+            candidates.sort(RULE_ORDER.reversed());
+            IndexedRule top = candidates.get(0);
+            String policy = getOnMultipleMatch(effectiveMode);
+            if (!"use-last".equals(policy)) {
+                for (int i = 1; i < candidates.size(); i++) {
+                    IndexedRule other = candidates.get(i);
+                    if (other.rule().importPrecedence() == top.rule().importPrecedence()
+                            && Double.compare(other.rule().priority(), top.rule().priority()) == 0) {
+                        throw new XsltDynamicError("XTDE0540",
+                                "More than one template rule matches node " + nodeId + " in mode " + effectiveMode + " with the same highest priority");
+                    }
+                }
+            }
+            return DispatchResult.userRule(top.rule());
+        }
+        return null;
     }
 
     public DispatchResult dispatch(NodeStore store, int nodeId, String mode) {
@@ -44,14 +78,9 @@ public final class TemplateDispatcher {
             }
         }
 
-        if (!candidates.isEmpty()) {
-            candidates.sort(Comparator
-                    .<IndexedRule>comparingInt(ir -> ir.rule().importPrecedence())
-                    .thenComparingDouble(ir -> ir.rule().priority())
-                    .thenComparingInt(IndexedRule::declarationOrder)
-                    .reversed());
-
-            return DispatchResult.userRule(candidates.get(0).rule());
+        DispatchResult result = resolveCandidate(candidates, effectiveMode, nodeId);
+        if (result != null) {
+            return result;
         }
 
         return fallbackBuiltIn(store, nodeId);
@@ -74,14 +103,9 @@ public final class TemplateDispatcher {
             }
         }
 
-        if (!candidates.isEmpty()) {
-            candidates.sort(Comparator
-                    .<IndexedRule>comparingInt(ir -> ir.rule().importPrecedence())
-                    .thenComparingDouble(ir -> ir.rule().priority())
-                    .thenComparingInt(IndexedRule::declarationOrder)
-                    .reversed());
-
-            return DispatchResult.userRule(candidates.get(0).rule());
+        DispatchResult result = resolveCandidate(candidates, effectiveMode, nodeId);
+        if (result != null) {
+            return result;
         }
 
         return fallbackBuiltIn(store, nodeId);
@@ -114,9 +138,9 @@ public final class TemplateDispatcher {
             }
         }
 
-        if (!candidates.isEmpty()) {
-            candidates.sort(RULE_ORDER.reversed());
-            return DispatchResult.userRule(candidates.get(0).rule());
+        DispatchResult result = resolveCandidate(candidates, effectiveMode, nodeId);
+        if (result != null) {
+            return result;
         }
 
         return fallbackBuiltIn(store, nodeId);
