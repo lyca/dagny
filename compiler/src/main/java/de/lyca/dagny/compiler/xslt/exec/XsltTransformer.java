@@ -217,7 +217,14 @@ public final class XsltTransformer {
                 }
             }
         } else if (inst instanceof ApplyTemplatesInstruction apply) {
-            String targetMode = apply.mode() != null ? apply.mode() : mode;
+            String targetMode;
+            if ("#current".equals(apply.mode())) {
+                targetMode = mode;
+            } else if (apply.mode() != null && !"#default".equals(apply.mode()) && !"#unnamed".equals(apply.mode())) {
+                targetMode = apply.mode();
+            } else {
+                targetMode = stylesheet.defaultMode();
+            }
             if (apply.selectAst() != null) {
                 Sequence seq = XPathEvaluator.eval(apply.selectAst(), store, contextNode, variables);
                 if (seq instanceof NodeSequence ns) {

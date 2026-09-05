@@ -500,6 +500,45 @@ class ModeTest {
                 .hasMessageContaining("XTSE0550");
     }
 
+    @Test
+    void testDefaultModeValidationErrors() {
+        XsltLoader loader = new XsltLoader();
+
+        // XTSE0020: empty default-mode
+        String xsltEmpty = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode=""/>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltEmpty)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0020");
+
+        // XTSE0550: default-mode="#current"
+        String xsltCurrent = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode="#current"/>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrent)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0550");
+
+        // XTSE0550: default-mode="#all"
+        String xsltAll = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode="#all"/>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltAll)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0550");
+
+        // XTSE0020: invalid streamable attribute value on xsl:mode
+        String xsltInvalidStreamable = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode streamable="maybe"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalidStreamable)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0020");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

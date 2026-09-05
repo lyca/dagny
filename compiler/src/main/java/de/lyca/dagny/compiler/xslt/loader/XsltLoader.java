@@ -154,8 +154,18 @@ public final class XsltLoader {
                 : (root.hasAttributeNS(XSLT_NS, "default-mode")
                         ? root.getAttributeNS(XSLT_NS, "default-mode").trim()
                         : "#default");
-        if (defaultMode.isEmpty() || "#unnamed".equals(defaultMode)) {
-            defaultMode = "#default";
+        if (root.hasAttribute("default-mode") || root.hasAttributeNS(XSLT_NS, "default-mode")) {
+            if (defaultMode.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "default-mode attribute cannot be empty");
+            }
+            if ("#current".equals(defaultMode) || "#all".equals(defaultMode)) {
+                throw new XsltStaticError("XTSE0550", "default-mode cannot be " + defaultMode);
+            }
+            if ("#unnamed".equals(defaultMode)) {
+                defaultMode = "#default";
+            } else if (!"#default".equals(defaultMode) && !isValidQName(defaultMode)) {
+                throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
+            }
         }
 
         List<Element> importElements = new ArrayList<>();
@@ -337,8 +347,18 @@ public final class XsltLoader {
                 : (root.hasAttributeNS(XSLT_NS, "default-mode")
                         ? root.getAttributeNS(XSLT_NS, "default-mode").trim()
                         : "#default");
-        if (defaultMode.isEmpty() || "#unnamed".equals(defaultMode)) {
-            defaultMode = "#default";
+        if (root.hasAttribute("default-mode") || root.hasAttributeNS(XSLT_NS, "default-mode")) {
+            if (defaultMode.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "default-mode attribute cannot be empty");
+            }
+            if ("#current".equals(defaultMode) || "#all".equals(defaultMode)) {
+                throw new XsltStaticError("XTSE0550", "default-mode cannot be " + defaultMode);
+            }
+            if ("#unnamed".equals(defaultMode)) {
+                defaultMode = "#default";
+            } else if (!"#default".equals(defaultMode) && !isValidQName(defaultMode)) {
+                throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
+            }
         }
 
         List<TemplateRule> templates = new ArrayList<>();
@@ -1491,7 +1511,7 @@ public final class XsltLoader {
         if (elem.hasAttribute("on-no-match")) {
             onNoMatch = elem.getAttribute("on-no-match").trim();
             if (!VALID_ON_NO_MATCH.contains(onNoMatch)) {
-                throw new IllegalArgumentException("XTSE0020: invalid on-no-match value: " + onNoMatch);
+                throw new XsltStaticError("XTSE0020", "invalid on-no-match value: " + onNoMatch);
             }
         }
 
@@ -1499,7 +1519,26 @@ public final class XsltLoader {
         if (elem.hasAttribute("on-multiple-match")) {
             onMultipleMatch = elem.getAttribute("on-multiple-match").trim();
             if (!VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
-                throw new IllegalArgumentException("XTSE0020: invalid on-multiple-match value: " + onMultipleMatch);
+                throw new XsltStaticError("XTSE0020", "invalid on-multiple-match value: " + onMultipleMatch);
+            }
+        }
+
+        if (elem.hasAttribute("streamable")) {
+            String s = elem.getAttribute("streamable").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid streamable value: " + s);
+            }
+        }
+        if (elem.hasAttribute("warning-on-no-match")) {
+            String s = elem.getAttribute("warning-on-no-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-no-match value: " + s);
+            }
+        }
+        if (elem.hasAttribute("warning-on-multiple-match")) {
+            String s = elem.getAttribute("warning-on-multiple-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-multiple-match value: " + s);
             }
         }
 
@@ -1511,7 +1550,7 @@ public final class XsltLoader {
         if (elem.hasAttribute("visibility")) {
             visibility = elem.getAttribute("visibility").trim();
             if (!VALID_VISIBILITY.contains(visibility)) {
-                throw new IllegalArgumentException("XTSE0020: invalid visibility value: " + visibility);
+                throw new XsltStaticError("XTSE0020", "invalid visibility value: " + visibility);
             }
         }
 
