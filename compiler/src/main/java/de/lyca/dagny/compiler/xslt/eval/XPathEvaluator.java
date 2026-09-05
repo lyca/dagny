@@ -90,6 +90,14 @@ public final class XPathEvaluator {
             return BooleanValue.of(matches);
         }
 
+        if (node instanceof TreatExpr treat) {
+            Sequence val = eval(treat.expr(), ctx);
+            if (!treat.sequenceType().matches(val)) {
+                throw new XdmException("XPDY0050", "Value (" + val + ") does not match treat as type " + treat.sequenceType());
+            }
+            return val;
+        }
+
         if (node instanceof CastExpr cast) {
             Sequence seq = eval(cast.expr(), ctx);
             Sequence atomized = XdmCoercion.atomize(seq);

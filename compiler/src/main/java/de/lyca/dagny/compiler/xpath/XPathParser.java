@@ -108,6 +108,10 @@ public final class XPathParser {
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
                 return new InstanceOfExpr(node, seqType);
             }
+            if (ctx.TREAT() != null && ctx.sequenceType() != null) {
+                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
+                return new TreatExpr(node, seqType);
+            }
             if (ctx.CAST() != null && ctx.singleType() != null) {
                 SingleType st = parseSingleType(ctx.singleType());
                 return new CastExpr(node, st);

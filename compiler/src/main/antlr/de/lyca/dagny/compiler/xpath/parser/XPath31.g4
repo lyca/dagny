@@ -52,6 +52,7 @@ andExpr
 comparisonExpr
     : stringConcatExpr ( ((generalComp | valueComp | nodeComp) stringConcatExpr)
                        | (INSTANCE OF sequenceType)
+                       | (TREAT AS sequenceType)
                        | (CASTABLE AS singleType)
                        | (CAST AS singleType)
                        )?
