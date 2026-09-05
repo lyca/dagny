@@ -175,7 +175,7 @@ public final class XPathParser {
                 return new PathExpr(isAbsolute, List.of(step));
             }
             if (rel instanceof PathExpr path) {
-                return isAbsolute ? new PathExpr(true, path.steps()) : path;
+                return isAbsolute ? new PathExpr(true, path.initialExpr(), path.steps()) : path;
             }
             return rel;
         }
@@ -186,8 +186,23 @@ public final class XPathParser {
                 return visit(ctx.stepExpr(0));
             }
 
+            XPathNode firstStep = visit(ctx.stepExpr(0));
+            XPathNode initialExpr = null;
             List<StepExpr> steps = new ArrayList<>();
-            for (int i = 0; i < ctx.stepExpr().size(); i++) {
+
+            int startIdx = 0;
+            if (firstStep instanceof StepExpr s) {
+                steps.add(s);
+                startIdx = 1;
+            } else if (firstStep instanceof PathExpr p && p.initialExpr() == null) {
+                steps.addAll(p.steps());
+                startIdx = 1;
+            } else {
+                initialExpr = firstStep;
+                startIdx = 1;
+            }
+
+            for (int i = startIdx; i < ctx.stepExpr().size(); i++) {
                 XPathNode stepNode = visit(ctx.stepExpr(i));
                 if (stepNode instanceof StepExpr step) {
                     if (i > 0 && "//".equals(ctx.getChild(2 * i - 1).getText())) {
@@ -198,7 +213,7 @@ public final class XPathParser {
                     steps.addAll(path.steps());
                 }
             }
-            return new PathExpr(false, steps);
+            return new PathExpr(false, initialExpr, steps);
         }
 
         @Override

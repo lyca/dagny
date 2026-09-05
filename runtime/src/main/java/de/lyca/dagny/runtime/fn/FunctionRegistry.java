@@ -74,6 +74,8 @@ public final class FunctionRegistry {
         register(FN_URI, "round", 1, args -> BuiltInFunctions.round(args[0]));
         register(FN_URI, "floor", 1, args -> BuiltInFunctions.floor(args[0]));
         register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
+        register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
+        register(FN_URI, "sum", 2, args -> BuiltInFunctions.sum(args[0], args[1]));
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

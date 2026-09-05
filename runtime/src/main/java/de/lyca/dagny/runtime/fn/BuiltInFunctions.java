@@ -2,16 +2,12 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.xdm.*;
 
-import java.math.BigDecimal;
-import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * High-performance implementations of W3C XPath 3.1 built-in functions (fn:*).
+ * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
  */
 public final class BuiltInFunctions {
-
-    private static final Pattern WHITESPACE_COLLAPSER = Pattern.compile("\\s+");
 
     private BuiltInFunctions() {}
 
@@ -21,101 +17,66 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        Item head = seq.head();
-        return StringValue.of(head.stringValue());
+        return StringValue.of(seq.head().stringValue());
     }
 
-    public static Sequence concat(Sequence... args) {
-        if (args == null || args.length == 0) {
-            return StringValue.EMPTY;
-        }
+    public static Sequence concat(Sequence... seqs) {
         StringBuilder sb = new StringBuilder();
-        for (Sequence arg : args) {
-            if (arg != null && !arg.isEmpty()) {
-                Item item = arg.head();
-                sb.append(item.stringValue());
+        for (Sequence seq : seqs) {
+            if (seq != null && !seq.isEmpty()) {
+                sb.append(seq.head().stringValue());
             }
         }
         return StringValue.of(sb.toString());
-    }
-
-    public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lengthSeq) {
-        if (strSeq == null || strSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String str = strSeq.head().stringValue();
-        if (str.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-
-        double start = toDouble(startSeq);
-        if (Double.isNaN(start)) {
-            return StringValue.EMPTY;
-        }
-
-        long roundedStart = Math.round(start);
-        long roundedLength;
-        if (lengthSeq != null && !lengthSeq.isEmpty()) {
-            double length = toDouble(lengthSeq);
-            if (Double.isNaN(length) || length <= 0) {
-                return StringValue.EMPTY;
-            }
-            roundedLength = Math.round(length);
-        } else {
-            roundedLength = Long.MAX_VALUE / 2;
-        }
-
-        long strLen = str.length();
-        long startIndex = Math.max(1, roundedStart);
-        long endIndex = Math.min(strLen + 1, roundedStart + roundedLength);
-
-        if (startIndex >= endIndex || startIndex > strLen) {
-            return StringValue.EMPTY;
-        }
-
-        int jStart = (int) (startIndex - 1);
-        int jEnd = (int) (endIndex - 1);
-        return StringValue.of(str.substring(jStart, jEnd));
     }
 
     public static Sequence substring(Sequence strSeq, Sequence startSeq) {
         return substring(strSeq, startSeq, null);
     }
 
-    public static Sequence stringLength(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return IntegerValue.of(0);
+    public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lenSeq) {
+        String str = toString(strSeq);
+        int start = (int) Math.round(toDouble(startSeq)) - 1; // 1-based XPath indexing
+        if (start < 0) start = 0;
+        if (start >= str.length()) return StringValue.EMPTY;
+
+        if (lenSeq == null) {
+            return StringValue.of(str.substring(start));
         }
-        return IntegerValue.of(seq.head().stringValue().length());
+
+        int len = (int) Math.round(toDouble(lenSeq));
+        if (len <= 0) return StringValue.EMPTY;
+        int end = Math.min(start + len, str.length());
+        return StringValue.of(str.substring(start, end));
+    }
+
+    public static Sequence stringLength(Sequence seq) {
+        String str = toString(seq);
+        return IntegerValue.of(str.length());
     }
 
     public static Sequence normalizeSpace(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String str = seq.head().stringValue().trim();
-        if (str.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        return StringValue.of(WHITESPACE_COLLAPSER.matcher(str).replaceAll(" "));
+        String str = toString(seq).strip();
+        String normalized = str.replaceAll("\\s+", " ");
+        return StringValue.of(normalized);
     }
 
-    public static Sequence contains(Sequence strSeq, Sequence substrSeq) {
-        String str = toString(strSeq);
-        String substr = toString(substrSeq);
-        return BooleanValue.of(str.contains(substr));
+    public static Sequence contains(Sequence sourceSeq, Sequence subSeq) {
+        String source = toString(sourceSeq);
+        String sub = toString(subSeq);
+        return BooleanValue.of(source.contains(sub));
     }
 
-    public static Sequence startsWith(Sequence strSeq, Sequence prefixSeq) {
-        String str = toString(strSeq);
+    public static Sequence startsWith(Sequence sourceSeq, Sequence prefixSeq) {
+        String source = toString(sourceSeq);
         String prefix = toString(prefixSeq);
-        return BooleanValue.of(str.startsWith(prefix));
+        return BooleanValue.of(source.startsWith(prefix));
     }
 
-    public static Sequence endsWith(Sequence strSeq, Sequence suffixSeq) {
-        String str = toString(strSeq);
+    public static Sequence endsWith(Sequence sourceSeq, Sequence suffixSeq) {
+        String source = toString(sourceSeq);
         String suffix = toString(suffixSeq);
-        return BooleanValue.of(str.endsWith(suffix));
+        return BooleanValue.of(source.endsWith(suffix));
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
@@ -210,16 +171,7 @@ public final class BuiltInFunctions {
         if (item instanceof IntegerValue iv) {
             return IntegerValue.of(Math.abs(iv.asLong()));
         }
-        if (item instanceof DoubleValue dv) {
-            return DoubleValue.of(Math.abs(dv.asDouble()));
-        }
-        if (item instanceof FloatValue fv) {
-            return FloatValue.of(Math.abs(fv.asFloat()));
-        }
-        if (item instanceof DecimalValue dec) {
-            return DecimalValue.of(dec.asBigDecimal().abs());
-        }
-        double d = Double.parseDouble(item.stringValue());
+        double d = toDouble(seq);
         return DoubleValue.of(Math.abs(d));
     }
 
@@ -239,6 +191,34 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         double d = toDouble(seq);
         return DoubleValue.of(Math.ceil(d));
+    }
+
+    public static Sequence sum(Sequence seq) {
+        return sum(seq, IntegerValue.ZERO);
+    }
+
+    public static Sequence sum(Sequence seq, Sequence zero) {
+        if (seq == null || seq.isEmpty()) {
+            return zero != null ? zero : IntegerValue.ZERO;
+        }
+        double sum = 0.0;
+        boolean allInt = true;
+        for (int i = 0; i < seq.size(); i++) {
+            Item item = seq.itemAt(i);
+            String str = item.stringValue().trim();
+            try {
+                double val = Double.parseDouble(str);
+                sum += val;
+                if (str.contains(".") || str.contains("e") || str.contains("E")) {
+                    allInt = false;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (allInt && sum == (long) sum) {
+            return IntegerValue.of((long) sum);
+        }
+        return DoubleValue.of(sum);
     }
 
     // --- Helpers ---

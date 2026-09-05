@@ -159,6 +159,7 @@ public final class XsltLoader {
                 case "apply-templates" -> parseApplyTemplates(elem);
                 case "value-of" -> parseValueOf(elem);
                 case "for-each" -> parseForEach(elem);
+                case "for-each-group" -> parseForEachGroup(elem);
                 case "sort" -> parseSort(elem);
                 case "if" -> parseIf(elem);
                 case "choose" -> parseChoose(elem);
@@ -286,6 +287,43 @@ public final class XsltLoader {
             }
         }
         return new ForEachInstruction(select, selectAst, sorts, body);
+    }
+
+    private ForEachGroupInstruction parseForEachGroup(Element elem) {
+        String select = elem.getAttribute("select").trim();
+        XPathNode selectAst = XPathParser.parse(select);
+        String groupBy = elem.hasAttribute("group-by") ? elem.getAttribute("group-by").trim() : null;
+        XPathNode groupByAst = groupBy != null ? XPathParser.parse(groupBy) : null;
+        String groupAdjacent = elem.hasAttribute("group-adjacent") ? elem.getAttribute("group-adjacent").trim() : null;
+        XPathNode groupAdjacentAst = groupAdjacent != null ? XPathParser.parse(groupAdjacent) : null;
+        String groupStartingWith = elem.hasAttribute("group-starting-with") ? elem.getAttribute("group-starting-with").trim() : null;
+        String groupEndingWith = elem.hasAttribute("group-ending-with") ? elem.getAttribute("group-ending-with").trim() : null;
+        String bindGroup = elem.hasAttribute("bind-group") ? elem.getAttribute("bind-group").trim() : null;
+        String bindGroupingKey = elem.hasAttribute("bind-grouping-key") ? elem.getAttribute("bind-grouping-key").trim() : null;
+
+        List<SortInstruction> sorts = new ArrayList<>();
+        List<XsltInstruction> body = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    sorts.add(parseSort(childElem));
+                    continue;
+                }
+                body.add(parseInstruction(childElem));
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String text = child.getNodeValue();
+                if (!text.isBlank()) {
+                    body.add(new LiteralText(text));
+                }
+            }
+        }
+        return new ForEachGroupInstruction(
+                select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
+                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, sorts, body
+        );
     }
 
     private SortInstruction parseSort(Element elem) {

@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
@@ -76,7 +77,21 @@ public final class XPathEvaluator {
 
     private static Sequence evalPath(PathExpr path, DynamicContext ctx) {
         List<Integer> current;
-        if (path.isAbsolute()) {
+        if (path.initialExpr() != null) {
+            Sequence initSeq = eval(path.initialExpr(), ctx);
+            current = new ArrayList<>();
+            if (initSeq instanceof NodeSequence ns) {
+                ns.forEachNodeId(current::add);
+            } else {
+                SequenceIterator it = initSeq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof NodeItem ni) {
+                        current.add(ni.nodeId());
+                    }
+                }
+            }
+        } else if (path.isAbsolute()) {
             current = List.of(ctx.store().getDocumentNode());
         } else {
             current = List.of(ctx.contextNode());
@@ -147,34 +162,34 @@ public final class XPathEvaluator {
 
     private static Sequence evalBinary(BinaryExpr bin, DynamicContext ctx) {
         Sequence left = eval(bin.left(), ctx);
-        Sequence right = eval(bin.right(), ctx);
 
         return switch (bin.op()) {
-            case OR -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) || XdmCoercion.effectiveBooleanValue(right));
-            case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) && XdmCoercion.effectiveBooleanValue(right));
-            case EQ, EQ_V -> compare(left, right, (a, b) -> a == b, (a, b) -> a.equals(b));
-            case NE, NE_V -> compare(left, right, (a, b) -> a != b, (a, b) -> !a.equals(b));
-            case LT, LT_V -> compare(left, right, (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0);
-            case LE, LE_V -> compare(left, right, (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0);
-            case GT, GT_V -> compare(left, right, (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0);
-            case GE, GE_V -> compare(left, right, (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
-            case PLUS -> arithmetic(left, right, Double::sum);
-            case MINUS -> arithmetic(left, right, (a, b) -> a - b);
+            case OR -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) ||
+                                      XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
+            case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
+                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
+            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals);
+            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b));
+            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0);
+            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0);
+            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0);
+            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
+            case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
+            case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             default -> Sequence.empty();
         };
     }
 
-    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numPred, StringPredicate strPred) {
+    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp) {
         if (left.isEmpty() || right.isEmpty()) return BooleanValue.FALSE;
-        String s1 = left.head().stringValue();
-        String s2 = right.head().stringValue();
-
+        Item l = left.head();
+        Item r = right.head();
         try {
-            double d1 = Double.parseDouble(s1);
-            double d2 = Double.parseDouble(s2);
-            return BooleanValue.of(numPred.test(d1, d2));
-        } catch (NumberFormatException ignored) {
-            return BooleanValue.of(strPred.test(s1, s2));
+            double d1 = Double.parseDouble(l.stringValue());
+            double d2 = Double.parseDouble(r.stringValue());
+            return BooleanValue.of(numOp.test(d1, d2));
+        } catch (NumberFormatException e) {
+            return BooleanValue.of(strOp.test(l.stringValue(), r.stringValue()));
         }
     }
 
@@ -190,10 +205,27 @@ public final class XPathEvaluator {
 
         // Context-aware functions
         if (name.equals("position") && fn.arguments().isEmpty()) {
-            return IntegerValue.of(ctx.position());
+            if (ctx.position() > 1 || ctx.size() > 1) {
+                return IntegerValue.of(ctx.position());
+            }
+            int curPos = BytecodeRuntimeHelper.currentPosition();
+            return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
         }
         if (name.equals("last") && fn.arguments().isEmpty()) {
-            return IntegerValue.of(ctx.size());
+            if (ctx.size() > 1) {
+                return IntegerValue.of(ctx.size());
+            }
+            int curSize = BytecodeRuntimeHelper.currentSize();
+            return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
+        }
+        if (name.equals("current") && fn.arguments().isEmpty()) {
+            return NodeItem.of(ctx.store(), ctx.contextNode());
+        }
+        if (name.equals("current-group") && fn.arguments().isEmpty()) {
+            return BytecodeRuntimeHelper.getCurrentGroup(ctx.store());
+        }
+        if (name.equals("current-grouping-key") && fn.arguments().isEmpty()) {
+            return BytecodeRuntimeHelper.getCurrentGroupingKey();
         }
 
         // 0-arity context-item defaulting functions

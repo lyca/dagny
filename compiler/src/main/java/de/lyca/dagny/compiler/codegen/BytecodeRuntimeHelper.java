@@ -8,23 +8,10 @@ import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
-import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
-import de.lyca.dagny.runtime.xdm.NodeSequence;
-import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.SequenceIterator;
-import de.lyca.dagny.runtime.xdm.StringValue;
-import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.*;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -67,6 +54,57 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
+    public record IterationContext(int position, int size) {}
+    private static final ThreadLocal<Deque<IterationContext>> ITERATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushIteration(int position, int size) {
+        ITERATION_STACK.get().push(new IterationContext(position, size));
+    }
+
+    public static void popIteration() {
+        if (!ITERATION_STACK.get().isEmpty()) {
+            ITERATION_STACK.get().pop();
+        }
+    }
+
+    public static int currentPosition() {
+        Deque<IterationContext> stack = ITERATION_STACK.get();
+        return stack.isEmpty() ? 0 : stack.peek().position();
+    }
+
+    public static int currentSize() {
+        Deque<IterationContext> stack = ITERATION_STACK.get();
+        return stack.isEmpty() ? 0 : stack.peek().size();
+    }
+
+    public record GroupingContext(int[] group, Sequence key) {}
+    private static final ThreadLocal<Deque<GroupingContext>> GROUPING_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushGroupingContext(int[] group, Sequence key) {
+        GROUPING_STACK.get().push(new GroupingContext(group, key));
+    }
+
+    public static void popGroupingContext() {
+        if (!GROUPING_STACK.get().isEmpty()) {
+            GROUPING_STACK.get().pop();
+        }
+    }
+
+    public static Sequence getCurrentGroup(NodeStore store) {
+        Deque<GroupingContext> stack = GROUPING_STACK.get();
+        if (stack.isEmpty()) return Sequence.empty();
+        int[] nodes = stack.peek().group();
+        if (nodes == null || nodes.length == 0) return Sequence.empty();
+        return NodeSequence.of(store, nodes, nodes.length);
+    }
+
+    public static Sequence getCurrentGroupingKey() {
+        Deque<GroupingContext> stack = GROUPING_STACK.get();
+        if (stack.isEmpty()) return Sequence.empty();
+        Sequence key = stack.peek().key();
+        return key != null ? key : Sequence.empty();
+    }
+
     private BytecodeRuntimeHelper() {}
 
     public static void initTransform() {
@@ -79,6 +117,8 @@ public final class BytecodeRuntimeHelper {
         TUNNEL_STACK.get().push(new HashMap<>());
         MODE_STACK.get().clear();
         MODE_STACK.get().push("#default");
+        ITERATION_STACK.get().clear();
+        GROUPING_STACK.get().clear();
     }
 
     public static void enterTemplate() {
@@ -710,5 +750,198 @@ public final class BytecodeRuntimeHelper {
             arr[i] = list.get(i);
         }
         return arr;
+    }
+
+    public record GroupRecord(Object mapKey, Sequence keySeq, List<Integer> nodes) {}
+
+    public static final class GroupExecutionState {
+        private final NodeStore store;
+        private final List<GroupRecord> groups;
+
+        public GroupExecutionState(NodeStore store, List<GroupRecord> groups) {
+            this.store = store;
+            this.groups = groups != null ? groups : List.of();
+        }
+
+        public int groupCount() {
+            return groups.size();
+        }
+
+        public int getGroupInitialNode(int index) {
+            if (index < 0 || index >= groups.size()) return -1;
+            List<Integer> list = groups.get(index).nodes();
+            return list.isEmpty() ? -1 : list.get(0);
+        }
+
+        public void enterGroup(int index, String bindGroup, String bindGroupingKey) {
+            GroupRecord grp = groups.get(index);
+            int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
+            pushGroupingContext(nodeArr, grp.keySeq());
+            pushIteration(index + 1, groups.size());
+            pushScope();
+            if (bindGroup != null && !bindGroup.isEmpty()) {
+                setVariable(bindGroup, NodeSequence.of(store, nodeArr, nodeArr.length));
+            }
+            if (bindGroupingKey != null && !bindGroupingKey.isEmpty()) {
+                setVariable(bindGroupingKey, grp.keySeq() != null ? grp.keySeq() : Sequence.empty());
+            }
+        }
+
+        public void exitGroup() {
+            popScope();
+            popIteration();
+            popGroupingContext();
+        }
+    }
+
+    private static void setVariable(String name, Sequence value) {
+        CURRENT_SCOPE.get().set(name, value);
+    }
+
+    public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
+                                                         String groupBy, String groupAdjacent,
+                                                         String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
+        int[] nodes = selectNodes(store, contextNode, select);
+        if (nodes == null || nodes.length == 0) {
+            return new GroupExecutionState(store, List.of());
+        }
+
+        List<GroupRecord> groupList = new ArrayList<>();
+        Map<String, Sequence> vars = currentVariables();
+
+        if (groupBy != null && !groupBy.isEmpty()) {
+            Map<Object, GroupRecord> map = new LinkedHashMap<>();
+            XPathNode ast = COMPILED_XPATHS.computeIfAbsent(groupBy, XPathParser::parse);
+            for (int i = 0; i < nodes.length; i++) {
+                int nodeId = nodes[i];
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
+                Sequence keySeq = XPathEvaluator.eval(ast, ctx);
+                if (keySeq.isEmpty()) {
+                    continue;
+                }
+                SequenceIterator it = keySeq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    Object mapKey = toGroupingMapKey(item);
+                    GroupRecord rec = map.computeIfAbsent(mapKey, k -> new GroupRecord(k, Sequence.of(item), new ArrayList<>()));
+                    rec.nodes().add(nodeId);
+                }
+            }
+            groupList.addAll(map.values());
+        } else if (groupAdjacent != null && !groupAdjacent.isEmpty()) {
+            XPathNode ast = COMPILED_XPATHS.computeIfAbsent(groupAdjacent, XPathParser::parse);
+            GroupRecord currentGroup = null;
+            for (int i = 0; i < nodes.length; i++) {
+                int nodeId = nodes[i];
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
+                Sequence keySeq = XPathEvaluator.eval(ast, ctx);
+                Item item = keySeq.head();
+                Object mapKey = toGroupingMapKey(item);
+                if (currentGroup == null || !keysMatch(currentGroup.mapKey(), mapKey)) {
+                    currentGroup = new GroupRecord(mapKey, keySeq, new ArrayList<>());
+                    groupList.add(currentGroup);
+                }
+                currentGroup.nodes().add(nodeId);
+            }
+        } else {
+            List<Integer> all = new ArrayList<>(nodes.length);
+            for (int n : nodes) all.add(n);
+            groupList.add(new GroupRecord(null, Sequence.empty(), all));
+        }
+
+        // Sorting groups if xsl:sort was supplied
+        if (sortSelects != null && sortSelects.length > 0 && groupList.size() > 1) {
+            int numKeys = sortSelects.length;
+            int n = groupList.size();
+            Object[][] keys = new Object[n][numKeys];
+
+            for (int i = 0; i < n; i++) {
+                GroupRecord grp = groupList.get(i);
+                int initNode = grp.nodes().get(0);
+                int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
+                pushGroupingContext(nodeArr, grp.keySeq());
+                pushIteration(i + 1, n);
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, initNode, i + 1, n, vars);
+                for (int k = 0; k < numKeys; k++) {
+                    String sortSelect = sortSelects[k];
+                    XPathNode sortAst = COMPILED_XPATHS.computeIfAbsent(sortSelect, XPathParser::parse);
+                    Sequence sortSeq = XPathEvaluator.eval(sortAst, ctx);
+                    Item head = sortSeq.head();
+                    String rawStr = head != null ? head.stringValue() : "";
+                    String dataType = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null) ? sortDataTypes[k] : "text";
+                    if (dataType.contains("{")) {
+                        dataType = evaluateAvt(store, contextNode, dataType);
+                    }
+                    if ("number".equalsIgnoreCase(dataType)) {
+                        try {
+                            keys[i][k] = Double.parseDouble(rawStr.trim());
+                        } catch (Exception e) {
+                            keys[i][k] = Double.NaN;
+                        }
+                    } else {
+                        keys[i][k] = rawStr;
+                    }
+                }
+                popIteration();
+                popGroupingContext();
+            }
+
+            Integer[] indices = new Integer[n];
+            for (int i = 0; i < n; i++) indices[i] = i;
+
+            Arrays.sort(indices, (i1, i2) -> {
+                for (int k = 0; k < numKeys; k++) {
+                    String order = sortOrders != null && k < sortOrders.length ? sortOrders[k] : "ascending";
+                    if (order.contains("{")) {
+                        order = evaluateAvt(store, contextNode, order);
+                    }
+                    boolean descending = "descending".equalsIgnoreCase(order);
+                    Object v1 = keys[i1][k];
+                    Object v2 = keys[i2][k];
+                    int cmp = 0;
+                    if (v1 instanceof Double d1 && v2 instanceof Double d2) {
+                        if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
+                        else if (Double.isNaN(d1)) cmp = -1;
+                        else if (Double.isNaN(d2)) cmp = 1;
+                        else cmp = Double.compare(d1, d2);
+                    } else {
+                        String s1 = v1 != null ? v1.toString() : "";
+                        String s2 = v2 != null ? v2.toString() : "";
+                        cmp = s1.compareTo(s2);
+                    }
+                    if (cmp != 0) {
+                        return descending ? -cmp : cmp;
+                    }
+                }
+                return Integer.compare(i1, i2);
+            });
+
+            List<GroupRecord> sortedList = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                sortedList.add(groupList.get(indices[i]));
+            }
+            groupList = sortedList;
+        }
+
+        return new GroupExecutionState(store, groupList);
+    }
+
+    private static Object toGroupingMapKey(Item item) {
+        if (item == null) return "";
+        if (item instanceof DoubleValue dv) {
+            return dv.asDouble();
+        }
+        if (item instanceof IntegerValue iv) {
+            return iv.asLong();
+        }
+        return item.stringValue();
+    }
+
+    private static boolean keysMatch(Object k1, Object k2) {
+        if (Objects.equals(k1, k2)) return true;
+        if (k1 instanceof Double d1 && k2 instanceof Double d2) {
+            return Double.compare(d1, d2) == 0;
+        }
+        return false;
     }
 }
