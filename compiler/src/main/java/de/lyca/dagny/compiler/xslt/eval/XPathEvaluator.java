@@ -440,6 +440,23 @@ public final class XPathEvaluator {
         if (name.equals("current") && fn.arguments().isEmpty()) {
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
+        if (name.equals("key")) {
+            if (fn.arguments().size() < 2 || fn.arguments().size() > 3) {
+                throw new IllegalArgumentException("XPST0017: key() expects 2 or 3 arguments");
+            }
+            Sequence keyName = eval(fn.arguments().get(0), ctx);
+            Sequence keyValue = eval(fn.arguments().get(1), ctx);
+            Sequence top = (fn.arguments().size() == 3) ? eval(fn.arguments().get(2), ctx) : null;
+            return BytecodeRuntimeHelper.lookupKey(ctx.store(), ctx.contextNode(), keyName, keyValue, top);
+        }
+        if (name.equals("id")) {
+            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
+                throw new IllegalArgumentException("XPST0017: id() expects 1 or 2 arguments");
+            }
+            Sequence idRefs = eval(fn.arguments().get(0), ctx);
+            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
+            return BytecodeRuntimeHelper.lookupId(ctx.store(), ctx.contextNode(), idRefs, top);
+        }
         if (name.equals("current-group") && fn.arguments().isEmpty()) {
             return BytecodeRuntimeHelper.getCurrentGroup(ctx.store());
         }

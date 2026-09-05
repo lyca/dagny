@@ -1,5 +1,12 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.NodeTest;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
+import java.util.LinkedHashSet;
+
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
@@ -24,6 +31,185 @@ public final class BytecodeRuntimeHelper {
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
+    private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<List<KeyDefinition>> CURRENT_KEYS = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void registerStylesheetKeys(String className, List<KeyDefinition> keys) {
+        if (keys != null) {
+            STYLESHEET_KEYS.put(className, keys);
+        }
+    }
+
+    public static void initStylesheetKeys(String className) {
+        List<KeyDefinition> keys = STYLESHEET_KEYS.get(className);
+        if (keys != null) {
+            CURRENT_KEYS.get().clear();
+            CURRENT_KEYS.get().addAll(keys);
+        }
+    }
+
+    public static void setCurrentKeys(List<KeyDefinition> keys) {
+        if (keys != null) {
+            CURRENT_KEYS.get().clear();
+            CURRENT_KEYS.get().addAll(keys);
+        }
+    }
+
+    public static Sequence lookupKey(NodeStore store, int contextNode, Sequence keyNameSeq, Sequence keyValSeq, Sequence topSeq) {
+        if (keyNameSeq == null || keyNameSeq.isEmpty() || keyValSeq == null || keyValSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        String keyName = keyNameSeq.head().stringValue();
+        if (keyName.contains(":")) {
+            keyName = keyName.substring(keyName.indexOf(':') + 1);
+        }
+
+        List<KeyDefinition> keyDefs = CURRENT_KEYS.get();
+        List<KeyDefinition> matchingDefs = new ArrayList<>();
+        for (KeyDefinition def : keyDefs) {
+            String defName = def.name();
+            if (defName.contains(":")) {
+                defName = defName.substring(defName.indexOf(':') + 1);
+            }
+            if (defName.equals(keyName)) {
+                matchingDefs.add(def);
+            }
+        }
+        if (matchingDefs.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        int rootNode = store.getDocumentNode();
+        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
+            rootNode = ni.nodeId();
+        }
+
+        Set<String> searchValues = new LinkedHashSet<>();
+        SequenceIterator valIt = keyValSeq.iterate();
+        while (valIt.hasNext()) {
+            searchValues.add(valIt.next().stringValue());
+        }
+
+        List<Integer> matchedNodes = new ArrayList<>();
+        collectKeyMatches(store, rootNode, matchingDefs, searchValues, matchedNodes);
+
+        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
+        return NodeSequence.of(store, nodeArray, nodeArray.length);
+    }
+
+    private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs, Set<String> searchValues, List<Integer> matchedNodes) {
+        for (KeyDefinition def : keyDefs) {
+            if (matchesPattern(store, currentNode, def.matchAst())) {
+                Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, currentNode, currentVariables());
+                if (useSeq != null && !useSeq.isEmpty()) {
+                    SequenceIterator it = useSeq.iterate();
+                    while (it.hasNext()) {
+                        String v = it.next().stringValue();
+                        if (searchValues.contains(v)) {
+                            if (!matchedNodes.contains(currentNode)) {
+                                matchedNodes.add(currentNode);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
+            collectKeyMatches(store, child, keyDefs, searchValues, matchedNodes);
+        }
+    }
+
+    private static boolean matchesPattern(NodeStore store, int nodeId, XPathNode matchAst) {
+        if (nodeId == store.getDocumentNode()) return false;
+        byte kind = store.getNodeKind(nodeId);
+        if (kind != NodeKind.ELEMENT) return false;
+
+        if (matchAst instanceof StepExpr step) {
+            return matchesStep(store, nodeId, step);
+        } else if (matchAst instanceof PathExpr path) {
+            if (!path.steps().isEmpty()) {
+                StepExpr last = path.steps().get(path.steps().size() - 1);
+                return matchesStep(store, nodeId, last);
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesStep(NodeStore store, int nodeId, StepExpr step) {
+        NodeTest test = step.nodeTest();
+        if (test instanceof NameTest nt) {
+            int code = store.getNameCode(nodeId);
+            if (code == -1) return false;
+            String local = store.getNamePool().getLocalName(code);
+            if (!nt.localName().equals(local) && !nt.localName().equals("*")) {
+                return false;
+            }
+        }
+        if (!step.predicates().isEmpty()) {
+            for (XPathNode pred : step.predicates()) {
+                Sequence res = XPathEvaluator.eval(pred, store, nodeId, currentVariables());
+                if (!XdmCoercion.effectiveBooleanValue(res)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
+        if (idRefsSeq == null || idRefsSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        Set<String> ids = new LinkedHashSet<>();
+        SequenceIterator it = idRefsSeq.iterate();
+        while (it.hasNext()) {
+            String tokenStr = it.next().stringValue();
+            String[] tokens = tokenStr.trim().split("\\s+");
+            for (String t : tokens) {
+                if (!t.isEmpty()) {
+                    ids.add(t);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        int rootNode = store.getDocumentNode();
+        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
+            rootNode = ni.nodeId();
+        }
+
+        List<Integer> matchedNodes = new ArrayList<>();
+        collectIdMatches(store, rootNode, ids, matchedNodes);
+
+        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
+        return NodeSequence.of(store, nodeArray, nodeArray.length);
+    }
+
+    private static void collectIdMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
+        byte kind = store.getNodeKind(currentNode);
+        if (kind == NodeKind.ELEMENT) {
+            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
+                int aCode = store.getNameCode(a);
+                String aName = store.getNamePool().getLocalName(aCode);
+                if ("id".equalsIgnoreCase(aName) || "xml:id".equalsIgnoreCase(aName)) {
+                    String attrVal = store.getRawValue(a).toString().trim();
+                    if (targetIds.contains(attrVal)) {
+                        matchedNodes.add(currentNode);
+                        break;
+                    }
+                }
+            }
+        }
+
+        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
+            collectIdMatches(store, child, targetIds, matchedNodes);
+        }
+    }
 
     public static void registerStylesheetAttributeSets(String className, List<AttributeSetDefinition> attrSets) {
         if (attrSets != null) {

@@ -148,6 +148,7 @@ public final class XsltLoader {
         List<FunctionDefinition> functions = new ArrayList<>();
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
+        List<KeyDefinition> keys = new ArrayList<>();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         // 1. Process imports in post-order precedence assignment
@@ -164,6 +165,7 @@ public final class XsltLoader {
             globalVariables.addAll(imported.globalVariables());
             functions.addAll(imported.functions());
             attributeSets.addAll(imported.attributeSets());
+            keys.addAll(imported.keys());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
                     declaredModes.put(md.name(), md);
@@ -198,6 +200,8 @@ public final class XsltLoader {
                     }
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                } else if ("key".equals(localName)) {
+                    keys.add(parseKey(elem));
                 } else if ("attribute-set".equals(localName)) {
                     attributeSets.add(parseAttributeSet(elem, thisPrecedence));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
@@ -224,7 +228,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, defaultMode);
     }
 
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
@@ -274,6 +278,7 @@ public final class XsltLoader {
         List<FunctionDefinition> functions = new ArrayList<>();
         List<ModeDeclaration> modes = new ArrayList<>();
         List<AttributeSetDefinition> attributeSets = new ArrayList<>();
+        List<KeyDefinition> keys = new ArrayList<>();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
         NodeList children = root.getChildNodes();
@@ -295,6 +300,7 @@ public final class XsltLoader {
                     globalVariables.addAll(incStylesheet.globalVariables());
                     functions.addAll(incStylesheet.functions());
                     attributeSets.addAll(incStylesheet.attributeSets());
+                    keys.addAll(incStylesheet.keys());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
                             declaredModes.put(md.name(), md);
@@ -327,7 +333,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, defaultMode);
     }
 
     private InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -811,6 +817,26 @@ public final class XsltLoader {
 
         List<XsltInstruction> children = parseInstructionList(elem);
         return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, children);
+    }
+
+    private KeyDefinition parseKey(Element elem) {
+        String name = elem.getAttribute("name").trim();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0020: Missing name attribute on xsl:key");
+        }
+        String match = elem.getAttribute("match").trim();
+        if (match.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0020: Missing match attribute on xsl:key");
+        }
+        String use = elem.getAttribute("use").trim();
+        if (use.isEmpty()) {
+            throw new IllegalArgumentException("XTSE0020: Missing use attribute on xsl:key");
+        }
+        XPathNode matchAst = XPathParser.parse(match);
+        XPathNode useAst = XPathParser.parse(use);
+        boolean composite = "yes".equalsIgnoreCase(elem.getAttribute("composite").trim());
+        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
+        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation);
     }
 
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {

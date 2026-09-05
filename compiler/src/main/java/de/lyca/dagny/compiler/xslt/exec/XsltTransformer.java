@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.exec;
 
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+
 import java.util.Comparator;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
@@ -38,6 +40,7 @@ public final class XsltTransformer {
     }
 
     public void transform(Stylesheet stylesheet, NodeStore store, XmlSerializer serializer) {
+        BytecodeRuntimeHelper.setCurrentKeys(stylesheet.keys());
         TemplateDispatcher dispatcher = new TemplateDispatcher(stylesheet);
         Map<String, Sequence> variables = new HashMap<>();
 
