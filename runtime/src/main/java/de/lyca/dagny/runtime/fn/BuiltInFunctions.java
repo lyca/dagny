@@ -559,4 +559,24 @@ public final class BuiltInFunctions {
             }
         }
     }
+
+    public static Sequence stringJoin(Sequence seq) {
+        return stringJoin(seq, StringValue.EMPTY);
+    }
+
+    public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
+        if (seq == null || seq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String sep = (sepSeq != null && !sepSeq.isEmpty()) ? sepSeq.head().stringValue() : "";
+        StringBuilder sb = new StringBuilder();
+        SequenceIterator it = seq.iterate();
+        boolean first = true;
+        while (it.hasNext()) {
+            if (!first) sb.append(sep);
+            sb.append(it.next().stringValue());
+            first = false;
+        }
+        return StringValue.of(sb.toString());
+    }
 }

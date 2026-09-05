@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
@@ -220,6 +222,15 @@ public final class XPathParser {
                 target = new ArrowExpr(target, call);
             }
             return target;
+        }
+
+        @Override
+        public XPathNode visitSimpleMapExpr(XPath31Parser.SimpleMapExprContext ctx) {
+            XPathNode node = visit(ctx.pathExpr(0));
+            for (int i = 1; i < ctx.pathExpr().size(); i++) {
+                node = new SimpleMapExpr(node, visit(ctx.pathExpr(i)));
+            }
+            return node;
         }
 
         @Override

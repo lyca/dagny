@@ -77,6 +77,8 @@ public final class FunctionRegistry {
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
         register(FN_URI, "string", 1, args -> BuiltInFunctions.string(args[0]));
+        register(FN_URI, "string-join", 1, args -> BuiltInFunctions.stringJoin(args[0]));
+        register(FN_URI, "string-join", 2, args -> BuiltInFunctions.stringJoin(args[0], args[1]));
         register(FN_URI, "concat", 2, args -> BuiltInFunctions.concat(args[0], args[1]));
         register(FN_URI, "concat", 3, args -> BuiltInFunctions.concat(args[0], args[1], args[2]));
         register(FN_URI, "concat", 4, args -> BuiltInFunctions.concat(args[0], args[1], args[2], args[3]));

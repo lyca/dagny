@@ -22,13 +22,17 @@ public final class XPathEvaluator {
 
     private static final FunctionRegistry FUNCTIONS = FunctionRegistry.standard();
 
-    public record DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars) {
+    public record DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
+        public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars) {
+            this(store, contextNode, position, size, vars, null);
+        }
+
         public static DynamicContext of(NodeStore store, int contextNode) {
-            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap());
+            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), null);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode, Map<String, Sequence> vars) {
-            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap());
+            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), null);
         }
     }
 
@@ -52,6 +56,9 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof ContextItemExpr) {
+            if (ctx.contextItem() != null) {
+                return ctx.contextItem();
+            }
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
 
@@ -73,6 +80,57 @@ public final class XPathEvaluator {
 
         if (node instanceof BinaryExpr bin) {
             return evalBinary(bin, ctx);
+        }
+
+        if (node instanceof ArrowExpr arrow) {
+            Sequence targetSeq = eval(arrow.target(), ctx);
+            List<Sequence> allArgs = new ArrayList<>();
+            allArgs.add(targetSeq);
+            for (XPathNode argNode : arrow.functionCall().arguments()) {
+                allArgs.add(eval(argNode, ctx));
+            }
+            FunctionCallExpr fn = arrow.functionCall();
+            XPathFunction func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
+            if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
+                func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), allArgs.size());
+            }
+            if (func != null) {
+                return func.call(allArgs.toArray(new Sequence[0]));
+            }
+            String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
+                    ? fn.prefix() + ":" + fn.localName()
+                    : fn.localName();
+            if (BytecodeRuntimeHelper.hasFunction(fullFuncName, allArgs.size())) {
+                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
+            }
+            if (BytecodeRuntimeHelper.hasFunction(fn.localName(), allArgs.size())) {
+                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), allArgs);
+            }
+            return Sequence.empty();
+        }
+
+        if (node instanceof SimpleMapExpr mapExpr) {
+            Sequence leftSeq = eval(mapExpr.left(), ctx);
+            if (leftSeq == null || leftSeq.isEmpty()) {
+                return Sequence.empty();
+            }
+            Sequence.Builder builder = Sequence.builder();
+            int size = leftSeq.size();
+            int pos = 1;
+            SequenceIterator it = leftSeq.iterate();
+            while (it.hasNext()) {
+                Item item = it.next();
+                int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
+                DynamicContext innerCtx = new DynamicContext(ctx.store(), contextNode, pos++, size, ctx.vars(), item);
+                Sequence res = eval(mapExpr.right(), innerCtx);
+                if (res != null && !res.isEmpty()) {
+                    SequenceIterator rit = res.iterate();
+                    while (rit.hasNext()) {
+                        builder.add(rit.next());
+                    }
+                }
+            }
+            return builder.build();
         }
 
         if (node instanceof FunctionCallExpr fn) {

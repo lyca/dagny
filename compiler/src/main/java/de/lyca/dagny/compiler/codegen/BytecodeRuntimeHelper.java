@@ -1071,7 +1071,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single child element name "childName"
-        if (expr.indexOf('/') == -1 && !expr.contains("(") && !expr.contains("@") && !expr.contains("$")) {
+        if (isSimpleNCName(expr)) {
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                     int code = store.getNameCode(c);
@@ -1102,6 +1102,17 @@ public final class BytecodeRuntimeHelper {
                 serializer.characters(sb.toString(), false);
             }
         }
+    }
+
+    private static boolean isSimpleNCName(String s) {
+        if (s == null || s.isEmpty()) return false;
+        char first = s.charAt(0);
+        if (!Character.isLetter(first) && first != '_') return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_' && c != '-' && c != '.') return false;
+        }
+        return true;
     }
 
     public static void evaluateDynamic(NodeStore store, int contextNode, String xpathExpr, String contextItemExpr, boolean hasParams, XmlSerializer serializer) {
