@@ -489,4 +489,57 @@ class BytecodeCompilerTest {
         // Item 2 with default parameter tax=0, discount=10: 200 + 0 - 10 = 190.0
         assertThat(result).contains("<entry id=\"2\" total=\"190.0\">190.0</entry>");
     }
+
+    @Test
+    void testCompileAndExecuteNamedTemplatesAndSequence() throws Exception {
+        String xml = """
+                <catalog>
+                    <item name="Widget" count="3"/>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <root>
+                            <xsl:call-template name="renderBanner">
+                                <xsl:with-param name="headline" select="'Welcome!'"/>
+                            </xsl:call-template>
+                            <xsl:apply-templates select="catalog/item"/>
+                        </root>
+                    </xsl:template>
+
+                    <xsl:template name="renderBanner">
+                        <xsl:param name="headline" select="'Default Headline'"/>
+                        <banner><xsl:sequence select="$headline"/></banner>
+                    </xsl:template>
+
+                    <xsl:template match="item">
+                        <product>
+                            <xsl:sequence select="@name"/>
+                        </product>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<root>");
+        assertThat(result).contains("<banner>Welcome!</banner>");
+        // Attribute node produced by sequence inside product element creates attribute:
+        assertThat(result).contains("<product name=\"Widget\">");
+        assertThat(result).contains("</root>");
+    }
 }
