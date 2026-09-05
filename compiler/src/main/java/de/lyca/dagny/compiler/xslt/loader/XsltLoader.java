@@ -225,6 +225,7 @@ public final class XsltLoader {
                 case "copy" -> parseCopy(elem);
                 case "copy-of" -> parseCopyOf(elem);
                 case "message" -> parseMessage(elem);
+                case "try" -> parseTry(elem);
                 default -> throw new UnsupportedOperationException("Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
             };
         } else {
@@ -533,6 +534,46 @@ public final class XsltLoader {
         String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         return new MessageInstruction(select, terminate, errorCode, children);
+    }
+
+    private TryCatchInstruction parseTry(Element elem) {
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        String rollback = elem.hasAttribute("rollback-output") ? elem.getAttribute("rollback-output").trim() : "yes";
+
+        List<XsltInstruction> tryBody = new ArrayList<>();
+        List<TryCatchInstruction.CatchClause> catchClauses = new ArrayList<>();
+
+        NodeList children = elem.getChildNodes();
+        boolean inCatch = false;
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "catch".equals(childElem.getLocalName())) {
+                    inCatch = true;
+                    String errors = childElem.hasAttribute("errors") ? childElem.getAttribute("errors").trim() : "*";
+                    String catchSelect = childElem.hasAttribute("select") ? childElem.getAttribute("select").trim() : null;
+                    List<XsltInstruction> catchBody = parseInstructionList(childElem);
+                    catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchBody));
+                } else {
+                    if (inCatch) {
+                        throw new IllegalArgumentException("XTSE3140: Non-catch instruction cannot follow xsl:catch in xsl:try");
+                    }
+                    tryBody.add(parseInstruction(childElem));
+                }
+            } else if (!inCatch && (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE)) {
+                String text = child.getNodeValue();
+                if (!text.isBlank()) {
+                    tryBody.add(new LiteralText(text));
+                }
+            }
+        }
+
+        if (catchClauses.isEmpty()) {
+            throw new IllegalArgumentException("XTSE3140: xsl:try must contain at least one xsl:catch clause");
+        }
+
+        return new TryCatchInstruction(select, rollback, tryBody, catchClauses);
     }
 
     private ModeDeclaration parseMode(Element elem) {

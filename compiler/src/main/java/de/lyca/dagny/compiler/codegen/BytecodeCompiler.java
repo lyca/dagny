@@ -1382,6 +1382,103 @@ public final class BytecodeCompiler {
                 // Emit message
                 cob.invokestatic(cdHelper, "emitMessage",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            } else if (inst instanceof TryCatchInstruction tc) {
+                // Save original serializer before try block so it is visible in exception handler frame
+                cob.aload(3);
+                cob.astore(10);
+
+                cob.trying(tryBlock -> {
+
+                    // Create buffering serializer
+                    tryBlock.invokestatic(cdHelper, "createBufferingWriter",
+                            MethodTypeDesc.of(ClassDesc.of("java.io.StringWriter")));
+                    tryBlock.astore(11);
+                    tryBlock.aload(11);
+                    tryBlock.invokestatic(cdHelper, "createBufferingSerializer",
+                            MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.io.StringWriter")));
+                    tryBlock.astore(3); // replace slot 3 with buffer serializer
+
+                    if (tc.select() != null) {
+                        tryBlock.aload(1); // store
+                        tryBlock.iload(2); // contextNode
+                        tryBlock.loadConstant(tc.select());
+                        tryBlock.invokestatic(cdHelper, "evaluateString",
+                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                        tryBlock.astore(12);
+                        tryBlock.aload(3);
+                        tryBlock.aload(12);
+                        tryBlock.iconst_0();
+                        tryBlock.invokevirtual(cdXmlSerializer, "characters",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                    }
+
+                    if (tc.tryBody() != null && !tc.tryBody().isEmpty()) {
+                        emitInstructions(tryBlock, thisClass, tc.tryBody(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, namedTemplateMethodMap, defaultMode);
+                    }
+
+                    // Flush buffer to original serializer
+                    tryBlock.aload(10);
+                    tryBlock.aload(11);
+                    tryBlock.invokestatic(cdHelper, "flushBufferingSerializer",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ClassDesc.of("java.io.StringWriter")));
+
+                    // Restore original serializer in slot 3
+                    tryBlock.aload(10);
+                    tryBlock.astore(3);
+                }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
+                    // Throwable on stack
+                    catchBlock.astore(13); // Throwable in slot 13
+
+                    // Restore original serializer in slot 3
+                    catchBlock.aload(10);
+                    catchBlock.astore(3);
+
+                    // Bind error variables (:code, :description, etc.)
+                    catchBlock.aload(13);
+                    catchBlock.invokestatic(cdHelper, "bindErrorVariables",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable")));
+                    catchBlock.astore(14); // errorCode in slot 14
+
+                    Label endCatchBlock = catchBlock.newLabel();
+
+                    for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
+                        Label nextCatch = catchBlock.newLabel();
+                        catchBlock.aload(14);
+                        catchBlock.loadConstant(cc.errors());
+                        catchBlock.invokestatic(cdHelper, "matchesErrorCode",
+                                MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        catchBlock.ifeq(nextCatch);
+
+                        // Matched!
+                        if (cc.select() != null) {
+                            catchBlock.aload(1); // store
+                            catchBlock.iload(2); // contextNode
+                            catchBlock.loadConstant(cc.select());
+                            catchBlock.invokestatic(cdHelper, "evaluateString",
+                                    MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                            catchBlock.astore(15);
+                            catchBlock.aload(3);
+                            catchBlock.aload(15);
+                            catchBlock.iconst_0();
+                            catchBlock.invokevirtual(cdXmlSerializer, "characters",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                        }
+
+                        if (cc.body() != null && !cc.body().isEmpty()) {
+                            emitInstructions(catchBlock, thisClass, cc.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, namedTemplateMethodMap, defaultMode);
+                        }
+
+                        catchBlock.goto_(endCatchBlock);
+                        catchBlock.labelBinding(nextCatch);
+                    }
+
+                    // If no catch clause matched, rethrow
+                    catchBlock.aload(13);
+                    catchBlock.athrow();
+
+                    catchBlock.labelBinding(endCatchBlock);
+                }));
             }
         }
     }

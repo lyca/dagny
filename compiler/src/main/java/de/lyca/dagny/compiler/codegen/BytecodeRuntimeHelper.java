@@ -1253,6 +1253,61 @@ public final class BytecodeRuntimeHelper {
         return selectMsg + " " + bodyMsg;
     }
 
+    public static String bindErrorVariables(Throwable t) {
+        String msg = t != null ? t.getMessage() : "";
+        if (msg == null) msg = "";
+        String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+        String desc = msg;
+        int colonIdx = msg.indexOf(':');
+        if (colonIdx > 0) {
+            String candidateCode = msg.substring(0, colonIdx).trim();
+            if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
+                code = candidateCode;
+                desc = msg.substring(colonIdx + 1).trim();
+            }
+        }
+        bindVariableLiteral("err:code", code);
+        bindVariableLiteral("code", code);
+        bindVariableLiteral("err:description", desc);
+        bindVariableLiteral("description", desc);
+        bindVariableLiteral("err:value", desc);
+        return code;
+    }
+
+    public static boolean matchesErrorCode(String errorCode, String errorsPattern) {
+        if (errorsPattern == null || errorsPattern.isEmpty() || "*".equals(errorsPattern.trim())) {
+            return true;
+        }
+        String[] tokens = errorsPattern.split("\s+");
+        for (String token : tokens) {
+            if ("*".equals(token)) return true;
+            if (token.equals(errorCode)) return true;
+            if (errorCode != null) {
+                if (errorCode.endsWith("}" + token) || errorCode.endsWith(":" + token) || errorCode.equals(token)) {
+                    return true;
+                }
+                if (token.endsWith("}" + errorCode) || token.endsWith(":" + errorCode)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static java.io.StringWriter createBufferingWriter() {
+        return new java.io.StringWriter();
+    }
+
+    public static XmlSerializer createBufferingSerializer(java.io.StringWriter sw) {
+        return new XmlSerializer(sw);
+    }
+
+    public static void flushBufferingSerializer(XmlSerializer target, java.io.StringWriter sw) {
+        if (target != null && sw != null) {
+            target.characters(sw.toString(), true);
+        }
+    }
+
     public static void emitMessage(String message, String terminate, String errorCode) {
         boolean isTerminate = "yes".equalsIgnoreCase(terminate) || "true".equalsIgnoreCase(terminate) || "1".equals(terminate);
         if (isTerminate) {
