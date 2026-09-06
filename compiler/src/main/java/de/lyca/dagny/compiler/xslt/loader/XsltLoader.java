@@ -1283,6 +1283,7 @@ public final class XsltLoader {
                 case "where-populated" -> parseWherePopulated(elem);
                 case "assert" -> parseAssert(elem);
                 case "number" -> parseNumber(elem);
+                case "analyze-string" -> parseAnalyzeString(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -2570,7 +2571,96 @@ public final class XsltLoader {
         return new MapEntryInstruction(key, keyAst, select, selectAst, children);
     }
 
-    private OutputDefinition parseOutput(Element elem, int precedence) {
+        private AnalyzeStringInstruction parseAnalyzeString(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        String select = null;
+        XPathNode selectAst = null;
+        String regex = null;
+        String flags = null;
+
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                switch (name) {
+                    case "select" -> {
+                        select = attr.getNodeValue().trim();
+                        selectAst = parseXPath(select);
+                    }
+                    case "regex" -> regex = attr.getNodeValue();
+                    case "flags" -> flags = attr.getNodeValue();
+                    default -> throw new XsltStaticError("XTSE0020", "xsl:analyze-string must not have a '" + name + "' attribute");
+                }
+            }
+        }
+
+        if (select == null || select.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "xsl:analyze-string requires a select attribute");
+        }
+        if (regex == null) {
+            throw new XsltStaticError("XTSE0020", "xsl:analyze-string requires a regex attribute");
+        }
+
+        List<XsltInstruction> matching = null;
+        List<XsltInstruction> nonMatching = null;
+        List<XsltInstruction> fallbacks = new ArrayList<>();
+
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                String uri = childElem.getNamespaceURI();
+                String local = childElem.getLocalName() != null ? childElem.getLocalName() : childElem.getNodeName();
+
+                if (XSLT_NS.equals(uri)) {
+                    if ("matching-substring".equals(local)) {
+                        if (matching != null) {
+                            throw new XsltStaticError("XTSE0010", "xsl:analyze-string can have at most one xsl:matching-substring");
+                        }
+                        if (nonMatching != null) {
+                            throw new XsltStaticError("XTSE0010", "xsl:matching-substring must precede xsl:non-matching-substring");
+                        }
+                        if (!fallbacks.isEmpty()) {
+                            throw new XsltStaticError("XTSE0010", "xsl:matching-substring cannot appear after xsl:fallback");
+                        }
+                        matching = parseInstructionList(childElem);
+                    } else if ("non-matching-substring".equals(local)) {
+                        if (nonMatching != null) {
+                            throw new XsltStaticError("XTSE0010", "xsl:analyze-string can have at most one xsl:non-matching-substring");
+                        }
+                        if (!fallbacks.isEmpty()) {
+                            throw new XsltStaticError("XTSE0010", "xsl:non-matching-substring cannot appear after xsl:fallback");
+                        }
+                        nonMatching = parseInstructionList(childElem);
+                    } else if ("fallback".equals(local)) {
+                        fallbacks.add(new FallbackInstruction(parseInstructionList(childElem)));
+                    } else {
+                        throw new XsltStaticError("XTSE0010", "Invalid child element of xsl:analyze-string: " + local);
+                    }
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Invalid child element of xsl:analyze-string: " + childElem.getTagName());
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE) {
+                String textVal = child.getNodeValue();
+                if (textVal != null && !textVal.isBlank()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed in xsl:analyze-string");
+                }
+            }
+        }
+
+        if (matching == null && nonMatching == null) {
+            throw new XsltStaticError("XTSE1130", "xsl:analyze-string must have at least one xsl:matching-substring or xsl:non-matching-substring");
+        }
+
+        return new AnalyzeStringInstruction(select, selectAst, regex, flags,
+                matching != null ? matching : List.of(),
+                nonMatching != null ? nonMatching : List.of(),
+                fallbacks);
+    }
+
+private OutputDefinition parseOutput(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
         String byteOrderMark = elem.hasAttribute("byte-order-mark") ? elem.getAttribute("byte-order-mark").trim() : null;

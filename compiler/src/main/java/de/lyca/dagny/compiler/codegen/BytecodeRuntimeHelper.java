@@ -27,6 +27,8 @@ import de.lyca.dagny.runtime.xdm.*;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -415,6 +417,27 @@ public final class BytecodeRuntimeHelper {
         return NodeSequence.of(store, nodes, nodes.length);
     }
 
+    private static final ThreadLocal<Deque<String[]>> REGEX_GROUP_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushRegexGroups(String[] groups) {
+        REGEX_GROUP_STACK.get().push(groups);
+    }
+
+    public static void popRegexGroups() {
+        if (!REGEX_GROUP_STACK.get().isEmpty()) {
+            REGEX_GROUP_STACK.get().pop();
+        }
+    }
+
+    public static String regexGroup(int groupNumber) {
+        Deque<String[]> stack = REGEX_GROUP_STACK.get();
+        if (stack.isEmpty()) return "";
+        String[] groups = stack.peek();
+        if (groups == null || groupNumber < 0 || groupNumber >= groups.length) return "";
+        String g = groups[groupNumber];
+        return g != null ? g : "";
+    }
+
     public static Sequence getCurrentGroupingKey() {
         Deque<GroupingContext> stack = GROUPING_STACK.get();
         if (stack.isEmpty()) return Sequence.empty();
@@ -452,6 +475,7 @@ public final class BytecodeRuntimeHelper {
         RULE_RANK_STACK.get().clear();
         ITERATION_STACK.get().clear();
         GROUPING_STACK.get().clear();
+        REGEX_GROUP_STACK.get().clear();
         ACTIVE_FUNCTIONS.get().clear();
     }
 
@@ -1090,6 +1114,9 @@ public final class BytecodeRuntimeHelper {
                 if (mapInst.children() != null && !mapInst.children().isEmpty()) {
                     evaluateFunctionInstructions(store, contextNode, mapInst.children(), resultItems);
                 }
+            } else if (inst instanceof AnalyzeStringInstruction asi) {
+                executeAnalyzeString(store, contextNode, asi.select(), asi.regexAvt(), asi.flagsAvt(),
+                        asi.matchingSubstring(), asi.nonMatchingSubstring(), null, resultItems);
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
                     evaluateFunctionInstructions(store, contextNode, mapEntry.children(), resultItems);
@@ -1840,7 +1867,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single child element name "childName" (only when single match and default separator)
-        if (isSimpleNCName(expr) && (separator == null || separator.equals(" "))) {
+        if (contextNode < 1_000_000_000 && isSimpleNCName(expr) && (separator == null || separator.equals(" "))) {
             int firstMatch = -1;
             boolean multiple = false;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
@@ -2494,6 +2521,136 @@ public final class BytecodeRuntimeHelper {
         return selectMsg + " " + bodyMsg;
     }
 
+    public record AnalyzeStringSegment(boolean isMatch, String text, String[] groups, int synthId) {}
+
+    public static List<AnalyzeStringSegment> prepareAnalyzeStringSegments(
+            NodeStore store,
+            int contextNode,
+            String selectExpr,
+            String regexAvt,
+            String flagsAvt
+    ) {
+        if (selectExpr == null || selectExpr.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Sequence seq = evalSequence(store, contextNode, selectExpr);
+        if (seq == null || seq.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
+        }
+        String inputStr = seq.head().stringValue();
+
+        String regexStr = evaluateAvt(store, contextNode, regexAvt != null ? regexAvt : "");
+        String flagsStr = (flagsAvt != null && !flagsAvt.isEmpty()) ? evaluateAvt(store, contextNode, flagsAvt) : "";
+
+        if (regexStr.isEmpty()) {
+            throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex must not be zero-length");
+        }
+
+        int patternFlags = 0;
+        boolean quote = false;
+        for (int i = 0; i < flagsStr.length(); i++) {
+            char f = flagsStr.charAt(i);
+            switch (f) {
+                case 's' -> patternFlags |= Pattern.DOTALL;
+                case 'm' -> patternFlags |= Pattern.MULTILINE;
+                case 'i' -> {
+                    patternFlags |= Pattern.CASE_INSENSITIVE;
+                    patternFlags |= Pattern.UNICODE_CASE;
+                }
+                case 'x' -> patternFlags |= Pattern.COMMENTS;
+                case 'q' -> quote = true;
+                default -> throw new XsltDynamicError("XTDE1145", "Invalid regex flag: '" + f + "'");
+            }
+        }
+
+        Pattern pattern;
+        try {
+            if (quote) {
+                pattern = Pattern.compile(Pattern.quote(regexStr), patternFlags);
+            } else {
+                pattern = Pattern.compile(regexStr, patternFlags);
+            }
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regexStr, e);
+        }
+
+        Matcher m = pattern.matcher(inputStr);
+        if (m.find() && m.end() == m.start()) {
+            throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex matches zero-length string");
+        }
+        m.reset();
+
+        List<AnalyzeStringSegment> segments = new ArrayList<>();
+        int lastEnd = 0;
+
+        while (m.find()) {
+            if (m.end() == m.start()) {
+                throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex matches zero-length string");
+            }
+            if (m.start() > lastEnd) {
+                String nonMatchText = inputStr.substring(lastEnd, m.start());
+                int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+                SYNTHETIC_ITEMS.put(synthId, StringValue.of(nonMatchText));
+                segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
+            }
+            int groupCount = m.groupCount();
+            String[] groups = new String[groupCount + 1];
+            for (int g = 0; g <= groupCount; g++) {
+                groups[g] = m.group(g);
+            }
+            String matchText = m.group(0);
+            int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+            SYNTHETIC_ITEMS.put(synthId, StringValue.of(matchText));
+            segments.add(new AnalyzeStringSegment(true, matchText, groups, synthId));
+            lastEnd = m.end();
+        }
+
+        if (lastEnd < inputStr.length()) {
+            String nonMatchText = inputStr.substring(lastEnd);
+            int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+            SYNTHETIC_ITEMS.put(synthId, StringValue.of(nonMatchText));
+            segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
+        }
+
+        return segments;
+    }
+
+    public static void executeAnalyzeString(
+            NodeStore store,
+            int contextNode,
+            String selectExpr,
+            String regexAvt,
+            String flagsAvt,
+            List<XsltInstruction> matching,
+            List<XsltInstruction> nonMatching,
+            XmlSerializer serializer,
+            List<Item> resultItems
+    ) {
+        List<AnalyzeStringSegment> segments = prepareAnalyzeStringSegments(store, contextNode, selectExpr, regexAvt, flagsAvt);
+        int totalSegments = segments.size();
+        for (int i = 0; i < totalSegments; i++) {
+            AnalyzeStringSegment seg = segments.get(i);
+            pushIteration(i + 1, totalSegments);
+            pushScope();
+            pushRegexGroups(seg.groups());
+            try {
+                List<XsltInstruction> branch = seg.isMatch() ? matching : nonMatching;
+                if (branch != null && !branch.isEmpty()) {
+                    if (resultItems != null) {
+                        evaluateFunctionInstructions(store, seg.synthId(), branch, resultItems);
+                    }
+                }
+            } finally {
+                popRegexGroups();
+                popScope();
+                popIteration();
+            }
+        }
+    }
+
     public static final class IterateScope {
         final Map<String, String> currentParams = new HashMap<>();
         final Map<String, String> nextParams = new HashMap<>();
@@ -3017,7 +3174,7 @@ public final class BytecodeRuntimeHelper {
             text = text.substring(1);
         }
 
-        // Check for XML 1.0 illegal characters, including NUL ( )
+                // Check for XML 1.0 illegal characters, including NUL ( )
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
             if (ch == 0) {

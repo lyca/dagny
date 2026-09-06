@@ -132,6 +132,7 @@ public final class FunctionRegistry {
         register(FN_URI, "function-available", 2, args -> BuiltInFunctions.functionAvailable(args[0], args[1]));
         register(FN_URI, "element-available", 1, args -> BuiltInFunctions.elementAvailable(args[0]));
         register(FN_URI, "type-available", 1, args -> BuiltInFunctions.typeAvailable(args[0]));
+        register(FN_URI, "regex-group", 1, args -> Sequence.empty());
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

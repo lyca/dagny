@@ -46,5 +46,6 @@ public sealed interface XsltInstruction permits
         NumberInstruction,
         DocumentInstruction,
         MapInstruction,
-        MapEntryInstruction {
+        MapEntryInstruction,
+        AnalyzeStringInstruction {
 }

@@ -809,6 +809,23 @@ public final class XPathEvaluator {
             int curPos = BytecodeRuntimeHelper.currentPosition();
             return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
         }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("regex-group")) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
+            }
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) {
+                return StringValue.EMPTY;
+            }
+            double d;
+            try {
+                d = Double.parseDouble(arg.head().stringValue().trim());
+            } catch (NumberFormatException e) {
+                d = 0;
+            }
+            int groupNum = (int) Math.round(d);
+            return StringValue.of(BytecodeRuntimeHelper.regexGroup(groupNum));
+        }
         if (name.equals("last") && fn.arguments().isEmpty()) {
             if (ctx.size() > 1) {
                 return IntegerValue.of(ctx.size());
