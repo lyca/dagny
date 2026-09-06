@@ -1561,20 +1561,32 @@ public final class BytecodeRuntimeHelper {
             return;
         }
 
-        // Fast-path: single child element name "childName"
-        if (isSimpleNCName(expr)) {
+        // Fast-path: single child element name "childName" (only when single match and default separator)
+        if (isSimpleNCName(expr) && (separator == null || separator.equals(" "))) {
+            int firstMatch = -1;
+            boolean multiple = false;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                     int code = store.getNameCode(c);
                     if (code != -1 && store.getNamePool().getLocalName(code).equals(expr)) {
-                        String val = store.getRawValue(c).toString();
-                        recordTemplateText(val);
-                        serializer.characters(val, disableOutputEscaping);
-                        return;
+                        if (firstMatch == -1) {
+                            firstMatch = c;
+                        } else {
+                            multiple = true;
+                            break;
+                        }
                     }
                 }
             }
-            return;
+            if (firstMatch != -1 && !multiple) {
+                String val = store.getRawValue(firstMatch).toString();
+                recordTemplateText(val);
+                serializer.characters(val, disableOutputEscaping);
+                return;
+            }
+            if (firstMatch == -1) {
+                return;
+            }
         }
 
         // Fallback to XPathEvaluator

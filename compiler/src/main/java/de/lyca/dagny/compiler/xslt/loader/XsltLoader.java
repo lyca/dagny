@@ -882,6 +882,9 @@ public final class XsltLoader {
 
     private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
+        if (match != null && containsUnquotedBrace(match)) {
+            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
+        }
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
@@ -1916,6 +1919,9 @@ public final class XsltLoader {
         if (match.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "Missing match attribute on xsl:key");
         }
+        if (containsUnquotedBrace(match)) {
+            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
+        }
         String use = elem.getAttribute("use").trim();
         if (use.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "Missing use attribute on xsl:key");
@@ -2516,6 +2522,28 @@ public final class XsltLoader {
         } else if (inst instanceof FallbackInstruction fb) {
             validateCallTemplatesInInstructions(fb.instructions(), namedTemplates);
         }
+    }
+
+
+    private static boolean containsUnquotedBrace(String s) {
+        if (s == null) return false;
+        boolean inSingle = false;
+        boolean inDouble = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inSingle) {
+                if (c == '\'') inSingle = false;
+            } else if (inDouble) {
+                if (c == '"') inDouble = false;
+            } else if (c == '\'') {
+                inSingle = true;
+            } else if (c == '"') {
+                inDouble = true;
+            } else if (c == '{' || c == '}') {
+                return true;
+            }
+        }
+        return false;
     }
 
 }

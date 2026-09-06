@@ -17,7 +17,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
         StringBuilder sb = new StringBuilder();
         for (AvtPart part : parts) {
             if (part instanceof LiteralPart lit) {
-                sb.append(lit.text());
+                sb.append(lit.text().replace("{", "{{").replace("}", "}}"));
             } else if (part instanceof ExpressionPart exp) {
                 sb.append('{').append(exp.expr()).append('}');
             }
@@ -58,21 +58,50 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         parts.add(new LiteralPart(currentText.toString()));
                         currentText.setLength(0);
                     }
-                    // Scan forward to matching '}', ignoring strings in '...' and "..."
+                    // Scan forward to matching '}', ignoring strings in '...' and "..." and XPath comments (: ... :)
                     int depth = 1;
                     int close = -1;
                     boolean inSingleQuote = false;
                     boolean inDoubleQuote = false;
+                    int commentDepth = 0;
                     for (int j = i + 1; j < len; j++) {
                         char ch = raw.charAt(j);
+                        char next = (j + 1 < len) ? raw.charAt(j + 1) : '\0';
+
+                        if (commentDepth > 0) {
+                            if (ch == '(' && next == ':') {
+                                commentDepth++;
+                                j++;
+                            } else if (ch == ':' && next == ')') {
+                                commentDepth--;
+                                j++;
+                            }
+                            continue;
+                        }
+
                         if (inSingleQuote) {
-                            if (ch == '\'') inSingleQuote = false;
+                            if (ch == '\'') {
+                                if (next == '\'') {
+                                    j++;
+                                } else {
+                                    inSingleQuote = false;
+                                }
+                            }
                         } else if (inDoubleQuote) {
-                            if (ch == '"') inDoubleQuote = false;
+                            if (ch == '"') {
+                                if (next == '"') {
+                                    j++;
+                                } else {
+                                    inDoubleQuote = false;
+                                }
+                            }
                         } else if (ch == '\'') {
                             inSingleQuote = true;
                         } else if (ch == '"') {
                             inDoubleQuote = true;
+                        } else if (ch == '(' && next == ':') {
+                            commentDepth++;
+                            j++;
                         } else if (ch == '{') {
                             depth++;
                         } else if (ch == '}') {
@@ -83,12 +112,12 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                             }
                         }
                     }
-                    if (close == -1) {
+                    if (close == -1 || commentDepth > 0) {
                         throw new XsltStaticError("XTSE0350", "Unclosed '{' in attribute value template: " + raw);
                     }
                     String expr = raw.substring(i + 1, close).trim();
-                    if (expr.isEmpty()) {
-                        // Empty AVT expression {} evaluates to empty sequence (empty string)
+                    if (isAbsentExpression(expr)) {
+                        // Empty or comment-only AVT expression evaluates to empty sequence
                         parts.add(new ExpressionPart("", null));
                     } else {
                         try {
@@ -119,5 +148,54 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
         }
 
         return new AttributeValueTemplate(parts);
+    }
+
+    private static boolean isAbsentExpression(String expr) {
+        if (expr.isEmpty()) return true;
+        int len = expr.length();
+        int commentDepth = 0;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        for (int i = 0; i < len; i++) {
+            char ch = expr.charAt(i);
+            char next = (i + 1 < len) ? expr.charAt(i + 1) : '\0';
+
+            if (commentDepth > 0) {
+                if (ch == '(' && next == ':') {
+                    commentDepth++;
+                    i++;
+                } else if (ch == ':' && next == ')') {
+                    commentDepth--;
+                    i++;
+                }
+                continue;
+            }
+
+            if (inSingleQuote) {
+                if (ch == '\'') {
+                    if (next == '\'') i++;
+                    else inSingleQuote = false;
+                }
+                return false;
+            } else if (inDoubleQuote) {
+                if (ch == '"') {
+                    if (next == '"') i++;
+                    else inDoubleQuote = false;
+                }
+                return false;
+            } else if (ch == '\'') {
+                inSingleQuote = true;
+                return false;
+            } else if (ch == '"') {
+                inDoubleQuote = true;
+                return false;
+            } else if (ch == '(' && next == ':') {
+                commentDepth++;
+                i++;
+            } else if (!Character.isWhitespace(ch)) {
+                return false;
+            }
+        }
+        return commentDepth == 0;
     }
 }
