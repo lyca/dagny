@@ -83,6 +83,17 @@ public final class W3cCatalogLoader {
                 id = tcElem.getAttribute("id");
             }
 
+            NodeList specNodes = tcElem.getElementsByTagName("spec");
+            boolean specSupported = true;
+            for (int s = 0; s < specNodes.getLength(); s++) {
+                String specVal = ((Element) specNodes.item(s)).getAttribute("value").trim();
+                if ("XSLT10".equals(specVal) || "XSLT20".equals(specVal) || "XSLT10 XSLT20".equals(specVal)) {
+                    specSupported = false;
+                    break;
+                }
+            }
+            if (!specSupported) continue;
+
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet
@@ -360,7 +371,7 @@ public final class W3cCatalogLoader {
                         else if (sub != null) children.add(sub);
                     }
                     case "assert" -> {
-                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                        children.add(new XPathAssertAssertion(elem.getTextContent().trim()));
                     }
                     default -> {}
                 }

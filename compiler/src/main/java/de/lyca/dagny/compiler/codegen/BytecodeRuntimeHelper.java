@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+
 import de.lyca.dagny.runtime.error.*;
 import de.lyca.dagny.compiler.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.AtomicItemType;
@@ -3012,7 +3014,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void initStylesheet(String className) {
-        CURRENT_STYLESHEET.set(REGISTERED_STYLESHEETS.get(className));
+        Stylesheet sheet = REGISTERED_STYLESHEETS.get(className);
+        CURRENT_STYLESHEET.set(sheet);
+        if (sheet != null && sheet.stylesheetStore() != null) {
+            CURRENT_STYLESHEET_STORE.set(sheet.stylesheetStore());
+        }
     }
 
     private static final ThreadLocal<de.lyca.dagny.compiler.xslt.model.Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
@@ -3345,6 +3351,37 @@ public final class BytecodeRuntimeHelper {
         }
 
         return text;
+    }
+
+
+    private static final ThreadLocal<FlatNodeStore> CURRENT_STYLESHEET_STORE = new ThreadLocal<>();
+
+    public static void setCurrentStylesheetStore(FlatNodeStore store) {
+        CURRENT_STYLESHEET_STORE.set(store);
+    }
+
+    public static FlatNodeStore getCurrentStylesheetStore() {
+        return CURRENT_STYLESHEET_STORE.get();
+    }
+
+    public static Sequence doc(String uri, NodeStore currentStore) {
+        if (uri == null) return Sequence.empty();
+        if (uri.isEmpty()) {
+            FlatNodeStore sheetStore = CURRENT_STYLESHEET_STORE.get();
+                        if (sheetStore != null) {
+                return NodeItem.of(sheetStore, sheetStore.getDocumentNode());
+            }
+            if (currentStore instanceof FlatNodeStore fns) {
+                return NodeItem.of(fns, fns.getDocumentNode());
+            }
+            return Sequence.empty();
+        }
+        try {
+            FlatNodeStore loaded = new XmlTreeLoader().load(java.nio.file.Path.of(uri));
+            return NodeItem.of(loaded, loaded.getDocumentNode());
+        } catch (Exception e) {
+            return Sequence.empty();
+        }
     }
 
 }

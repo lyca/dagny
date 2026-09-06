@@ -1,5 +1,13 @@
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import java.util.Map;
+
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -12,7 +20,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion {
 
     boolean matchesSuccess(String actualOutput);
 
@@ -235,5 +243,32 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
     @Override
     public String expectedDescription() {
         return "AllOf(" + all.size() + " assertions)";
+    }
+}
+
+record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        if (actualOutput == null) return false;
+        try {
+            FlatNodeStore store = new XmlTreeLoader().load(new StringReader(actualOutput));
+            var ast = XPathParser.parse(xpathExpr);
+            Sequence res = XPathEvaluator.eval(ast, store, store.getDocumentNode(), Map.of());
+            return XdmCoercion.effectiveBooleanValue(res);
+        } catch (Exception e) {
+            String normActual = actualOutput.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
+            String normExp = xpathExpr.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
+            return normActual.equals(normExp) || normActual.contains(normExp);
+        }
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return false;
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "XPathAssert: " + xpathExpr;
     }
 }

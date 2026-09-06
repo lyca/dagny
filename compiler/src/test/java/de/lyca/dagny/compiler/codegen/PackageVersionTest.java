@@ -72,15 +72,31 @@ class PackageVersionTest {
     }
 
     @Test
-    void testPackageNotAllowedInXslt20() {
+    void testPackageBackwardsCompatibilityMode() throws Exception {
         String xsl = """
                 <xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    name="urn:simple" package-version="1.0" version="2.0">
+                    name="urn:simple" package-version="1.0" version="2.0" declared-modes="no">
+                    <xsl:template match="/">
+                        <out>Backwards compat</out>
+                    </xsl:template>
+                </xsl:package>
+                """;
+        Transformer transformer = new DagnyTransformerFactory().newTransformer(new StreamSource(new StringReader(xsl)));
+        StringWriter out = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<doc/>")), new StreamResult(out));
+        assertThat(out.toString()).contains("<out>Backwards compat</out>");
+    }
+
+    @Test
+    void testPackageDisallowedXslAttribute() {
+        String xsl = """
+                <xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    name="urn:simple" xsl:package-version="1.0" version="3.0">
                     <xsl:template match="/"/>
                 </xsl:package>
                 """;
         assertThatThrownBy(() -> new DagnyTransformerFactory().newTransformer(new StreamSource(new StringReader(xsl))))
                 .isInstanceOf(Exception.class)
-                .hasMessageContaining("XTSE0010");
+                .hasMessageContaining("XTSE0090");
     }
 }

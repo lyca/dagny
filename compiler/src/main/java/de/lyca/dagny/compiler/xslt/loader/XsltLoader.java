@@ -1,5 +1,9 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import java.io.StringReader;
+import java.io.StringWriter;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
@@ -52,6 +56,13 @@ import java.util.*;
  * Loads and validates XSLT 3.0 stylesheets into the compiler's semantic model.
  */
 public final class XsltLoader {
+    private static final Set<String> ALLOWED_PACKAGE_ATTRS = Set.of(
+            "id", "name", "package-version", "version", "input-type-annotations",
+            "declared-modes", "default-mode", "default-validation", "default-collation",
+            "extension-element-prefixes", "exclude-result-prefixes", "expand-text",
+            "use-when", "xpath-default-namespace"
+    );
+
 
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
@@ -381,7 +392,8 @@ public final class XsltLoader {
         }
 
         Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
-        NodeStore dummyStore = FlatNodeStore.builder().build();
+        FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument());
+        BytecodeRuntimeHelper.setCurrentStylesheetStore(dummyStore);
         preprocessStylesheet(root, staticVars, dummyStore);
 
         String version = root.getAttribute("version");
@@ -425,8 +437,21 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0090", "package-version attribute is not allowed on <xsl:" + root.getLocalName() + ">");
         }
         if (isPackage) {
-            if ("2.0".equals(version) || "1.0".equals(version)) {
-                throw new XsltStaticError("XTSE0010", "<xsl:package> is not allowed in XSLT " + version);
+            NamedNodeMap pkgAttrs = root.getAttributes();
+            for (int i = 0; i < pkgAttrs.getLength(); i++) {
+                Node attr = pkgAttrs.item(i);
+                String attrName = attr.getNodeName();
+                String uri = attr.getNamespaceURI();
+                String local = attr.getLocalName();
+                if (attrName.startsWith("xmlns") || "xmlns".equals(attrName)) continue;
+                if (XSLT_NS.equals(uri) || attrName.startsWith("xsl:")) {
+                    throw new XsltStaticError("XTSE0090", "Attribute in XSLT namespace not allowed on xsl:package: " + attrName);
+                }
+                if (uri == null || uri.isEmpty()) {
+                    if (!ALLOWED_PACKAGE_ATTRS.contains(local != null ? local : attrName)) {
+                        throw new XsltStaticError("XTSE0090", "Attribute not allowed on xsl:package: " + attrName);
+                    }
+                }
             }
             if (root.hasAttribute("name")) {
                 String pkgName = root.getAttribute("name");
@@ -803,7 +828,7 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
         validateWhitespaceRules(whitespaceRules);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore);
         } finally {
             popExtensionPrefixes();
             popVersion();
@@ -3621,6 +3646,21 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
 
     private boolean isBooleanLiteral(String val) {
         return "yes".equals(val) || "no".equals(val) || "true".equals(val) || "false".equals(val) || "1".equals(val) || "0".equals(val);
+    }
+
+    private static FlatNodeStore loadDomToStore(Document doc) {
+        if (doc == null) return FlatNodeStore.builder().build();
+        try {
+            org.w3c.dom.ls.DOMImplementationLS lsImpl = (org.w3c.dom.ls.DOMImplementationLS) doc.getImplementation().getFeature("LS", "3.0");
+            if (lsImpl != null) {
+                org.w3c.dom.ls.LSSerializer serializer = lsImpl.createLSSerializer();
+                serializer.getDomConfig().setParameter("xml-declaration", false);
+                String xml = serializer.writeToString(doc);
+                return new XmlTreeLoader().load(new StringReader(xml));
+            }
+        } catch (Exception ignored) {
+        }
+        return FlatNodeStore.builder().build();
     }
 
     private void preprocessStylesheet(Element root, Map<String, Sequence> staticVars, NodeStore dummyStore) {

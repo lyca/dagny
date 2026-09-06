@@ -402,6 +402,17 @@ public final class XPathParser {
                     steps.add(step);
                 } else if (stepNode instanceof PathExpr path) {
                     steps.addAll(path.steps());
+                } else {
+                    XPathNode currentPath;
+                    if (initialExpr != null && steps.isEmpty()) {
+                        currentPath = initialExpr;
+                    } else if (initialExpr == null && steps.size() == 1) {
+                        currentPath = steps.get(0);
+                    } else {
+                        currentPath = new PathExpr(false, initialExpr, steps);
+                    }
+                    initialExpr = new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(currentPath, stepNode);
+                    steps = new ArrayList<>();
                 }
             }
             if (initialExpr != null && steps.isEmpty()) {

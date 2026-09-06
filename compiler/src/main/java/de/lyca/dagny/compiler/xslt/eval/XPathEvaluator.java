@@ -71,7 +71,17 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof StepExpr step) {
-            return evalStep(List.of(ctx.contextNode()), step, ctx);
+            List<NodeItem> items = evalStep(
+                    ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of(),
+                    step, ctx);
+            if (items.isEmpty()) return Sequence.empty();
+            NodeStore s = items.get(0).nodeStore();
+            boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
+            if (same) {
+                int[] ids = items.stream().mapToInt(NodeItem::nodeId).toArray();
+                return NodeSequence.of(s, ids, ids.length);
+            }
+            return Sequence.of(items.toArray(Item[]::new));
         }
 
         if (node instanceof ContextItemExpr) {
@@ -210,7 +220,8 @@ public final class XPathEvaluator {
             while (it.hasNext()) {
                 Item item = it.next();
                 int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
-                DynamicContext innerCtx = new DynamicContext(ctx.store(), contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem());
+                NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
+                DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem());
                 Sequence res = eval(mapExpr.right(), innerCtx);
                 if (res != null && !res.isEmpty()) {
                     SequenceIterator rit = res.iterate();
@@ -294,72 +305,74 @@ public final class XPathEvaluator {
         if (path.initialExpr() != null && path.steps().isEmpty()) {
             return eval(path.initialExpr(), ctx);
         }
-        List<Integer> current;
+        List<NodeItem> current;
         if (path.initialExpr() != null) {
             Sequence initSeq = eval(path.initialExpr(), ctx);
             current = new ArrayList<>();
             if (initSeq instanceof NodeSequence ns) {
-                ns.forEachNodeId(current::add);
+                int sz = ns.size();
+                for (int i = 0; i < sz; i++) {
+                    current.add((NodeItem) ns.itemAt(i));
+                }
             } else {
                 SequenceIterator it = initSeq.iterate();
                 while (it.hasNext()) {
                     Item item = it.next();
                     if (item instanceof NodeItem ni) {
-                        current.add(ni.nodeId());
+                        current.add(ni);
                     }
                 }
             }
         } else {
             current = path.isAbsolute()
-                    ? List.of(ctx.store().getDocumentNode())
-                    : List.of(ctx.contextNode());
+                    ? List.of(NodeItem.of(ctx.store(), ctx.store().getDocumentNode()))
+                    : (ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of());
         }
 
         for (StepExpr step : path.steps()) {
-
-            Sequence nextSeq = evalStep(current, step, ctx);
-            List<Integer> next = new ArrayList<>();
-            if (nextSeq instanceof NodeSequence ns) {
-                ns.forEachNodeId(next::add);
-            } else {
-                SequenceIterator it = nextSeq.iterate();
-                while (it.hasNext()) {
-                    Item item = it.next();
-                    if (item instanceof NodeItem ni) {
-                        next.add(ni.nodeId());
-                    }
-                }
-            }
-            current = next;
+            current = evalStep(current, step, ctx);
         }
 
-        int[] nodeIds = current.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(ctx.store(), nodeIds, nodeIds.length);
+        if (current.isEmpty()) {
+            return Sequence.empty();
+        }
+        NodeStore firstStore = current.get(0).nodeStore();
+        boolean allSameStore = true;
+        for (NodeItem ni : current) {
+            if (ni.nodeStore() != firstStore) {
+                allSameStore = false;
+                break;
+            }
+        }
+        if (allSameStore) {
+            int[] nodeIds = current.stream().mapToInt(NodeItem::nodeId).toArray();
+            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+        }
+        return Sequence.of(current.toArray(Item[]::new));
     }
 
-    private static Sequence evalStep(List<Integer> contextNodes, StepExpr step, DynamicContext ctx) {
-
+    private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
         AxisKind axis = toRuntimeAxis(step.axis());
         NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
 
-        List<Integer> result = new ArrayList<>();
-        for (int c : contextNodes) {
-            NodeSequence matches = AxisNavigator.select(axis, ctx.store(), c, filter);
+        List<NodeItem> result = new ArrayList<>();
+        for (NodeItem c : contextNodes) {
+            NodeStore store = c.nodeStore();
+            NodeSequence matches = AxisNavigator.select(axis, store, c.nodeId(), filter);
             List<Integer> candidateList = new ArrayList<>(matches.size());
             matches.forEachNodeId(candidateList::add);
 
             int count = candidateList.size();
             for (int i = 0; i < count; i++) {
                 int nodeId = candidateList.get(i);
-                DynamicContext stepCtx = new DynamicContext(ctx.store(), nodeId, i + 1, count, ctx.vars(), null, ctx.currentNode(), ctx.currentItem());
+                DynamicContext stepCtx = new DynamicContext(store, nodeId, i + 1, count, ctx.vars(), null, ctx.currentNode(), ctx.currentItem());
                 if (step.predicates().isEmpty() || testPredicates(step.predicates(), stepCtx)) {
-                    result.add(nodeId);
+                    result.add(NodeItem.of(store, nodeId));
                 }
             }
         }
 
-        int[] nodeIds = result.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(ctx.store(), nodeIds, nodeIds.length);
+        return result;
     }
 
     private static boolean testPredicates(List<XPathNode> predicates, DynamicContext ctx) {
@@ -400,8 +413,8 @@ public final class XPathEvaluator {
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
-            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b);
-            case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b));
+            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b, false);
+            case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b), true);
             case MOD -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a % b);
             case CONCAT -> {
                 Sequence right = eval(bin.right(), ctx);
@@ -439,17 +452,27 @@ public final class XPathEvaluator {
         }
     }
 
-    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op) {
+    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
         Item l = left.head();
         Item r = right.head();
         double d1 = Double.parseDouble(l.stringValue());
         double d2 = Double.parseDouble(r.stringValue());
+        if (d2 == 0.0 && (isIdiv || (l instanceof IntegerValue && r instanceof IntegerValue))) {
+            throw new XsltDynamicError("FOAR0001", "Division by zero");
+        }
         double res = op.apply(d1, d2);
-        if (l instanceof IntegerValue && r instanceof IntegerValue) {
+        if (isIdiv) {
+            return IntegerValue.of((long) res);
+        }
+        if (l instanceof IntegerValue && r instanceof IntegerValue && !(op.equals((DoubleBinaryOp) ((a, b) -> a / b)))) {
             return IntegerValue.of((long) res);
         }
         return DoubleValue.of(res);
+    }
+
+    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op) {
+        return arithmetic(left, right, op, false);
     }
 
     private static FunctionItem evalInlineFunction(InlineFunctionExpr inlineFn, DynamicContext ctx) {
@@ -844,6 +867,15 @@ public final class XPathEvaluator {
                 return NodeItem.of(ctx.store(), ctx.currentNode());
             }
             return Sequence.empty();
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("doc".equals(name) || "document".equals(name))) {
+            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 1 or 2 arguments");
+            }
+            Sequence uriSeq = eval(fn.arguments().get(0), ctx);
+            if (uriSeq == null || uriSeq.isEmpty()) return Sequence.empty();
+            String uriStr = uriSeq.head().stringValue();
+            return BytecodeRuntimeHelper.doc(uriStr, ctx.store());
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("root")) {
             return evalRoot(fn, ctx);
