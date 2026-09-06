@@ -2435,8 +2435,26 @@ public final class XsltLoader {
     );
 
     private MessageInstruction parseMessage(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"select".equals(aname) && !"terminate".equals(aname) && !"error-code".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:message>");
+                    }
+                }
+            }
+        }
+
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         String terminate = elem.hasAttribute("terminate") ? elem.getAttribute("terminate").trim() : "no";
+        if (!terminate.contains("{")) {
+            if (!("yes".equals(terminate) || "no".equals(terminate) || "true".equals(terminate) || "false".equals(terminate) || "1".equals(terminate) || "0".equals(terminate))) {
+                throw new XsltStaticError("XTSE0020", "Invalid static terminate attribute on xsl:message: " + terminate);
+            }
+        }
         String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         return new MessageInstruction(select, terminate, errorCode, children);

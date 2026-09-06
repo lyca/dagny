@@ -19,6 +19,7 @@ import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
@@ -533,6 +534,23 @@ public final class XsltTransformer {
                     itemRecorder.replay(serializer);
                 }
             }
+        } else if (inst instanceof MessageInstruction msg) {
+            String selectVal = null;
+            if (msg.select() != null) {
+                XPathNode ast = XPathParser.parse(msg.select());
+                Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                selectVal = !seq.isEmpty() ? seq.head().stringValue() : "";
+            }
+            String bodyVal = null;
+            if (msg.body() != null && !msg.body().isEmpty()) {
+                RecordingXmlSerializer recorder = new RecordingXmlSerializer();
+                executeInstructions(msg.body(), store, contextNode, mode, dispatcher, recorder, variables, currentImportPrecedence, stylesheet);
+                bodyVal = recorder.recordedText();
+            }
+            String message = BytecodeRuntimeHelper.combineMessage(selectVal, bodyVal);
+            String termVal = msg.terminateAvt() != null ? BytecodeRuntimeHelper.evaluateAvt(store, contextNode, msg.terminateAvt()) : "no";
+            String codeVal = msg.errorCodeAvt() != null ? BytecodeRuntimeHelper.evaluateAvt(store, contextNode, msg.errorCodeAvt()) : null;
+            BytecodeRuntimeHelper.emitMessage(message, termVal, codeVal);
         } else if (inst instanceof AssertInstruction assertInst) {
             String staticVal = "";
             String selectVal = assertInst.select();

@@ -1452,6 +1452,18 @@ public final class BytecodeRuntimeHelper {
                 .put(id, inScopeNs != null ? Map.copyOf(inScopeNs) : Map.of());
     }
 
+    public static boolean isValidQNameOrEQName(String name) {
+        if (name == null || name.isBlank()) return false;
+        String s = name.trim();
+        if (s.startsWith("Q{")) {
+            int close = s.indexOf('}');
+            if (close < 0) return false;
+            String local = s.substring(close + 1);
+            return isValidNCName(local);
+        }
+        return isValidQName(s);
+    }
+
     public static boolean isValidQName(String name) {
         if (name == null || name.isEmpty()) return false;
         String[] parts = name.split(":", -1);
@@ -2570,9 +2582,20 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void emitMessage(String message, String terminate, String errorCode) {
-        boolean isTerminate = "yes".equalsIgnoreCase(terminate) || "true".equalsIgnoreCase(terminate) || "1".equals(terminate);
+        String t = terminate != null ? terminate.trim() : "no";
+        boolean isTerminate;
+        if ("yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t)) {
+            isTerminate = true;
+        } else if ("no".equalsIgnoreCase(t) || "false".equalsIgnoreCase(t) || "0".equals(t)) {
+            isTerminate = false;
+        } else {
+            throw new XsltDynamicError("XTDE0030", "Invalid terminate value for xsl:message: " + terminate);
+        }
         if (isTerminate) {
-            String code = (errorCode != null && !errorCode.isEmpty()) ? errorCode : "Q{http://www.w3.org/2005/xqt-errors}XTMM9000";
+            String code = "Q{http://www.w3.org/2005/xqt-errors}XTMM9000";
+            if (errorCode != null && !errorCode.isBlank() && isValidQNameOrEQName(errorCode)) {
+                code = errorCode.trim();
+            }
             throw new XsltDynamicError(code, message);
         } else {
             System.err.println("[xsl:message] " + (message != null ? message : ""));

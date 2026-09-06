@@ -40,6 +40,16 @@ public class RecordingXmlSerializer extends XmlSerializer {
         return hasContent;
     }
 
+    public String recordedText() {
+        StringBuilder sb = new StringBuilder();
+        for (SerializerRecord r : records) {
+            if (r.type() == EventType.CHARACTERS && r.text() != null) {
+                sb.append(r.text());
+            }
+        }
+        return sb.toString();
+    }
+
     public List<SerializerRecord> getRecords() {
         return records;
     }
