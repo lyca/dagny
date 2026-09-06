@@ -253,6 +253,36 @@ class ModeTest {
     }
 
     @Test
+    void testModeUnnamedAndMultiMode() throws Exception {
+        String xml = "<root><item>Hello</item></root>";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    default-mode="custom">
+
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="root/item"/>
+                            <xsl:apply-templates select="root/item" mode="#unnamed"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template match="item" mode="#default m2">
+                        <custom><xsl:value-of select="."/></custom>
+                    </xsl:template>
+
+                    <xsl:template match="item" mode="#unnamed">
+                        <unnamed><xsl:value-of select="."/></unnamed>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><custom>Hello</custom><unnamed>Hello</unnamed></out>");
+    }
+
+    @Test
     void testModeShallowCopy() throws Exception {
         String xml = """
                 <doc><item id="1">Text1</item><special id="2">SpecialText</special></doc>

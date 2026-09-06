@@ -492,6 +492,8 @@ public final class XsltLoader {
                 defaultMode = "#default";
             } else if (!"#default".equals(defaultMode) && !isValidQName(defaultMode)) {
                 throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
+            } else if (!"#default".equals(defaultMode)) {
+                defaultMode = resolveQName(root, defaultMode);
             }
         }
 
@@ -1194,7 +1196,10 @@ public final class XsltLoader {
     private String resolveModeQName(Element elem, String mode) {
         if (mode == null || mode.isEmpty()) return mode;
         mode = mode.trim();
-        if ("#default".equals(mode) || "#unnamed".equals(mode)) return "#default";
+        if ("#unnamed".equals(mode)) return "#unnamed";
+        if ("#default".equals(mode)) {
+            return !defaultModeStack.get().isEmpty() ? defaultModeStack.get().peek() : "#default";
+        }
         if ("#all".equals(mode) || "#current".equals(mode)) return mode;
         return resolveQName(elem, mode);
     }
@@ -1257,7 +1262,17 @@ public final class XsltLoader {
                     throw new XsltStaticError("XTSE0550", "Invalid mode token: " + m);
                 }
             }
-            modes.add("#unnamed".equals(m) ? "#default" : m);
+            String resolved;
+            if ("#all".equals(m)) {
+                resolved = "#all";
+            } else if ("#unnamed".equals(m)) {
+                resolved = "#default";
+            } else if ("#default".equals(m)) {
+                resolved = defaultMode;
+            } else {
+                resolved = resolveModeQName(elem, m);
+            }
+            modes.add(resolved);
         }
         if (hasAll && modes.size() > 1) {
             throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
@@ -2359,7 +2374,8 @@ public final class XsltLoader {
         String currentDefMode = !defaultModeStack.get().isEmpty() ? defaultModeStack.get().peek() : "#default";
         if (checkApplyModes) {
             String effectiveMode = mode != null ? mode : currentDefMode;
-            if (!"#current".equals(effectiveMode) && !declaredApplyNames.contains(effectiveMode)) {
+            String lookupMode = "#unnamed".equals(effectiveMode) ? "#default" : effectiveMode;
+            if (!"#current".equals(effectiveMode) && !declaredApplyNames.contains(lookupMode) && !declaredApplyNames.contains(effectiveMode)) {
                 throw new XsltStaticError("XTSE3085", "Mode '" + effectiveMode + "' used on xsl:apply-templates is not declared");
             }
         }
@@ -3525,12 +3541,14 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             if (name.isEmpty()) {
                 throw new XsltStaticError("XTSE0020", "mode name on xsl:mode cannot be empty");
             }
-            if ("#unnamed".equals(name)) {
+            if ("#unnamed".equals(name) || "#default".equals(name)) {
                 name = "#default";
             } else if ("#current".equals(name) || "#all".equals(name)) {
                 throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
-            } else if (!"#default".equals(name) && !isValidQName(name)) {
+            } else if (!isValidQName(name)) {
                 throw new XsltStaticError("XTSE0550", "Invalid mode name: " + name);
+            } else {
+                name = resolveQName(elem, name);
             }
         }
 

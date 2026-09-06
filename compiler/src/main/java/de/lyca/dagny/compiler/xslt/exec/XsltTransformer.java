@@ -256,7 +256,9 @@ public final class XsltTransformer {
             String targetMode;
             if ("#current".equals(apply.mode())) {
                 targetMode = mode;
-            } else if (apply.mode() != null && !"#default".equals(apply.mode()) && !"#unnamed".equals(apply.mode())) {
+            } else if ("#unnamed".equals(apply.mode())) {
+                targetMode = "#default";
+            } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
                 targetMode = apply.mode();
             } else {
                 targetMode = stylesheet.defaultMode();

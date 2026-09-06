@@ -2553,7 +2553,9 @@ public final class BytecodeCompiler {
 
                     if ("#current".equals(apply.mode())) {
                         cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
-                    } else if (apply.mode() != null && !"#default".equals(apply.mode()) && !"#unnamed".equals(apply.mode())) {
+                    } else if ("#unnamed".equals(apply.mode())) {
+                        cob.loadConstant("#default");
+                    } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
                         cob.loadConstant(apply.mode());
                     } else {
                         cob.loadConstant(defaultMode);
@@ -2573,7 +2575,9 @@ public final class BytecodeCompiler {
 
                     if ("#current".equals(apply.mode())) {
                         cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
-                    } else if (apply.mode() != null && !"#default".equals(apply.mode()) && !"#unnamed".equals(apply.mode())) {
+                    } else if ("#unnamed".equals(apply.mode())) {
+                        cob.loadConstant("#default");
+                    } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
                         cob.loadConstant(apply.mode());
                     } else {
                         cob.loadConstant(defaultMode);
