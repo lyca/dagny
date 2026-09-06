@@ -1190,6 +1190,8 @@ public final class BytecodeCompiler {
                 registerDynamicContextsInInstructions(className, fb.instructions());
             } else if (inst instanceof SequenceInstruction seq) {
                 registerDynamicContextsInInstructions(className, seq.children());
+            } else if (inst instanceof DocumentInstruction docInst) {
+                registerDynamicContextsInInstructions(className, docInst.children());
             } else if (inst instanceof CopyInstruction cp) {
                 registerDynamicContextsInInstructions(className, cp.children());
             } else if (inst instanceof CommentInstruction comm) {
@@ -1285,6 +1287,8 @@ public final class BytecodeCompiler {
 
             } else if (inst instanceof SequenceInstruction seq) {
                 collectIterate(seq.children(), result);
+            } else if (inst instanceof DocumentInstruction docInst) {
+                collectIterate(docInst.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectIterate(wp.body(), result); }
             }
@@ -1349,6 +1353,8 @@ public final class BytecodeCompiler {
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 collectForEach(seq.children(), result);
+            } else if (inst instanceof DocumentInstruction docInst) {
+                collectForEach(docInst.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectForEach(wp.body(), result); }
             }
@@ -1413,6 +1419,8 @@ public final class BytecodeCompiler {
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 collectForEachGroup(seq.children(), result);
+            } else if (inst instanceof DocumentInstruction docInst) {
+                collectForEachGroup(docInst.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectForEachGroup(wp.body(), result); }
             }

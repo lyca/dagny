@@ -43,5 +43,6 @@ public sealed interface XsltInstruction permits
         ConditionalSequenceInstruction,
         WherePopulatedInstruction,
         AssertInstruction,
-        NumberInstruction {
+        NumberInstruction,
+        DocumentInstruction {
 }

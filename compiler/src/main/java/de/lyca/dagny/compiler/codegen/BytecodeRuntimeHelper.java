@@ -1082,6 +1082,10 @@ public final class BytecodeRuntimeHelper {
                 } else if (seq.children() != null) {
                     evaluateFunctionInstructions(store, contextNode, seq.children(), resultItems);
                 }
+            } else if (inst instanceof DocumentInstruction docInst) {
+                if (docInst.children() != null && !docInst.children().isEmpty()) {
+                    evaluateFunctionInstructions(store, contextNode, docInst.children(), resultItems);
+                }
             } else if (inst instanceof ValueOfInstruction valOf) {
                 Sequence val = evalSequence(store, contextNode, valOf.select());
                 String str = val.head() != null ? val.head().stringValue() : "";

@@ -1267,6 +1267,7 @@ public final class XsltLoader {
                 case "on-completion" -> parseOnCompletion(elem);
                 case "evaluate" -> parseEvaluate(elem);
                 case "result-document" -> parseResultDocument(elem);
+                case "document" -> parseDocument(elem);
                 case "comment" -> parseComment(elem);
                 case "processing-instruction" -> parseProcessingInstruction(elem);
                 case "on-empty" -> parseOnEmpty(elem);
@@ -2487,6 +2488,37 @@ public final class XsltLoader {
             }
         }
     }
+    private DocumentInstruction parseDocument(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        String validation = null;
+        String type = null;
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                switch (name) {
+                    case "validation" -> {
+                        validation = attr.getNodeValue().trim();
+                        validateValidationAttribute(validation, "xsl:document");
+                    }
+                    case "type" -> {
+                        type = attr.getNodeValue().trim();
+                    }
+                    default -> throw new XsltStaticError("XTSE0020", "xsl:document must not have a '" + name + "' attribute");
+                }
+            }
+        }
+        if (type != null && validation != null) {
+            throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:document");
+        }
+        if (type != null) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:document)");
+        }
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new DocumentInstruction(validation, type, children);
+    }
+
     private OutputDefinition parseOutput(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
