@@ -937,6 +937,33 @@ public final class XsltLoader {
                             modes.add(md);
                         }
                     }
+                } else if ("use-package".equals(localName)) {
+                    String pkgName = elem.getAttribute("name").trim();
+                    if (pkgName.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "xsl:use-package must have a non-empty name attribute");
+                    }
+                    if (elem.hasAttribute("package-version")) {
+                        String pv = elem.getAttribute("package-version").trim();
+                        if (pv.isEmpty()) {
+                            throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
+                        }
+                    }
+                    NodeList pkgChildren = elem.getChildNodes();
+                    for (int c = 0; c < pkgChildren.getLength(); c++) {
+                        Node ch = pkgChildren.item(c);
+                        if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
+                        Element childEl = (Element) ch;
+                        if (XSLT_NS.equals(childEl.getNamespaceURI())) {
+                            String chName = childEl.getLocalName();
+                            if ("accept".equals(chName)) {
+                                parseAccept(childEl);
+                            } else if ("override".equals(chName)) {
+                                // xsl:override block
+                            } else {
+                                throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
+                            }
+                        }
+                    }
                 } else if ("character-map".equals(localName)) {
                     characterMaps.add(parseCharacterMap(elem, precedence));
                 } else if ("output".equals(localName)) {
@@ -983,6 +1010,8 @@ public final class XsltLoader {
                         gciMap.put("use", use);
                         gciMap.put("as", as);
                     }
+                } else if ("expose".equals(localName)) {
+                    throw new XsltStaticError("XTSE0010", "xsl:expose is only allowed within top-level xsl:package");
                 } else if ("accumulator".equals(localName)) {
                     NamedNodeMap aAttrs = elem.getAttributes();
                     for (int a = 0; a < aAttrs.getLength(); a++) {
