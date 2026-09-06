@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.util.Comparator;
 
@@ -215,11 +216,16 @@ public final class XsltTransformer {
                 if (seq.size() == 1) {
                     serializer.characters(seq.head().stringValue(), valueOf.disableOutputEscaping());
                 } else {
+                    String sep = valueOf.separator() != null
+                            ? (valueOf.separator().contains("{")
+                               ? evaluateAvt(AttributeValueTemplate.parse(valueOf.separator()), store, contextNode, variables)
+                               : valueOf.separator())
+                            : " ";
                     StringBuilder sb = new StringBuilder();
                     SequenceIterator it = seq.iterate();
                     boolean first = true;
                     while (it.hasNext()) {
-                        if (!first) sb.append(' ');
+                        if (!first) sb.append(sep);
                         sb.append(it.next().stringValue());
                         first = false;
                     }
@@ -509,6 +515,10 @@ public final class XsltTransformer {
                 val = BytecodeRuntimeHelper.validateAndCoerce(var.name(), val, var.asType().toString());
             }
             variables.put(var.name(), val);
+        } else if (inst instanceof FallbackInstruction fb) {
+            executeInstructions(fb.instructions(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+        } else if (inst instanceof UnsupportedInstruction ui) {
+            throw new XsltDynamicError("XTDE1450", "Unknown instruction executed without fallback: " + ui.name());
         }
     }
 

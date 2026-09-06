@@ -1085,6 +1085,9 @@ public final class BytecodeCompiler {
     private void collectIterate(List<XsltInstruction> instructions, List<IterateInstruction> result) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
+            if (inst instanceof FallbackInstruction fb) {
+                collectIterate(fb.instructions(), result);
+            }
             if (inst instanceof IterateInstruction iter) {
                 result.add(iter);
                 collectIterate(iter.body(), result);
@@ -1145,6 +1148,9 @@ public final class BytecodeCompiler {
 
     private void collectForEach(List<XsltInstruction> instructions, List<ForEachInstruction> result) {
         for (XsltInstruction inst : instructions) {
+            if (inst instanceof FallbackInstruction fb) {
+                collectForEach(fb.instructions(), result);
+            }
             if (inst instanceof ForEachInstruction fe) {
                 result.add(fe);
                 collectForEach(fe.body(), result);
@@ -1196,6 +1202,9 @@ public final class BytecodeCompiler {
 
     private void collectForEachGroup(List<XsltInstruction> instructions, List<ForEachGroupInstruction> result) {
         for (XsltInstruction inst : instructions) {
+            if (inst instanceof FallbackInstruction fb) {
+                collectForEachGroup(fb.instructions(), result);
+            }
             if (inst instanceof ForEachGroupInstruction feg) {
                 result.add(feg);
                 collectForEachGroup(feg.body(), result);
@@ -1746,9 +1755,10 @@ public final class BytecodeCompiler {
                 } else {
                     cob.iconst_0();
                 }
+                cob.loadConstant(val.separator() != null ? val.separator() : " ");
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "valueOf",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 if (!evalInst.withParams().isEmpty()) {
@@ -2180,6 +2190,13 @@ public final class BytecodeCompiler {
                 }
                 cob.invokestatic(cdHelper, "triggerIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.return_();
+
+            } else if (inst instanceof FallbackInstruction fb) {
+                emitInstructions(cob, thisClass, fb.instructions(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+
+            } else if (inst instanceof UnsupportedInstruction ui) {
+                cob.loadConstant(ui.name());
+                cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
             }
         }
     }

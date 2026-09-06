@@ -1331,6 +1331,10 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, XmlSerializer serializer) {
+        valueOf(store, contextNode, expr, disableOutputEscaping, " ", serializer);
+    }
+
+    public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, String separator, XmlSerializer serializer) {
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
             String val = store.getStringValue(contextNode);
             recordTemplateText(val);
@@ -1377,11 +1381,12 @@ public final class BytecodeRuntimeHelper {
             if (result.size() == 1) {
                 serializer.characters(result.head().stringValue(), disableOutputEscaping);
             } else {
+                String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
                 StringBuilder sb = new StringBuilder();
                 SequenceIterator it = result.iterate();
                 boolean first = true;
                 while (it.hasNext()) {
-                    if (!first) sb.append(' ');
+                    if (!first) sb.append(sep);
                     sb.append(it.next().stringValue());
                     first = false;
                 }
@@ -2078,6 +2083,10 @@ public final class BytecodeRuntimeHelper {
         if (target != null && sw != null) {
             target.characters(sw.toString(), true);
         }
+    }
+
+    public static void raiseUnsupportedInstruction(String name) {
+        throw new XsltDynamicError("XTDE1450", "Unknown instruction executed without fallback: " + name);
     }
 
     public static void emitMessage(String message, String terminate, String errorCode) {

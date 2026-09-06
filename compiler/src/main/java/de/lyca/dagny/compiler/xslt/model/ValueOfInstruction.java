@@ -5,6 +5,11 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 public record ValueOfInstruction(
         String select,
         XPathNode selectAst,
-        boolean disableOutputEscaping
+        boolean disableOutputEscaping,
+        String separator
 ) implements XsltInstruction {
+
+    public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping) {
+        this(select, selectAst, disableOutputEscaping, " ");
+    }
 }

@@ -33,5 +33,7 @@ public sealed interface XsltInstruction permits
         EvaluateInstruction,
         ApplyImportsInstruction,
         NextMatchInstruction,
-        ResultDocumentInstruction {
+        ResultDocumentInstruction,
+        FallbackInstruction,
+        UnsupportedInstruction {
 }

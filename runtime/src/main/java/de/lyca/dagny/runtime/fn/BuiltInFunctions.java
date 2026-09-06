@@ -602,6 +602,7 @@ public final class BuiltInFunctions {
             case "is-schema-aware" -> StringValue.of("no");
             case "supports-streaming" -> StringValue.of("no");
             case "supports-backwards-compatibility" -> StringValue.of("yes");
+            case "supports-namespace-axis" -> StringValue.of("no");
             case "supports-serialization" -> StringValue.of("yes");
             case "xpath-version" -> StringValue.of("3.1");
             default -> StringValue.EMPTY;

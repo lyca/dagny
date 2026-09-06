@@ -56,6 +56,93 @@ public final class XsltLoader {
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> xpathDefaultNamespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<String>> versionStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private String currentVersion() {
+        Deque<String> stack = versionStack.get();
+        return stack.isEmpty() ? "3.0" : stack.peek();
+    }
+
+    private void pushVersion(String version) {
+        versionStack.get().push(version != null && !version.isBlank() ? version.trim() : currentVersion());
+    }
+
+    private void popVersion() {
+        Deque<String> stack = versionStack.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    private boolean isForwardsCompatible() {
+        String ver = currentVersion();
+        try {
+            return Double.parseDouble(ver) > 3.0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private final ThreadLocal<Deque<Set<String>>> extensionNamespacesStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private Set<String> currentExtensionNamespaces() {
+        Deque<Set<String>> stack = extensionNamespacesStack.get();
+        return stack.isEmpty() ? Set.of() : stack.peek();
+    }
+
+    private void pushExtensionPrefixes(Element elem) {
+        String extPrefixes = null;
+        if (elem.hasAttribute("extension-element-prefixes")) {
+            extPrefixes = elem.getAttribute("extension-element-prefixes");
+        } else if (elem.hasAttributeNS(XSLT_NS, "extension-element-prefixes")) {
+            extPrefixes = elem.getAttributeNS(XSLT_NS, "extension-element-prefixes");
+        } else if (elem.hasAttribute("xsl:extension-element-prefixes")) {
+            extPrefixes = elem.getAttribute("xsl:extension-element-prefixes");
+        }
+
+        Set<String> current = currentExtensionNamespaces();
+        if (extPrefixes == null || extPrefixes.isBlank()) {
+            extensionNamespacesStack.get().push(current);
+            return;
+        }
+
+        Set<String> next = new HashSet<>(current);
+        String[] prefixes = extPrefixes.trim().split("\\s+");
+        for (String prefix : prefixes) {
+            if ("#default".equals(prefix)) {
+                String uri = elem.lookupNamespaceURI(null);
+                if (uri != null) next.add(uri);
+            } else {
+                String uri = elem.lookupNamespaceURI(prefix);
+                if (uri != null) next.add(uri);
+            }
+        }
+        extensionNamespacesStack.get().push(next);
+    }
+
+    private void popExtensionPrefixes() {
+        Deque<Set<String>> stack = extensionNamespacesStack.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    private String extractVersion(Element elem) {
+        if (XSLT_NS.equals(elem.getNamespaceURI())) {
+            if (elem.hasAttribute("version")) {
+                return elem.getAttribute("version").trim();
+            }
+        } else {
+            if (elem.hasAttributeNS(XSLT_NS, "version")) {
+                return elem.getAttributeNS(XSLT_NS, "version").trim();
+            } else if (elem.hasAttribute("xsl:version")) {
+                return elem.getAttribute("xsl:version").trim();
+            } else if (elem.hasAttribute("version")) {
+                return elem.getAttribute("version").trim();
+            }
+        }
+        return null;
+    }
 
     private String currentXpathDefaultNamespace() {
         Deque<String> stack = xpathDefaultNamespaceStack.get();
@@ -280,8 +367,19 @@ public final class XsltLoader {
 
         String version = root.getAttribute("version");
         if (version.isEmpty()) {
+            version = root.getAttributeNS(XSLT_NS, "version");
+        }
+        if (version.isEmpty()) {
+            version = root.getAttribute("xsl:version");
+        }
+        if (version.isEmpty() && XSLT_NS.equals(root.getNamespaceURI())) {
+            throw new XsltStaticError("XTSE0150", "Stylesheet root element must have a 'version' attribute");
+        }
+        if (version.isEmpty()) {
             version = "3.0";
         }
+        pushVersion(version);
+        pushExtensionPrefixes(root);
 
         boolean rootExpand = false;
         if (root.hasAttribute("expand-text")) {
@@ -450,6 +548,10 @@ public final class XsltLoader {
                         declaredModes.put(modeDecl.name(), modeDecl);
                         modes.add(modeDecl);
                     }
+                } else {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
+                    }
                 }
             }
         }
@@ -462,6 +564,8 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
+            popExtensionPrefixes();
+            popVersion();
             popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
@@ -601,6 +705,10 @@ public final class XsltLoader {
                         declaredModes.put(modeDecl.name(), modeDecl);
                         modes.add(modeDecl);
                     }
+                } else {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
+                    }
                 }
             }
         }
@@ -613,6 +721,8 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
+            popExtensionPrefixes();
+            popVersion();
             popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
@@ -681,9 +791,14 @@ public final class XsltLoader {
         String prevNs = currentXpathDefaultNamespace();
         String activeNs = tmplNs != null ? (tmplNs.isEmpty() ? null : tmplNs) : prevNs;
         pushXpathDefaultNamespace(activeNs);
+        String tmplVer = extractVersion(elem);
+        if (tmplVer != null) pushVersion(tmplVer);
+        pushExtensionPrefixes(elem);
         try {
             return parseTemplateInternal(elem, defaultMode, importPrecedence);
         } finally {
+            popExtensionPrefixes();
+            if (tmplVer != null) popVersion();
             popXpathDefaultNamespace();
         }
     }
@@ -820,6 +935,9 @@ public final class XsltLoader {
                     Element childElem = (Element) node;
                     if (XSLT_NS.equals(childElem.getNamespaceURI()) && "text".equals(childElem.getLocalName())) {
                         parseTextInto(childElem, instructions);
+                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                        // Ignored inside supported instructions
+                        continue;
                     } else {
                         instructions.add(parseInstruction(childElem));
                     }
@@ -829,6 +947,8 @@ public final class XsltLoader {
             }
             return instructions;
         } finally {
+            popExtensionPrefixes();
+            popVersion();
             popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
@@ -839,9 +959,14 @@ public final class XsltLoader {
         String prevNs = currentXpathDefaultNamespace();
         String activeNs = elemNs != null ? (elemNs.isEmpty() ? null : elemNs) : prevNs;
         pushXpathDefaultNamespace(activeNs);
+        String elemVer = extractVersion(elem);
+        if (elemVer != null) pushVersion(elemVer);
+        pushExtensionPrefixes(elem);
         try {
             return parseInstructionInternal(elem);
         } finally {
+            popExtensionPrefixes();
+            if (elemVer != null) popVersion();
             popXpathDefaultNamespace();
         }
     }
@@ -877,11 +1002,47 @@ public final class XsltLoader {
                 case "on-completion" -> parseOnCompletion(elem);
                 case "evaluate" -> parseEvaluate(elem);
                 case "result-document" -> parseResultDocument(elem);
-                default -> throw new XsltStaticError("XTSE0010", "Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
+                default -> handleUnknownXsltInstruction(elem);
             };
+        } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
+            return handleExtensionInstruction(elem);
         } else {
             return parseLiteralResultElement(elem);
         }
+    }
+
+    private XsltInstruction handleUnknownXsltInstruction(Element elem) {
+        if (isForwardsCompatible()) {
+            List<XsltInstruction> fallbacks = extractFallbacks(elem);
+            if (!fallbacks.isEmpty()) {
+                return new FallbackInstruction(fallbacks);
+            }
+            return new UnsupportedInstruction(elem.getLocalName());
+        }
+        throw new XsltStaticError("XTSE0010", "Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
+    }
+
+    private XsltInstruction handleExtensionInstruction(Element elem) {
+        List<XsltInstruction> fallbacks = extractFallbacks(elem);
+        if (!fallbacks.isEmpty()) {
+            return new FallbackInstruction(fallbacks);
+        }
+        return new UnsupportedInstruction(elem.getNodeName());
+    }
+
+    private List<XsltInstruction> extractFallbacks(Element elem) {
+        List<XsltInstruction> fallbacks = new ArrayList<>();
+        NodeList nl = elem.getChildNodes();
+        for (int i = 0; i < nl.getLength(); i++) {
+            Node child = nl.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                    fallbacks.addAll(parseInstructionList(childElem));
+                }
+            }
+        }
+        return fallbacks;
     }
 
 
@@ -1187,7 +1348,8 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
             }
         }
-        return new ValueOfInstruction(select, selectAst, doe);
+        String separator = elem.hasAttribute("separator") ? elem.getAttribute("separator") : " ";
+        return new ValueOfInstruction(select, selectAst, doe, separator);
     }
 
     private ForEachInstruction parseForEach(Element elem) {
