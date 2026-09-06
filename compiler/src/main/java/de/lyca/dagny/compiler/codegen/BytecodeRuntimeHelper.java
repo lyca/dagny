@@ -853,6 +853,8 @@ public final class BytecodeRuntimeHelper {
         }
 
         pushScope();
+        pushTunnelParams();
+        TUNNEL_STACK.get().peek().clear();
         try {
             for (int i = 0; i < func.params().size(); i++) {
                 ParamInstruction param = func.params().get(i);
@@ -880,6 +882,7 @@ public final class BytecodeRuntimeHelper {
             }
             return result;
         } finally {
+            popTunnelParams();
             popScope();
         }
     }
@@ -892,7 +895,174 @@ public final class BytecodeRuntimeHelper {
     ) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
-            if (inst instanceof SequenceInstruction seq) {
+            if (inst instanceof ParamInstruction param) {
+                if (param.tunnel()) {
+                    if (param.select() != null) {
+                        bindTunnelParam(store, contextNode, param.name(), param.select(), param.asType() != null ? param.asType().toString() : null);
+                    } else {
+                        StringBuilder sb = new StringBuilder();
+                        for (XsltInstruction child : param.body()) {
+                            if (child instanceof LiteralText lt) sb.append(lt.text());
+                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                        }
+                        bindTunnelParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
+                    }
+                } else {
+                    if (param.select() != null) {
+                        bindParam(store, contextNode, param.name(), param.select(), param.asType() != null ? param.asType().toString() : null);
+                    } else {
+                        StringBuilder sb = new StringBuilder();
+                        for (XsltInstruction child : param.body()) {
+                            if (child instanceof LiteralText lt) sb.append(lt.text());
+                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                        }
+                        bindParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
+                    }
+                }
+            } else if (inst instanceof CallTemplateInstruction call) {
+                de.lyca.dagny.compiler.xslt.model.Stylesheet ss = CURRENT_STYLESHEET.get();
+                de.lyca.dagny.compiler.xslt.model.TemplateRule target = null;
+                if (ss != null) {
+                    for (de.lyca.dagny.compiler.xslt.model.TemplateRule tr : ss.templates()) {
+                        if (call.name().equals(tr.name())) {
+                            if (target == null || tr.importPrecedence() > target.importPrecedence()) {
+                                target = tr;
+                            }
+                        }
+                    }
+                }
+                if (target != null) {
+                    List<WithParamInstruction> nonTunnel = call.withParams() != null
+                            ? call.withParams().stream().filter(wp -> !wp.tunnel()).toList()
+                            : List.of();
+                    List<WithParamInstruction> tunnel = call.withParams() != null
+                            ? call.withParams().stream().filter(WithParamInstruction::tunnel).toList()
+                            : List.of();
+
+                    if (!nonTunnel.isEmpty()) {
+                        pushPendingParams();
+                        for (WithParamInstruction wp : nonTunnel) {
+                            if (wp.select() != null) {
+                                passParam(store, contextNode, wp.name(), wp.select(), wp.asType() != null ? wp.asType().toString() : null);
+                            } else {
+                                StringBuilder sb = new StringBuilder();
+                                for (XsltInstruction child : wp.body()) {
+                                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                }
+                                passParamLiteral(wp.name(), sb.toString(), wp.asType() != null ? wp.asType().toString() : null);
+                            }
+                        }
+                    }
+
+                    if (!tunnel.isEmpty()) {
+                        pushTunnelParams();
+                        for (WithParamInstruction wp : tunnel) {
+                            if (wp.select() != null) {
+                                passTunnelParam(store, contextNode, wp.name(), wp.select(), wp.asType() != null ? wp.asType().toString() : null);
+                            } else {
+                                StringBuilder sb = new StringBuilder();
+                                for (XsltInstruction child : wp.body()) {
+                                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                }
+                                passTunnelParamLiteral(wp.name(), sb.toString(), wp.asType() != null ? wp.asType().toString() : null);
+                            }
+                        }
+                    }
+
+                    enterTemplate(target.importPrecedence(), target.asType() != null ? target.asType().toString() : null);
+                    try {
+                        evaluateFunctionInstructions(store, contextNode, target.body(), resultItems);
+                    } finally {
+                        exitTemplate();
+                        if (!tunnel.isEmpty()) {
+                            popTunnelParams();
+                        }
+                        if (!nonTunnel.isEmpty()) {
+                            popPendingParams();
+                        }
+                    }
+                }
+            } else if (inst instanceof ApplyTemplatesInstruction apply) {
+                de.lyca.dagny.compiler.xslt.model.Stylesheet ss = CURRENT_STYLESHEET.get();
+                int[] nodes = selectNodes(store, contextNode, apply.select());
+                List<WithParamInstruction> nonTunnel = apply.withParams() != null
+                        ? apply.withParams().stream().filter(wp -> !wp.tunnel()).toList()
+                        : List.of();
+                List<WithParamInstruction> tunnel = apply.withParams() != null
+                        ? apply.withParams().stream().filter(WithParamInstruction::tunnel).toList()
+                        : List.of();
+
+                if (!nonTunnel.isEmpty()) {
+                    pushPendingParams();
+                    for (WithParamInstruction wp : nonTunnel) {
+                        if (wp.select() != null) {
+                            passParam(store, contextNode, wp.name(), wp.select(), wp.asType() != null ? wp.asType().toString() : null);
+                        } else {
+                            StringBuilder sb = new StringBuilder();
+                            for (XsltInstruction child : wp.body()) {
+                                if (child instanceof LiteralText lt) sb.append(lt.text());
+                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                            }
+                            passParamLiteral(wp.name(), sb.toString(), wp.asType() != null ? wp.asType().toString() : null);
+                        }
+                    }
+                }
+
+                if (!tunnel.isEmpty()) {
+                    pushTunnelParams();
+                    for (WithParamInstruction wp : tunnel) {
+                        if (wp.select() != null) {
+                            passTunnelParam(store, contextNode, wp.name(), wp.select(), wp.asType() != null ? wp.asType().toString() : null);
+                        } else {
+                            StringBuilder sb = new StringBuilder();
+                            for (XsltInstruction child : wp.body()) {
+                                if (child instanceof LiteralText lt) sb.append(lt.text());
+                                else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                            }
+                            passTunnelParamLiteral(wp.name(), sb.toString(), wp.asType() != null ? wp.asType().toString() : null);
+                        }
+                    }
+                }
+
+                try {
+                    for (int node : nodes) {
+                        TemplateRule target = null;
+                        if (ss != null) {
+                            for (TemplateRule tr : ss.templates()) {
+                                if (tr.matchPattern() != null && matchesPattern(store, node, tr.matchPattern())) {
+                                    if (target == null || tr.importPrecedence() > target.importPrecedence() ||
+                                            (tr.importPrecedence() == target.importPrecedence() && tr.priority() > target.priority())) {
+                                        target = tr;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (target != null) {
+                            enterTemplate(target.importPrecedence(), target.asType() != null ? target.asType().toString() : null);
+                            try {
+                                evaluateFunctionInstructions(store, node, target.body(), resultItems);
+                            } finally {
+                                exitTemplate();
+                            }
+                        } else {
+                            byte kind = store.getNodeKind(node);
+                            if (kind == 3 /* TEXT */ || kind == 2 /* ATTRIBUTE */) {
+                                resultItems.add(StringValue.of(store.getStringValue(node)));
+                            }
+                        }
+                    }
+                } finally {
+                    if (!tunnel.isEmpty()) {
+                        popTunnelParams();
+                    }
+                    if (!nonTunnel.isEmpty()) {
+                        popPendingParams();
+                    }
+                }
+            } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
                     Sequence val = evalSequence(store, contextNode, seq.select());
                     for (int i = 0; i < val.size(); i++) {
@@ -2177,6 +2347,18 @@ public final class BytecodeRuntimeHelper {
 
 
     private static final ThreadLocal<de.lyca.dagny.runtime.serializer.ResultDocumentHandler> CURRENT_RESULT_DOCUMENT_HANDLER = new ThreadLocal<>();
+    private static final Map<String, de.lyca.dagny.compiler.xslt.model.Stylesheet> REGISTERED_STYLESHEETS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void registerStylesheet(String className, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
+        if (stylesheet != null) {
+            REGISTERED_STYLESHEETS.put(className, stylesheet);
+        }
+    }
+
+    public static void initStylesheet(String className) {
+        CURRENT_STYLESHEET.set(REGISTERED_STYLESHEETS.get(className));
+    }
+
     private static final ThreadLocal<de.lyca.dagny.compiler.xslt.model.Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
 
     public static void setCurrentResultDocumentHandler(de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler) {

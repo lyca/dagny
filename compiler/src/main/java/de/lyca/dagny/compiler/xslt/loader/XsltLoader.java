@@ -621,6 +621,7 @@ public final class XsltLoader {
 
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
+        validateCallTemplates(templates, functions);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
             popExtensionPrefixes();
@@ -794,6 +795,7 @@ public final class XsltLoader {
 
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
+        validateCallTemplates(templates, functions);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
             popExtensionPrefixes();
@@ -1398,7 +1400,14 @@ public final class XsltLoader {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
-        boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
+        boolean tunnel = false;
+        if (elem.hasAttribute("tunnel")) {
+            String t = elem.getAttribute("tunnel").trim();
+            if (!isBooleanLiteral(t)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for tunnel attribute: '" + t + "'");
+            }
+            tunnel = "yes".equals(t) || "true".equals(t) || "1".equals(t);
+        }
         List<XsltInstruction> body;
         insideTemplate.set(true);
         try {
@@ -1415,7 +1424,14 @@ public final class XsltLoader {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
-        boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
+        boolean tunnel = false;
+        if (elem.hasAttribute("tunnel")) {
+            String t = elem.getAttribute("tunnel").trim();
+            if (!isBooleanLiteral(t)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for tunnel attribute: '" + t + "'");
+            }
+            tunnel = "yes".equals(t) || "true".equals(t) || "1".equals(t);
+        }
         List<XsltInstruction> body;
         insideTemplate.set(true);
         try {
@@ -2413,4 +2429,93 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0550", "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
         }
     }
+
+    private void validateCallTemplates(List<TemplateRule> templates, List<FunctionDefinition> functions) {
+        Map<String, TemplateRule> namedTemplates = new HashMap<>();
+        for (TemplateRule tr : templates) {
+            if (tr.name() != null) {
+                TemplateRule prev = namedTemplates.get(tr.name());
+                if (prev == null || tr.importPrecedence() > prev.importPrecedence()) {
+                    namedTemplates.put(tr.name(), tr);
+                }
+            }
+        }
+
+        for (TemplateRule tr : templates) {
+            validateCallTemplatesInInstructions(tr.body(), namedTemplates);
+        }
+        if (functions != null) {
+            for (FunctionDefinition fn : functions) {
+                validateCallTemplatesInInstructions(fn.body(), namedTemplates);
+            }
+        }
+    }
+
+    private void validateCallTemplatesInInstructions(List<XsltInstruction> instructions, Map<String, TemplateRule> namedTemplates) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof CallTemplateInstruction call) {
+                TemplateRule target = namedTemplates.get(call.name());
+                if (target == null) {
+                    throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
+                }
+                Set<String> declaredNonTunnelParams = new HashSet<>();
+                for (XsltInstruction child : target.body()) {
+                    if (child instanceof ParamInstruction p && !p.tunnel()) {
+                        declaredNonTunnelParams.add(p.name());
+                    }
+                }
+                if (call.withParams() != null) {
+                    for (WithParamInstruction wp : call.withParams()) {
+                        if (!wp.tunnel() && !declaredNonTunnelParams.contains(wp.name())) {
+                            throw new XsltStaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
+                        }
+                    }
+                }
+            }
+            recurseCallTemplatesInInstruction(inst, namedTemplates);
+        }
+    }
+
+    private void recurseCallTemplatesInInstruction(XsltInstruction inst, Map<String, TemplateRule> namedTemplates) {
+        if (inst instanceof SequenceInstruction seq) {
+            validateCallTemplatesInInstructions(seq.children(), namedTemplates);
+        } else if (inst instanceof IfInstruction ifInst) {
+            validateCallTemplatesInInstructions(ifInst.body(), namedTemplates);
+        } else if (inst instanceof ChooseInstruction choose) {
+            for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
+                validateCallTemplatesInInstructions(wc.body(), namedTemplates);
+            }
+            if (choose.otherwise() != null) {
+                validateCallTemplatesInInstructions(choose.otherwise(), namedTemplates);
+            }
+        } else if (inst instanceof ForEachInstruction fe) {
+            validateCallTemplatesInInstructions(fe.body(), namedTemplates);
+        } else if (inst instanceof ForEachGroupInstruction feg) {
+            validateCallTemplatesInInstructions(feg.body(), namedTemplates);
+        } else if (inst instanceof IterateInstruction iter) {
+            validateCallTemplatesInInstructions(iter.body(), namedTemplates);
+            if (iter.onCompletion() != null) {
+                validateCallTemplatesInInstructions(iter.onCompletion().body(), namedTemplates);
+            }
+        } else if (inst instanceof TryCatchInstruction tc) {
+            validateCallTemplatesInInstructions(tc.tryBody(), namedTemplates);
+            for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
+                validateCallTemplatesInInstructions(cc.body(), namedTemplates);
+            }
+        } else if (inst instanceof LiteralResultElement lre) {
+            validateCallTemplatesInInstructions(lre.children(), namedTemplates);
+        } else if (inst instanceof ElementInstruction elem) {
+            validateCallTemplatesInInstructions(elem.children(), namedTemplates);
+        } else if (inst instanceof VariableInstruction var) {
+            validateCallTemplatesInInstructions(var.body(), namedTemplates);
+        } else if (inst instanceof ParamInstruction param) {
+            validateCallTemplatesInInstructions(param.body(), namedTemplates);
+        } else if (inst instanceof WithParamInstruction wp) {
+            validateCallTemplatesInInstructions(wp.body(), namedTemplates);
+        } else if (inst instanceof FallbackInstruction fb) {
+            validateCallTemplatesInInstructions(fb.instructions(), namedTemplates);
+        }
+    }
+
 }

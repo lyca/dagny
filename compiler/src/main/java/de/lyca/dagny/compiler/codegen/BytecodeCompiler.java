@@ -40,6 +40,7 @@ public final class BytecodeCompiler {
     public CompiledStylesheet compile(Stylesheet stylesheet) {
         String className = "de.lyca.dagny.generated.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
         BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
+        BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
         BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
         BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
         byte[] bytes = generateClassBytes(stylesheet, className);
@@ -1007,6 +1008,8 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                cob.loadConstant(className);
+                cob.invokestatic(cdHelper, "initStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
                 cob.loadConstant(className);
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());

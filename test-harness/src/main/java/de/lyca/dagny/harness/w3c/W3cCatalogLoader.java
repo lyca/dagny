@@ -114,10 +114,11 @@ public final class W3cCatalogLoader {
                 }
             }
 
+            String stylesheetSystemId = extractStylesheetSystemId(tcElem, baseDir);
             if (!stylesheet.isBlank()) {
                 cases.add(new W3cTestCase(id, desc, stylesheet, input,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId));
             }
         }
 
@@ -146,8 +147,29 @@ public final class W3cCatalogLoader {
         return null;
     }
 
+    private String extractStylesheetSystemId(Element tcElem, File baseDir) {
+        NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
+        if (stylesheets.getLength() == 0) {
+            stylesheets = tcElem.getElementsByTagName("package");
+        }
+        if (stylesheets.getLength() > 0) {
+            Element sheetElem = (Element) stylesheets.item(0);
+            String fileAttr = sheetElem.getAttribute("file");
+            if (!fileAttr.isEmpty() && baseDir != null) {
+                File f = new File(baseDir, fileAttr);
+                if (f.exists()) {
+                    return f.toURI().toASCIIString();
+                }
+            }
+        }
+        return null;
+    }
+
     private String extractStylesheet(Element tcElem, File baseDir) {
         NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
+        if (stylesheets.getLength() == 0) {
+            stylesheets = tcElem.getElementsByTagName("package");
+        }
         if (stylesheets.getLength() > 0) {
             Element sheetElem = (Element) stylesheets.item(0);
             String fileAttr = sheetElem.getAttribute("file");

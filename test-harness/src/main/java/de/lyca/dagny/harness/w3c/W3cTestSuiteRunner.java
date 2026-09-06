@@ -46,7 +46,9 @@ public final class W3cTestSuiteRunner {
                 }
 
                 Transformer transformer = factory.newTransformer(
-                        new StreamSource(new StringReader(tc.stylesheetXml()))
+                        tc.stylesheetSystemId() != null
+                                ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
+                                : new StreamSource(new StringReader(tc.stylesheetXml()))
                 );
 
                 if (tc.initialTemplate() != null) {
