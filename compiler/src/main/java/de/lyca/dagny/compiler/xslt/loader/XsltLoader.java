@@ -610,6 +610,22 @@ public final class XsltLoader {
                             throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
                         }
                     }
+                    NodeList pkgChildren = elem.getChildNodes();
+                    for (int c = 0; c < pkgChildren.getLength(); c++) {
+                        Node ch = pkgChildren.item(c);
+                        if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
+                        Element childEl = (Element) ch;
+                        if (XSLT_NS.equals(childEl.getNamespaceURI())) {
+                            String chName = childEl.getLocalName();
+                            if ("accept".equals(chName)) {
+                                parseAccept(childEl);
+                            } else if ("override".equals(chName)) {
+                                // xsl:override block
+                            } else {
+                                throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
+                            }
+                        }
+                    }
                 } else if ("expose".equals(localName)) {
                     if (!isPackage) {
                         throw new XsltStaticError("XTSE0010", "xsl:expose is only allowed within xsl:package");
@@ -2781,6 +2797,24 @@ public final class XsltLoader {
         return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
     }
 
+
+    private void parseAccept(Element elem) {
+        String comp = elem.getAttribute("component").trim();
+        if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
+            throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
+        }
+        String vis = elem.getAttribute("visibility").trim();
+        if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
+            throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
+        }
+        String names = elem.getAttribute("names").trim();
+        if (names.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
+        }
+        if ("*".equals(comp) && !names.equals("*") && !names.contains(":*") && !names.contains("*")) {
+            throw new XsltStaticError("XTSE3032", "xsl:accept component=* requires wildcard in names attribute");
+        }
+    }
 
     private static void validatePackageVersion(String v) {
         if (v == null || v.isEmpty()) {
