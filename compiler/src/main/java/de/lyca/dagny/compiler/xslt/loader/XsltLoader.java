@@ -1137,6 +1137,7 @@ public final class XsltLoader {
                 case "on-empty" -> parseOnEmpty(elem);
                 case "on-non-empty" -> parseOnNonEmpty(elem);
                 case "where-populated" -> parseWherePopulated(elem);
+                case "assert" -> parseAssert(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1344,6 +1345,32 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    private AssertInstruction parseAssert(Element elem) {
+        if (!elem.hasAttribute("test")) {
+            throw new XsltStaticError("XTSE0020", "Missing required 'test' attribute on <xsl:assert>");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"test".equals(aname) && !"error-code".equals(aname) && !"select".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:assert>");
+                    }
+                }
+            }
+        }
+        String test = elem.getAttribute("test").trim();
+        String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "<xsl:assert> cannot have both 'select' and sequence constructor children");
+        }
+        return new AssertInstruction(test, errorCode, select, children);
     }
 
     private WherePopulatedInstruction parseWherePopulated(Element elem) {

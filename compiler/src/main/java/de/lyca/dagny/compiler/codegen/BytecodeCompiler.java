@@ -1200,6 +1200,8 @@ public final class BytecodeCompiler {
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 registerDynamicContextsInInstructions(className, wp.children());
+            } else if (inst instanceof AssertInstruction ai) {
+                registerDynamicContextsInInstructions(className, ai.children());
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 registerDynamicContextsInInstructions(className, cs.instructions());
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1237,6 +1239,8 @@ public final class BytecodeCompiler {
                 collectIterate(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectIterate(wp.children(), result);
+            } else if (inst instanceof AssertInstruction ai) {
+                collectIterate(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectIterate(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -1303,6 +1307,8 @@ public final class BytecodeCompiler {
                 collectForEach(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectForEach(wp.children(), result);
+            } else if (inst instanceof AssertInstruction ai) {
+                collectForEach(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectForEach(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -1365,6 +1371,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectForEachGroup(wp.children(), result);
+            } else if (inst instanceof AssertInstruction ai) {
+                collectForEachGroup(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectForEachGroup(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -2212,6 +2220,45 @@ public final class BytecodeCompiler {
                 } finally {
                     NEXT_LOCAL_SLOT.set(savedSlot);
                 }
+
+            } else if (inst instanceof AssertInstruction assertInst) {
+                String staticVal = "";
+                String selectVal = assertInst.select();
+                if (assertInst.children() != null) {
+                    for (XsltInstruction c : assertInst.children()) {
+                        if (c instanceof ValueOfInstruction voi) {
+                            selectVal = voi.select();
+                            break;
+                        } else if (c instanceof LiteralText lt) {
+                            staticVal += lt.text();
+                        } else if (c instanceof TextInstruction ti) {
+                            staticVal += ti.text();
+                        }
+                    }
+                }
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(assertInst.test());
+                if (assertInst.errorCodeAvt() != null) {
+                    cob.loadConstant(assertInst.errorCodeAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.loadConstant(staticVal);
+                if (selectVal != null) {
+                    cob.loadConstant(selectVal);
+                } else {
+                    cob.aconst_null();
+                }
+                cob.invokestatic(cdHelper, "executeAssert", MethodTypeDesc.of(
+                        ConstantDescs.CD_void,
+                        cdNodeStore,
+                        ConstantDescs.CD_int,
+                        ConstantDescs.CD_String,
+                        ConstantDescs.CD_String,
+                        ConstantDescs.CD_String,
+                        ConstantDescs.CD_String
+                ));
 
             } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
                 int savedSlot = NEXT_LOCAL_SLOT.get();

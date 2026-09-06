@@ -53,6 +53,8 @@ public final class W3cCatalogLoader {
 
         // Map environments
         Map<String, String> environments = new HashMap<>();
+        Map<String, String> environmentStylesheets = new HashMap<>();
+        Map<String, String> environmentStylesheetSystemIds = new HashMap<>();
         NodeList envNodes = doc.getElementsByTagName("environment");
         for (int i = 0; i < envNodes.getLength(); i++) {
             Element envElem = (Element) envNodes.item(i);
@@ -61,6 +63,14 @@ public final class W3cCatalogLoader {
                 String content = extractSourceContent(envElem, baseDir);
                 if (content != null) {
                     environments.put(name, content);
+                }
+                String sheet = extractStylesheet(envElem, Map.of(), baseDir);
+                if (sheet != null && !sheet.isEmpty()) {
+                    environmentStylesheets.put(name, sheet);
+                }
+                String sysId = extractStylesheetSystemId(envElem, Map.of(), baseDir);
+                if (sysId != null && !sysId.isEmpty()) {
+                    environmentStylesheetSystemIds.put(name, sysId);
                 }
             }
         }
@@ -76,7 +86,7 @@ public final class W3cCatalogLoader {
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet
-            String stylesheet = extractStylesheet(tcElem, baseDir);
+            String stylesheet = extractStylesheet(tcElem, environmentStylesheets, baseDir);
 
             // Extract input source
             String input = extractInput(tcElem, environments, baseDir);
@@ -114,7 +124,7 @@ public final class W3cCatalogLoader {
                 }
             }
 
-            String stylesheetSystemId = extractStylesheetSystemId(tcElem, baseDir);
+            String stylesheetSystemId = extractStylesheetSystemId(tcElem, environmentStylesheetSystemIds, baseDir);
             if (!stylesheet.isBlank()) {
                 cases.add(new W3cTestCase(id, desc, stylesheet, input,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
@@ -147,7 +157,7 @@ public final class W3cCatalogLoader {
         return null;
     }
 
-    private String extractStylesheetSystemId(Element tcElem, File baseDir) {
+    private String extractStylesheetSystemId(Element tcElem, Map<String, String> envSystemIds, File baseDir) {
         NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
         if (stylesheets.getLength() == 0) {
             stylesheets = tcElem.getElementsByTagName("package");
@@ -162,10 +172,48 @@ public final class W3cCatalogLoader {
                 }
             }
         }
+        NodeList envRefs = tcElem.getElementsByTagName("environment");
+        if (envRefs.getLength() > 0) {
+            Element envRef = (Element) envRefs.item(0);
+            String ref = envRef.getAttribute("ref");
+            if (!ref.isEmpty() && envSystemIds.containsKey(ref)) {
+                return envSystemIds.get(ref);
+            }
+        }
         return null;
     }
 
-    private String extractStylesheet(Element tcElem, File baseDir) {
+    private String extractStylesheet(Element tcElem, Map<String, String> envStylesheets, File baseDir) {
+        NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
+        if (stylesheets.getLength() == 0) {
+            stylesheets = tcElem.getElementsByTagName("package");
+        }
+        if (stylesheets.getLength() > 0) {
+            Element sheetElem = (Element) stylesheets.item(0);
+            String fileAttr = sheetElem.getAttribute("file");
+            if (!fileAttr.isEmpty() && baseDir != null) {
+                File f = new File(baseDir, fileAttr);
+                if (f.exists()) {
+                    try {
+                        return Files.readString(f.toPath());
+                    } catch (Exception ignored) {}
+                }
+            }
+            String content = sheetElem.getTextContent().trim();
+            if (!content.isEmpty()) return content;
+        }
+        NodeList envRefs = tcElem.getElementsByTagName("environment");
+        if (envRefs.getLength() > 0) {
+            Element envRef = (Element) envRefs.item(0);
+            String ref = envRef.getAttribute("ref");
+            if (!ref.isEmpty() && envStylesheets.containsKey(ref)) {
+                return envStylesheets.get(ref);
+            }
+        }
+        return "";
+    }
+
+    private String unused(Element tcElem, File baseDir) {
         NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
         if (stylesheets.getLength() == 0) {
             stylesheets = tcElem.getElementsByTagName("package");

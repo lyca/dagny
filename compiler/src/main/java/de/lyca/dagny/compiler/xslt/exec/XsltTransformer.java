@@ -533,6 +533,22 @@ public final class XsltTransformer {
                     itemRecorder.replay(serializer);
                 }
             }
+        } else if (inst instanceof AssertInstruction assertInst) {
+            String staticVal = "";
+            String selectVal = assertInst.select();
+            if (assertInst.children() != null) {
+                for (XsltInstruction c : assertInst.children()) {
+                    if (c instanceof ValueOfInstruction voi) {
+                        selectVal = voi.select();
+                        break;
+                    } else if (c instanceof LiteralText lt) {
+                        staticVal += lt.text();
+                    } else if (c instanceof TextInstruction ti) {
+                        staticVal += ti.text();
+                    }
+                }
+            }
+            BytecodeRuntimeHelper.executeAssert(store, contextNode, assertInst.test(), assertInst.errorCodeAvt(), staticVal, selectVal);
         } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());

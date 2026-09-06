@@ -1586,6 +1586,27 @@ public final class BytecodeRuntimeHelper {
         serializer.attribute(prefix.isEmpty() ? local : prefix + ":" + local, value);
     }
 
+    public static void executeAssert(NodeStore store, int contextNode, String testExpr, String errorCodeAvt, String staticMsg, String selectExpr) {
+        boolean passed = test(store, contextNode, testExpr);
+        if (!passed) {
+            String code = "XTMM9001";
+            if (errorCodeAvt != null && !errorCodeAvt.isBlank()) {
+                code = evaluateAvt(store, contextNode, errorCodeAvt);
+            }
+            String message = "Assertion failed";
+            if (selectExpr != null && !selectExpr.isBlank()) {
+                try {
+                    message = evaluateString(store, contextNode, selectExpr);
+                } catch (Exception ignored) {
+                    message = "Assertion failed: " + selectExpr;
+                }
+            } else if (staticMsg != null && !staticMsg.isBlank()) {
+                message = staticMsg;
+            }
+            throw new XsltDynamicError(code, message);
+        }
+    }
+
     public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, String selectExpr) {
         String text;
         if (selectExpr != null && !selectExpr.isEmpty()) {

@@ -372,12 +372,12 @@ public final class XPathEvaluator {
                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
                                        XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
-            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals);
-            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b));
-            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0);
-            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0);
-            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0);
-            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
+            case EQ, EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals);
+            case NE, NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b));
+            case LT, LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0);
+            case LE, LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0);
+            case GT, GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0);
+            case GE, GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
