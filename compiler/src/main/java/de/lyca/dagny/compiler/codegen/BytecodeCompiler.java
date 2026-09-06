@@ -274,6 +274,8 @@ public final class BytecodeCompiler {
                     cob.aload(3); // select
                     if (feg.groupBy() != null) cob.ldc(feg.groupBy()); else cob.aconst_null();
                     if (feg.groupAdjacent() != null) cob.ldc(feg.groupAdjacent()); else cob.aconst_null();
+                    if (feg.groupStartingWith() != null) cob.ldc(feg.groupStartingWith()); else cob.aconst_null();
+                    if (feg.groupEndingWith() != null) cob.ldc(feg.groupEndingWith()); else cob.aconst_null();
 
                     if (feg.sorts() != null && !feg.sorts().isEmpty()) {
                         emitStringArray(cob, feg.sorts().stream().map(SortInstruction::select).toList());
@@ -289,6 +291,8 @@ public final class BytecodeCompiler {
                             cdGroupState,
                             cdNodeStore,
                             ConstantDescs.CD_int,
+                            ConstantDescs.CD_String,
+                            ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,

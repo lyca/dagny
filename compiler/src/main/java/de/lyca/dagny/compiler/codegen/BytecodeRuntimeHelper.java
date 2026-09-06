@@ -1138,6 +1138,7 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof ForEachGroupInstruction feg) {
                 GroupExecutionState state = prepareForEachGroup(
                         store, contextNode, feg.select(), feg.groupBy(), feg.groupAdjacent(),
+                        feg.groupStartingWith(), feg.groupEndingWith(),
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::select).toArray(String[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
@@ -2235,6 +2236,7 @@ public final class BytecodeRuntimeHelper {
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
                                                          String groupBy, String groupAdjacent,
+                                                         String groupStartingWith, String groupEndingWith,
                                                          String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
         int[] nodes = selectNodes(store, contextNode, select);
         if (nodes == null || nodes.length == 0) {
@@ -2277,6 +2279,28 @@ public final class BytecodeRuntimeHelper {
                     groupList.add(currentGroup);
                 }
                 currentGroup.nodes().add(nodeId);
+            }
+        } else if (groupStartingWith != null && !groupStartingWith.isEmpty()) {
+            GroupRecord currentGroup = null;
+            for (int nodeId : nodes) {
+                if (matchesPattern(store, nodeId, groupStartingWith) || currentGroup == null) {
+                    currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+                    groupList.add(currentGroup);
+                }
+                currentGroup.nodes().add(nodeId);
+            }
+        } else if (groupEndingWith != null && !groupEndingWith.isEmpty()) {
+            GroupRecord currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+            groupList.add(currentGroup);
+            for (int nodeId : nodes) {
+                currentGroup.nodes().add(nodeId);
+                if (matchesPattern(store, nodeId, groupEndingWith)) {
+                    currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+                    groupList.add(currentGroup);
+                }
+            }
+            if (currentGroup.nodes().isEmpty()) {
+                groupList.remove(groupList.size() - 1);
             }
         } else {
             List<Integer> all = new ArrayList<>(nodes.length);

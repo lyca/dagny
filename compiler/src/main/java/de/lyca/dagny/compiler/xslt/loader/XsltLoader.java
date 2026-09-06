@@ -1984,6 +1984,9 @@ public final class XsltLoader {
 
     private ForEachGroupInstruction parseForEachGroup(Element elem) {
         String select = elem.getAttribute("select").trim();
+        if (select.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "xsl:for-each-group must have a non-empty select attribute");
+        }
         XPathNode selectAst = parseXPath(select);
         String groupBy = elem.hasAttribute("group-by") ? elem.getAttribute("group-by").trim() : null;
         XPathNode groupByAst = groupBy != null ? parseXPath(groupBy) : null;
@@ -1991,6 +1994,12 @@ public final class XsltLoader {
         XPathNode groupAdjacentAst = groupAdjacent != null ? parseXPath(groupAdjacent) : null;
         String groupStartingWith = elem.hasAttribute("group-starting-with") ? elem.getAttribute("group-starting-with").trim() : null;
         String groupEndingWith = elem.hasAttribute("group-ending-with") ? elem.getAttribute("group-ending-with").trim() : null;
+
+        int groupAttrCount = (groupBy != null ? 1 : 0) + (groupAdjacent != null ? 1 : 0)
+                + (groupStartingWith != null ? 1 : 0) + (groupEndingWith != null ? 1 : 0);
+        if (groupAttrCount != 1) {
+            throw new XsltStaticError("XTSE1080", "xsl:for-each-group must have exactly one of group-by, group-adjacent, group-starting-with, group-ending-with");
+        }
         String bindGroup = elem.hasAttribute("bind-group") ? elem.getAttribute("bind-group").trim() : null;
         String bindGroupingKey = elem.hasAttribute("bind-grouping-key") ? elem.getAttribute("bind-grouping-key").trim() : null;
 
