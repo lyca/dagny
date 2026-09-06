@@ -793,6 +793,9 @@ public final class BytecodeCompiler {
 
                             // If fail or error, check if another same-priority rule also matches
                             for (PrioritizedRule otherPr : otherRules) {
+                                if (otherPr.rule().body() == pr.rule().body()) {
+                                    continue;
+                                }
                                 Label checkNextOther = cob.newLabel();
                                 if (!"#all".equals(otherPr.rule().mode())) {
                                     cob.loadConstant(otherPr.rule().mode());
@@ -1155,8 +1158,13 @@ public final class BytecodeCompiler {
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList());
                 emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList());
+                boolean isBc = false;
+                try {
+                    isBc = Double.parseDouble(stylesheet.version()) < 3.0;
+                } catch (Exception ignored) {}
+                cob.loadConstant(isBc ? 1 : 0);
                 cob.invokestatic(cdHelper, "initStylesheetModes",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean));
 
                 // Bind global variables
                 for (VariableInstruction gv : stylesheet.globalVariables()) {

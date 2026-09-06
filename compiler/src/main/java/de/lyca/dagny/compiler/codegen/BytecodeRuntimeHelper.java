@@ -2601,8 +2601,10 @@ public final class BytecodeRuntimeHelper {
 
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_MULTIPLE_MATCH = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Boolean> STYLESHEET_BACKWARDS_COMPATIBLE = new ConcurrentHashMap<>();
 
-    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches) {
+    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
+        STYLESHEET_BACKWARDS_COMPATIBLE.put(className, backwardsCompatible);
         Map<String, String> noMatchMap = new HashMap<>();
         Map<String, String> multipleMatchMap = new HashMap<>();
         if (modeNames != null) {
@@ -2620,6 +2622,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static String getModeOnMultipleMatch(String className, String mode) {
+        if (Boolean.TRUE.equals(STYLESHEET_BACKWARDS_COMPATIBLE.get(className))) return "use-last";
         Map<String, String> map = STYLESHEET_MODE_ON_MULTIPLE_MATCH.get(className);
         if (map != null && mode != null) {
             String val = map.get(mode);

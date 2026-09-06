@@ -107,6 +107,71 @@ class TemplateConflictTest {
                 .hasMessageContaining("XTDE0540");
     }
 
+    @Test
+    void testAmbiguousMatchWithinSameTemplateUnionPatternDoesNotRaiseXTDE0540() throws Exception {
+        String xml = "<root><item type='a' code='b'>Union</item></root>";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match="item[@type='a'] | item[@code='b']">
+                        <matched><xsl:value-of select="."/></matched>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(transformCompiled(xml, xslt)).contains("<matched>Union</matched>");
+        assertThat(transformInterpreted(xml, xslt)).contains("<matched>Union</matched>");
+    }
+
+    @Test
+    void testBackwardsCompatibilityModeDefaultsToUseLast() throws Exception {
+        String xml = "<root><item>Resolved</item></root>";
+
+        String xslt = """
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match="item" priority="1.0">
+                        <first><xsl:value-of select="."/></first>
+                    </xsl:template>
+                    <xsl:template match="item" priority="1.0">
+                        <second><xsl:value-of select="."/></second>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(transformCompiled(xml, xslt)).contains("<second>Resolved</second>");
+        assertThat(transformInterpreted(xml, xslt)).contains("<second>Resolved</second>");
+    }
+
+    @Test
+    void testWarningOnMultipleMatchDefaultsToUseLast() throws Exception {
+        String xml = "<root><item>Resolved</item></root>";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode warning-on-multiple-match="yes"/>
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match="item" priority="1.0">
+                        <first><xsl:value-of select="."/></first>
+                    </xsl:template>
+                    <xsl:template match="item" priority="1.0">
+                        <second><xsl:value-of select="."/></second>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(transformCompiled(xml, xslt)).contains("<second>Resolved</second>");
+        assertThat(transformInterpreted(xml, xslt)).contains("<second>Resolved</second>");
+    }
+
     private static String transformCompiled(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

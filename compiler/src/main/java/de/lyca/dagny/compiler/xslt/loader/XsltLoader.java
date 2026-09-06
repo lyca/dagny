@@ -1142,13 +1142,36 @@ public final class XsltLoader {
         String tmplVer = extractVersion(elem);
         if (tmplVer != null) pushVersion(tmplVer);
         pushExtensionPrefixes(elem);
+        String elemDefMode = null;
+        if (elem.hasAttribute("default-mode")) {
+            elemDefMode = elem.getAttribute("default-mode").trim();
+        } else if (elem.hasAttributeNS(XSLT_NS, "default-mode")) {
+            elemDefMode = elem.getAttributeNS(XSLT_NS, "default-mode").trim();
+        } else if (elem.hasAttribute("xsl:default-mode")) {
+            elemDefMode = elem.getAttribute("xsl:default-mode").trim();
+        }
+        if (elemDefMode != null) {
+            defaultMode = resolveModeQName(elem, elemDefMode);
+            defaultModeStack.get().push(defaultMode);
+        }
         try {
             return parseTemplateInternal(elem, defaultMode, importPrecedence);
         } finally {
+            if (elemDefMode != null) {
+                defaultModeStack.get().pop();
+            }
             popExtensionPrefixes();
             if (tmplVer != null) popVersion();
             popXpathDefaultNamespace();
         }
+    }
+
+    private String resolveModeQName(Element elem, String mode) {
+        if (mode == null || mode.isEmpty()) return mode;
+        mode = mode.trim();
+        if ("#default".equals(mode) || "#unnamed".equals(mode)) return "#default";
+        if ("#all".equals(mode) || "#current".equals(mode)) return mode;
+        return resolveQName(elem, mode);
     }
 
     public static String resolveQName(Element elem, String qname) {
@@ -1315,6 +1338,7 @@ public final class XsltLoader {
     public static List<String> splitUnionPatterns(String match) {
         List<String> result = new ArrayList<>();
         int bracketDepth = 0;
+        int parenDepth = 0;
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;
         int start = 0;
@@ -1326,7 +1350,9 @@ public final class XsltLoader {
             else if (!inSingleQuote && !inDoubleQuote) {
                 if (c == '[') bracketDepth++;
                 else if (c == ']') bracketDepth--;
-                else if (c == '|' && bracketDepth == 0) {
+                else if (c == '(') parenDepth++;
+                else if (c == ')') parenDepth--;
+                else if (c == '|' && bracketDepth == 0 && parenDepth == 0) {
                     result.add(match.substring(start, i).trim());
                     start = i + 1;
                 }
@@ -1356,6 +1382,21 @@ public final class XsltLoader {
         String previousNs = currentXpathDefaultNamespace();
         String activeNs = parentNs != null ? (parentNs.isEmpty() ? null : parentNs) : previousNs;
         pushXpathDefaultNamespace(activeNs);
+        String instDefMode = null;
+        if (XSLT_NS.equals(parent.getNamespaceURI())) {
+            if (parent.hasAttribute("default-mode")) {
+                instDefMode = parent.getAttribute("default-mode").trim();
+            }
+        } else {
+            if (parent.hasAttributeNS(XSLT_NS, "default-mode")) {
+                instDefMode = parent.getAttributeNS(XSLT_NS, "default-mode").trim();
+            } else if (parent.hasAttribute("xsl:default-mode")) {
+                instDefMode = parent.getAttribute("xsl:default-mode").trim();
+            }
+        }
+        if (instDefMode != null) {
+            defaultModeStack.get().push(resolveModeQName(parent, instDefMode));
+        }
         try {
             List<XsltInstruction> instructions = new ArrayList<>();
             NodeList children = parent.getChildNodes();
@@ -1401,6 +1442,9 @@ public final class XsltLoader {
             }
             return instructions;
         } finally {
+            if (instDefMode != null) {
+                defaultModeStack.get().pop();
+            }
             popExtensionPrefixes();
             popVersion();
             popXpathDefaultNamespace();
@@ -2279,9 +2323,11 @@ public final class XsltLoader {
             if (mode.isEmpty()) {
                 throw new XsltStaticError("XTSE0020", "mode attribute on xsl:apply-templates cannot be empty");
             }
-            if ("#unnamed".equals(mode)) {
-                mode = "#default";
-            }
+            mode = resolveModeQName(elem, mode);
+        } else if (elem.hasAttribute("default-mode")) {
+            mode = resolveModeQName(elem, elem.getAttribute("default-mode").trim());
+        } else if (!defaultModeStack.get().isEmpty()) {
+            mode = defaultModeStack.get().peek();
         }
         boolean checkApplyModes = !declaredModesRequiredStack.get().isEmpty() && declaredModesRequiredStack.get().peek();
         Set<String> declaredApplyNames = !declaredModeNamesStack.get().isEmpty() ? declaredModeNamesStack.get().peek() : Set.of();
@@ -3477,6 +3523,8 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             if (!VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
                 throw new XsltStaticError("XTSE0020", "invalid on-multiple-match value: " + onMultipleMatch);
             }
+        } else if (elem.hasAttribute("warning-on-multiple-match")) {
+            onMultipleMatch = "use-last";
         }
 
         if (elem.hasAttribute("streamable")) {

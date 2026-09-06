@@ -34,6 +34,15 @@ public final class TemplateDispatcher {
     }
 
     private String getOnMultipleMatch(String mode) {
+        boolean isBc = false;
+        if (stylesheet != null && stylesheet.version() != null) {
+            try {
+                isBc = Double.parseDouble(stylesheet.version()) < 3.0;
+            } catch (Exception ignored) {}
+        }
+        if (isBc) {
+            return "use-last";
+        }
         if (stylesheet != null && stylesheet.modes() != null) {
             for (ModeDeclaration md : stylesheet.modes()) {
                 if (md.name().equals(mode)) {
@@ -54,6 +63,9 @@ public final class TemplateDispatcher {
                     IndexedRule other = candidates.get(i);
                     if (other.rule().importPrecedence() == top.rule().importPrecedence()
                             && Double.compare(other.rule().priority(), top.rule().priority()) == 0) {
+                        if (other.rule().body() == top.rule().body()) {
+                            continue;
+                        }
                         throw new XsltDynamicError("XTDE0540",
                                 "More than one template rule matches node " + nodeId + " in mode " + effectiveMode + " with the same highest priority");
                     }
