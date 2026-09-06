@@ -1185,8 +1185,7 @@ public final class BytecodeCompiler {
                     } else {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : gv.body()) {
-                            if (child instanceof LiteralText lt) sb.append(lt.text());
-                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                            serializeStaticContent(child, sb);
                         }
                         cob.loadConstant(gv.name());
                         cob.loadConstant(sb.toString());
@@ -1723,6 +1722,70 @@ public final class BytecodeCompiler {
             sb.append(lt.text());
         } else if (inst instanceof TextInstruction ti) {
             sb.append(ti.text());
+        } else if (inst instanceof ElementInstruction el) {
+            String name = el.nameAvt();
+            if (name == null || name.contains("{")) {
+                name = "elem";
+            }
+            sb.append("<").append(name);
+            if (el.namespaceAvt() != null && !el.namespaceAvt().isEmpty() && !el.namespaceAvt().contains("{")) {
+                sb.append(" xmlns=\"").append(el.namespaceAvt()).append("\"");
+            }
+            if (el.children() == null || el.children().isEmpty()) {
+                sb.append("/>");
+            } else {
+                sb.append(">");
+                for (XsltInstruction child : el.children()) {
+                    serializeStaticContent(child, sb);
+                }
+                sb.append("</").append(name).append(">");
+            }
+        } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            sb.append("<?").append(pi.nameAvt()).append(" ");
+            if (pi.select() != null) {
+                String val = pi.select().trim();
+                if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
+                    sb.append(val.substring(1, val.length() - 1));
+                } else {
+                    sb.append(val);
+                }
+            }
+            if (pi.children() != null) {
+                for (XsltInstruction c : pi.children()) {
+                    serializeStaticContent(c, sb);
+                }
+            }
+            sb.append("?>");
+        } else if (inst instanceof CommentInstruction ci) {
+            sb.append("<!--");
+            if (ci.select() != null) {
+                String val = ci.select().trim();
+                if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
+                    sb.append(val.substring(1, val.length() - 1));
+                } else {
+                    sb.append(val);
+                }
+            }
+            if (ci.children() != null) {
+                for (XsltInstruction c : ci.children()) {
+                    serializeStaticContent(c, sb);
+                }
+            }
+            sb.append("-->");
+        } else if (inst instanceof ValueOfInstruction vi) {
+            if (vi.select() != null) {
+                String val = vi.select().trim();
+                if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
+                    sb.append(val.substring(1, val.length() - 1));
+                }
+            }
+        } else if (inst instanceof SequenceInstruction si) {
+            if (si.select() != null) {
+                String val = si.select().trim();
+                if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
+                    sb.append(val.substring(1, val.length() - 1));
+                }
+            }
         } else if (inst instanceof LiteralResultElement lre) {
             sb.append("<");
             if (lre.prefix() != null && !lre.prefix().isEmpty()) {

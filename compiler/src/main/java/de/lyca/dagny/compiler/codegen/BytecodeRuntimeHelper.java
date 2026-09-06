@@ -823,21 +823,38 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         Sequence val;
-        if (text != null && text.trim().startsWith("<") && (asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document")))) {
+        if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
-                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(text.trim()));
-                int doc = ns.getDocumentNode();
-                int elemId = -1;
-                for (int child = ns.getFirstChild(doc); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
-                    if (ns.getNodeKind(child) == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
-                        elemId = child;
-                        break;
+                String trimmed = text.trim();
+                String xml = "<_root_>" + trimmed + "</_root_>";
+                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                int root = ns.getDocumentNode();
+                int syntheticElem = ns.getFirstChild(root);
+                java.util.List<NodeItem> items = new java.util.ArrayList<>();
+                for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                    byte kind = ns.getNodeKind(child);
+                    if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("node")) {
+                        items.add(NodeItem.of(ns, child));
                     }
                 }
-                if (asTypeStr.contains("element") && elemId != -1) {
-                    val = Sequence.of(NodeItem.of(ns, elemId));
+                if (asTypeStr.contains("document")) {
+                    val = Sequence.of(NodeItem.of(ns, root));
+                } else if (!items.isEmpty()) {
+                    if (asTypeStr.endsWith("*") || asTypeStr.endsWith("+") || items.size() > 1) {
+                        val = Sequence.of(items.toArray(Item[]::new));
+                    } else {
+                        val = Sequence.of(items.get(0));
+                    }
+                } else if (asTypeStr.endsWith("*") || asTypeStr.endsWith("?")) {
+                    val = Sequence.empty();
                 } else {
-                    val = Sequence.of(NodeItem.of(ns, doc));
+                    val = Sequence.empty();
                 }
             } catch (Exception e) {
                 val = StringValue.of(text);
@@ -974,21 +991,38 @@ public final class BytecodeRuntimeHelper {
             }
         }
         Sequence val;
-        if (text != null && text.trim().startsWith("<") && (asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document")))) {
+        if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
-                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(text.trim()));
-                int doc = ns.getDocumentNode();
-                int elemId = -1;
-                for (int child = ns.getFirstChild(doc); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
-                    if (ns.getNodeKind(child) == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
-                        elemId = child;
-                        break;
+                String trimmed = text.trim();
+                String xml = "<_root_>" + trimmed + "</_root_>";
+                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                int root = ns.getDocumentNode();
+                int syntheticElem = ns.getFirstChild(root);
+                java.util.List<NodeItem> items = new java.util.ArrayList<>();
+                for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                    byte kind = ns.getNodeKind(child);
+                    if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
+                        items.add(NodeItem.of(ns, child));
+                    } else if (asTypeStr.contains("node")) {
+                        items.add(NodeItem.of(ns, child));
                     }
                 }
-                if (asTypeStr.contains("element") && elemId != -1) {
-                    val = Sequence.of(NodeItem.of(ns, elemId));
+                if (asTypeStr.contains("document")) {
+                    val = Sequence.of(NodeItem.of(ns, root));
+                } else if (!items.isEmpty()) {
+                    if (asTypeStr.endsWith("*") || asTypeStr.endsWith("+") || items.size() > 1) {
+                        val = Sequence.of(items.toArray(Item[]::new));
+                    } else {
+                        val = Sequence.of(items.get(0));
+                    }
+                } else if (asTypeStr.endsWith("*") || asTypeStr.endsWith("?")) {
+                    val = Sequence.empty();
                 } else {
-                    val = Sequence.of(NodeItem.of(ns, doc));
+                    val = Sequence.empty();
                 }
             } catch (Exception e) {
                 val = StringValue.of(text);

@@ -106,6 +106,25 @@ class SequenceInstructionTest {
     }
 
     @Test
+    void testVariableSequenceConstructor() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:variable name="nodes" as="element()*">
+                        <item>A</item>
+                        <item>B</item>
+                    </xsl:variable>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="count($nodes)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String expected = "<out>2</out>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+    }
+
+    @Test
     void testSequenceWithIllegalAttributeThrowsXTSE0020() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
