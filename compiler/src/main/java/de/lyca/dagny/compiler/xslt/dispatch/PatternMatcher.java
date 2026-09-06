@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.Collections;
@@ -35,10 +36,61 @@ public final class PatternMatcher {
             return matches(bin.left(), store, nodeId, vars) || matches(bin.right(), store, nodeId, vars);
         }
 
+        if (patternAst instanceof VariableRefExpr varRef) {
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                    store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+            );
+            Sequence seq = XPathEvaluator.eval(varRef, ctx);
+            if (seq != null) {
+                SequenceIterator it = seq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        if (patternAst instanceof FilterExpr filter) {
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                    store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+            );
+            Sequence seq = XPathEvaluator.eval(filter, ctx);
+            if (seq != null) {
+                SequenceIterator it = seq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         if (patternAst instanceof PathExpr path) {
             // Root document match: "/"
             if (path.isAbsolute() && path.steps().isEmpty()) {
                 return store.getNodeKind(nodeId) == NodeKind.DOCUMENT;
+            }
+
+            if (path.initialExpr() != null && path.steps().isEmpty()) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                        store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+                );
+                Sequence seq = XPathEvaluator.eval(path.initialExpr(), ctx);
+                if (seq != null) {
+                    SequenceIterator it = seq.iterate();
+                    while (it.hasNext()) {
+                        Item item = it.next();
+                        if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
             }
 
             if (path.steps().isEmpty()) {

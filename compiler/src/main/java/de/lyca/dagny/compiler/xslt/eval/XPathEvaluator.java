@@ -77,6 +77,39 @@ public final class XPathEvaluator {
             return Sequence.empty();
         }
 
+        if (node instanceof de.lyca.dagny.compiler.xpath.ast.FilterExpr filter) {
+            Sequence base = eval(filter.expr(), ctx);
+            if (base == null || base.isEmpty() || filter.predicates().isEmpty()) {
+                return base;
+            }
+            List<Item> result = new ArrayList<>();
+            List<Item> allItems = new ArrayList<>();
+            SequenceIterator it = base.iterate();
+            while (it.hasNext()) {
+                allItems.add(it.next());
+            }
+            int count = allItems.size();
+            for (int i = 0; i < count; i++) {
+                Item itm = allItems.get(i);
+                int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
+                NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
+                DynamicContext innerCtx = new DynamicContext(store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true);
+                if (testPredicates(filter.predicates(), innerCtx)) {
+                    result.add(itm);
+                }
+            }
+            if (result.isEmpty()) return Sequence.empty();
+            if (result.get(0) instanceof NodeItem) {
+                NodeStore s = ((NodeItem) result.get(0)).nodeStore();
+                boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
+                if (same) {
+                    int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
+                    return NodeSequence.of(s, ids, ids.length);
+                }
+            }
+            return Sequence.of(result.toArray(Item[]::new));
+        }
+
         if (node instanceof PathExpr path) {
             return evalPath(path, ctx);
         }

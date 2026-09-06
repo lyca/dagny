@@ -667,6 +667,12 @@ public final class XPathParser {
                         List<XPathNode> newPreds = new ArrayList<>(step.predicates());
                         newPreds.add(pred);
                         node = new StepExpr(step.axis(), step.nodeTest(), newPreds);
+                    } else if (node instanceof de.lyca.dagny.compiler.xpath.ast.FilterExpr filter) {
+                        List<XPathNode> newPreds = new ArrayList<>(filter.predicates());
+                        newPreds.add(pred);
+                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(filter.expr(), newPreds);
+                    } else {
+                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(node, List.of(pred));
                     }
                 }
             }

@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import java.io.StringReader;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class PatternMatcherTest {
@@ -64,5 +67,28 @@ class PatternMatcherTest {
         var pPrefixWildcard = XPathParser.parse("ex:*");
         assertThat(PatternMatcher.matches(pPrefixWildcard, store, fooElem)).isTrue();
         assertThat(PatternMatcher.matches(pPrefixWildcard, store, itemElem)).isFalse();
+    }
+
+    @Test
+    void testVariableAndFilterPatterns() throws Exception {
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(
+                "<doc><item id=\"1\">one</item><item id=\"2\">two</item></doc>"));
+        int docNode = store.getDocumentNode();
+        int docElem = store.getFirstChild(docNode);
+        int item1 = store.getFirstChild(docElem);
+        int item2 = store.getNextSibling(item1);
+
+        Map<String, Sequence> vars = Map.of(
+                "nodes", Sequence.of(NodeItem.of(store, item1), NodeItem.of(store, item2)),
+                "first", Sequence.of(NodeItem.of(store, item1))
+        );
+
+        var pVar = XPathParser.parse("$first");
+        assertThat(PatternMatcher.matches(pVar, store, item1, vars)).isTrue();
+        assertThat(PatternMatcher.matches(pVar, store, item2, vars)).isFalse();
+
+        var pFilter = XPathParser.parse("$nodes[@id='2']");
+        assertThat(PatternMatcher.matches(pFilter, store, item2, vars)).isTrue();
+        assertThat(PatternMatcher.matches(pFilter, store, item1, vars)).isFalse();
     }
 }
