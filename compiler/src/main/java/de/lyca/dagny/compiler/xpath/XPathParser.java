@@ -149,7 +149,39 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitForExpr(XPath31Parser.ForExprContext ctx) {
-            return super.visitForExpr(ctx);
+            List<ForExpr.ForBinding> bindings = new ArrayList<>();
+            for (int i = 0; i < ctx.varName().size(); i++) {
+                String varName = ctx.varName(i).getText();
+                XPathNode inExpr = visit(ctx.exprSingle(i));
+                bindings.add(new ForExpr.ForBinding(varName, inExpr));
+            }
+            XPathNode returnExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
+            return new ForExpr(bindings, returnExpr);
+        }
+
+        @Override
+        public XPathNode visitLetExpr(XPath31Parser.LetExprContext ctx) {
+            List<LetExpr.LetBinding> bindings = new ArrayList<>();
+            for (int i = 0; i < ctx.varName().size(); i++) {
+                String varName = ctx.varName(i).getText();
+                XPathNode assignExpr = visit(ctx.exprSingle(i));
+                bindings.add(new LetExpr.LetBinding(varName, assignExpr));
+            }
+            XPathNode returnExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
+            return new LetExpr(bindings, returnExpr);
+        }
+
+        @Override
+        public XPathNode visitQuantExpr(XPath31Parser.QuantExprContext ctx) {
+            boolean isEvery = ctx.EVERY() != null;
+            List<QuantifiedExpr.QuantBinding> bindings = new ArrayList<>();
+            for (int i = 0; i < ctx.varName().size(); i++) {
+                String varName = ctx.varName(i).getText();
+                XPathNode inExpr = visit(ctx.exprSingle(i));
+                bindings.add(new QuantifiedExpr.QuantBinding(varName, inExpr));
+            }
+            XPathNode satisfiesExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
+            return new QuantifiedExpr(isEvery, bindings, satisfiesExpr);
         }
 
         @Override

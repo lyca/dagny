@@ -252,6 +252,24 @@ public final class XPathEvaluator {
             return Sequence.empty();
         }
 
+        if (node instanceof IfExpr ifExpr) {
+            Sequence condSeq = eval(ifExpr.condition(), ctx);
+            boolean cond = XdmCoercion.effectiveBooleanValue(condSeq);
+            return cond ? eval(ifExpr.thenExpr(), ctx) : eval(ifExpr.elseExpr(), ctx);
+        }
+
+        if (node instanceof ForExpr forExpr) {
+            return evalForExpr(forExpr, 0, ctx);
+        }
+
+        if (node instanceof LetExpr letExpr) {
+            return evalLetExpr(letExpr, 0, ctx);
+        }
+
+        if (node instanceof QuantifiedExpr quantExpr) {
+            return evalQuantifiedExpr(quantExpr, 0, ctx);
+        }
+
         if (node instanceof SimpleMapExpr mapExpr) {
             Sequence leftSeq = eval(mapExpr.left(), ctx);
             if (leftSeq == null || leftSeq.isEmpty()) {
@@ -1363,6 +1381,89 @@ public final class XPathEvaluator {
                 return "node()[1]";
             }
         }
+    }
+
+    private static Sequence evalForExpr(ForExpr forExpr, int bindingIndex, DynamicContext ctx) {
+        if (bindingIndex >= forExpr.bindings().size()) {
+            return eval(forExpr.returnExpr(), ctx);
+        }
+        ForExpr.ForBinding binding = forExpr.bindings().get(bindingIndex);
+        Sequence inSeq = eval(binding.inExpr(), ctx);
+        if (inSeq == null || inSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = inSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
+            Sequence singleSeq = Sequence.of(item);
+            newVars.put(binding.varName(), singleSeq);
+            int colon = binding.varName().indexOf(":");
+            if (colon > 0) {
+                newVars.put(binding.varName().substring(colon + 1), singleSeq);
+            }
+            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+            Sequence subResult = evalForExpr(forExpr, bindingIndex + 1, innerCtx);
+            if (subResult != null && !subResult.isEmpty()) {
+                SequenceIterator subIt = subResult.iterate();
+                while (subIt.hasNext()) {
+                    builder.add(subIt.next());
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    private static Sequence evalLetExpr(LetExpr letExpr, int bindingIndex, DynamicContext ctx) {
+        if (bindingIndex >= letExpr.bindings().size()) {
+            return eval(letExpr.returnExpr(), ctx);
+        }
+        LetExpr.LetBinding binding = letExpr.bindings().get(bindingIndex);
+        Sequence valSeq = eval(binding.assignExpr(), ctx);
+        Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
+        Sequence bound = valSeq != null ? valSeq : Sequence.empty();
+        newVars.put(binding.varName(), bound);
+        int colon = binding.varName().indexOf(":");
+        if (colon > 0) {
+            newVars.put(binding.varName().substring(colon + 1), bound);
+        }
+        DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+        return evalLetExpr(letExpr, bindingIndex + 1, innerCtx);
+    }
+
+    private static Sequence evalQuantifiedExpr(QuantifiedExpr quantExpr, int bindingIndex, DynamicContext ctx) {
+        if (bindingIndex >= quantExpr.bindings().size()) {
+            Sequence res = eval(quantExpr.satisfiesExpr(), ctx);
+            boolean ebv = XdmCoercion.effectiveBooleanValue(res);
+            return BooleanValue.of(ebv);
+        }
+        QuantifiedExpr.QuantBinding binding = quantExpr.bindings().get(bindingIndex);
+        Sequence inSeq = eval(binding.inExpr(), ctx);
+        if (inSeq == null || inSeq.isEmpty()) {
+            return BooleanValue.of(quantExpr.isEvery());
+        }
+        SequenceIterator it = inSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
+            Sequence singleSeq = Sequence.of(item);
+            newVars.put(binding.varName(), singleSeq);
+            int colon = binding.varName().indexOf(":");
+            if (colon > 0) {
+                newVars.put(binding.varName().substring(colon + 1), singleSeq);
+            }
+            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+            Sequence subResult = evalQuantifiedExpr(quantExpr, bindingIndex + 1, innerCtx);
+            boolean ebv = XdmCoercion.effectiveBooleanValue(subResult);
+            if (!quantExpr.isEvery() && ebv) {
+                return BooleanValue.of(true);
+            }
+            if (quantExpr.isEvery() && !ebv) {
+                return BooleanValue.of(false);
+            }
+        }
+        return BooleanValue.of(quantExpr.isEvery());
     }
 
 }
