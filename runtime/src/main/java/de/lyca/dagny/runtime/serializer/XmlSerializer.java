@@ -323,4 +323,8 @@ public class XmlSerializer {
             }
         }
     }
+    @Override
+    public String toString() {
+        return out.toString();
+    }
 }

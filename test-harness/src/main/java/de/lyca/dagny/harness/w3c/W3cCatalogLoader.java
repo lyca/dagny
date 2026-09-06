@@ -100,8 +100,20 @@ public final class W3cCatalogLoader {
             String initialTemplate = null;
             NodeList inits = tcElem.getElementsByTagName("initial-template");
             if (inits.getLength() > 0) {
-                initialTemplate = ((Element) inits.item(0)).getAttribute("name");
-                if (initialTemplate.isEmpty()) initialTemplate = null;
+                Element initElem = (Element) inits.item(0);
+                initialTemplate = initElem.getAttribute("name");
+                if (initialTemplate.isEmpty()) {
+                    initialTemplate = null;
+                } else {
+                    int colon = initialTemplate.indexOf(':');
+                    if (colon > 0 && !initialTemplate.startsWith("Q{")) {
+                        String prefix = initialTemplate.substring(0, colon);
+                        String uri = initElem.lookupNamespaceURI(prefix);
+                        if (uri != null) {
+                            initialTemplate = "Q{" + uri + "}" + initialTemplate.substring(colon + 1);
+                        }
+                    }
+                }
             }
             String initialMode = null;
             NodeList initModes = tcElem.getElementsByTagName("initial-mode");

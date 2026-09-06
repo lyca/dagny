@@ -564,6 +564,14 @@ public final class BytecodeRuntimeHelper {
         if (frame != null && frame.asType() != null && frame.outputItems() != null) {
             Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
             validateAndCoerceTemplateReturn(null, result, frame.asType());
+            if (!frameStack.isEmpty()) {
+                for (TemplateFrame parentFrame : frameStack) {
+                    if (parentFrame != null && parentFrame.outputItems() != null) {
+                        parentFrame.outputItems().addAll(frame.outputItems());
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -592,10 +600,10 @@ public final class BytecodeRuntimeHelper {
     public static void recordTemplateText(CharSequence text) {
         if (text == null) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
-        if (!stack.isEmpty()) {
-            TemplateFrame frame = stack.peek();
+        for (TemplateFrame frame : stack) {
             if (frame != null && frame.outputItems() != null) {
                 frame.outputItems().add(StringValue.of(text.toString()));
+                break;
             }
         }
     }
@@ -603,10 +611,10 @@ public final class BytecodeRuntimeHelper {
     public static void recordTemplateItem(Item item) {
         if (item == null) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
-        if (!stack.isEmpty()) {
-            TemplateFrame frame = stack.peek();
+        for (TemplateFrame frame : stack) {
             if (frame != null && frame.outputItems() != null) {
                 frame.outputItems().add(item);
+                break;
             }
         }
     }
@@ -614,12 +622,12 @@ public final class BytecodeRuntimeHelper {
     public static void recordTemplateItems(Sequence seq) {
         if (seq == null || seq.isEmpty()) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
-        if (!stack.isEmpty()) {
-            TemplateFrame frame = stack.peek();
+        for (TemplateFrame frame : stack) {
             if (frame != null && frame.outputItems() != null) {
                 for (int i = 0; i < seq.size(); i++) {
                     frame.outputItems().add(seq.itemAt(i));
                 }
+                break;
             }
         }
     }
@@ -713,6 +721,44 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static boolean isTunnelParamBound(String name) {
+        Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
+        if (stack.isEmpty()) return false;
+        Map<String, Sequence> active = stack.peek();
+        if (active.containsKey(name)) return true;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                return active.containsKey(name.substring(name.indexOf('}') + 1));
+            } else if (name.contains(":")) {
+                return active.containsKey(name.substring(name.indexOf(':') + 1));
+            }
+        }
+        return false;
+    }
+
+    public static boolean isParamBound(String name) {
+        VariableScope curr = CURRENT_SCOPE.get();
+        if (curr.variables.containsKey(name)) return true;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                String local = name.substring(name.indexOf('}') + 1);
+                if (curr.variables.containsKey(local)) return true;
+            } else if (name.contains(":")) {
+                String local = name.substring(name.indexOf(':') + 1);
+                if (curr.variables.containsKey(local)) return true;
+            }
+        }
+        return false;
+    }
+
+    public static XmlSerializer createCaptureSerializer() {
+        return new XmlSerializer(new java.io.StringWriter());
+    }
+
+    public static String finishCaptureSerializer(XmlSerializer serializer) {
+        return serializer.toString();
+    }
+
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
         bindParam(store, contextNode, name, defaultSelect, null);
     }
@@ -750,14 +796,51 @@ public final class BytecodeRuntimeHelper {
 
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
-        if (!curr.variables.containsKey(name)) {
-            Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
-            curr.set(name, val);
-        } else {
+        if (curr.variables.containsKey(name)) {
             Sequence val = curr.variables.get(name);
             val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
+            return;
         }
+        String altKey = null;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                altKey = name.substring(name.indexOf('}') + 1);
+            } else if (name.contains(":")) {
+                altKey = name.substring(name.indexOf(':') + 1);
+            }
+        }
+        if (altKey != null && curr.variables.containsKey(altKey)) {
+            Sequence val = curr.variables.get(altKey);
+            val = validateAndCoerce(name, val, asTypeStr);
+            curr.set(name, val);
+            return;
+        }
+        Sequence val;
+        if (text != null && text.trim().startsWith("<") && (asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document")))) {
+            try {
+                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(text.trim()));
+                int doc = ns.getDocumentNode();
+                int elemId = -1;
+                for (int child = ns.getFirstChild(doc); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                    if (ns.getNodeKind(child) == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                        elemId = child;
+                        break;
+                    }
+                }
+                if (asTypeStr.contains("element") && elemId != -1) {
+                    val = Sequence.of(NodeItem.of(ns, elemId));
+                } else {
+                    val = Sequence.of(NodeItem.of(ns, doc));
+                }
+            } catch (Exception e) {
+                val = StringValue.of(text);
+            }
+        } else {
+            val = StringValue.of(text);
+        }
+        val = validateAndCoerce(name, val, asTypeStr);
+        curr.set(name, val);
     }
 
     public static void pushTunnelParams() {
@@ -884,7 +967,30 @@ public final class BytecodeRuntimeHelper {
                 return;
             }
         }
-        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+        Sequence val;
+        if (text != null && text.trim().startsWith("<") && (asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document")))) {
+            try {
+                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(text.trim()));
+                int doc = ns.getDocumentNode();
+                int elemId = -1;
+                for (int child = ns.getFirstChild(doc); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                    if (ns.getNodeKind(child) == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                        elemId = child;
+                        break;
+                    }
+                }
+                if (asTypeStr.contains("element") && elemId != -1) {
+                    val = Sequence.of(NodeItem.of(ns, elemId));
+                } else {
+                    val = Sequence.of(NodeItem.of(ns, doc));
+                }
+            } catch (Exception e) {
+                val = StringValue.of(text);
+            }
+        } else {
+            val = StringValue.of(text);
+        }
+        val = validateAndCoerce(name, val, asTypeStr);
         CURRENT_SCOPE.get().set(name, val);
     }
 

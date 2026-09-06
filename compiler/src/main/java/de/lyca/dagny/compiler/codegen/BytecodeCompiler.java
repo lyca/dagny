@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.TypeKind;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
@@ -1709,6 +1710,45 @@ public final class BytecodeCompiler {
         }
     }
 
+    private static void serializeStaticContent(XsltInstruction inst, StringBuilder sb) {
+        if (inst instanceof LiteralText lt) {
+            sb.append(lt.text());
+        } else if (inst instanceof TextInstruction ti) {
+            sb.append(ti.text());
+        } else if (inst instanceof LiteralResultElement lre) {
+            sb.append("<");
+            if (lre.prefix() != null && !lre.prefix().isEmpty()) {
+                sb.append(lre.prefix()).append(":");
+            }
+            sb.append(lre.localName());
+            if (lre.uri() != null && !lre.uri().isEmpty()) {
+                if (lre.prefix() != null && !lre.prefix().isEmpty()) {
+                    sb.append(" xmlns:").append(lre.prefix()).append("=\"").append(lre.uri()).append("\"");
+                } else {
+                    sb.append(" xmlns=\"").append(lre.uri()).append("\"");
+                }
+            }
+            if (lre.attributes() != null) {
+                for (var attr : lre.attributes().entrySet()) {
+                    sb.append(" ").append(attr.getKey()).append("=\"").append(attr.getValue().toPattern()).append("\"");
+                }
+            }
+            if (lre.children() == null || lre.children().isEmpty()) {
+                sb.append("/>");
+            } else {
+                sb.append(">");
+                for (XsltInstruction child : lre.children()) {
+                    serializeStaticContent(child, sb);
+                }
+                sb.append("</");
+                if (lre.prefix() != null && !lre.prefix().isEmpty()) {
+                    sb.append(lre.prefix()).append(":");
+                }
+                sb.append(lre.localName()).append(">");
+            }
+        }
+    }
+
     private static void emitPassParam(CodeBuilder cob, ClassDesc cdNodeStore, ClassDesc cdHelper, WithParamInstruction wp) {
         if (wp.select() != null) {
             cob.aload(1); // store
@@ -1821,20 +1861,50 @@ public final class BytecodeCompiler {
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
                 } else {
-                    StringBuilder sb = new StringBuilder();
-                    for (XsltInstruction child : var.body()) {
-                        if (child instanceof LiteralText lt) sb.append(lt.text());
-                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                    }
-                    cob.loadConstant(var.name());
-                    cob.loadConstant(sb.toString());
-                    if (var.asType() != null) {
-                        cob.loadConstant(var.asType().toString());
-                        cob.invokestatic(cdHelper, "bindVariableLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    boolean allText = var.body() == null || var.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement);
+                    if (allText) {
+                        StringBuilder sb = new StringBuilder();
+                        if (var.body() != null) {
+                            for (XsltInstruction child : var.body()) {
+                                serializeStaticContent(child, sb);
+                            }
+                        }
+                        cob.loadConstant(var.name());
+                        cob.loadConstant(sb.toString());
+                        if (var.asType() != null) {
+                            cob.loadConstant(var.asType().toString());
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else {
-                        cob.invokestatic(cdHelper, "bindVariableLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
+                        cob.aload(3);
+                        cob.astore(oldSer);
+                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                        cob.astore(3);
+                        emitInstructions(cob, thisClass, var.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                                forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                                namedTemplateMethodMap, defaultMode);
+                        cob.aload(3);
+                        cob.invokestatic(cdHelper, "finishCaptureSerializer", MethodTypeDesc.of(ConstantDescs.CD_String, cdXmlSerializer));
+                        int valLocal = cob.allocateLocal(TypeKind.REFERENCE);
+                        cob.astore(valLocal);
+                        cob.aload(oldSer);
+                        cob.astore(3);
+
+                        cob.loadConstant(var.name());
+                        cob.aload(valLocal);
+                        if (var.asType() != null) {
+                            cob.loadConstant(var.asType().toString());
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindVariableLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     }
                 }
 
@@ -1854,20 +1924,56 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     } else {
-                        StringBuilder sb = new StringBuilder();
-                        for (XsltInstruction child : param.body()) {
-                            if (child instanceof LiteralText lt) sb.append(lt.text());
-                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                        }
-                        cob.loadConstant(param.name());
-                        cob.loadConstant(sb.toString());
-                        if (param.asType() != null) {
-                            cob.loadConstant(param.asType().toString());
-                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        boolean allText = param.body() == null || param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement);
+                        if (allText) {
+                            StringBuilder sb = new StringBuilder();
+                            if (param.body() != null) {
+                                for (XsltInstruction child : param.body()) {
+                                    serializeStaticContent(child, sb);
+                                }
+                            }
+                            cob.loadConstant(param.name());
+                            cob.loadConstant(sb.toString());
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            } else {
+                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            }
                         } else {
-                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            Label skipTunnelDefault = cob.newLabel();
+                            cob.loadConstant(param.name());
+                            cob.invokestatic(cdHelper, "isTunnelParamBound", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String));
+                            cob.ifne(skipTunnelDefault);
+
+                            int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
+                            cob.aload(3);
+                            cob.astore(oldSer);
+                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                            cob.astore(3);
+                            emitInstructions(cob, thisClass, param.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                                    namedTemplateMethodMap, defaultMode);
+                            cob.aload(3);
+                            cob.invokestatic(cdHelper, "finishCaptureSerializer", MethodTypeDesc.of(ConstantDescs.CD_String, cdXmlSerializer));
+                            int valLocal = cob.allocateLocal(TypeKind.REFERENCE);
+                            cob.astore(valLocal);
+                            cob.aload(oldSer);
+                            cob.astore(3);
+
+                            cob.loadConstant(param.name());
+                            cob.aload(valLocal);
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            } else {
+                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            }
+                            cob.labelBinding(skipTunnelDefault);
                         }
                     }
                 } else {
@@ -1885,20 +1991,56 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     } else {
-                        StringBuilder sb = new StringBuilder();
-                        for (XsltInstruction child : param.body()) {
-                            if (child instanceof LiteralText lt) sb.append(lt.text());
-                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                        }
-                        cob.loadConstant(param.name());
-                        cob.loadConstant(sb.toString());
-                        if (param.asType() != null) {
-                            cob.loadConstant(param.asType().toString());
-                            cob.invokestatic(cdHelper, "bindParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        boolean allText = param.body() == null || param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement);
+                        if (allText) {
+                            StringBuilder sb = new StringBuilder();
+                            if (param.body() != null) {
+                                for (XsltInstruction child : param.body()) {
+                                    serializeStaticContent(child, sb);
+                                }
+                            }
+                            cob.loadConstant(param.name());
+                            cob.loadConstant(sb.toString());
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            } else {
+                                cob.invokestatic(cdHelper, "bindParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            }
                         } else {
-                            cob.invokestatic(cdHelper, "bindParamLiteral",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            Label skipNonTunnelDefault = cob.newLabel();
+                            cob.loadConstant(param.name());
+                            cob.invokestatic(cdHelper, "isParamBound", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String));
+                            cob.ifne(skipNonTunnelDefault);
+
+                            int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
+                            cob.aload(3);
+                            cob.astore(oldSer);
+                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                            cob.astore(3);
+                            emitInstructions(cob, thisClass, param.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                                    namedTemplateMethodMap, defaultMode);
+                            cob.aload(3);
+                            cob.invokestatic(cdHelper, "finishCaptureSerializer", MethodTypeDesc.of(ConstantDescs.CD_String, cdXmlSerializer));
+                            int valLocal = cob.allocateLocal(TypeKind.REFERENCE);
+                            cob.astore(valLocal);
+                            cob.aload(oldSer);
+                            cob.astore(3);
+
+                            cob.loadConstant(param.name());
+                            cob.aload(valLocal);
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            } else {
+                                cob.invokestatic(cdHelper, "bindParamLiteral",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            }
+                            cob.labelBinding(skipNonTunnelDefault);
                         }
                     }
                 }
