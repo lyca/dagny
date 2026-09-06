@@ -610,6 +610,25 @@ public final class XsltLoader {
                             throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
                         }
                     }
+                } else if ("expose".equals(localName)) {
+                    if (!isPackage) {
+                        throw new XsltStaticError("XTSE0010", "xsl:expose is only allowed within xsl:package");
+                    }
+                    String comp = elem.getAttribute("component").trim();
+                    if (!Set.of("template", "function", "variable", "attribute-set", "mode").contains(comp)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid component in xsl:expose: " + comp);
+                    }
+                    String vis = elem.getAttribute("visibility").trim();
+                    if (!Set.of("public", "private", "final", "abstract").contains(vis)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:expose: " + vis);
+                    }
+                    String names = elem.getAttribute("names").trim();
+                    if (names.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:expose");
+                    }
+                    if (names.contains("#unnamed")) {
+                        throw new XsltStaticError("XTSE0020", "Invalid name in xsl:expose: #unnamed");
+                    }
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
                 } else if ("character-map".equals(localName)) {
