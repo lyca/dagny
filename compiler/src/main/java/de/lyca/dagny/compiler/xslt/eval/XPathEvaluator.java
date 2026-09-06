@@ -488,7 +488,53 @@ public final class XPathEvaluator {
             prefix = name.substring(0, colon);
             local = name.substring(colon + 1);
         }
+        final String fPrefix = prefix;
+        final String fLocal = local;
 
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "root".equals(local) && (arity == 0 || arity == 1)) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    if (args == null || args.isEmpty()) {
+                        return evalRoot(new FunctionCallExpr(fPrefix, fLocal, List.of()), ctx);
+                    }
+                    Sequence arg = args.get(0);
+                    if (arg == null || arg.isEmpty()) return Sequence.empty();
+                    Item item = arg.head();
+                    if (!(item instanceof NodeItem ni)) {
+                        throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
+                    }
+                    return NodeItem.of(ni.nodeStore(), getRootNode(ni.nodeStore(), ni.nodeId()));
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "path".equals(local) && (arity == 0 || arity == 1)) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    if (args == null || args.isEmpty()) {
+                        return evalPathFunction(new FunctionCallExpr(fPrefix, fLocal, List.of()), ctx);
+                    }
+                    Sequence arg = args.get(0);
+                    if (arg == null || arg.isEmpty()) return Sequence.empty();
+                    Item item = arg.head();
+                    if (!(item instanceof NodeItem ni)) {
+                        throw new XsltDynamicError("XPTY0004", "Argument to fn:path() is not a node: " + item);
+                    }
+                    return evalPathForNode(ni.nodeStore(), ni.nodeId());
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
         XPathFunction builtin = FUNCTIONS.lookup(prefix, local, arity);
         if (builtin != null) {
             return new FunctionItem() {
@@ -719,6 +765,12 @@ public final class XPathEvaluator {
             }
             return Sequence.empty();
         }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("root")) {
+            return evalRoot(fn, ctx);
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("path")) {
+            return evalPathFunction(fn, ctx);
+        }
         if (name.equals("key")) {
             if (fn.arguments().size() < 2 || fn.arguments().size() > 3) {
                 throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
@@ -886,4 +938,214 @@ public final class XPathEvaluator {
             default -> throw new XdmException("XPST0051", "Unknown atomic type: " + typeStr);
         };
     }
+
+    private static Sequence evalRoot(FunctionCallExpr fn, DynamicContext ctx) {
+        if (fn.arguments().size() > 1) {
+            throw new XsltStaticError("XPST0017", "fn:root() takes at most 1 argument, but " + fn.arguments().size() + " provided");
+        }
+        int targetNode;
+        NodeStore targetStore;
+        if (fn.arguments().isEmpty()) {
+            if (ctx.contextItem() != null) {
+                if (ctx.contextItem() instanceof NodeItem ni) {
+                    targetNode = ni.nodeId();
+                    targetStore = ni.nodeStore();
+                } else {
+                    throw new XsltDynamicError("XPTY0004", "Context item for fn:root() is not a node: " + ctx.contextItem());
+                }
+            } else if (ctx.contextNode() != NodeStore.NULL_NODE && ctx.store() != null) {
+                targetNode = ctx.contextNode();
+                targetStore = ctx.store();
+            } else {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
+            }
+        } else {
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) {
+                return Sequence.empty();
+            }
+            Item item = arg.head();
+            if (item instanceof NodeItem ni) {
+                targetNode = ni.nodeId();
+                targetStore = ni.nodeStore();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
+            }
+        }
+
+        return NodeItem.of(targetStore, getRootNode(targetStore, targetNode));
+    }
+
+    private static int getRootNode(NodeStore store, int nodeId) {
+        int curr = nodeId;
+        while (true) {
+            int parent = store.getParent(curr);
+            if (parent == NodeStore.NULL_NODE || parent < 0 || parent == curr) {
+                break;
+            }
+            curr = parent;
+        }
+        return curr;
+    }
+
+    private static Sequence evalPathFunction(FunctionCallExpr fn, DynamicContext ctx) {
+        if (fn.arguments().size() > 1) {
+            throw new XsltStaticError("XPST0017", "fn:path() takes at most 1 argument, but " + fn.arguments().size() + " provided");
+        }
+        int targetNode;
+        NodeStore targetStore;
+        if (fn.arguments().isEmpty()) {
+            if (ctx.contextItem() != null) {
+                if (ctx.contextItem() instanceof NodeItem ni) {
+                    targetNode = ni.nodeId();
+                    targetStore = ni.nodeStore();
+                } else {
+                    throw new XsltDynamicError("XPTY0004", "Context item for fn:path() is not a node: " + ctx.contextItem());
+                }
+            } else if (ctx.contextNode() != NodeStore.NULL_NODE && ctx.store() != null) {
+                targetNode = ctx.contextNode();
+                targetStore = ctx.store();
+            } else {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:path()");
+            }
+        } else {
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) {
+                return Sequence.empty();
+            }
+            Item item = arg.head();
+            if (item instanceof NodeItem ni) {
+                targetNode = ni.nodeId();
+                targetStore = ni.nodeStore();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Argument to fn:path() is not a node: " + item);
+            }
+        }
+
+        return evalPathForNode(targetStore, targetNode);
+    }
+
+    private static Sequence evalPathForNode(NodeStore targetStore, int targetNode) {
+        byte targetKind = targetStore.getNodeKind(targetNode);
+        if (targetKind == NodeKind.DOCUMENT) {
+            return StringValue.of("/");
+        }
+
+        List<Integer> chain = new ArrayList<>();
+        int curr = targetNode;
+        while (curr != NodeStore.NULL_NODE && curr >= 0) {
+            chain.add(curr);
+            int parent = targetStore.getParent(curr);
+            if (parent == curr || parent == NodeStore.NULL_NODE || parent < 0) {
+                break;
+            }
+            curr = parent;
+        }
+        Collections.reverse(chain);
+
+        int rootNode = chain.get(0);
+        byte rootKind = targetStore.getNodeKind(rootNode);
+
+        StringBuilder sb = new StringBuilder();
+        if (rootKind == NodeKind.DOCUMENT) {
+            if (chain.size() == 1) {
+                return StringValue.of("/");
+            }
+        } else {
+            sb.append("Q{http://www.w3.org/2005/xpath-functions}root()");
+        }
+
+        for (int i = (rootKind == NodeKind.DOCUMENT ? 1 : 0); i < chain.size(); i++) {
+            if (rootKind != NodeKind.DOCUMENT && i == 0) {
+                continue;
+            }
+            int node = chain.get(i);
+            sb.append("/").append(computePathStep(targetStore, node));
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    private static String computePathStep(NodeStore store, int nodeId) {
+        byte kind = store.getNodeKind(nodeId);
+        switch (kind) {
+            case NodeKind.ELEMENT -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                String name = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : local;
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.ELEMENT) {
+                        int pCode = store.getNameCode(prev);
+                        String pLocal = store.getNamePool().getLocalName(pCode);
+                        String pUri = store.getNamePool().getUri(pCode);
+                        boolean uriMatches = (uri == null || uri.isEmpty())
+                                ? (pUri == null || pUri.isEmpty())
+                                : uri.equals(pUri);
+                        if (local.equals(pLocal) && uriMatches) {
+                            index++;
+                        }
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                return name + "[" + index + "]";
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                String name = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : local;
+                return "@" + name;
+            }
+            case NodeKind.TEXT -> {
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.TEXT) {
+                        index++;
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                return "text()[" + index + "]";
+            }
+            case NodeKind.COMMENT -> {
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.COMMENT) {
+                        index++;
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                return "comment()[" + index + "]";
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int code = store.getNameCode(nodeId);
+                String target = store.getNamePool().getLocalName(code);
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.PROCESSING_INSTRUCTION) {
+                        int pCode = store.getNameCode(prev);
+                        String pTarget = store.getNamePool().getLocalName(pCode);
+                        if (target.equals(pTarget)) {
+                            index++;
+                        }
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                return "processing-instruction(" + target + ")[" + index + "]";
+            }
+            case NodeKind.NAMESPACE -> {
+                int code = store.getNameCode(nodeId);
+                String prefix = store.getNamePool().getLocalName(code);
+                return "namespace::" + (prefix != null && !prefix.isEmpty() ? prefix : "Q{}") + "[1]";
+            }
+            default -> {
+                return "node()[1]";
+            }
+        }
+    }
+
 }
