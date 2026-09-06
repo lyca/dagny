@@ -1328,6 +1328,9 @@ public final class BytecodeCompiler {
             } else if (inst instanceof MergeInstruction mi) {
                 registerDynamicContextsInInstructions(className, mi.actionChildren());
                 registerDynamicContextsInInstructions(className, mi.fallbacks());
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                registerDynamicContextsInInstructions(className, sdi.children());
+                registerDynamicContextsInInstructions(className, sdi.fallbacks());
             } else if (inst instanceof CopyInstruction cp) {
                 registerDynamicContextsInInstructions(className, cp.children());
             } else if (inst instanceof CommentInstruction comm) {
@@ -1436,6 +1439,18 @@ public final class BytecodeCompiler {
             } else if (inst instanceof MergeInstruction mi) {
                 collectIterate(mi.actionChildren(), result);
                 collectIterate(mi.fallbacks(), result);
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                collectIterate(sdi.children(), result);
+                collectIterate(sdi.fallbacks(), result);
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                collectIterate(sdi.children(), result);
+                collectIterate(sdi.fallbacks(), result);
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                collectIterate(sdi.children(), result);
+                collectIterate(sdi.fallbacks(), result);
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                collectIterate(sdi.children(), result);
+                collectIterate(sdi.fallbacks(), result);
             } else if (inst instanceof MergeInstruction mi) {
                 collectIterate(mi.actionChildren(), result);
                 collectIterate(mi.fallbacks(), result);
@@ -2920,6 +2935,13 @@ public final class BytecodeCompiler {
             } else if (inst instanceof FallbackInstruction fb) {
                 emitInstructions(cob, thisClass, fb.instructions(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
 
+            } else if (inst instanceof SourceDocumentInstruction sdi) {
+                if (sdi.fallbacks() != null && !sdi.fallbacks().isEmpty()) {
+                    emitInstructions(cob, thisClass, sdi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
+                } else {
+                    cob.loadConstant("source-document");
+                    cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
             } else if (inst instanceof MergeInstruction mi) {
                 if (mi.fallbacks() != null && !mi.fallbacks().isEmpty()) {
                     emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);

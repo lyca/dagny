@@ -1410,6 +1410,7 @@ public final class XsltLoader {
                 case "number" -> parseNumber(elem);
                 case "analyze-string" -> parseAnalyzeString(elem);
                 case "merge" -> parseMerge(elem);
+                case "source-document" -> parseSourceDocument(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1715,6 +1716,49 @@ public final class XsltLoader {
         }
         List<XsltInstruction> children = parseInstructionList(elem);
         return new WherePopulatedInstruction(children);
+    }
+
+    private SourceDocumentInstruction parseSourceDocument(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!Set.of("href", "streamable", "use-accumulators", "validation", "type", "version").contains(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:source-document>");
+                    }
+                }
+            }
+        }
+
+        if (!elem.hasAttribute("href")) {
+            throw new XsltStaticError("XTSE0010", "xsl:source-document requires an href attribute");
+        }
+        String href = elem.getAttribute("href").trim();
+
+        String streamable = elem.hasAttribute("streamable") ? elem.getAttribute("streamable").trim() : "no";
+        if (!Set.of("yes", "no", "true", "false", "1", "0").contains(streamable)) {
+            throw new XsltStaticError("XTSE0020", "Invalid boolean value for streamable on xsl:source-document: " + streamable);
+        }
+
+        String validation = elem.hasAttribute("validation") ? elem.getAttribute("validation").trim() : null;
+        if (validation != null) {
+            validateValidationAttribute(validation, "xsl:source-document");
+        }
+        String type = elem.hasAttribute("type") ? elem.getAttribute("type").trim() : null;
+        if (type != null && validation != null) {
+            throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:source-document");
+        }
+        if (type != null) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:source-document)");
+        }
+
+        String useAccumulators = elem.hasAttribute("use-accumulators") ? elem.getAttribute("use-accumulators").trim() : null;
+        List<XsltInstruction> fallbacks = extractFallbacks(elem);
+        List<XsltInstruction> children = parseInstructionList(elem);
+
+        return new SourceDocumentInstruction(href, streamable, useAccumulators, validation, type, children, fallbacks);
     }
 
     private MergeInstruction parseMerge(Element elem) {
