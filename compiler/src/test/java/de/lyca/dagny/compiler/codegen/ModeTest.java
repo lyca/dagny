@@ -585,6 +585,82 @@ class ModeTest {
                 .hasMessageContaining("XTSE0020");
     }
 
+    @Test
+    void testModeAttributeWhitespaceNormalization() throws Exception {
+        String xml = "<item>Hello</item>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/" mode="m1&#x9;m2&#xa;m3&#xd;#unnamed">
+                        <out><xsl:value-of select="item"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out>Hello</out>");
+    }
+
+    @Test
+    void testModeEQNameInModeAndTemplate() throws Exception {
+        String xml = "<item>Hello</item>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="Q{http://example.com/ns}customMode" on-no-match="deep-skip"/>
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates mode="Q{http://example.com/ns}customMode"/></out>
+                    </xsl:template>
+                    <xsl:template match="item" mode="Q{http://example.com/ns}customMode">
+                        <matched><xsl:value-of select="."/></matched>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><matched>Hello</matched></out>");
+    }
+
+    @Test
+    void testApplyTemplatesModeValidation() {
+        XsltLoader loader = new XsltLoader();
+
+        // XTSE0550: #all on xsl:apply-templates is illegal
+        String xsltAll = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:apply-templates mode="#all"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltAll)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0550");
+
+        // XTSE0550: invalid mode token on xsl:apply-templates
+        String xsltInvalid = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:apply-templates mode="invalid:name:"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalid)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0550");
+    }
+
+    @Test
+    void testXslModeNonEmptyElementError() {
+        XsltLoader loader = new XsltLoader();
+        String xsltChild = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="m1">
+                        <invalid-child/>
+                    </xsl:mode>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loader.load(new StringReader(xsltChild)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0010");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

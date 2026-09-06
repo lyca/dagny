@@ -83,4 +83,21 @@ class DagnyTransformerFactoryTest {
         t2.transform(new StreamSource(new StringReader("<item><title>Item Two</title></item>")), new StreamResult(w2));
         assertThat(w2.toString()).contains("<title>Item Two</title>");
     }
+
+    @Test
+    void testNewTemplatesFromStreamSourceWithFileUri(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+        java.nio.file.Path xsltFile = tempDir.resolve("test.xsl");
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <ok/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        java.nio.file.Files.writeString(xsltFile, xslt);
+        TransformerFactory factory = new DagnyTransformerFactory();
+        StreamSource src = new StreamSource(xsltFile.toFile());
+        Templates templates = factory.newTemplates(src);
+        assertThat(templates).isNotNull();
+    }
 }

@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -86,7 +87,11 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                 return new InputStreamReader(streamSource.getInputStream(), StandardCharsets.UTF_8);
             }
             if (streamSource.getSystemId() != null) {
-                return new InputStreamReader(new FileInputStream(new File(streamSource.getSystemId())), StandardCharsets.UTF_8);
+                String sysId = streamSource.getSystemId();
+                if (sysId.startsWith("file:")) {
+                    return new InputStreamReader(new FileInputStream(new File(new URI(sysId))), StandardCharsets.UTF_8);
+                }
+                return new InputStreamReader(new FileInputStream(new File(sysId)), StandardCharsets.UTF_8);
             }
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));

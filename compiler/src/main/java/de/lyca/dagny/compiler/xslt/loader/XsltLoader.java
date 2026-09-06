@@ -1244,8 +1244,8 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
         // Normalize any whitespace chars (tabs, newlines, carriage returns) to space
-        String normalizedModeAttr = modeAttr.replaceAll("[\s\u00A0\u2007\u202F]+", " ").trim();
-        String[] rawModes = normalizedModeAttr.isEmpty() ? new String[0] : normalizedModeAttr.split(" ");
+        String trimmedMode = modeAttr.trim();
+        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \t\r\n\u00A0\u2007\u202F]+");
         Set<String> seen = new HashSet<>();
         List<String> modes = new ArrayList<>();
         boolean hasAll = false;
@@ -2364,6 +2364,14 @@ public final class XsltLoader {
             mode = elem.getAttribute("mode").trim();
             if (mode.isEmpty()) {
                 throw new XsltStaticError("XTSE0020", "mode attribute on xsl:apply-templates cannot be empty");
+            }
+            if ("#all".equals(mode)) {
+                throw new XsltStaticError("XTSE0550", "#all is not allowed in xsl:apply-templates mode attribute");
+            }
+            if (!"#current".equals(mode) && !"#default".equals(mode) && !"#unnamed".equals(mode)) {
+                if (!isValidQName(mode)) {
+                    throw new XsltStaticError("XTSE0550", "Invalid mode attribute on xsl:apply-templates: " + mode);
+                }
             }
             mode = resolveModeQName(elem, mode);
         } else if (elem.hasAttribute("default-mode")) {
