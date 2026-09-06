@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.xslt.dispatch;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -80,14 +81,16 @@ public final class PatternMatcher {
             return true;
         }
 
-        StepExpr currentStep = steps.get(stepIdx + 1);
-        StepExpr prevStep = steps.get(stepIdx);
+        StepExpr step = steps.get(stepIdx);
 
-        if (currentStep.axis() == Axis.DESCENDANT || currentStep.axis() == Axis.DESCENDANT_OR_SELF) {
+        if (step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF) {
+            if (stepIdx == 0) {
+                return true;
+            }
             int ancestor = store.getParent(currentNode);
             while (ancestor != NodeStore.NULL_NODE) {
-                if (matchesStep(prevStep, store, ancestor, vars)) {
-                    if (matchPathSteps(steps, stepIdx - 1, store, ancestor, isAbsolute, vars)) {
+                if (matchesStep(steps.get(stepIdx - 1), store, ancestor, vars)) {
+                    if (matchPathSteps(steps, stepIdx - 2, store, ancestor, isAbsolute, vars)) {
                         return true;
                     }
                 }
@@ -96,7 +99,7 @@ public final class PatternMatcher {
             return false;
         } else {
             int parent = store.getParent(currentNode);
-            if (parent == NodeStore.NULL_NODE || !matchesStep(prevStep, store, parent, vars)) {
+            if (parent == NodeStore.NULL_NODE || !matchesStep(step, store, parent, vars)) {
                 return false;
             }
             return matchPathSteps(steps, stepIdx - 1, store, parent, isAbsolute, vars);
@@ -112,7 +115,10 @@ public final class PatternMatcher {
             }
         } else {
             // child axis patterns cannot match attributes or document directly
-            if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.DOCUMENT) {
+            if (kind == NodeKind.ATTRIBUTE) {
+                return false;
+            }
+            if (kind == NodeKind.DOCUMENT && !(step.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.DOCUMENT)) {
                 return false;
             }
         }
@@ -149,7 +155,10 @@ public final class PatternMatcher {
             }
 
             for (XPathNode pred : step.predicates()) {
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, pos, total, vars);
+                Item ctxItem = nodeId != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, nodeId) : null;
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                        store, nodeId, pos, total, vars, ctxItem, nodeId, ctxItem, true
+                );
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res.head();
                 if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {

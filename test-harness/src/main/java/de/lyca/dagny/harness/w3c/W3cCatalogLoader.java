@@ -94,6 +94,22 @@ public final class W3cCatalogLoader {
             }
             if (!specSupported) continue;
 
+            NodeList featNodes = tcElem.getElementsByTagName("feature");
+            boolean featSupported = true;
+            for (int f = 0; f < featNodes.getLength(); f++) {
+                Element fe = (Element) featNodes.item(f);
+                String featVal = fe.getAttribute("value").trim();
+                String sat = fe.getAttribute("satisfied");
+                boolean satisfied = !"false".equals(sat);
+                if (satisfied) {
+                    if ("schema_aware".equals(featVal) || "streaming".equals(featVal) || "streaming-fallback".equals(featVal)) {
+                        featSupported = false;
+                        break;
+                    }
+                }
+            }
+            if (!featSupported) continue;
+
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet

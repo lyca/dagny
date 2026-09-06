@@ -32,26 +32,37 @@ public final class XPathEvaluator {
             Map<String, Sequence> vars,
             Item contextItem,
             int currentNode,
-            Item currentItem
+            Item currentItem,
+            boolean isExplicitPosition
     ) {
+        public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem) {
+            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, false);
+        }
+
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
-            this(store, contextNode, position, size, vars, contextItem, contextNode,
-                    contextItem != null ? contextItem : (contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null));
+            this(store, contextNode, position, size, vars,
+                    contextItem != null ? contextItem : (contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null),
+                    contextNode,
+                    contextItem != null ? contextItem : (contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null),
+                    false);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars) {
-            this(store, contextNode, position, size, vars, null, contextNode,
-                    contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null);
+            this(store, contextNode, position, size, vars,
+                    contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null,
+                    contextNode,
+                    contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null,
+                    false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {
-            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), null,
-                    contextNode, contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null);
+            Item item = contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null;
+            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), item, contextNode, item, false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode, Map<String, Sequence> vars) {
-            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), null,
-                    contextNode, contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null);
+            Item item = contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null;
+            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false);
         }
     }
 
@@ -221,7 +232,7 @@ public final class XPathEvaluator {
                 Item item = it.next();
                 int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
                 NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-                DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem());
+                DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true);
                 Sequence res = eval(mapExpr.right(), innerCtx);
                 if (res != null && !res.isEmpty()) {
                     SequenceIterator rit = res.iterate();
@@ -365,7 +376,7 @@ public final class XPathEvaluator {
             int count = candidateList.size();
             for (int i = 0; i < count; i++) {
                 int nodeId = candidateList.get(i);
-                DynamicContext stepCtx = new DynamicContext(store, nodeId, i + 1, count, ctx.vars(), null, ctx.currentNode(), ctx.currentItem());
+                DynamicContext stepCtx = new DynamicContext(store, nodeId, i + 1, count, ctx.vars(), NodeItem.of(store, nodeId), ctx.currentNode(), ctx.currentItem(), true);
                 if (step.predicates().isEmpty() || testPredicates(step.predicates(), stepCtx)) {
                     result.add(NodeItem.of(store, nodeId));
                 }
@@ -826,7 +837,7 @@ public final class XPathEvaluator {
 
         // Context-aware functions
         if (name.equals("position") && fn.arguments().isEmpty()) {
-            if (ctx.position() > 1 || ctx.size() > 1) {
+            if (ctx.isExplicitPosition() || ctx.position() > 1 || ctx.size() > 1) {
                 return IntegerValue.of(ctx.position());
             }
             int curPos = BytecodeRuntimeHelper.currentPosition();
@@ -850,7 +861,7 @@ public final class XPathEvaluator {
             return StringValue.of(BytecodeRuntimeHelper.regexGroup(groupNum));
         }
         if (name.equals("last") && fn.arguments().isEmpty()) {
-            if (ctx.size() > 1) {
+            if (ctx.isExplicitPosition() || ctx.size() > 1) {
                 return IntegerValue.of(ctx.size());
             }
             int curSize = BytecodeRuntimeHelper.currentSize();

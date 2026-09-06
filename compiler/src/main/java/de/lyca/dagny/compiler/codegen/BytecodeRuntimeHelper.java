@@ -1457,7 +1457,7 @@ public final class BytecodeRuntimeHelper {
         if (pattern == null || pattern.isEmpty()) return false;
         byte kind = store.getNodeKind(nodeId);
 
-        if (pattern.equals("/")) return kind == NodeKind.DOCUMENT;
+        if (pattern.equals("/") || pattern.equals("document-node()")) return kind == NodeKind.DOCUMENT;
         if (pattern.equals("*")) return kind == NodeKind.ELEMENT;
         if (pattern.equals("node()")) return true;
         if (pattern.equals("text()")) return kind == NodeKind.TEXT;

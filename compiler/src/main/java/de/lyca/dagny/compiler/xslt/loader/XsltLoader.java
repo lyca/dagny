@@ -3999,7 +3999,16 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 inSingle = true;
             } else if (c == '"') {
                 inDouble = true;
-            } else if (c == '{' || c == '}') {
+            } else if (c == '{') {
+                if (i > 0 && s.charAt(i - 1) == 'Q') {
+                    int close = s.indexOf('}', i);
+                    if (close != -1) {
+                        i = close;
+                        continue;
+                    }
+                }
+                return true;
+            } else if (c == '}') {
                 return true;
             }
         }
