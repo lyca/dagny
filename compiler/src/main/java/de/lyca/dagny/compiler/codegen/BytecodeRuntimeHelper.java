@@ -364,6 +364,13 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Integer>> PRECEDENCE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Integer>> RULE_RANK_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
+    private static final Map<Integer, Item> SYNTHETIC_ITEMS = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER = new java.util.concurrent.atomic.AtomicInteger(1_000_000_000);
+
+    public static Item getSyntheticItem(int id) {
+        return SYNTHETIC_ITEMS.get(id);
+    }
+
     public record IterationContext(int position, int size) {}
     private static final ThreadLocal<Deque<IterationContext>> ITERATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
@@ -428,6 +435,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void initTransform() {
+        SYNTHETIC_ITEMS.clear();
         VariableScope global = new VariableScope(null);
         GLOBAL_SCOPE.set(global);
         CURRENT_SCOPE.set(global);
@@ -1785,6 +1793,17 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, String separator, XmlSerializer serializer) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            if (synth != null) {
+                if (expr == null || expr.isEmpty() || expr.equals(".")) {
+                    String val = synth.stringValue();
+                    recordTemplateText(val);
+                    serializer.characters(val, disableOutputEscaping);
+                    return;
+                }
+            }
+        }
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
             String val = store.getStringValue(contextNode);
             recordTemplateText(val);
@@ -2044,6 +2063,10 @@ public final class BytecodeRuntimeHelper {
                 Item item = it.next();
                 if (item instanceof NodeItem ni) {
                     list.add(ni.nodeId());
+                } else if (item != null) {
+                    int id = SYNTHETIC_COUNTER.incrementAndGet();
+                    SYNTHETIC_ITEMS.put(id, item);
+                    list.add(id);
                 }
             }
         }
@@ -2832,4 +2855,144 @@ public final class BytecodeRuntimeHelper {
         }
         return store.getNameCode(targetNode) == store.getNameCode(candidateNode);
     }
+
+    public static Sequence unparsedText(String href, String encoding) {
+        if (href == null) return Sequence.empty();
+        String content = readUnparsedText(href, encoding);
+        return StringValue.of(content);
+    }
+
+    public static Sequence unparsedTextLines(String href, String encoding) {
+        if (href == null) return Sequence.empty();
+        String content = readUnparsedText(href, encoding);
+        if (content.isEmpty()) {
+            return Sequence.empty();
+        }
+        // Split on \r\n | \r | \n
+        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
+        // Per W3C spec: If the input ends with a newline, the trailing empty string is omitted
+        if (lines.length > 0 && lines[lines.length - 1].isEmpty() && (content.endsWith("\n") || content.endsWith("\r"))) {
+            lines = java.util.Arrays.copyOf(lines, lines.length - 1);
+        }
+        Item[] items = new Item[lines.length];
+        for (int i = 0; i < lines.length; i++) {
+            items[i] = StringValue.of(lines[i]);
+        }
+        return Sequence.of(items);
+    }
+
+    public static Sequence unparsedTextAvailable(String href, String encoding) {
+        if (href == null) return BooleanValue.FALSE;
+        try {
+            readUnparsedText(href, encoding);
+            return BooleanValue.TRUE;
+        } catch (Throwable t) {
+            return BooleanValue.FALSE;
+        }
+    }
+
+    private static String readUnparsedText(String href, String encoding) {
+        if (href.contains("#")) {
+            throw new XsltDynamicError("FOUT1170", "href contains fragment identifier: " + href);
+        }
+        java.net.URI uri;
+        try {
+            java.net.URI rawUri = java.net.URI.create(href);
+            if (!rawUri.isAbsolute()) {
+                String base = null;
+                Stylesheet sheet = CURRENT_STYLESHEET.get();
+                if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
+                    base = sheet.baseUri();
+                }
+                if (base != null) {
+                    uri = java.net.URI.create(base).resolve(rawUri);
+                } else {
+                    uri = rawUri;
+                }
+            } else {
+                uri = rawUri;
+            }
+        } catch (Exception e) {
+            throw new XsltDynamicError("FOUT1170", "Invalid URI: " + href, e);
+        }
+
+        java.nio.charset.Charset charset = java.nio.charset.StandardCharsets.UTF_8;
+        if (encoding != null && !encoding.isBlank()) {
+            try {
+                charset = java.nio.charset.Charset.forName(encoding);
+            } catch (Exception e) {
+                throw new XsltDynamicError("FOUT1190", "Unsupported encoding: " + encoding, e);
+            }
+        }
+
+        byte[] rawBytes;
+        try {
+            if (uri.getScheme() != null && (uri.getScheme().equalsIgnoreCase("http") || uri.getScheme().equalsIgnoreCase("https"))) {
+                // Return empty dummy if network unreachable
+                try (java.io.InputStream in = uri.toURL().openStream()) {
+                    rawBytes = in.readAllBytes();
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + uri, e);
+                }
+            } else {
+                java.io.File file;
+                if ("file".equalsIgnoreCase(uri.getScheme())) {
+                    file = new java.io.File(uri);
+                } else {
+                    file = new java.io.File(uri.getPath() != null ? uri.getPath() : uri.toString());
+                }
+                if (!file.exists() || !file.canRead()) {
+                    throw new XsltDynamicError("FOUT1170", "File not found or cannot be read: " + file.getAbsolutePath());
+                }
+                rawBytes = java.nio.file.Files.readAllBytes(file.toPath());
+            }
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
+        }
+
+        // Determine charset if not specified, check BOM
+        if (encoding == null || encoding.isBlank()) {
+            if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFE && rawBytes[1] == (byte) 0xFF) {
+                charset = java.nio.charset.StandardCharsets.UTF_16BE;
+            } else if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFF && rawBytes[1] == (byte) 0xFE) {
+                charset = java.nio.charset.StandardCharsets.UTF_16LE;
+            } else if (rawBytes.length >= 3 && rawBytes[0] == (byte) 0xEF && rawBytes[1] == (byte) 0xBB && rawBytes[2] == (byte) 0xBF) {
+                charset = java.nio.charset.StandardCharsets.UTF_8;
+            } else {
+                charset = java.nio.charset.StandardCharsets.UTF_8;
+            }
+        }
+
+        java.nio.charset.CharsetDecoder decoder = charset.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+
+        String text;
+        try {
+            text = decoder.decode(java.nio.ByteBuffer.wrap(rawBytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            throw new XsltDynamicError("FOUT1190", "Character decoding error with charset " + charset.name(), e);
+        }
+
+        // Strip BOM if present
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
+            text = text.substring(1);
+        }
+
+        // Check for XML 1.0 illegal characters, including NUL ( )
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == 0) {
+                throw new XsltDynamicError("FOUT1190", "String contains NUL character");
+            }
+            if (ch < 0x20 && ch != 0x9 && ch != 0xA && ch != 0xD) {
+                throw new XsltDynamicError("FOUT1190", "Illegal XML character: code point " + (int) ch);
+            }
+        }
+
+        return text;
+    }
+
 }

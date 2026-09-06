@@ -535,6 +535,69 @@ public final class XPathEvaluator {
                 }
             };
         }
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text".equals(local) && (arity == 1 || arity == 2)) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    if (args == null || args.isEmpty()) return Sequence.empty();
+                    Sequence hrefSeq = args.get(0);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+                    String href = hrefSeq.head().stringValue();
+                    String enc = null;
+                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
+                        enc = args.get(1).head().stringValue();
+                    }
+                    return BytecodeRuntimeHelper.unparsedText(href, enc);
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text-lines".equals(local) && (arity == 1 || arity == 2)) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    if (args == null || args.isEmpty()) return Sequence.empty();
+                    Sequence hrefSeq = args.get(0);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+                    String href = hrefSeq.head().stringValue();
+                    String enc = null;
+                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
+                        enc = args.get(1).head().stringValue();
+                    }
+                    return BytecodeRuntimeHelper.unparsedTextLines(href, enc);
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text-available".equals(local) && (arity == 1 || arity == 2)) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    if (args == null || args.isEmpty()) return BooleanValue.FALSE;
+                    Sequence hrefSeq = args.get(0);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
+                    String href = hrefSeq.head().stringValue();
+                    String enc = null;
+                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
+                        enc = args.get(1).head().stringValue();
+                    }
+                    return BytecodeRuntimeHelper.unparsedTextAvailable(href, enc);
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+            };
+        }
         XPathFunction builtin = FUNCTIONS.lookup(prefix, local, arity);
         if (builtin != null) {
             return new FunctionItem() {
@@ -770,6 +833,54 @@ public final class XPathEvaluator {
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("path")) {
             return evalPathFunction(fn, ctx);
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text")) {
+            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "fn:unparsed-text() takes 1 or 2 arguments");
+            }
+            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+            if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+            String href = hrefSeq.head().stringValue();
+            String encoding = null;
+            if (fn.arguments().size() == 2) {
+                Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                if (encSeq != null && !encSeq.isEmpty()) {
+                    encoding = encSeq.head().stringValue();
+                }
+            }
+            return BytecodeRuntimeHelper.unparsedText(href, encoding);
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text-lines")) {
+            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "fn:unparsed-text-lines() takes 1 or 2 arguments");
+            }
+            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+            if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+            String href = hrefSeq.head().stringValue();
+            String encoding = null;
+            if (fn.arguments().size() == 2) {
+                Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                if (encSeq != null && !encSeq.isEmpty()) {
+                    encoding = encSeq.head().stringValue();
+                }
+            }
+            return BytecodeRuntimeHelper.unparsedTextLines(href, encoding);
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text-available")) {
+            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "fn:unparsed-text-available() takes 1 or 2 arguments");
+            }
+            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+            if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
+            String href = hrefSeq.head().stringValue();
+            String encoding = null;
+            if (fn.arguments().size() == 2) {
+                Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                if (encSeq != null && !encSeq.isEmpty()) {
+                    encoding = encSeq.head().stringValue();
+                }
+            }
+            return BytecodeRuntimeHelper.unparsedTextAvailable(href, encoding);
         }
         if (name.equals("key")) {
             if (fn.arguments().size() < 2 || fn.arguments().size() > 3) {
