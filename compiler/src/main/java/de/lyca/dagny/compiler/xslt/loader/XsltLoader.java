@@ -64,6 +64,9 @@ public final class XsltLoader {
     }
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Deque<Boolean>> declaredModesRequiredStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<Set<String>>> declaredModeNamesStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<String>> defaultModeStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> xpathDefaultNamespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> versionStack = ThreadLocal.withInitial(ArrayDeque::new);
@@ -349,7 +352,7 @@ public final class XsltLoader {
 
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
-                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
+                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()) && !"package".equals(root.getLocalName()))) {
             String xslVersion = root.getAttributeNS(XSLT_NS, "version");
             if (xslVersion.isEmpty()) {
                 xslVersion = root.getAttribute("xsl:version");
@@ -367,7 +370,7 @@ public final class XsltLoader {
                 doc = newDoc;
                 root = newRoot;
             } else {
-                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet>, <xsl:transform>, or <xsl:package>");
             }
         }
 
@@ -411,6 +414,19 @@ public final class XsltLoader {
             }
         }
 
+        boolean isPackage = "package".equals(root.getLocalName());
+        boolean isDeclaredModesRequired = isPackage;
+        if (root.hasAttribute("declared-modes")) {
+            String dm = root.getAttribute("declared-modes").trim();
+            if (!isBooleanLiteral(dm)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for declared-modes attribute: '" + dm + "'");
+            }
+            isDeclaredModesRequired = "yes".equals(dm) || "true".equals(dm) || "1".equals(dm);
+        }
+        declaredModesRequiredStack.get().push(isDeclaredModesRequired);
+        Set<String> declaredModeNames = new HashSet<>();
+        declaredModeNamesStack.get().push(declaredModeNames);
+
         String defaultMode = root.hasAttribute("default-mode")
                 ? root.getAttribute("default-mode").trim()
                 : (root.hasAttributeNS(XSLT_NS, "default-mode")
@@ -429,6 +445,8 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
             }
         }
+
+        defaultModeStack.get().push(defaultMode);
 
         List<Element> importElements = new ArrayList<>();
         List<Element> otherElements = new ArrayList<>();
@@ -498,13 +516,14 @@ public final class XsltLoader {
                     declaredModes.put(md.name(), md);
                     modes.add(md);
                 }
+                declaredModeNamesStack.get().peek().add(md.name());
             }
         }
 
         // 2. Precedence for this stylesheet level
         int thisPrecedence = precedenceCounter.incrementAndGet();
 
-        // 3. Process other top-level elements and xsl:include
+        // Pass 1: collect all modes from includes and mode declarations
         for (Element elem : otherElements) {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
@@ -519,14 +538,41 @@ public final class XsltLoader {
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
                     functions.addAll(included.functions());
+                    attributeSets.addAll(included.attributeSets());
+                    keys.addAll(included.keys());
+                    namespaceAliases.addAll(included.namespaceAliases());
+                    outputs.addAll(included.outputs());
+                    characterMaps.addAll(included.characterMaps());
                     for (ModeDeclaration md : included.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
                             declaredModes.put(md.name(), md);
                             modes.add(md);
                         }
+                        declaredModeNamesStack.get().peek().add(md.name());
                     }
+                } else if ("mode".equals(localName)) {
+                    ModeDeclaration modeDecl = parseMode(elem);
+                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
+                    if (existing != null) {
+                        if (!existing.equals(modeDecl)) {
+                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
+                        }
+                    } else {
+                        declaredModes.put(modeDecl.name(), modeDecl);
+                        modes.add(modeDecl);
+                    }
+                    declaredModeNamesStack.get().peek().add(modeDecl.name());
+                }
+            }
+        }
 
-
+        // Pass 2: Process all other top-level elements
+        for (Element elem : otherElements) {
+            if (XSLT_NS.equals(elem.getNamespaceURI())) {
+                String localName = elem.getLocalName();
+                if ("include".equals(localName) || "mode".equals(localName)) {
+                    // Already processed in Pass 1
+                    continue;
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
                 } else if ("character-map".equals(localName)) {
@@ -580,7 +626,10 @@ public final class XsltLoader {
             popExtensionPrefixes();
             popVersion();
             popXpathDefaultNamespace();
-            expandTextStack.get().pop();
+            if (!expandTextStack.get().isEmpty()) expandTextStack.get().pop();
+            if (!declaredModesRequiredStack.get().isEmpty()) declaredModesRequiredStack.get().pop();
+            if (!declaredModeNamesStack.get().isEmpty()) declaredModeNamesStack.get().pop();
+            if (!defaultModeStack.get().isEmpty()) defaultModeStack.get().pop();
         }
     }
 
@@ -599,8 +648,8 @@ public final class XsltLoader {
 
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
-                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+                (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()) && !"package".equals(root.getLocalName()))) {
+            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet>, <xsl:transform>, or <xsl:package>");
         }
 
         String version = root.getAttribute("version");
@@ -625,6 +674,19 @@ public final class XsltLoader {
                 namespaces.put("", attr.getNodeValue());
             }
         }
+
+        boolean isPackage = "package".equals(root.getLocalName());
+        boolean isDeclaredModesRequired = isPackage;
+        if (root.hasAttribute("declared-modes")) {
+            String dm = root.getAttribute("declared-modes").trim();
+            if (!isBooleanLiteral(dm)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for declared-modes attribute: '" + dm + "'");
+            }
+            isDeclaredModesRequired = "yes".equals(dm) || "true".equals(dm) || "1".equals(dm);
+        }
+        declaredModesRequiredStack.get().push(isDeclaredModesRequired);
+        Set<String> declaredModeNames = new HashSet<>();
+        declaredModeNamesStack.get().push(declaredModeNames);
 
         String defaultMode = root.hasAttribute("default-mode")
                 ? root.getAttribute("default-mode").trim()
@@ -846,6 +908,16 @@ public final class XsltLoader {
         }
         if (hasAll && modes.size() > 1) {
             throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
+        }
+
+        boolean checkDeclaredModes = !declaredModesRequiredStack.get().isEmpty() && declaredModesRequiredStack.get().peek();
+        Set<String> declaredNames = !declaredModeNamesStack.get().isEmpty() ? declaredModeNamesStack.get().peek() : Set.of();
+        if (match != null && checkDeclaredModes) {
+            for (String m : modes) {
+                if (!"#all".equals(m) && !declaredNames.contains(m)) {
+                    throw new XsltStaticError("XTSE3085", "Mode '" + m + "' used on xsl:template is not declared");
+                }
+            }
         }
 
         SequenceType asType = null;
@@ -1294,6 +1366,15 @@ public final class XsltLoader {
             }
             if ("#unnamed".equals(mode)) {
                 mode = "#default";
+            }
+        }
+        boolean checkApplyModes = !declaredModesRequiredStack.get().isEmpty() && declaredModesRequiredStack.get().peek();
+        Set<String> declaredApplyNames = !declaredModeNamesStack.get().isEmpty() ? declaredModeNamesStack.get().peek() : Set.of();
+        String currentDefMode = !defaultModeStack.get().isEmpty() ? defaultModeStack.get().peek() : "#default";
+        if (checkApplyModes) {
+            String effectiveMode = mode != null ? mode : currentDefMode;
+            if (!"#current".equals(effectiveMode) && !declaredApplyNames.contains(effectiveMode)) {
+                throw new XsltStaticError("XTSE3085", "Mode '" + effectiveMode + "' used on xsl:apply-templates is not declared");
             }
         }
         List<WithParamInstruction> withParams = new ArrayList<>();
