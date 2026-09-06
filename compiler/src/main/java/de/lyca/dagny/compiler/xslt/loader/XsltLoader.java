@@ -1136,6 +1136,7 @@ public final class XsltLoader {
                 case "processing-instruction" -> parseProcessingInstruction(elem);
                 case "on-empty" -> parseOnEmpty(elem);
                 case "on-non-empty" -> parseOnNonEmpty(elem);
+                case "where-populated" -> parseWherePopulated(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1343,6 +1344,21 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    private WherePopulatedInstruction parseWherePopulated(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!isForwardsCompatible()) {
+                    throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:where-populated>");
+                }
+            }
+        }
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new WherePopulatedInstruction(children);
     }
 
     private OnEmptyInstruction parseOnEmpty(Element elem) {

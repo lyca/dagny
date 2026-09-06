@@ -525,6 +525,14 @@ public final class XsltTransformer {
                 }
                 executeInstructions(execList, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             }
+        } else if (inst instanceof WherePopulatedInstruction wp) {
+            for (XsltInstruction child : wp.children()) {
+                de.lyca.dagny.runtime.serializer.RecordingXmlSerializer itemRecorder = new de.lyca.dagny.runtime.serializer.RecordingXmlSerializer();
+                executeInstructions(List.of(child), store, contextNode, mode, dispatcher, itemRecorder, variables, currentImportPrecedence, stylesheet);
+                if (itemRecorder.isPopulated()) {
+                    itemRecorder.replay(serializer);
+                }
+            }
         } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());

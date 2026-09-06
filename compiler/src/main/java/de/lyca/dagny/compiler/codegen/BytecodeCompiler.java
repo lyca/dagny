@@ -1198,6 +1198,8 @@ public final class BytecodeCompiler {
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
             } else if (inst instanceof CommentInstruction comm) {
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            } else if (inst instanceof WherePopulatedInstruction wp) {
+                registerDynamicContextsInInstructions(className, wp.children());
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 registerDynamicContextsInInstructions(className, cs.instructions());
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1233,6 +1235,8 @@ public final class BytecodeCompiler {
                 collectIterate(nsInst.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectIterate(rd.children(), result);
+            } else if (inst instanceof WherePopulatedInstruction wp) {
+                collectIterate(wp.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectIterate(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -1297,6 +1301,8 @@ public final class BytecodeCompiler {
                 collectForEach(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEach(rd.children(), result);
+            } else if (inst instanceof WherePopulatedInstruction wp) {
+                collectForEach(wp.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectForEach(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -1357,6 +1363,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEachGroup(rd.children(), result);
+            } else if (inst instanceof WherePopulatedInstruction wp) {
+                collectForEachGroup(wp.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 collectForEachGroup(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
@@ -2169,6 +2177,41 @@ public final class BytecodeCompiler {
                 cob.loadConstant(selectVal != null ? selectVal : "");
                 cob.invokestatic(cdHelper, "processingInstruction",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            } else if (inst instanceof WherePopulatedInstruction wp) {
+                int savedSlot = NEXT_LOCAL_SLOT.get();
+                NEXT_LOCAL_SLOT.set(savedSlot + 1);
+                try {
+                    cob.aload(3);
+                    cob.astore(savedSlot);
+
+                    ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
+
+                    for (XsltInstruction child : wp.children()) {
+                        cob.new_(cdRecorder);
+                        cob.dup();
+                        cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.astore(3);
+
+                        emitInstructions(cob, thisClass, List.of(child), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+
+                        Label skipLabel = cob.newLabel();
+                        cob.aload(3);
+                        cob.invokevirtual(cdRecorder, "isPopulated", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                        cob.ifeq(skipLabel);
+
+                        cob.aload(3);
+                        cob.aload(savedSlot);
+                        cob.invokevirtual(cdRecorder, "replay", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
+
+                        cob.labelBinding(skipLabel);
+                    }
+
+                    cob.aload(savedSlot);
+                    cob.astore(3);
+                } finally {
+                    NEXT_LOCAL_SLOT.set(savedSlot);
+                }
 
             } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
                 int savedSlot = NEXT_LOCAL_SLOT.get();

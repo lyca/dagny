@@ -40,5 +40,6 @@ public sealed interface XsltInstruction permits
         ProcessingInstructionInstruction,
         OnEmptyInstruction,
         OnNonEmptyInstruction,
-        ConditionalSequenceInstruction {
+        ConditionalSequenceInstruction,
+        WherePopulatedInstruction {
 }
