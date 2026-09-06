@@ -643,13 +643,13 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
                     }
                     if ("absent".equals(use) && elem.hasAttribute("as")) {
-                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use=\"absent\" on xsl:global-context-item");
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
                     }
                     Map<String, String> gciMap = globalContextItemDeclaration.get();
                     if (gciMap.containsKey("use")) {
                         String prevUse = gciMap.get("use");
                         String prevAs = gciMap.getOrDefault("as", "");
-                        if (!prevUse.equals(use) || !prevAs.equals(as)) {
+                        if (!prevUse.equals(use) || !prevAs.replaceAll("\s+", "").equals(as.replaceAll("\s+", ""))) {
                             throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
                         }
                     } else {
@@ -834,6 +834,7 @@ public final class XsltLoader {
         List<CharacterMapDefinition> characterMaps = new ArrayList<>();
         List<WhitespaceRule> whitespaceRules = new ArrayList<>();
         int declarationOrder = 0;
+        int globalContextItemCount = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -887,6 +888,33 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
                     }
                     functions.add(func);
+                } else if ("global-context-item".equals(localName)) {
+                    globalContextItemCount++;
+                    if (globalContextItemCount > 1) {
+                        throw new XsltStaticError("XTSE3087", "More than one xsl:global-context-item declaration in stylesheet module");
+                    }
+                    String use = elem.hasAttribute("use") ? elem.getAttribute("use").trim() : "absent";
+                    if (!use.isEmpty() && !Set.of("required", "optional", "absent").contains(use)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:global-context-item: " + use);
+                    }
+                    String as = elem.getAttribute("as").trim();
+                    if (elem.hasAttribute("as") && as.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
+                    }
+                    if ("absent".equals(use) && elem.hasAttribute("as")) {
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
+                    }
+                    Map<String, String> gciMap = globalContextItemDeclaration.get();
+                    if (gciMap.containsKey("use")) {
+                        String prevUse = gciMap.get("use");
+                        String prevAs = gciMap.getOrDefault("as", "");
+                        if (!prevUse.equals(use) || !prevAs.replaceAll("\s+", "").equals(as.replaceAll("\s+", ""))) {
+                            throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
+                        }
+                    } else {
+                        gciMap.put("use", use);
+                        gciMap.put("as", as);
+                    }
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
@@ -1077,7 +1105,7 @@ public final class XsltLoader {
                         }
                     }
                     if ("absent".equals(use) && cElem.hasAttribute("as")) {
-                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use=\"absent\" on xsl:context-item");
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
                     }
                 }
             }

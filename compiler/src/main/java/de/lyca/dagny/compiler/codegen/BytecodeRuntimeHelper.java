@@ -3174,7 +3174,7 @@ public final class BytecodeRuntimeHelper {
             text = text.substring(1);
         }
 
-                // Check for XML 1.0 illegal characters, including NUL ( )
+                // Check for XML 1.0 illegal characters, including NUL (\u0000)
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
             if (ch == 0) {
