@@ -686,7 +686,13 @@ public final class XsltLoader {
                     namespaceAliases.add(alias);
                     currentAliases.get().add(alias);
                 } else if ("key".equals(localName)) {
-                    keys.add(parseKey(elem));
+                    KeyDefinition kd = parseKey(elem);
+                    for (KeyDefinition existingKd : keys) {
+                        if (existingKd.name().equals(kd.name()) && existingKd.composite() != kd.composite()) {
+                            throw new XsltStaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
+                        }
+                    }
+                    keys.add(kd);
                 } else if ("attribute-set".equals(localName)) {
                     attributeSets.add(parseAttributeSet(elem, thisPrecedence));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
@@ -2564,7 +2570,14 @@ public final class XsltLoader {
         }
         XPathNode matchAst = parseXPath(match);
         XPathNode useAst = parseXPath(use);
-        boolean composite = "yes".equalsIgnoreCase(elem.getAttribute("composite").trim());
+        boolean composite = false;
+        if (elem.hasAttribute("composite")) {
+            String compVal = elem.getAttribute("composite").trim();
+            if (!"yes".equals(compVal) && !"no".equals(compVal)) {
+                throw new XsltStaticError("XTSE0020", "Invalid composite attribute on xsl:key: " + compVal);
+            }
+            composite = "yes".equals(compVal);
+        }
         String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
         return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation);
     }
