@@ -1108,6 +1108,8 @@ public final class XsltLoader {
                 case "on-completion" -> parseOnCompletion(elem);
                 case "evaluate" -> parseEvaluate(elem);
                 case "result-document" -> parseResultDocument(elem);
+                case "comment" -> parseComment(elem);
+                case "processing-instruction" -> parseProcessingInstruction(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1315,6 +1317,60 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    private CommentInstruction parseComment(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"select".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:comment>");
+                    }
+                }
+            }
+        }
+
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:comment cannot have both a select attribute and non-empty content");
+        }
+        return new CommentInstruction(select, children);
+    }
+
+    private ProcessingInstructionInstruction parseProcessingInstruction(Element elem) {
+        if (!elem.hasAttribute("name")) {
+            throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:processing-instruction>");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"select".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:processing-instruction>");
+                    }
+                }
+            }
+        }
+
+        String name = elem.getAttribute("name").trim();
+        if (!name.contains("{")) {
+            if (!isValidNCName(name) || "xml".equalsIgnoreCase(name)) {
+                throw new XsltDynamicError("XTDE0890", "Invalid processing instruction name: " + name);
+            }
+        }
+
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
+        }
+        return new ProcessingInstructionInstruction(name, select, children);
     }
 
     private ElementInstruction parseElement(Element elem) {

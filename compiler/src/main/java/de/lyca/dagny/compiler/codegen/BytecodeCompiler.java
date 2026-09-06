@@ -1187,6 +1187,16 @@ public final class BytecodeCompiler {
                 registerDynamicContextsInInstructions(className, seq.children());
             } else if (inst instanceof CopyInstruction cp) {
                 registerDynamicContextsInInstructions(className, cp.children());
+            } else if (inst instanceof CommentInstruction comm) {
+                registerDynamicContextsInInstructions(className, comm.children());
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+                registerDynamicContextsInInstructions(className, pi.children());
+            } else if (inst instanceof CommentInstruction comm) {
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            } else if (inst instanceof CommentInstruction comm) {
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            } else if (inst instanceof CommentInstruction comm) {
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 registerDynamicContextsInInstructions(className, rd.children());
             }
@@ -1217,6 +1227,10 @@ public final class BytecodeCompiler {
                 collectIterate(nsInst.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectIterate(rd.children(), result);
+            } else if (inst instanceof CommentInstruction comm) {
+                collectIterate(comm.children(), result);
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+                collectIterate(pi.children(), result);
 
             } else if (inst instanceof AttributeInstruction attr) {
                 collectIterate(attr.children(), result);
@@ -1275,6 +1289,10 @@ public final class BytecodeCompiler {
                 collectForEach(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEach(rd.children(), result);
+            } else if (inst instanceof CommentInstruction comm) {
+                collectForEach(comm.children(), result);
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+                collectForEach(pi.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEach(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -1329,6 +1347,10 @@ public final class BytecodeCompiler {
                 collectForEachGroup(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEachGroup(rd.children(), result);
+            } else if (inst instanceof CommentInstruction comm) {
+                collectForEachGroup(comm.children(), result);
+            } else if (inst instanceof ProcessingInstructionInstruction pi) {
+                collectForEachGroup(pi.children(), result);
             } else if (inst instanceof AttributeInstruction attr) {
                 collectForEachGroup(attr.children(), result);
             } else if (inst instanceof CopyInstruction copyInst) {
@@ -2084,6 +2106,57 @@ public final class BytecodeCompiler {
                 }
 
                 cob.labelBinding(endChoose);
+
+            } else if (inst instanceof CommentInstruction commentInst) {
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+
+                String staticVal = "";
+                String selectVal = commentInst.select();
+                if (selectVal == null && commentInst.children() != null) {
+                    for (XsltInstruction c : commentInst.children()) {
+                        if (c instanceof ValueOfInstruction voi) {
+                            selectVal = voi.select();
+                            break;
+                        } else if (c instanceof LiteralText lt) {
+                            staticVal += lt.text();
+                        } else if (c instanceof TextInstruction ti) {
+                            staticVal += ti.text();
+                        }
+                    }
+                }
+
+                cob.loadConstant(staticVal);
+                cob.loadConstant(selectVal != null ? selectVal : "");
+                cob.invokestatic(cdHelper, "comment",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            } else if (inst instanceof ProcessingInstructionInstruction piInst) {
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(piInst.nameAvt());
+
+                String staticVal = "";
+                String selectVal = piInst.select();
+                if (selectVal == null && piInst.children() != null) {
+                    for (XsltInstruction c : piInst.children()) {
+                        if (c instanceof ValueOfInstruction voi) {
+                            selectVal = voi.select();
+                            break;
+                        } else if (c instanceof LiteralText lt) {
+                            staticVal += lt.text();
+                        } else if (c instanceof TextInstruction ti) {
+                            staticVal += ti.text();
+                        }
+                    }
+                }
+
+                cob.loadConstant(staticVal);
+                cob.loadConstant(selectVal != null ? selectVal : "");
+                cob.invokestatic(cdHelper, "processingInstruction",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             } else if (inst instanceof MessageInstruction msg) {
                 // Evaluate select string

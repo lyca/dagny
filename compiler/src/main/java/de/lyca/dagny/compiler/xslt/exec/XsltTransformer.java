@@ -446,6 +446,38 @@ public final class XsltTransformer {
             BytecodeRuntimeHelper.copyEnd(store, contextNode, serializer);
         } else if (inst instanceof CopyOfInstruction copyOfInst) {
             BytecodeRuntimeHelper.copyOf(store, contextNode, copyOfInst.select(), copyOfInst.copyNamespaces(), serializer);
+        } else if (inst instanceof CommentInstruction commentInst) {
+            String staticVal = "";
+            String selectVal = commentInst.select();
+            if (selectVal == null && commentInst.children() != null) {
+                for (XsltInstruction c : commentInst.children()) {
+                    if (c instanceof ValueOfInstruction voi) {
+                        selectVal = voi.select();
+                        break;
+                    } else if (c instanceof LiteralText lt) {
+                        staticVal += lt.text();
+                    } else if (c instanceof TextInstruction ti) {
+                        staticVal += ti.text();
+                    }
+                }
+            }
+            BytecodeRuntimeHelper.comment(serializer, store, contextNode, staticVal, selectVal);
+        } else if (inst instanceof ProcessingInstructionInstruction piInst) {
+            String staticVal = "";
+            String selectVal = piInst.select();
+            if (selectVal == null && piInst.children() != null) {
+                for (XsltInstruction c : piInst.children()) {
+                    if (c instanceof ValueOfInstruction voi) {
+                        selectVal = voi.select();
+                        break;
+                    } else if (c instanceof LiteralText lt) {
+                        staticVal += lt.text();
+                    } else if (c instanceof TextInstruction ti) {
+                        staticVal += ti.text();
+                    }
+                }
+            }
+            BytecodeRuntimeHelper.processingInstruction(serializer, store, contextNode, piInst.nameAvt(), staticVal, selectVal);
         } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());

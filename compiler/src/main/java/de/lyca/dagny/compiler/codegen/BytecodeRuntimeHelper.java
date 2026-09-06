@@ -1586,6 +1586,50 @@ public final class BytecodeRuntimeHelper {
         serializer.attribute(prefix.isEmpty() ? local : prefix + ":" + local, value);
     }
 
+    public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, String selectExpr) {
+        String text;
+        if (selectExpr != null && !selectExpr.isEmpty()) {
+            text = evaluateString(store, contextNode, selectExpr);
+        } else {
+            text = staticText != null ? staticText : "";
+        }
+
+        if (text.contains("--")) {
+            while (text.contains("--")) {
+                text = text.replace("--", "- -");
+            }
+        }
+        if (text.endsWith("-")) {
+            text = text + " ";
+        }
+
+        serializer.comment(text);
+    }
+
+    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, String selectExpr) {
+        String target = evaluateAvt(store, contextNode, nameAvt).trim();
+        if (!isValidNCName(target) || "xml".equalsIgnoreCase(target)) {
+            throw new XsltDynamicError("XTDE0890", "Invalid processing instruction target: '" + target + "'");
+        }
+
+        String data;
+        if (selectExpr != null && !selectExpr.isEmpty()) {
+            data = evaluateString(store, contextNode, selectExpr);
+        } else {
+            data = staticData != null ? staticData : "";
+        }
+
+        if (data.contains("?>")) {
+            throw new XsltDynamicError("XTDE0890", "Processing instruction content cannot contain '?>'");
+        }
+
+        if (!data.isEmpty() && Character.isWhitespace(data.charAt(0))) {
+            data = data.stripLeading();
+        }
+
+        serializer.processingInstruction(target, data);
+    }
+
     public static void startElementDynamic(XmlSerializer serializer, String qname) {
         if (qname == null || qname.isEmpty()) {
             qname = "element";

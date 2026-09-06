@@ -172,6 +172,58 @@ public class XmlSerializer {
         }
     }
 
+    public void comment(CharSequence text) {
+        if ("text".equalsIgnoreCase(properties.method())) {
+            return;
+        }
+        try {
+            ensureDocumentStarted(null, null);
+            closeStartTagIfNeeded();
+
+            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+                out.append('\n');
+                for (int i = 0; i < indentLevel; i++) {
+                    out.append("  ");
+                }
+            }
+
+            out.append("<!--").append(text != null ? text : "").append("-->");
+            lastWasStartTag = false;
+            lastWasEndTag = true;
+            lastWasText = false;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public void processingInstruction(String target, CharSequence data) {
+        if ("text".equalsIgnoreCase(properties.method())) {
+            return;
+        }
+        try {
+            ensureDocumentStarted(null, null);
+            closeStartTagIfNeeded();
+
+            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+                out.append('\n');
+                for (int i = 0; i < indentLevel; i++) {
+                    out.append("  ");
+                }
+            }
+
+            out.append("<?").append(target);
+            if (data != null && data.length() > 0) {
+                out.append(' ').append(data);
+            }
+            out.append("?>");
+            lastWasStartTag = false;
+            lastWasEndTag = true;
+            lastWasText = false;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public void endElement() {
         endElement(null, null);
     }
