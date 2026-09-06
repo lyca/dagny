@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,18 +23,23 @@ public record Stylesheet(
         List<NamespaceAliasDefinition> namespaceAliases,
         List<OutputDefinition> outputs,
         List<CharacterMapDefinition> characterMaps,
+        List<WhitespaceRule> whitespaceRules,
         String defaultMode
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, String defaultMode) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, List.of(), defaultMode);
+    }
+
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, String defaultMode) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, List.of(), defaultMode);
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, List.of(), List.of(), defaultMode);
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, String defaultMode) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, List.of(), List.of(), defaultMode);
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, List.of(), List.of(), List.of(), defaultMode);
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, String defaultMode) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, List.of(), List.of(), List.of(), defaultMode);
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, List.of(), List.of(), List.of(), List.of(), defaultMode);
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, String defaultMode) {
@@ -64,6 +70,37 @@ public record Stylesheet(
             }
         }
         return null;
+    }
+
+    public WhitespaceFilter createWhitespaceFilter() {
+        if (whitespaceRules == null || whitespaceRules.isEmpty()) {
+            return null;
+        }
+        List<WhitespaceRule> rules = List.copyOf(whitespaceRules);
+        return (uri, localName) -> {
+            String elementUri = uri != null ? uri : "";
+            WhitespaceRule bestRule = null;
+            for (WhitespaceRule rule : rules) {
+                if (rule.matches(elementUri, localName)) {
+                    if (bestRule == null) {
+                        bestRule = rule;
+                    } else {
+                        if (rule.importPrecedence() > bestRule.importPrecedence()) {
+                            bestRule = rule;
+                        } else if (rule.importPrecedence() == bestRule.importPrecedence()) {
+                            if (rule.priority() > bestRule.priority()) {
+                                bestRule = rule;
+                            } else if (rule.priority() == bestRule.priority()) {
+                                if (rule.declarationOrder() >= bestRule.declarationOrder()) {
+                                    bestRule = rule;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return bestRule != null && bestRule.strip();
+        };
     }
 
     public OutputProperties effectiveOutputProperties() {

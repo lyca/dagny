@@ -2361,6 +2361,18 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<de.lyca.dagny.runtime.serializer.ResultDocumentHandler> CURRENT_RESULT_DOCUMENT_HANDLER = new ThreadLocal<>();
     private static final Map<String, de.lyca.dagny.compiler.xslt.model.Stylesheet> REGISTERED_STYLESHEETS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private static final Map<String, de.lyca.dagny.runtime.loader.WhitespaceFilter> STYLESHEET_WHITESPACE_FILTERS = new ConcurrentHashMap<>();
+
+    public static void registerWhitespaceFilter(String className, de.lyca.dagny.runtime.loader.WhitespaceFilter filter) {
+        if (filter != null) {
+            STYLESHEET_WHITESPACE_FILTERS.put(className, filter);
+        }
+    }
+
+    public static de.lyca.dagny.runtime.loader.WhitespaceFilter getWhitespaceFilter(String className) {
+        return STYLESHEET_WHITESPACE_FILTERS.get(className);
+    }
+
     public static void registerStylesheet(String className, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         if (stylesheet != null) {
             REGISTERED_STYLESHEETS.put(className, stylesheet);

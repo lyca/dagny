@@ -43,6 +43,7 @@ public final class BytecodeCompiler {
         BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
         BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
         BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
+        BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
         byte[] bytes = generateClassBytes(stylesheet, className);
         try {
             Class<?> clazz = classLoader.defineClass(className, bytes);
@@ -1127,6 +1128,13 @@ public final class BytecodeCompiler {
                 cob.aload(2); // serializer
                 cob.invokevirtual(thisClass, "transform", transformWithModeAndTemplateType);
                 cob.return_();
+            });
+            // Entry point: getWhitespaceFilter()Lde/lyca/dagny/runtime/loader/WhitespaceFilter;
+            ClassDesc cdWhitespaceFilter = ClassDesc.of("de.lyca.dagny.runtime.loader.WhitespaceFilter");
+            clb.withMethodBody("getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter), ClassFile.ACC_PUBLIC, cob -> {
+                cob.loadConstant(className);
+                cob.invokestatic(cdHelper, "getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter, ConstantDescs.CD_String));
+                cob.areturn();
             });
         });
     }

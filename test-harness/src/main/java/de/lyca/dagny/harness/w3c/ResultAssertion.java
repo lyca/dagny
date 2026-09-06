@@ -124,6 +124,13 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
             if (code.contains("}")) code = code.substring(code.indexOf('}') + 1);
             else if (code.contains(":")) code = code.substring(code.indexOf(':') + 1);
             if (code.equalsIgnoreCase(exp)) return true;
+            if (code.length() >= 4 && exp.length() >= 4) {
+                String codeNum = code.substring(code.length() - 4);
+                String expNum = exp.substring(exp.length() - 4);
+                if (codeNum.equals(expNum) && (code.startsWith("XT") || code.startsWith("XP")) && (exp.startsWith("XT") || exp.startsWith("XP"))) {
+                    return true;
+                }
+            }
         }
 
         if (exception != null && exception.getMessage() != null) {

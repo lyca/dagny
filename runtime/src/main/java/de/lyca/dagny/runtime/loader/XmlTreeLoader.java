@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Objects;
 
 /**
@@ -26,6 +27,16 @@ public final class XmlTreeLoader {
 
     private final XMLInputFactory2 inputFactory;
     private final NamePool namePool;
+
+    private static class ElementContext {
+        final boolean preserveSpace;
+        final boolean stripChildren;
+
+        ElementContext(boolean preserveSpace, boolean stripChildren) {
+            this.preserveSpace = preserveSpace;
+            this.stripChildren = stripChildren;
+        }
+    }
 
     public XmlTreeLoader() {
         this(NamePool.getDefault());
@@ -48,36 +59,74 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(Reader reader) throws XMLStreamException {
+        return load(reader, null);
+    }
+
+    public FlatNodeStore load(Reader reader, WhitespaceFilter filter) throws XMLStreamException {
         XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return load(sr);
+        return load(sr, filter);
     }
 
     public FlatNodeStore load(InputStream inputStream) throws XMLStreamException {
+        return load(inputStream, null);
+    }
+
+    public FlatNodeStore load(InputStream inputStream, WhitespaceFilter filter) throws XMLStreamException {
         XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return load(sr);
+        return load(sr, filter);
     }
 
     public FlatNodeStore load(Path path) throws IOException, XMLStreamException {
+        return load(path, null);
+    }
+
+    public FlatNodeStore load(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
         try (InputStream in = new BufferedInputStream(Files.newInputStream(path))) {
-            return load(in);
+            return load(in, filter);
         }
     }
 
     public FlatNodeStore load(XMLStreamReader reader) throws XMLStreamException {
+        return load(reader, null);
+    }
+
+    public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter) throws XMLStreamException {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(namePool);
         builder.startDocument();
+
+        ArrayDeque<ElementContext> elementStack = new ArrayDeque<>();
+        StringBuilder textBuffer = new StringBuilder();
 
         try {
             while (reader.hasNext()) {
                 int eventType = reader.next();
                 switch (eventType) {
                     case XMLStreamConstants.START_ELEMENT -> {
+                        flushText(builder, textBuffer, elementStack);
                         String prefix = reader.getPrefix();
                         String uri = reader.getNamespaceURI();
                         String localName = reader.getLocalName();
-                        builder.startElement(prefix, uri, localName);
 
+                        boolean parentPreserve = !elementStack.isEmpty() && elementStack.peek().preserveSpace;
+                        boolean preserve = parentPreserve;
                         int attrCount = reader.getAttributeCount();
+                        for (int i = 0; i < attrCount; i++) {
+                            String aPrefix = reader.getAttributePrefix(i);
+                            String aLocalName = reader.getAttributeLocalName(i);
+                            if ("xml".equals(aPrefix) && "space".equals(aLocalName)) {
+                                String val = reader.getAttributeValue(i);
+                                if ("preserve".equals(val)) {
+                                    preserve = true;
+                                } else if ("default".equals(val)) {
+                                    preserve = false;
+                                }
+                            }
+                        }
+
+                        boolean strip = !preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName);
+                        elementStack.push(new ElementContext(preserve, strip));
+
+                        builder.startElement(prefix, uri, localName);
                         for (int i = 0; i < attrCount; i++) {
                             String aPrefix = reader.getAttributePrefix(i);
                             String aUri = reader.getAttributeNamespace(i);
@@ -86,27 +135,38 @@ public final class XmlTreeLoader {
                             builder.addAttribute(aPrefix, aUri, aLocalName, aValue);
                         }
                     }
-                    case XMLStreamConstants.END_ELEMENT -> builder.endElement();
-                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
+                    case XMLStreamConstants.END_ELEMENT -> {
+                        flushText(builder, textBuffer, elementStack);
+                        if (!elementStack.isEmpty()) {
+                            elementStack.pop();
+                        }
+                        builder.endElement();
+                    }
+                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE -> {
                         char[] textChars = reader.getTextCharacters();
                         int start = reader.getTextStart();
                         int length = reader.getTextLength();
                         if (length > 0) {
-                            builder.addText(textChars, start, length);
+                            textBuffer.append(textChars, start, length);
                         }
                     }
                     case XMLStreamConstants.COMMENT -> {
+                        flushText(builder, textBuffer, elementStack);
                         String comment = reader.getText();
                         builder.addComment(comment);
                     }
                     case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
+                        flushText(builder, textBuffer, elementStack);
                         String target = reader.getPITarget();
                         String data = reader.getPIData();
                         builder.addProcessingInstruction(target, data);
                     }
-                    case XMLStreamConstants.END_DOCUMENT -> builder.endDocument();
+                    case XMLStreamConstants.END_DOCUMENT -> {
+                        flushText(builder, textBuffer, elementStack);
+                        builder.endDocument();
+                    }
                     default -> {
-                        // Ignore DTD, SPACE, ENTITY_REFERENCE, etc.
+                        // Ignore DTD, ENTITY_REFERENCE, etc.
                     }
                 }
             }
@@ -118,5 +178,26 @@ public final class XmlTreeLoader {
         }
 
         return builder.build();
+    }
+
+    private static void flushText(FlatNodeStoreBuilder builder, StringBuilder textBuffer, ArrayDeque<ElementContext> elementStack) {
+        if (!textBuffer.isEmpty()) {
+            boolean stripChildren = !elementStack.isEmpty() && elementStack.peek().stripChildren;
+            if (!stripChildren || !isAllWhitespace(textBuffer)) {
+                builder.addText(textBuffer.toString());
+            }
+            textBuffer.setLength(0);
+        }
+    }
+
+    private static boolean isAllWhitespace(CharSequence cs) {
+        int len = cs.length();
+        for (int i = 0; i < len; i++) {
+            char c = cs.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                return false;
+            }
+        }
+        return true;
     }
 }

@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
+
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
@@ -489,6 +491,8 @@ public final class XsltLoader {
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
         List<OutputDefinition> outputs = new ArrayList<>();
         List<CharacterMapDefinition> characterMaps = new ArrayList<>();
+        List<WhitespaceRule> whitespaceRules = new ArrayList<>();
+        int declarationOrder = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -510,6 +514,7 @@ public final class XsltLoader {
             namespaceAliases.addAll(imported.namespaceAliases());
             outputs.addAll(imported.outputs());
             characterMaps.addAll(imported.characterMaps());
+            whitespaceRules.addAll(imported.whitespaceRules());
             currentAliases.get().addAll(imported.namespaceAliases());
             for (ModeDeclaration md : imported.modes()) {
                 if (!declaredModes.containsKey(md.name())) {
@@ -543,6 +548,7 @@ public final class XsltLoader {
                     namespaceAliases.addAll(included.namespaceAliases());
                     outputs.addAll(included.outputs());
                     characterMaps.addAll(included.characterMaps());
+                    whitespaceRules.addAll(included.whitespaceRules());
                     for (ModeDeclaration md : included.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
                             declaredModes.put(md.name(), md);
@@ -596,6 +602,11 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
                     }
                     functions.add(func);
+                } else if ("strip-space".equals(localName)) {
+                    parseStripOrPreserveSpace(elem, true, whitespaceRules, thisPrecedence, declarationOrder++);
+                } else if ("preserve-space".equals(localName)) {
+                    parseStripOrPreserveSpace(elem, false, whitespaceRules, thisPrecedence, declarationOrder++);
+
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
@@ -622,7 +633,8 @@ public final class XsltLoader {
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
+        validateWhitespaceRules(whitespaceRules);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode);
         } finally {
             popExtensionPrefixes();
             popVersion();
@@ -718,6 +730,8 @@ public final class XsltLoader {
         List<NamespaceAliasDefinition> namespaceAliases = new ArrayList<>();
         List<OutputDefinition> outputs = new ArrayList<>();
         List<CharacterMapDefinition> characterMaps = new ArrayList<>();
+        List<WhitespaceRule> whitespaceRules = new ArrayList<>();
+        int declarationOrder = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -744,6 +758,7 @@ public final class XsltLoader {
                     namespaceAliases.addAll(incStylesheet.namespaceAliases());
                     outputs.addAll(incStylesheet.outputs());
                     characterMaps.addAll(incStylesheet.characterMaps());
+                    whitespaceRules.addAll(incStylesheet.whitespaceRules());
                     currentAliases.get().addAll(incStylesheet.namespaceAliases());
                     for (ModeDeclaration md : incStylesheet.modes()) {
                         if (!declaredModes.containsKey(md.name())) {
@@ -796,7 +811,7 @@ public final class XsltLoader {
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode);
         } finally {
             popExtensionPrefixes();
             popVersion();
@@ -1883,6 +1898,107 @@ public final class XsltLoader {
         return false;
     }
 
+
+    private void parseStripOrPreserveSpace(Element elem, boolean strip, List<WhitespaceRule> whitespaceRules, int precedence, int declOrder) {
+        if (!elem.hasAttribute("elements")) {
+            throw new XsltStaticError("XTSE0020", "Missing required attribute 'elements' on <xsl:" + elem.getLocalName() + ">");
+        }
+        String elementsAttr = elem.getAttribute("elements").trim();
+        if (elementsAttr.isEmpty()) {
+            return;
+        }
+
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String name = attr.getNodeName();
+            if (!"elements".equals(name) && !name.startsWith("xmlns") && !name.startsWith("xml:")) {
+                if (!isForwardsCompatible()) {
+                    throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:" + elem.getLocalName() + ">");
+                }
+            }
+        }
+
+        String[] tokens = elementsAttr.split("\\s+");
+        String defaultNs = currentXpathDefaultNamespace();
+        for (String token : tokens) {
+            token = token.trim();
+            if (token.isEmpty()) continue;
+
+            String nsUri;
+            String local;
+            double priority;
+
+            if ("*".equals(token)) {
+                nsUri = null;
+                local = null;
+                priority = -0.5;
+            } else if (token.startsWith("*:") && token.length() > 2) {
+                nsUri = null;
+                local = token.substring(2);
+                priority = -0.25;
+            } else if (token.startsWith("Q{")) {
+                int closeBrace = token.indexOf("}");
+                if (closeBrace < 0) {
+                    throw new XsltStaticError("XTSE0280", "Malformed URI qualified name in elements: " + token);
+                }
+                String uri = token.substring(2, closeBrace);
+                String rest = token.substring(closeBrace + 1);
+                if ("*".equals(rest)) {
+                    nsUri = uri;
+                    local = null;
+                    priority = -0.25;
+                } else {
+                    nsUri = uri;
+                    local = rest;
+                    priority = 0.0;
+                }
+            } else if (token.contains(":")) {
+                int colon = token.indexOf(":");
+                String prefix = token.substring(0, colon);
+                String rest = token.substring(colon + 1);
+                String uri = resolvePrefixForNameTest(elem, prefix);
+                if (uri == null) {
+                    throw new XsltStaticError("XTSE0280", "Undeclared prefix in NameTest: " + prefix);
+                }
+                if ("*".equals(rest)) {
+                    nsUri = uri;
+                    local = null;
+                    priority = -0.25;
+                } else {
+                    nsUri = uri;
+                    local = rest;
+                    priority = 0.0;
+                }
+            } else {
+                nsUri = defaultNs != null ? defaultNs : "";
+                local = token;
+                priority = 0.0;
+            }
+
+            whitespaceRules.add(new WhitespaceRule(strip, nsUri, local, priority, precedence, declOrder));
+        }
+    }
+
+    private String resolvePrefixForNameTest(Element elem, String prefix) {
+        return elem.lookupNamespaceURI(prefix);
+    }
+
+    private void validateWhitespaceRules(List<WhitespaceRule> rules) {
+        for (int i = 0; i < rules.size(); i++) {
+            WhitespaceRule r1 = rules.get(i);
+            for (int j = i + 1; j < rules.size(); j++) {
+                WhitespaceRule r2 = rules.get(j);
+                if (r1.importPrecedence() == r2.importPrecedence()
+                        && r1.strip() != r2.strip()
+                        && java.util.Objects.equals(r1.namespaceUri(), r2.namespaceUri())
+                        && java.util.Objects.equals(r1.localName(), r2.localName())) {
+                    throw new XsltStaticError("XTSE0270", "Conflicting xsl:strip-space and xsl:preserve-space declarations for "
+                            + (r1.localName() == null ? "*" : r1.localName()) + " at import precedence " + r1.importPrecedence());
+                }
+            }
+        }
+    }
     private OutputDefinition parseOutput(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;

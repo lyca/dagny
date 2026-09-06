@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 
@@ -22,5 +23,9 @@ public interface CompiledStylesheet {
 
     default void transform(NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
         transform(store, initialMode, serializer);
+    }
+
+    default WhitespaceFilter getWhitespaceFilter() {
+        return null;
     }
 }
