@@ -419,6 +419,24 @@ public final class XsltLoader {
         }
 
         boolean isPackage = "package".equals(root.getLocalName());
+        if (!isPackage && root.hasAttribute("package-version")) {
+            throw new XsltStaticError("XTSE0090", "package-version attribute is not allowed on <xsl:" + root.getLocalName() + ">");
+        }
+        if (isPackage) {
+            if ("2.0".equals(version) || "1.0".equals(version)) {
+                throw new XsltStaticError("XTSE0010", "<xsl:package> is not allowed in XSLT " + version);
+            }
+            if (root.hasAttribute("name")) {
+                String pkgName = root.getAttribute("name");
+                if (!pkgName.isEmpty() && !isValidURI(pkgName)) {
+                    throw new XsltStaticError("XTSE0020", "Invalid URI in package name: " + pkgName);
+                }
+            }
+            if (root.hasAttribute("package-version")) {
+                String pv = root.getAttribute("package-version");
+                validatePackageVersion(pv);
+            }
+        }
         boolean isDeclaredModesRequired = isPackage;
         if (root.hasAttribute("declared-modes")) {
             String dm = root.getAttribute("declared-modes").trim();
@@ -2473,6 +2491,15 @@ public final class XsltLoader {
         return true;
     }
 
+    private static boolean isValidURI(String s) {
+        try {
+            new java.net.URI(s);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean isValidNCName(String s) {
         if (s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
         for (int i = 1; i < s.length(); i++) {
@@ -2724,6 +2751,45 @@ public final class XsltLoader {
         return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
     }
 
+
+    private static void validatePackageVersion(String v) {
+        if (v == null || v.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "Empty package-version attribute");
+        }
+        // W3C syntax: Integer ("." Integer)* ("-" NamePart)?
+        // Where NamePart matches NCNameChar* without characters with surrogate / private use
+        int dash = v.indexOf('-');
+        String numPart = dash >= 0 ? v.substring(0, dash) : v;
+        String namePart = dash >= 0 ? v.substring(dash + 1) : null;
+
+        String[] parts = numPart.split("\\.", -1);
+        for (String p : parts) {
+            if (p.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "Invalid integer component in package-version: " + v);
+            }
+            for (int i = 0; i < p.length(); i++) {
+                char c = p.charAt(i);
+                if (c < '0' || c > '9') {
+                    throw new XsltStaticError("XTSE0020", "Invalid integer component in package-version: " + v);
+                }
+            }
+        }
+        if (namePart != null) {
+            if (namePart.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "Empty name part in package-version: " + v);
+            }
+            for (int i = 0; i < namePart.length(); i++) {
+                int cp = namePart.codePointAt(i);
+                if (Character.isSupplementaryCodePoint(cp)) {
+                    i++;
+                }
+                // Disallow private use characters, surrogates, or invalid XML NameChar
+                if ((cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD) || (cp >= 0x100000 && cp <= 0x10FFFD)) {
+                    throw new XsltStaticError("XTSE0020", "Disallowed character in package-version name part: " + v);
+                }
+            }
+        }
+    }
 
     private boolean isBooleanLiteral(String val) {
         return "yes".equals(val) || "no".equals(val) || "true".equals(val) || "false".equals(val) || "1".equals(val) || "0".equals(val);
