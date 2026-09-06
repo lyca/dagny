@@ -1325,6 +1325,9 @@ public final class BytecodeCompiler {
                 registerDynamicContextsInInstructions(className, asi.matchingSubstring());
                 registerDynamicContextsInInstructions(className, asi.nonMatchingSubstring());
                 registerDynamicContextsInInstructions(className, asi.fallbacks());
+            } else if (inst instanceof MergeInstruction mi) {
+                registerDynamicContextsInInstructions(className, mi.actionChildren());
+                registerDynamicContextsInInstructions(className, mi.fallbacks());
             } else if (inst instanceof CopyInstruction cp) {
                 registerDynamicContextsInInstructions(className, cp.children());
             } else if (inst instanceof CommentInstruction comm) {
@@ -1430,6 +1433,18 @@ public final class BytecodeCompiler {
                 collectIterate(asi.matchingSubstring(), result);
                 collectIterate(asi.nonMatchingSubstring(), result);
                 collectIterate(asi.fallbacks(), result);
+            } else if (inst instanceof MergeInstruction mi) {
+                collectIterate(mi.actionChildren(), result);
+                collectIterate(mi.fallbacks(), result);
+            } else if (inst instanceof MergeInstruction mi) {
+                collectIterate(mi.actionChildren(), result);
+                collectIterate(mi.fallbacks(), result);
+            } else if (inst instanceof MergeInstruction mi) {
+                collectIterate(mi.actionChildren(), result);
+                collectIterate(mi.fallbacks(), result);
+            } else if (inst instanceof MergeInstruction mi) {
+                collectIterate(mi.actionChildren(), result);
+                collectIterate(mi.fallbacks(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectIterate(wp.body(), result); }
             }
@@ -2905,6 +2920,13 @@ public final class BytecodeCompiler {
             } else if (inst instanceof FallbackInstruction fb) {
                 emitInstructions(cob, thisClass, fb.instructions(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
 
+            } else if (inst instanceof MergeInstruction mi) {
+                if (mi.fallbacks() != null && !mi.fallbacks().isEmpty()) {
+                    emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
+                } else {
+                    cob.loadConstant("merge");
+                    cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
             } else if (inst instanceof UnsupportedInstruction ui) {
                 cob.loadConstant(ui.name());
                 cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
