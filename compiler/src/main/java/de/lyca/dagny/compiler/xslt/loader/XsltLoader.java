@@ -1036,6 +1036,47 @@ public final class XsltLoader {
             }
         }
 
+        int contextItemCount = 0;
+        NodeList tmplChildren = elem.getChildNodes();
+        for (int i = 0; i < tmplChildren.getLength(); i++) {
+            Node n = tmplChildren.item(i);
+            if (n.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element cElem = (Element) n;
+            if (XSLT_NS.equals(cElem.getNamespaceURI())) {
+                String cName = cElem.getLocalName();
+                if ("context-item".equals(cName)) {
+                    contextItemCount++;
+                    if (contextItemCount > 1) {
+                        throw new XsltStaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
+                    }
+                    String use = cElem.hasAttribute("use") ? cElem.getAttribute("use").trim() : "required";
+                    if (!Set.of("required", "optional", "absent").contains(use)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:context-item: " + use);
+                    }
+                    if (!elem.hasAttribute("name") && !"required".equals(use)) {
+                        throw new XsltStaticError("XTSE0020", "If the containing xsl:template element has no name attribute then the only permitted value for use is \"required\"");
+                    }
+                    String as = cElem.getAttribute("as").trim();
+                    if (cElem.hasAttribute("as")) {
+                        if (as.isEmpty()) {
+                            throw new XsltStaticError("XTSE0020", "as attribute on xsl:context-item cannot be empty");
+                        }
+                        if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
+                            throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
+                        }
+                        try {
+                            SequenceTypeParser.parse(as);
+                        } catch (Exception e) {
+                            throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
+                        }
+                    }
+                    if ("absent".equals(use) && cElem.hasAttribute("as")) {
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use=\"absent\" on xsl:context-item");
+                    }
+                }
+            }
+        }
+
         SequenceType asType = null;
         if (elem.hasAttribute("as")) {
             String asStr = elem.getAttribute("as").trim();
@@ -1136,8 +1177,8 @@ public final class XsltLoader {
                     Element childElem = (Element) node;
                     if (XSLT_NS.equals(childElem.getNamespaceURI()) && "text".equals(childElem.getLocalName())) {
                         parseTextInto(childElem, instructions);
-                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
-                        // Ignored inside supported instructions
+                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && ("fallback".equals(childElem.getLocalName()) || "context-item".equals(childElem.getLocalName()))) {
+                        // Ignored inside supported instructions / template header
                         continue;
                     } else {
                         instructions.add(parseInstruction(childElem));
