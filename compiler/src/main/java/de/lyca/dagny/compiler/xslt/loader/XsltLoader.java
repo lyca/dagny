@@ -599,6 +599,17 @@ public final class XsltLoader {
                 if ("include".equals(localName) || "mode".equals(localName)) {
                     // Already processed in Pass 1
                     continue;
+                } else if ("use-package".equals(localName)) {
+                    String pkgName = elem.getAttribute("name").trim();
+                    if (pkgName.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "xsl:use-package must have a non-empty name attribute");
+                    }
+                    if (elem.hasAttribute("package-version")) {
+                        String pv = elem.getAttribute("package-version").trim();
+                        if (pv.isEmpty()) {
+                            throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
+                        }
+                    }
                 } else if ("template".equals(localName)) {
                     templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
                 } else if ("character-map".equals(localName)) {
