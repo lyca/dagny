@@ -2221,6 +2221,70 @@ public final class BytecodeCompiler {
                     NEXT_LOCAL_SLOT.set(savedSlot);
                 }
 
+            } else if (inst instanceof NumberInstruction num) {
+                cob.aload(3); // serializer
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                if (num.value() != null) {
+                    cob.loadConstant(num.value());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.select() != null) {
+                    cob.loadConstant(num.select());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.loadConstant(num.level() != null ? num.level() : "single");
+                if (num.count() != null) {
+                    cob.loadConstant(num.count());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.from() != null) {
+                    cob.loadConstant(num.from());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.loadConstant(num.formatAvt() != null ? num.formatAvt() : "1");
+                if (num.langAvt() != null) {
+                    cob.loadConstant(num.langAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.letterValueAvt() != null) {
+                    cob.loadConstant(num.letterValueAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.ordinalAvt() != null) {
+                    cob.loadConstant(num.ordinalAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.startAtAvt() != null) {
+                    cob.loadConstant(num.startAtAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.groupingSeparatorAvt() != null) {
+                    cob.loadConstant(num.groupingSeparatorAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                if (num.groupingSizeAvt() != null) {
+                    cob.loadConstant(num.groupingSizeAvt());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.invokestatic(cdHelper, "executeNumber",
+                        MethodTypeDesc.of(ConstantDescs.CD_void,
+                                cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String));
             } else if (inst instanceof AssertInstruction assertInst) {
                 String staticVal = "";
                 String selectVal = assertInst.select();

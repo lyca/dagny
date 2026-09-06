@@ -551,6 +551,11 @@ public final class XsltTransformer {
             String termVal = msg.terminateAvt() != null ? BytecodeRuntimeHelper.evaluateAvt(store, contextNode, msg.terminateAvt()) : "no";
             String codeVal = msg.errorCodeAvt() != null ? BytecodeRuntimeHelper.evaluateAvt(store, contextNode, msg.errorCodeAvt()) : null;
             BytecodeRuntimeHelper.emitMessage(message, termVal, codeVal);
+        } else if (inst instanceof NumberInstruction num) {
+            BytecodeRuntimeHelper.executeNumber(serializer, store, contextNode,
+                    num.value(), num.select(), num.level(), num.count(), num.from(),
+                    num.formatAvt(), num.langAvt(), num.letterValueAvt(), num.ordinalAvt(),
+                    num.startAtAvt(), num.groupingSeparatorAvt(), num.groupingSizeAvt());
         } else if (inst instanceof AssertInstruction assertInst) {
             String staticVal = "";
             String selectVal = assertInst.select();

@@ -1138,6 +1138,7 @@ public final class XsltLoader {
                 case "on-non-empty" -> parseOnNonEmpty(elem);
                 case "where-populated" -> parseWherePopulated(elem);
                 case "assert" -> parseAssert(elem);
+                case "number" -> parseNumber(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1345,6 +1346,63 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    
+    private NumberInstruction parseNumber(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"value".equals(aname) && !"select".equals(aname) && !"level".equals(aname)
+                        && !"count".equals(aname) && !"from".equals(aname) && !"format".equals(aname)
+                        && !"lang".equals(aname) && !"letter-value".equals(aname) && !"ordinal".equals(aname)
+                        && !"start-at".equals(aname) && !"grouping-separator".equals(aname) && !"grouping-size".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:number>");
+                    }
+                }
+            }
+        }
+
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "<xsl:number> must not contain child elements");
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getNodeValue().isBlank()) {
+                    throw new XsltStaticError("XTSE0010", "<xsl:number> must not contain text content");
+                }
+            }
+        }
+
+        String value = elem.hasAttribute("value") ? elem.getAttribute("value").trim() : null;
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        String level = elem.hasAttribute("level") ? elem.getAttribute("level").trim() : "single";
+        String count = elem.hasAttribute("count") ? elem.getAttribute("count").trim() : null;
+        String from = elem.hasAttribute("from") ? elem.getAttribute("from").trim() : null;
+
+        if (value != null) {
+            if (select != null || elem.hasAttribute("level") || count != null || from != null) {
+                throw new XsltStaticError("XTSE0975", "If 'value' is present on <xsl:number>, none of 'select', 'level', 'count', or 'from' may be specified");
+            }
+        }
+
+        if (elem.hasAttribute("level") && !("single".equals(level) || "multiple".equals(level) || "any".equals(level))) {
+            throw new XsltStaticError("XTSE0020", "Invalid 'level' attribute on <xsl:number>: " + level);
+        }
+
+        String format = elem.hasAttribute("format") ? elem.getAttribute("format").trim() : "1";
+        String lang = elem.hasAttribute("lang") ? elem.getAttribute("lang").trim() : null;
+        String letterValue = elem.hasAttribute("letter-value") ? elem.getAttribute("letter-value").trim() : null;
+        String ordinal = elem.hasAttribute("ordinal") ? elem.getAttribute("ordinal").trim() : null;
+        String startAt = elem.hasAttribute("start-at") ? elem.getAttribute("start-at").trim() : null;
+        String groupingSeparator = elem.hasAttribute("grouping-separator") ? elem.getAttribute("grouping-separator").trim() : null;
+        String groupingSize = elem.hasAttribute("grouping-size") ? elem.getAttribute("grouping-size").trim() : null;
+
+        return new NumberInstruction(value, select, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize);
     }
 
     private AssertInstruction parseAssert(Element elem) {

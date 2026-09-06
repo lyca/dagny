@@ -2681,4 +2681,143 @@ public final class BytecodeRuntimeHelper {
             }
         }
     }
+
+    public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
+                                     String valueExpr, String selectExpr, String level,
+                                     String countPattern, String fromPattern,
+                                     String formatAvt, String langAvt, String letterValueAvt,
+                                     String ordinalAvt, String startAtAvt,
+                                     String groupingSeparatorAvt, String groupingSizeAvt) {
+        List<Long> numbers = new ArrayList<>();
+        Map<String, Sequence> vars = currentVariables();
+
+        if (valueExpr != null && !valueExpr.isBlank()) {
+            XPathNode ast = XPathParser.parse(valueExpr);
+            Sequence seq = XPathEvaluator.eval(ast, store, contextNode, vars);
+            for (int i = 0; i < seq.size(); i++) { Item item = seq.itemAt(i);
+                try {
+                    double d = Double.parseDouble(item.stringValue());
+                    numbers.add(Math.round(d));
+                } catch (NumberFormatException ignored) {}
+            }
+        } else {
+            int targetNode = contextNode;
+            if (selectExpr != null && !selectExpr.isBlank()) {
+                XPathNode ast = XPathParser.parse(selectExpr);
+                Sequence seq = XPathEvaluator.eval(ast, store, contextNode, vars);
+                if (seq.isEmpty() || !(seq.head() instanceof NodeItem ni)) {
+                    return;
+                }
+                targetNode = ni.nodeId();
+            }
+            if (targetNode == NodeStore.NULL_NODE) {
+                return;
+            }
+
+            String lvl = (level != null && !level.isBlank()) ? level : "single";
+            XPathNode countAst = (countPattern != null && !countPattern.isBlank()) ? XPathParser.parse(countPattern) : null;
+            XPathNode fromAst = (fromPattern != null && !fromPattern.isBlank()) ? XPathParser.parse(fromPattern) : null;
+
+            if ("single".equals(lvl)) {
+                int fromNode = NodeStore.NULL_NODE;
+                if (fromAst != null) {
+                    for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
+                        if (PatternMatcher.matches(fromAst, store, p, vars)) {
+                            fromNode = p;
+                            break;
+                        }
+                    }
+                }
+                int c = NodeStore.NULL_NODE;
+                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
+                    if (matchesCountPattern(countAst, targetNode, curr, store, vars)) {
+                        c = curr;
+                        break;
+                    }
+                }
+                if (c != NodeStore.NULL_NODE) {
+                    long count = 1;
+                    for (int sib = store.getPrevSibling(c); sib != NodeStore.NULL_NODE; sib = store.getPrevSibling(sib)) {
+                        if (matchesCountPattern(countAst, targetNode, sib, store, vars)) {
+                            count++;
+                        }
+                    }
+                    numbers.add(count);
+                }
+            } else if ("multiple".equals(lvl)) {
+                int fromNode = NodeStore.NULL_NODE;
+                if (fromAst != null) {
+                    for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
+                        if (PatternMatcher.matches(fromAst, store, p, vars)) {
+                            fromNode = p;
+                            break;
+                        }
+                    }
+                }
+                List<Integer> matched = new ArrayList<>();
+                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
+                    if (matchesCountPattern(countAst, targetNode, curr, store, vars)) {
+                        matched.add(curr);
+                    }
+                }
+                java.util.Collections.reverse(matched);
+                for (int m : matched) {
+                    long count = 1;
+                    for (int sib = store.getPrevSibling(m); sib != NodeStore.NULL_NODE; sib = store.getPrevSibling(sib)) {
+                        if (matchesCountPattern(countAst, targetNode, sib, store, vars)) {
+                            count++;
+                        }
+                    }
+                    numbers.add(count);
+                }
+            } else if ("any".equals(lvl)) {
+                int fromNode = NodeStore.NULL_NODE;
+                if (fromAst != null) {
+                    for (int node = targetNode; node >= 0; node--) {
+                        if (PatternMatcher.matches(fromAst, store, node, vars)) {
+                            fromNode = node;
+                            break;
+                        }
+                    }
+                }
+                int start = fromNode != NodeStore.NULL_NODE ? fromNode + 1 : 0;
+                long count = 0;
+                for (int node = start; node <= targetNode; node++) {
+                    byte kind = store.getNodeKind(node);
+                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                        if (matchesCountPattern(countAst, targetNode, node, store, vars)) {
+                            count++;
+                        }
+                    }
+                }
+                if (count > 0) {
+                    numbers.add(count);
+                }
+            }
+        }
+
+        if (numbers.isEmpty()) {
+            return;
+        }
+
+        String format = (formatAvt != null && !formatAvt.isBlank()) ? evaluateAvt(store, contextNode, formatAvt) : "1";
+        String startAt = (startAtAvt != null && !startAtAvt.isBlank()) ? evaluateAvt(store, contextNode, startAtAvt) : null;
+        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSeparatorAvt) : null;
+        String groupingSize = (groupingSizeAvt != null && !groupingSizeAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSizeAvt) : null;
+
+        String formatted = NumberFormatter.formatNumbers(numbers, format, startAt, groupingSep, groupingSize);
+        if (!formatted.isEmpty()) {
+            serializer.characters(formatted, false);
+        }
+    }
+
+    private static boolean matchesCountPattern(XPathNode countAst, int targetNode, int candidateNode, NodeStore store, Map<String, Sequence> vars) {
+        if (countAst != null) {
+            return PatternMatcher.matches(countAst, store, candidateNode, vars);
+        }
+        if (store.getNodeKind(candidateNode) != store.getNodeKind(targetNode)) {
+            return false;
+        }
+        return store.getNameCode(targetNode) == store.getNameCode(candidateNode);
+    }
 }
