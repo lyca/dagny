@@ -182,7 +182,12 @@ public final class BytecodeCompiler {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.aload(3); // select
-                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    if (fe.xpathDefaultNamespace() != null) {
+                        cob.loadConstant(fe.xpathDefaultNamespace());
+                    } else {
+                        cob.aconst_null();
+                    }
+                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.astore(5); // nodes array in slot 5
 
                     if (fe.sorts() != null && !fe.sorts().isEmpty()) {
@@ -351,7 +356,8 @@ public final class BytecodeCompiler {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.aload(3); // select
-                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.aconst_null();
+                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.astore(5); // nodes array in slot 5
 
                     // pushIterateScope()
@@ -620,8 +626,13 @@ public final class BytecodeCompiler {
                         cob.aload(1); // store
                         cob.iload(2); // contextNode
                         cob.loadConstant(pattern);
+                        if (r.xpathDefaultNamespace() != null) {
+                            cob.loadConstant(r.xpathDefaultNamespace());
+                        } else {
+                            cob.aconst_null();
+                        }
                         cob.invokestatic(cdHelper, "matchesPattern",
-                                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         cob.ifeq(nextRule);
 
                         // If there are other same-priority rules after this one, check on-multiple-match
@@ -650,7 +661,12 @@ public final class BytecodeCompiler {
                                 cob.aload(1); // store
                                 cob.iload(2); // contextNode
                                 cob.loadConstant(otherPr.rule().matchPattern());
-                                cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                                if (otherPr.rule().xpathDefaultNamespace() != null) {
+                                    cob.loadConstant(otherPr.rule().xpathDefaultNamespace());
+                                } else {
+                                    cob.aconst_null();
+                                }
+                                cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                                 cob.ifeq(checkNextOther);
                                 // Another rule matched -> raise XTDE0540
                                 cob.aload(3); // mode
@@ -718,8 +734,13 @@ public final class BytecodeCompiler {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.loadConstant(pattern);
+                    if (r.xpathDefaultNamespace() != null) {
+                        cob.loadConstant(r.xpathDefaultNamespace());
+                    } else {
+                        cob.aconst_null();
+                    }
                     cob.invokestatic(cdHelper, "matchesPattern",
-                            MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                            MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.ifeq(nextRule);
 
                     cob.aload(3); // mode
@@ -778,7 +799,12 @@ public final class BytecodeCompiler {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.loadConstant(pattern);
-                    cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    if (r.xpathDefaultNamespace() != null) {
+                        cob.loadConstant(r.xpathDefaultNamespace());
+                    } else {
+                        cob.aconst_null();
+                    }
+                    cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.ifeq(nextRule);
 
                     // Matched!

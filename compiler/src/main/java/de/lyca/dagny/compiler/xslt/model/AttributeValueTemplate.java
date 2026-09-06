@@ -31,6 +31,10 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
     public record ExpressionPart(String expr, XPathNode ast) implements AvtPart {}
 
     public static AttributeValueTemplate parse(String raw) {
+        return parse(raw, null);
+    }
+
+    public static AttributeValueTemplate parse(String raw, String defaultNamespace) {
         if (raw == null || raw.isEmpty()) {
             return new AttributeValueTemplate(List.of());
         }
@@ -58,7 +62,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         throw new IllegalArgumentException("Unclosed '{' in attribute value template: " + raw);
                     }
                     String expr = raw.substring(i + 1, close).trim();
-                    XPathNode ast = XPathParser.parse(expr);
+                    XPathNode ast = XPathParser.parse(expr, defaultNamespace);
                     parts.add(new ExpressionPart(expr, ast));
                     i = close + 1;
                 }

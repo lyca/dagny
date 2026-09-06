@@ -170,7 +170,15 @@ public final class PatternMatcher {
         byte kind = store.getNodeKind(nodeId);
         if (test instanceof NameTest nt) {
             String local = store.getLocalName(nodeId);
-            return Objects.equals(nt.localName(), local);
+            if (!Objects.equals(nt.localName(), local)) {
+                return false;
+            }
+            String nodeUri = store.getUri(nodeId);
+            if (nt.uri() != null) {
+                return Objects.equals(nt.uri(), nodeUri);
+            } else {
+                return nodeUri == null || nodeUri.isEmpty();
+            }
         } else if (test instanceof KindTest kt) {
             return kt.kind() == NodeKind.ANY || kt.kind() == kind;
         } else if (test instanceof WildcardTest wt) {

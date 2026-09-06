@@ -797,6 +797,9 @@ public final class XPathEvaluator {
 
     private static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {
         if (test instanceof NameTest nt) {
+            if (nt.uri() != null) {
+                return NodeFilters.byUriAndLocalName(nt.uri(), nt.localName());
+            }
             return NodeFilters.byLocalName(nt.localName());
         }
         if (test instanceof WildcardTest) {

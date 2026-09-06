@@ -27,6 +27,10 @@ public final class XPathParser {
     private XPathParser() {}
 
     public static XPathNode parse(String xpathExpr) {
+        return parse(xpathExpr, null);
+    }
+
+    public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
         CharStream input = CharStreams.fromString(xpathExpr);
         XPath31Lexer lexer = new XPath31Lexer(input);
         lexer.removeErrorListeners();
@@ -48,10 +52,19 @@ public final class XPathParser {
         });
 
         XPath31Parser.XpathContext tree = parser.xpath();
-        return new XPathAstVisitor().visit(tree.expr());
+        return new XPathAstVisitor(defaultElementNamespace).visit(tree.expr());
     }
 
     private static class XPathAstVisitor extends XPath31BaseVisitor<XPathNode> {
+        private final String defaultElementNamespace;
+
+        XPathAstVisitor() {
+            this(null);
+        }
+
+        XPathAstVisitor(String defaultElementNamespace) {
+            this.defaultElementNamespace = defaultElementNamespace;
+        }
 
         @Override
         public XPathNode visitExpr(XPath31Parser.ExprContext ctx) {
@@ -352,7 +365,7 @@ public final class XPathParser {
                 var fwd = ctx.forwardStep();
                 if (fwd.forwardAxis() != null) {
                     axis = parseAxis(fwd.forwardAxis().getText());
-                    nodeTest = parseNodeTest(fwd.nodeTest());
+                    nodeTest = parseNodeTest(fwd.nodeTest(), axis);
                 } else {
                     var abbrev = fwd.abbrevForwardStep();
                     if (abbrev.AT() != null) {
@@ -360,13 +373,13 @@ public final class XPathParser {
                     } else {
                         axis = Axis.CHILD;
                     }
-                    nodeTest = parseNodeTest(abbrev.nodeTest());
+                    nodeTest = parseNodeTest(abbrev.nodeTest(), axis);
                 }
             } else {
                 var rev = ctx.reverseStep();
                 if (rev.reverseAxis() != null) {
                     axis = parseAxis(rev.reverseAxis().getText());
-                    nodeTest = parseNodeTest(rev.nodeTest());
+                    nodeTest = parseNodeTest(rev.nodeTest(), axis);
                 } else {
                     axis = Axis.PARENT;
                     nodeTest = new KindTest(NodeKind.DOCUMENT);
@@ -401,12 +414,25 @@ public final class XPathParser {
             };
         }
 
-        private NodeTest parseNodeTest(XPath31Parser.NodeTestContext ctx) {
+        private NodeTest parseNodeTest(XPath31Parser.NodeTestContext ctx, Axis axis) {
             if (ctx.nameTest() != null) {
                 var nt = ctx.nameTest();
                 if (nt.eqName() != null) {
-                    String[] parts = splitQName(nt.eqName().getText());
-                    return new NameTest(parts[0], parts[1]);
+                    String raw = nt.eqName().getText();
+                    if (raw.startsWith("Q{")) {
+                        int close = raw.indexOf('}');
+                        String uri = raw.substring(2, close);
+                        String local = raw.substring(close + 1);
+                        return new NameTest(null, local, uri);
+                    }
+                    String[] parts = splitQName(raw);
+                    String uri = null;
+                    if (parts[0] == null) {
+                        if (axis != Axis.ATTRIBUTE && defaultElementNamespace != null && !defaultElementNamespace.isEmpty()) {
+                            uri = defaultElementNamespace;
+                        }
+                    }
+                    return new NameTest(parts[0], parts[1], uri);
                 }
                 String wildText = nt.wildcard().getText();
                 if (wildText.contains(":")) {

@@ -8,10 +8,15 @@ public record ForEachInstruction(
         String select,
         XPathNode selectAst,
         List<SortInstruction> sorts,
-        List<XsltInstruction> body
+        List<XsltInstruction> body,
+        String xpathDefaultNamespace
 ) implements XsltInstruction {
 
+    public ForEachInstruction(String select, XPathNode selectAst, List<SortInstruction> sorts, List<XsltInstruction> body) {
+        this(select, selectAst, sorts, body, null);
+    }
+
     public ForEachInstruction(String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(select, selectAst, List.of(), body);
+        this(select, selectAst, List.of(), body, null);
     }
 }

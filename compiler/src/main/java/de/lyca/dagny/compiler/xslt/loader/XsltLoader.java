@@ -55,6 +55,48 @@ public final class XsltLoader {
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<String>> xpathDefaultNamespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private String currentXpathDefaultNamespace() {
+        Deque<String> stack = xpathDefaultNamespaceStack.get();
+        if (stack.isEmpty()) return null;
+        String val = stack.peek();
+        return (val == null || val.isEmpty()) ? null : val;
+    }
+
+    private void pushXpathDefaultNamespace(String ns) {
+        xpathDefaultNamespaceStack.get().push(ns != null ? ns : "");
+    }
+
+    private void popXpathDefaultNamespace() {
+        xpathDefaultNamespaceStack.get().pop();
+    }
+
+    private String extractXpathDefaultNamespace(Element elem) {
+        if (XSLT_NS.equals(elem.getNamespaceURI())) {
+            if (elem.hasAttribute("xpath-default-namespace")) {
+                return elem.getAttribute("xpath-default-namespace").trim();
+            }
+        } else {
+            if (elem.hasAttributeNS(XSLT_NS, "xpath-default-namespace")) {
+                return elem.getAttributeNS(XSLT_NS, "xpath-default-namespace").trim();
+            } else if (elem.hasAttribute("xsl:xpath-default-namespace")) {
+                return elem.getAttribute("xsl:xpath-default-namespace").trim();
+            } else if (elem.hasAttribute("xpath-default-namespace")) {
+                return elem.getAttribute("xpath-default-namespace").trim();
+            }
+        }
+        return null;
+    }
+
+    private XPathNode parseXPath(String expr) {
+        return parseXPath(expr, currentXpathDefaultNamespace());
+    }
+
+    private XPathNode parseXPath(String expr, String defaultNs) {
+        if (expr == null) return null;
+        return XPathParser.parse(expr, defaultNs);
+    }
 
     private boolean parseExpandTextValue(String val) {
         if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
@@ -94,7 +136,7 @@ public final class XsltLoader {
                     }
                     XPathNode ast;
                     try {
-                        ast = XPathParser.parse(expr);
+                        ast = parseXPath(expr, currentXpathDefaultNamespace());
                     } catch (Exception e) {
                         throw new XsltStaticError("XTSE0350", "Invalid XPath expression in text value template: " + expr, e);
                     }
@@ -246,6 +288,8 @@ public final class XsltLoader {
             rootExpand = parseExpandTextValue(root.getAttribute("expand-text").trim());
         }
         expandTextStack.get().push(rootExpand);
+        String rootXpathNs = extractXpathDefaultNamespace(root);
+        pushXpathDefaultNamespace(rootXpathNs);
         try {
 
         Map<String, String> namespaces = new HashMap<>();
@@ -418,6 +462,7 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
+            popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
     }
@@ -449,6 +494,8 @@ public final class XsltLoader {
             rootExpand = parseExpandTextValue(root.getAttribute("expand-text").trim());
         }
         expandTextStack.get().push(rootExpand);
+        String rootXpathNs = extractXpathDefaultNamespace(root);
+        pushXpathDefaultNamespace(rootXpathNs);
         try {
 
         Map<String, String> namespaces = new HashMap<>();
@@ -566,6 +613,7 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, defaultMode);
         } finally {
+            popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
     }
@@ -629,6 +677,18 @@ public final class XsltLoader {
     }
 
     private List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence) {
+        String tmplNs = extractXpathDefaultNamespace(elem);
+        String prevNs = currentXpathDefaultNamespace();
+        String activeNs = tmplNs != null ? (tmplNs.isEmpty() ? null : tmplNs) : prevNs;
+        pushXpathDefaultNamespace(activeNs);
+        try {
+            return parseTemplateInternal(elem, defaultMode, importPrecedence);
+        } finally {
+            popXpathDefaultNamespace();
+        }
+    }
+
+    private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
@@ -684,7 +744,7 @@ public final class XsltLoader {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, asType));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, asType, currentXpathDefaultNamespace()));
             }
             return rules;
         }
@@ -692,7 +752,7 @@ public final class XsltLoader {
         List<String> subPatterns = splitUnionPatterns(match);
 
         for (String subPattern : subPatterns) {
-            XPathNode patternAst = XPathParser.parse(subPattern);
+            XPathNode patternAst = parseXPath(subPattern);
             double priority;
             if (elem.hasAttribute("priority")) {
                 priority = Double.parseDouble(elem.getAttribute("priority").trim());
@@ -700,7 +760,7 @@ public final class XsltLoader {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, asType));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, asType, currentXpathDefaultNamespace()));
             }
         }
         return rules;
@@ -746,6 +806,10 @@ public final class XsltLoader {
         }
 
         expandTextStack.get().push(currentExpand);
+        String parentNs = extractXpathDefaultNamespace(parent);
+        String previousNs = currentXpathDefaultNamespace();
+        String activeNs = parentNs != null ? (parentNs.isEmpty() ? null : parentNs) : previousNs;
+        pushXpathDefaultNamespace(activeNs);
         try {
             List<XsltInstruction> instructions = new ArrayList<>();
             NodeList children = parent.getChildNodes();
@@ -765,11 +829,24 @@ public final class XsltLoader {
             }
             return instructions;
         } finally {
+            popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
     }
 
     private XsltInstruction parseInstruction(Element elem) {
+        String elemNs = extractXpathDefaultNamespace(elem);
+        String prevNs = currentXpathDefaultNamespace();
+        String activeNs = elemNs != null ? (elemNs.isEmpty() ? null : elemNs) : prevNs;
+        pushXpathDefaultNamespace(activeNs);
+        try {
+            return parseInstructionInternal(elem);
+        } finally {
+            popXpathDefaultNamespace();
+        }
+    }
+
+    private XsltInstruction parseInstructionInternal(Element elem) {
         if (XSLT_NS.equals(elem.getNamespaceURI())) {
             return switch (elem.getLocalName()) {
                 case "apply-templates" -> parseApplyTemplates(elem);
@@ -832,7 +909,7 @@ public final class XsltLoader {
             }
         }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE3185", "xsl:sequence cannot have both a select attribute and non-empty content");
@@ -897,7 +974,7 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
         return new CopyInstruction(select, selectAst, copyNamespaces, inheritNamespaces, useAttributeSets, children);
@@ -949,7 +1026,7 @@ public final class XsltLoader {
         }
 
         String select = elem.getAttribute("select").trim();
-        XPathNode selectAst = XPathParser.parse(select);
+        XPathNode selectAst = parseXPath(select);
         return new CopyOfInstruction(select, selectAst, copyNamespaces);
     }
 
@@ -1034,7 +1111,7 @@ public final class XsltLoader {
 
     private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         String mode = null;
         if (elem.hasAttribute("mode")) {
             mode = elem.getAttribute("mode").trim();
@@ -1065,7 +1142,7 @@ public final class XsltLoader {
     private ParamInstruction parseParam(Element elem) {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body;
         insideTemplate.set(true);
@@ -1082,7 +1159,7 @@ public final class XsltLoader {
     private WithParamInstruction parseWithParam(Element elem) {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = "yes".equalsIgnoreCase(elem.getAttribute("tunnel"));
         List<XsltInstruction> body;
         insideTemplate.set(true);
@@ -1098,7 +1175,7 @@ public final class XsltLoader {
 
     private ValueOfInstruction parseValueOf(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean doe = false;
         if (elem.hasAttribute("disable-output-escaping")) {
             String val = elem.getAttribute("disable-output-escaping").trim();
@@ -1115,7 +1192,7 @@ public final class XsltLoader {
 
     private ForEachInstruction parseForEach(Element elem) {
         String select = elem.getAttribute("select").trim();
-        XPathNode selectAst = XPathParser.parse(select);
+        XPathNode selectAst = parseXPath(select);
         List<SortInstruction> sorts = new ArrayList<>();
         List<XsltInstruction> body = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -1132,16 +1209,16 @@ public final class XsltLoader {
                 addTextNode(child, body);
             }
         }
-        return new ForEachInstruction(select, selectAst, sorts, body);
+        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace());
     }
 
     private ForEachGroupInstruction parseForEachGroup(Element elem) {
         String select = elem.getAttribute("select").trim();
-        XPathNode selectAst = XPathParser.parse(select);
+        XPathNode selectAst = parseXPath(select);
         String groupBy = elem.hasAttribute("group-by") ? elem.getAttribute("group-by").trim() : null;
-        XPathNode groupByAst = groupBy != null ? XPathParser.parse(groupBy) : null;
+        XPathNode groupByAst = groupBy != null ? parseXPath(groupBy) : null;
         String groupAdjacent = elem.hasAttribute("group-adjacent") ? elem.getAttribute("group-adjacent").trim() : null;
-        XPathNode groupAdjacentAst = groupAdjacent != null ? XPathParser.parse(groupAdjacent) : null;
+        XPathNode groupAdjacentAst = groupAdjacent != null ? parseXPath(groupAdjacent) : null;
         String groupStartingWith = elem.hasAttribute("group-starting-with") ? elem.getAttribute("group-starting-with").trim() : null;
         String groupEndingWith = elem.hasAttribute("group-ending-with") ? elem.getAttribute("group-ending-with").trim() : null;
         String bindGroup = elem.hasAttribute("bind-group") ? elem.getAttribute("bind-group").trim() : null;
@@ -1227,7 +1304,7 @@ public final class XsltLoader {
 
     private SortInstruction parseSort(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : ".";
-        XPathNode selectAst = XPathParser.parse(select);
+        XPathNode selectAst = parseXPath(select);
         String order = elem.hasAttribute("order") ? elem.getAttribute("order").trim() : "ascending";
         String dataType = elem.hasAttribute("data-type") ? elem.getAttribute("data-type").trim() : "text";
         String caseOrder = elem.hasAttribute("case-order") ? elem.getAttribute("case-order").trim() : null;
@@ -1238,7 +1315,7 @@ public final class XsltLoader {
 
     private IfInstruction parseIf(Element elem) {
         String test = elem.getAttribute("test").trim();
-        XPathNode testAst = XPathParser.parse(test);
+        XPathNode testAst = parseXPath(test);
         List<XsltInstruction> body;
         insideTemplate.set(true);
         try {
@@ -1261,7 +1338,7 @@ public final class XsltLoader {
             if (XSLT_NS.equals(childElem.getNamespaceURI())) {
                 if ("when".equals(childElem.getLocalName())) {
                     String test = childElem.getAttribute("test").trim();
-                    XPathNode testAst = XPathParser.parse(test);
+                    XPathNode testAst = parseXPath(test);
                     whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, parseInstructionList(childElem)));
                 } else if ("otherwise".equals(childElem.getLocalName())) {
                     otherwise = parseInstructionList(childElem);
@@ -1274,7 +1351,7 @@ public final class XsltLoader {
     private VariableInstruction parseVariable(Element elem) {
         String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? XPathParser.parse(select) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> body;
         insideTemplate.set(true);
         try {
@@ -1422,6 +1499,11 @@ public final class XsltLoader {
                     (XSLT_NS.equals(attr.getNamespaceURI()) && "expand-text".equals(attr.getLocalName()))) {
                 continue;
             }
+            if ("xsl:xpath-default-namespace".equals(attr.getNodeName()) ||
+                    (XSLT_NS.equals(attr.getNamespaceURI()) && "xpath-default-namespace".equals(attr.getLocalName())) ||
+                    "xpath-default-namespace".equals(attr.getNodeName())) {
+                continue;
+            }
             String attrName = attr.getNodeName();
             String attrPrefix = attr.getPrefix();
             String attrUri = attr.getNamespaceURI();
@@ -1433,7 +1515,7 @@ public final class XsltLoader {
                     break;
                 }
             }
-            attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue()));
+            attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), currentXpathDefaultNamespace()));
         }
 
         List<XsltInstruction> children = parseInstructionList(elem);
@@ -1564,8 +1646,8 @@ public final class XsltLoader {
         if (use.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "Missing use attribute on xsl:key");
         }
-        XPathNode matchAst = XPathParser.parse(match);
-        XPathNode useAst = XPathParser.parse(use);
+        XPathNode matchAst = parseXPath(match);
+        XPathNode useAst = parseXPath(use);
         boolean composite = "yes".equalsIgnoreCase(elem.getAttribute("composite").trim());
         String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
         return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation);
@@ -1800,9 +1882,9 @@ public final class XsltLoader {
 
     private EvaluateInstruction parseEvaluate(Element elem) {
         String xpath = elem.hasAttribute("xpath") ? elem.getAttribute("xpath").trim() : null;
-        XPathNode xpathAst = xpath != null ? XPathParser.parse(xpath) : null;
+        XPathNode xpathAst = xpath != null ? parseXPath(xpath) : null;
         String contextItem = elem.hasAttribute("context-item") ? elem.getAttribute("context-item").trim() : null;
-        XPathNode contextItemAst = contextItem != null ? XPathParser.parse(contextItem) : null;
+        XPathNode contextItemAst = contextItem != null ? parseXPath(contextItem) : null;
 
         List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -1924,7 +2006,7 @@ public final class XsltLoader {
                         String select = elem.getAttribute("select");
                         if (!name.isEmpty() && !select.isEmpty()) {
                             try {
-                                XPathNode ast = XPathParser.parse(select);
+                                XPathNode ast = parseXPath(select);
                                 Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
                                 if (elem.hasAttribute("as")) {
                                     SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
@@ -1947,7 +2029,7 @@ public final class XsltLoader {
 
     private boolean evaluateUseWhen(String expr, Element elem, Map<String, Sequence> staticVars, NodeStore dummyStore) {
         try {
-            XPathNode ast = XPathParser.parse(expr);
+            XPathNode ast = parseXPath(expr, currentXpathDefaultNamespace());
             Sequence result = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {

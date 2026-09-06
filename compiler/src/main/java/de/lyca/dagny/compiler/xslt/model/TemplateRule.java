@@ -13,13 +13,18 @@ public record TemplateRule(
         String name,
         List<XsltInstruction> body,
         int importPrecedence,
-        SequenceType asType
+        SequenceType asType,
+        String xpathDefaultNamespace
 ) {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, SequenceType asType) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, asType, null);
+    }
+
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, null);
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, null, null);
     }
 
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body) {
-        this(matchPattern, patternAst, priority, mode, name, body, 0, null);
+        this(matchPattern, patternAst, priority, mode, name, body, 0, null, null);
     }
 }

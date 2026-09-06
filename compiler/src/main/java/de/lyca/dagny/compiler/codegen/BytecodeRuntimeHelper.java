@@ -5,6 +5,7 @@ import de.lyca.dagny.compiler.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.SequenceType;
 
+import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.NodeTest;
@@ -150,6 +151,16 @@ public final class BytecodeRuntimeHelper {
             String local = store.getNamePool().getLocalName(code);
             if (!nt.localName().equals(local) && !nt.localName().equals("*")) {
                 return false;
+            }
+            String actualUri = store.getNamePool().getUri(code);
+            if (nt.uri() != null) {
+                if (!Objects.equals(nt.uri(), actualUri)) {
+                    return false;
+                }
+            } else if (step.axis() != Axis.ATTRIBUTE) {
+                if (actualUri != null && !actualUri.isEmpty()) {
+                    return false;
+                }
             }
         }
         if (!step.predicates().isEmpty()) {
@@ -1051,8 +1062,33 @@ public final class BytecodeRuntimeHelper {
             return code != -1 && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
         }
 
+        return matchesPattern(store, nodeId, pattern, null);
+    }
+
+    public static boolean matchesPattern(NodeStore store, int nodeId, String pattern, String defaultNamespace) {
+        byte kind = store.getNodeKind(nodeId);
+
+        if (pattern.equals("/")) return kind == NodeKind.DOCUMENT;
+        if (pattern.equals("*")) return kind == NodeKind.ELEMENT;
+        if (pattern.equals("node()")) return true;
+        if (pattern.equals("text()")) return kind == NodeKind.TEXT;
+        if (pattern.equals("@*")) return kind == NodeKind.ATTRIBUTE;
+
+        // Fast-path: single element name "book"
+        if (isSimpleNCName(pattern)) {
+            return matchesElement(store, nodeId, defaultNamespace, pattern);
+        }
+
+        // Fast-path: single attribute name "@id"
+        if (pattern.startsWith("@") && pattern.length() > 1 && pattern.indexOf('/') == -1 && !pattern.contains("[")) {
+            if (kind != NodeKind.ATTRIBUTE) return false;
+            int code = store.getNameCode(nodeId);
+            return code != -1 && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
+        }
+
         // General pattern matcher
-        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(pattern, XPathParser::parse);
+        String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + pattern;
+        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> XPathParser.parse(pattern, defaultNamespace));
         return PatternMatcher.matches(ast, store, nodeId, currentVariables());
     }
 
@@ -1448,6 +1484,10 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static int[] selectNodes(NodeStore store, int contextNode, String select) {
+        return selectNodes(store, contextNode, select, null);
+    }
+
+    public static int[] selectNodes(NodeStore store, int contextNode, String select, String defaultNamespace) {
         if (select == null || select.isEmpty()) {
             List<Integer> list = new ArrayList<>();
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
@@ -1472,7 +1512,7 @@ public final class BytecodeRuntimeHelper {
                 List<Integer> nextNodes = new ArrayList<>();
                 for (int parent : currentNodes) {
                     for (int c = store.getFirstChild(parent); c != -1; c = store.getNextSibling(c)) {
-                        if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, step)) {
+                        if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, defaultNamespace, step)) {
                             nextNodes.add(c);
                         }
                     }
@@ -1483,7 +1523,8 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fallback to XPathEvaluator
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(select, XPathParser::parse);
+        String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + select;
+        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(key, k -> XPathParser.parse(select, defaultNamespace));
         Sequence seq = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         List<Integer> list = new ArrayList<>();
         if (seq instanceof NodeSequence ns) {
@@ -1587,11 +1628,23 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static boolean matchesElement(NodeStore store, int nodeId, String expectedLocalName) {
+        return matchesElement(store, nodeId, null, expectedLocalName);
+    }
+
+    public static boolean matchesElement(NodeStore store, int nodeId, String expectedUri, String expectedLocalName) {
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) return false;
         if (expectedLocalName.equals("*")) return true;
         int code = store.getNameCode(nodeId);
         if (code == -1) return false;
-        return store.getNamePool().getLocalName(code).equals(expectedLocalName);
+        if (!store.getNamePool().getLocalName(code).equals(expectedLocalName)) {
+            return false;
+        }
+        String actualUri = store.getNamePool().getUri(code);
+        if (expectedUri != null && !expectedUri.isEmpty()) {
+            return Objects.equals(expectedUri, actualUri);
+        } else {
+            return actualUri == null || actualUri.isEmpty();
+        }
     }
 
     private static int[] toIntArray(List<Integer> list) {
