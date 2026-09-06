@@ -199,7 +199,7 @@ public final class XsltLoader {
     }
 
     private XPathNode parseXPath(String expr, String defaultNs) {
-        if (expr == null) return null;
+        if (expr == null || expr.trim().isEmpty()) return null;
         return XPathParser.parse(expr, defaultNs);
     }
 
@@ -2352,7 +2352,7 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
-        boolean isParam = "param".equals(elem.getLocalName());
+        boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
@@ -2554,7 +2554,7 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
-        boolean isParam = "param".equals(elem.getLocalName());
+        boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         return new VariableInstruction(name, select, selectAst, body, asType);
@@ -2577,10 +2577,11 @@ public final class XsltLoader {
             Sequence staticVal = inferStaticSequence(selectAst);
             if (staticVal != null) {
                 if (!asType.matches(staticVal)) {
+                    String errCode = isParam ? "XTTE0590" : "XTTE0570";
                     try {
-                        BytecodeRuntimeHelper.validateAndCoerce(name, staticVal, asType.toString());
+                        BytecodeRuntimeHelper.validateAndCoerce(name, staticVal, asType.toString(), errCode);
                     } catch (Exception e) {
-                        throw new XsltTypeError("XTTE0570",
+                        throw new XsltTypeError(errCode,
                                 "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
                     }
                 }
@@ -3810,16 +3811,42 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 if (target == null) {
                     throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
                 }
-                Set<String> declaredNonTunnelParams = new HashSet<>();
+                Map<String, ParamInstruction> declaredNonTunnelParams = new HashMap<>();
                 for (XsltInstruction child : target.body()) {
                     if (child instanceof ParamInstruction p && !p.tunnel()) {
-                        declaredNonTunnelParams.add(p.name());
+                        declaredNonTunnelParams.put(p.name(), p);
+                        if (p.name().contains(":")) {
+                            declaredNonTunnelParams.put(p.name().substring(p.name().indexOf(':') + 1), p);
+                        } else if (p.name().startsWith("Q{") && p.name().contains("}")) {
+                            declaredNonTunnelParams.put(p.name().substring(p.name().indexOf('}') + 1), p);
+                        }
                     }
                 }
                 if (call.withParams() != null) {
                     for (WithParamInstruction wp : call.withParams()) {
-                        if (!wp.tunnel() && !declaredNonTunnelParams.contains(wp.name())) {
-                            throw new XsltStaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
+                        if (!wp.tunnel()) {
+                            ParamInstruction targetParam = declaredNonTunnelParams.get(wp.name());
+                            if (targetParam == null && wp.name() != null) {
+                                if (wp.name().contains(":")) {
+                                    targetParam = declaredNonTunnelParams.get(wp.name().substring(wp.name().indexOf(':') + 1));
+                                } else if (wp.name().startsWith("Q{") && wp.name().contains("}")) {
+                                    targetParam = declaredNonTunnelParams.get(wp.name().substring(wp.name().indexOf('}') + 1));
+                                }
+                            }
+                            if (targetParam == null) {
+                                throw new XsltStaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
+                            }
+                            if (targetParam.asType() != null && wp.selectAst() != null) {
+                                Sequence staticVal = inferStaticSequence(wp.selectAst());
+                                if (staticVal != null && !targetParam.asType().matches(staticVal)) {
+                                    try {
+                                        BytecodeRuntimeHelper.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
+                                    } catch (Exception e) {
+                                        throw new XsltTypeError("XTTE0590",
+                                                "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
+                                    }
+                                }
+                            }
                         }
                     }
                 }

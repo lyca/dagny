@@ -681,6 +681,10 @@ public final class BytecodeRuntimeHelper {
     private static final ConcurrentHashMap<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
+        return validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+    }
+
+    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) {
         if (asTypeStr == null || asTypeStr.isBlank()) {
             return val;
         }
@@ -690,7 +694,7 @@ public final class BytecodeRuntimeHelper {
         }
         Sequence coerced = coerceToType(val, asTypeStr);
         if (!st.matches(coerced)) {
-            throw new XsltTypeError("XTTE0570",
+            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Value for $" + name + " (" + val + ") does not match declared type " + asTypeStr);
         }
         return coerced;
@@ -702,7 +706,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void passParam(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         Sequence val = evalSequence(store, contextNode, select);
-        val = validateAndCoerce(name, val, asTypeStr);
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -714,7 +718,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -798,7 +802,7 @@ public final class BytecodeRuntimeHelper {
         VariableScope curr = CURRENT_SCOPE.get();
         if (curr.variables.containsKey(name)) {
             Sequence val = curr.variables.get(name);
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
             return;
         }
@@ -812,7 +816,7 @@ public final class BytecodeRuntimeHelper {
         }
         if (altKey != null && curr.variables.containsKey(altKey)) {
             Sequence val = curr.variables.get(altKey);
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
             return;
         }
@@ -839,7 +843,7 @@ public final class BytecodeRuntimeHelper {
         } else {
             val = StringValue.of(text);
         }
-        val = validateAndCoerce(name, val, asTypeStr);
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         curr.set(name, val);
     }
 
@@ -862,7 +866,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void passTunnelParam(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         Sequence val = evalSequence(store, contextNode, select);
-        val = validateAndCoerce(name, val, asTypeStr);
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -881,7 +885,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -950,7 +954,7 @@ public final class BytecodeRuntimeHelper {
         Sequence val = (select != null && !select.isEmpty())
                 ? evalSequence(store, contextNode, select)
                 : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-        val = validateAndCoerce(name, val, asTypeStr);
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         CURRENT_SCOPE.get().set(name, val);
     }
 

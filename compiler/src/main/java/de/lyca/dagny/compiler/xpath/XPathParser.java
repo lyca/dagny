@@ -99,14 +99,14 @@ public final class XPathParser {
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
-        xpathExpr = stripComments(xpathExpr);
-        CharStream input = CharStreams.fromString(xpathExpr);
+        final String exprStr = stripComments(xpathExpr);
+        CharStream input = CharStreams.fromString(exprStr);
         XPath31Lexer lexer = new XPath31Lexer(input);
         lexer.removeErrorListeners();
         lexer.addErrorListener(new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " - " + msg, e);
+                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
             }
         });
 
@@ -116,7 +116,7 @@ public final class XPathParser {
         parser.addErrorListener(new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " - " + msg, e);
+                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
             }
         });
 

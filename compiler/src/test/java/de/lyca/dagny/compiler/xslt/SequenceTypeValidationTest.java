@@ -119,7 +119,35 @@ public class SequenceTypeValidationTest {
                 .isInstanceOf(XsltTypeError.class)
                 .satisfies(e -> {
                     XsltTypeError te = (XsltTypeError) e;
-                    assertThat(te.errorCode()).isEqualTo("XTTE0570");
+                    assertThat(te.errorCode()).isEqualTo("XTTE0590");
+                });
+    }
+
+    
+
+    @Test
+    void testStaticTypeMismatchOnCallTemplateArgAgainstTargetParamTypeThrowsXTTE0590() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:call-template name="ntmp1">
+                            <xsl:with-param name="pvar1" select="3"/>
+                        </xsl:call-template>
+                    </xsl:template>
+                    <xsl:template name="ntmp1">
+                        <xsl:param name="pvar1" as="xs:date"/>
+                        <xsl:value-of select=""/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> {
+                    XsltTypeError te = (XsltTypeError) e;
+                    assertThat(te.errorCode()).isEqualTo("XTTE0590");
                 });
     }
 
@@ -168,7 +196,7 @@ public class SequenceTypeValidationTest {
                 .isInstanceOf(XsltTypeError.class)
                 .satisfies(e -> {
                     XsltTypeError te = (XsltTypeError) e;
-                    assertThat(te.errorCode()).isEqualTo("XTTE0570");
+                    assertThat(te.errorCode()).isEqualTo("XTTE0590");
                 });
     }
 
