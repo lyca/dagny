@@ -518,6 +518,7 @@ public final class XsltLoader {
         int globalContextItemCount = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
+        Map<String, Element> declaredAccumulators = new HashMap<>();
 
         // 1. Process imports in post-order precedence assignment
         for (Element importElem : importElements) {
@@ -579,6 +580,72 @@ public final class XsltLoader {
                         }
                         declaredModeNamesStack.get().peek().add(md.name());
                     }
+                } else if ("accumulator".equals(localName)) {
+                    NamedNodeMap aAttrs = elem.getAttributes();
+                    for (int a = 0; a < aAttrs.getLength(); a++) {
+                        Node attr = aAttrs.item(a);
+                        String aname = attr.getNodeName();
+                        if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                            if (!Set.of("name", "initial-value", "as", "streamable").contains(aname)) {
+                                if (!isForwardsCompatible()) {
+                                    throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:accumulator>");
+                                }
+                            }
+                        }
+                    }
+                    if (!elem.hasAttribute("name")) {
+                        throw new XsltStaticError("XTSE0010", "xsl:accumulator requires a name attribute");
+                    }
+                    String aName = elem.getAttribute("name").trim();
+                    if (!isValidQName(aName)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid QName for xsl:accumulator name: " + aName);
+                    }
+                    if (!elem.hasAttribute("initial-value")) {
+                        throw new XsltStaticError("XTSE0010", "xsl:accumulator requires an initial-value attribute");
+                    }
+                    if (elem.hasAttribute("streamable")) {
+                        String str = elem.getAttribute("streamable").trim();
+                        if (!Set.of("yes", "no", "true", "false", "1", "0").contains(str)) {
+                            throw new XsltStaticError("XTSE0020", "Invalid boolean value for streamable on xsl:accumulator: " + str);
+                        }
+                    }
+                    // Resolve QName to Clark notation or local name
+                    String qnameKey;
+                    if (aName.contains(":")) {
+                        String prefix = aName.substring(0, aName.indexOf(":"));
+                        String local = aName.substring(aName.indexOf(":") + 1);
+                        String uri = elem.lookupNamespaceURI(prefix);
+                        if (uri == null) {
+                            throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accumulator name: " + prefix);
+                        }
+                        qnameKey = "Q{" + uri + "}" + local;
+                    } else {
+                        qnameKey = aName;
+                    }
+                    if (declaredAccumulators.putIfAbsent(qnameKey, elem) != null) {
+                        throw new XsltStaticError("XTSE3350", "Duplicate xsl:accumulator declaration: " + aName);
+                    }
+
+                    // Validate accumulator-rule children
+                    NodeList rChildren = elem.getChildNodes();
+                    for (int rc = 0; rc < rChildren.getLength(); rc++) {
+                        Node rChild = rChildren.item(rc);
+                        if (rChild.getNodeType() != Node.ELEMENT_NODE) continue;
+                        Element rElem = (Element) rChild;
+                        if (XSLT_NS.equals(rElem.getNamespaceURI()) && "accumulator-rule".equals(rElem.getLocalName())) {
+                            if (!rElem.hasAttribute("match")) {
+                                throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule requires a match attribute");
+                            }
+                            if (rElem.hasAttribute("phase")) {
+                                String phase = rElem.getAttribute("phase").trim();
+                                if (!Set.of("start-tag", "end-tag").contains(phase)) {
+                                    throw new XsltStaticError("XTSE0020", "Invalid phase on xsl:accumulator-rule: " + phase);
+                                }
+                            }
+                        } else {
+                            throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:accumulator: " + rElem.getLocalName());
+                        }
+                    }
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
                     ModeDeclaration existing = declaredModes.get(modeDecl.name());
@@ -599,7 +666,7 @@ public final class XsltLoader {
         for (Element elem : otherElements) {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
-                if ("include".equals(localName) || "mode".equals(localName)) {
+                if ("include".equals(localName) || "mode".equals(localName) || "accumulator".equals(localName)) {
                     // Already processed in Pass 1
                     continue;
                 } else if ("use-package".equals(localName)) {
@@ -837,6 +904,7 @@ public final class XsltLoader {
         int globalContextItemCount = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
+        Map<String, Element> declaredAccumulators = new HashMap<>();
 
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -914,6 +982,35 @@ public final class XsltLoader {
                     } else {
                         gciMap.put("use", use);
                         gciMap.put("as", as);
+                    }
+                } else if ("accumulator".equals(localName)) {
+                    NamedNodeMap aAttrs = elem.getAttributes();
+                    for (int a = 0; a < aAttrs.getLength(); a++) {
+                        Node attr = aAttrs.item(a);
+                        String aname = attr.getNodeName();
+                        if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                            if (!Set.of("name", "initial-value", "as", "streamable").contains(aname)) {
+                                if (!isForwardsCompatible()) {
+                                    throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:accumulator>");
+                                }
+                            }
+                        }
+                    }
+                    if (!elem.hasAttribute("name")) {
+                        throw new XsltStaticError("XTSE0010", "xsl:accumulator requires a name attribute");
+                    }
+                    String aName = elem.getAttribute("name").trim();
+                    if (!isValidQName(aName)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid QName for xsl:accumulator name: " + aName);
+                    }
+                    if (!elem.hasAttribute("initial-value")) {
+                        throw new XsltStaticError("XTSE0010", "xsl:accumulator requires an initial-value attribute");
+                    }
+                    if (elem.hasAttribute("streamable")) {
+                        String str = elem.getAttribute("streamable").trim();
+                        if (!Set.of("yes", "no", "true", "false", "1", "0").contains(str)) {
+                            throw new XsltStaticError("XTSE0020", "Invalid boolean value for streamable on xsl:accumulator: " + str);
+                        }
                     }
                 } else if ("mode".equals(localName)) {
                     ModeDeclaration modeDecl = parseMode(elem);
@@ -2689,6 +2786,42 @@ public final class XsltLoader {
         return elem.lookupNamespaceURI(prefix);
     }
 
+    private String expandStaticAvt(String raw, Map<String, Sequence> staticVars, NodeStore dummyStore) {
+        if (raw == null || !raw.contains("{")) return raw;
+        StringBuilder sb = new StringBuilder();
+        int len = raw.length();
+        int i = 0;
+        while (i < len) {
+            char c = raw.charAt(i);
+            if (c == '{') {
+                if (i + 1 < len && raw.charAt(i + 1) == '{') {
+                    sb.append('{');
+                    i += 2;
+                } else {
+                    int close = raw.indexOf('}', i + 1);
+                    if (close == -1) {
+                        throw new XsltStaticError("XTSE0350", "Unclosed AVT in shadow attribute: " + raw);
+                    }
+                    String expr = raw.substring(i + 1, close).trim();
+                    XPathNode ast = parseXPath(expr, currentXpathDefaultNamespace());
+                    Sequence s = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+                    sb.append(s.head() != null ? s.head().stringValue() : "");
+                    i = close + 1;
+                }
+            } else if (c == '}') {
+                if (i + 1 < len && raw.charAt(i + 1) == '}') {
+                    sb.append('}');
+                    i += 2;
+                } else {
+                    throw new XsltStaticError("XTSE0370", "Unmatched right curly brace in shadow attribute: " + raw);
+                }
+            } else {
+                sb.append(c);
+                i++;
+            }
+        }
+        return sb.toString();
+    }
     private void validateWhitespaceRules(List<WhitespaceRule> rules) {
         for (int i = 0; i < rules.size(); i++) {
             WhitespaceRule r1 = rules.get(i);
@@ -3470,6 +3603,28 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 }
             }
 
+
+            // 4.5 Expand shadow attributes (starting with _ on XSLT elements, or xsl:_ on LREs)
+            boolean isXsltElem = XSLT_NS.equals(elem.getNamespaceURI());
+            NamedNodeMap nnm = elem.getAttributes();
+            List<String> shadowAttrNames = new ArrayList<>();
+            for (int i = 0; i < nnm.getLength(); i++) {
+                Node a = nnm.item(i);
+                String aName = a.getNodeName();
+                if (isXsltElem && aName.startsWith("_") && !"_expand-text".equals(aName)) {
+                    shadowAttrNames.add(aName);
+                } else if (!isXsltElem && (aName.startsWith("xsl:_") || (XSLT_NS.equals(a.getNamespaceURI()) && a.getLocalName() != null && a.getLocalName().startsWith("_")))) {
+                    shadowAttrNames.add(aName);
+                }
+            }
+            for (String sName : shadowAttrNames) {
+                String val = elem.getAttribute(sName);
+                elem.removeAttribute(sName);
+                String realName = sName.substring(1);
+                // Expand AVT using staticVars
+                String expanded = expandStaticAvt(val, staticVars, dummyStore);
+                elem.setAttribute(realName, expanded);
+            }
             // 5. Recursively process children
             Node child = elem.getFirstChild();
             boolean isChildTopLevel = (elem.getParentNode() == null || elem.getParentNode().getNodeType() != Node.ELEMENT_NODE);
