@@ -20,6 +20,8 @@ import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.*;
 
@@ -809,6 +811,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {
+
         if (expr == null || expr.isEmpty()) return Sequence.empty();
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
         return XPathEvaluator.eval(ast, store, contextNode, currentVariables());
@@ -1634,6 +1637,15 @@ public final class BytecodeRuntimeHelper {
         }
         if (text.endsWith("-")) {
             text = text + " ";
+        }
+
+        try {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            int cid = b.addComment(text);
+            b.endDocument();
+            FlatNodeStore commentStore = b.build();
+            recordTemplateItem(NodeItem.of(commentStore, cid));
+        } catch (Exception ignored) {
         }
 
         serializer.comment(text);

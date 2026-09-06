@@ -451,7 +451,7 @@ public final class XPathParser {
                     nodeTest = parseNodeTest(rev.nodeTest(), axis);
                 } else {
                     axis = Axis.PARENT;
-                    nodeTest = new KindTest(NodeKind.DOCUMENT);
+                    nodeTest = new KindTest(NodeKind.ANY);
                 }
             }
 
