@@ -1067,7 +1067,20 @@ public final class XPathEvaluator {
             }
             return NodeFilters.byLocalName(nt.localName());
         }
-        if (test instanceof WildcardTest) {
+        if (test instanceof WildcardTest wt) {
+            byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
+            if (wt.localName() != null) {
+                return (s, id) -> s.getNodeKind(id) == expectedKind &&
+                        Objects.equals(wt.localName(), s.getNamePool().getLocalName(s.getNameCode(id)));
+            }
+            if (wt.uri() != null) {
+                return (s, id) -> s.getNodeKind(id) == expectedKind &&
+                        Objects.equals(wt.uri(), s.getNamePool().getUri(s.getNameCode(id)));
+            }
+            if (wt.prefix() != null) {
+                return (s, id) -> s.getNodeKind(id) == expectedKind &&
+                        Objects.equals(wt.prefix(), s.getNamePool().getPrefix(s.getNameCode(id)));
+            }
             return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : NodeFilters.elements();
         }
         if (test instanceof KindTest kt) {

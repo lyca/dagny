@@ -191,13 +191,21 @@ public final class PatternMatcher {
         } else if (test instanceof KindTest kt) {
             return kt.kind() == NodeKind.ANY || kt.kind() == kind;
         } else if (test instanceof WildcardTest wt) {
+            int code = store.getNameCode(nodeId);
+            if (wt.localName() != null) {
+                if (code == -1) return false;
+                String local = store.getNamePool().getLocalName(code);
+                return Objects.equals(wt.localName(), local);
+            }
+            if (wt.uri() != null) {
+                if (code == -1) return false;
+                String uri = store.getNamePool().getUri(code);
+                return Objects.equals(wt.uri(), uri);
+            }
             if (wt.prefix() != null) {
-                int code = store.getNameCode(nodeId);
-                if (code != -1) {
-                    String p = store.getNamePool().getPrefix(code);
-                    return Objects.equals(wt.prefix(), p);
-                }
-                return false;
+                if (code == -1) return false;
+                String p = store.getNamePool().getPrefix(code);
+                return Objects.equals(wt.prefix(), p);
             }
             return true;
         }

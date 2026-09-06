@@ -176,8 +176,9 @@ nameTest
 
 wildcard
     : STAR
-    | NCName COLON STAR
-    | STAR COLON NCName
+    | prefix COLON STAR
+    | STAR COLON localPart
+    | BRACED_URI_LITERAL STAR
     ;
 
 kindTest
@@ -363,7 +364,7 @@ keySpecifier
 
 eqName
     : qName
-    | URIQualifiedName
+    | BRACED_URI_LITERAL localPart
     ;
 
 qName
@@ -522,8 +523,8 @@ StringLiteral
     | '\'' ('\'\'' | ~'\'')* '\''
     ;
 
-URIQualifiedName
-    : 'Q{' (~'}' )* '}' NCName
+BRACED_URI_LITERAL
+    : 'Q{' (~'}' )* '}'
     ;
 
 NCName

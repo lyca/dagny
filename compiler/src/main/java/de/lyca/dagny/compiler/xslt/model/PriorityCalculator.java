@@ -48,8 +48,9 @@ public final class PriorityCalculator {
             return 0.0;
         }
         if (test instanceof WildcardTest wt) {
-            if (wt.prefix() != null && !wt.prefix().equals("*") && !wt.prefix().isEmpty()) {
-                return -0.25; // prefix:*
+            if ((wt.prefix() != null && !wt.prefix().equals("*") && !wt.prefix().isEmpty())
+                    || wt.localName() != null || wt.uri() != null) {
+                return -0.25; // prefix:*, *:local, Q{uri}*
             }
             return -0.5; // * or @*
         }

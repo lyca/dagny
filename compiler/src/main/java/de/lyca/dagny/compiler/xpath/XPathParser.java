@@ -515,11 +515,21 @@ public final class XPathParser {
                     return new NameTest(parts[0], parts[1], uri);
                 }
                 String wildText = nt.wildcard().getText();
-                if (wildText.contains(":")) {
-                    String[] parts = wildText.split(":", 2);
-                    return new WildcardTest(parts[0]);
+                if (wildText.startsWith("Q{") && wildText.endsWith("*")) {
+                    int close = wildText.indexOf('}');
+                    String uri = wildText.substring(2, close);
+                    return new WildcardTest(null, null, uri);
                 }
-                return new WildcardTest(null);
+                if (wildText.startsWith("*:")) {
+                    String local = wildText.substring(2);
+                    return new WildcardTest(null, local, null);
+                }
+                if (wildText.endsWith(":*")) {
+                    String prefix = wildText.substring(0, wildText.length() - 2);
+                    String uri = null;
+                    return new WildcardTest(prefix, null, uri);
+                }
+                return new WildcardTest(null, null, null);
             }
             if (ctx.kindTest() != null) {
                 var kt = ctx.kindTest();
@@ -703,6 +713,12 @@ public final class XPathParser {
         }
 
         private static String[] splitQName(String qName) {
+            if (qName.startsWith("Q{")) {
+                int close = qName.indexOf('}');
+                if (close != -1) {
+                    return new String[]{qName.substring(2, close), qName.substring(close + 1)};
+                }
+            }
             int colon = qName.indexOf(':');
             if (colon > 0) {
                 return new String[]{qName.substring(0, colon), qName.substring(colon + 1)};
