@@ -161,6 +161,13 @@ public final class W3cCatalogLoader {
         NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
         if (stylesheets.getLength() == 0) {
             stylesheets = tcElem.getElementsByTagName("package");
+            for (int i = 0; i < stylesheets.getLength(); i++) {
+                Element el = (Element) stylesheets.item(i);
+                if ("principal".equals(el.getAttribute("role"))) {
+                    stylesheets = createSingleNodeList(el);
+                    break;
+                }
+            }
         }
         if (stylesheets.getLength() > 0) {
             Element sheetElem = (Element) stylesheets.item(0);
@@ -187,6 +194,13 @@ public final class W3cCatalogLoader {
         NodeList stylesheets = tcElem.getElementsByTagName("stylesheet");
         if (stylesheets.getLength() == 0) {
             stylesheets = tcElem.getElementsByTagName("package");
+            for (int i = 0; i < stylesheets.getLength(); i++) {
+                Element el = (Element) stylesheets.item(i);
+                if ("principal".equals(el.getAttribute("role"))) {
+                    stylesheets = createSingleNodeList(el);
+                    break;
+                }
+            }
         }
         if (stylesheets.getLength() > 0) {
             Element sheetElem = (Element) stylesheets.item(0);
@@ -211,6 +225,13 @@ public final class W3cCatalogLoader {
             }
         }
         return "";
+    }
+
+    private NodeList createSingleNodeList(Element el) {
+        return new NodeList() {
+            @Override public Node item(int index) { return index == 0 ? el : null; }
+            @Override public int getLength() { return 1; }
+        };
     }
 
     private String unused(Element tcElem, File baseDir) {

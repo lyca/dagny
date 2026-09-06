@@ -66,6 +66,7 @@ public final class XsltLoader {
     }
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Map<String, String>> globalContextItemDeclaration = ThreadLocal.withInitial(HashMap::new);
     private final ThreadLocal<Deque<Boolean>> declaredModesRequiredStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Set<String>>> declaredModeNamesStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> defaultModeStack = ThreadLocal.withInitial(ArrayDeque::new);
@@ -338,6 +339,7 @@ public final class XsltLoader {
     public Stylesheet load(InputSource source, String systemId) throws Exception {
         Set<String> visitedUris = new HashSet<>();
         AtomicInteger precedenceCounter = new AtomicInteger(0);
+        globalContextItemDeclaration.get().clear();
         return loadInternal(source, systemId, visitedUris, precedenceCounter);
     }
 
@@ -513,6 +515,7 @@ public final class XsltLoader {
         List<CharacterMapDefinition> characterMaps = new ArrayList<>();
         List<WhitespaceRule> whitespaceRules = new ArrayList<>();
         int declarationOrder = 0;
+        int globalContextItemCount = 0;
         currentAliases.get().clear();
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
 
@@ -625,6 +628,33 @@ public final class XsltLoader {
                                 throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
                             }
                         }
+                    }
+                } else if ("global-context-item".equals(localName)) {
+                    globalContextItemCount++;
+                    if (globalContextItemCount > 1) {
+                        throw new XsltStaticError("XTSE3087", "More than one xsl:global-context-item declaration in stylesheet module");
+                    }
+                    String use = elem.hasAttribute("use") ? elem.getAttribute("use").trim() : "absent";
+                    if (!use.isEmpty() && !Set.of("required", "optional", "absent").contains(use)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:global-context-item: " + use);
+                    }
+                    String as = elem.getAttribute("as").trim();
+                    if (elem.hasAttribute("as") && as.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
+                    }
+                    if ("absent".equals(use) && elem.hasAttribute("as")) {
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use=\"absent\" on xsl:global-context-item");
+                    }
+                    Map<String, String> gciMap = globalContextItemDeclaration.get();
+                    if (gciMap.containsKey("use")) {
+                        String prevUse = gciMap.get("use");
+                        String prevAs = gciMap.getOrDefault("as", "");
+                        if (!prevUse.equals(use) || !prevAs.equals(as)) {
+                            throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
+                        }
+                    } else {
+                        gciMap.put("use", use);
+                        gciMap.put("as", as);
                     }
                 } else if ("expose".equals(localName)) {
                     if (!isPackage) {
