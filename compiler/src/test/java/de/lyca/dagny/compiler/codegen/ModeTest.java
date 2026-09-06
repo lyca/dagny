@@ -350,6 +350,22 @@ class ModeTest {
     }
 
     @Test
+    void testDeepSkipDoesNotSkipDocumentNode() throws Exception {
+        String xml = "<book>My Book</book>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-no-match="deep-skip" />
+                    <xsl:template match="book">
+                        <matched><xsl:value-of select="."/></matched>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<matched>My Book</matched>");
+    }
+
+    @Test
     void testModeDeepSkip() throws Exception {
         String xml = """
                 <doc><item id="1"><subitem>Sub1</subitem></item><item id="2"><subitem>Sub2</subitem></item></doc>
@@ -396,7 +412,7 @@ class ModeTest {
 
         assertThatThrownBy(() -> transform(xml, xslt))
                 .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("XTDE0570");
+                .hasMessageContaining("XTDE0555");
     }
 
     @Test

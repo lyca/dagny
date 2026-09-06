@@ -2660,9 +2660,14 @@ public final class BytecodeRuntimeHelper {
     public static String getModeOnMultipleMatch(String className, String mode) {
         if (Boolean.TRUE.equals(STYLESHEET_BACKWARDS_COMPATIBLE.get(className))) return "use-last";
         Map<String, String> map = STYLESHEET_MODE_ON_MULTIPLE_MATCH.get(className);
-        if (map != null && mode != null) {
-            String val = map.get(mode);
+        if (map != null) {
+            String effMode = (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode;
+            String val = map.get(effMode);
             if (val != null) return val;
+            if ("#default".equals(effMode)) {
+                val = map.get("#unnamed");
+                if (val != null) return val;
+            }
         }
         return "fail";
     }
@@ -2673,9 +2678,14 @@ public final class BytecodeRuntimeHelper {
 
     public static String getModeOnNoMatch(String className, String mode) {
         Map<String, String> map = STYLESHEET_MODE_ON_NO_MATCH.get(className);
-        if (map != null && mode != null) {
-            String val = map.get(mode);
+        if (map != null) {
+            String effMode = (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode;
+            String val = map.get(effMode);
             if (val != null) return val;
+            if ("#default".equals(effMode)) {
+                val = map.get("#unnamed");
+                if (val != null) return val;
+            }
         }
         return "text-only-copy";
     }
@@ -2703,7 +2713,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void raiseNoMatchError(String mode, int contextNode) {
-        throw new XsltDynamicError("XTDE0570", "No template rule matches node " + contextNode + " in mode " + mode);
+        throw new XsltDynamicError("XTDE0555", "No template rule matches node " + contextNode + " in mode " + mode);
     }
 
     public static String combineMessage(String selectMsg, String bodyMsg) {

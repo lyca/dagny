@@ -43,14 +43,27 @@ public final class TemplateDispatcher {
         if (isBc) {
             return "use-last";
         }
+        String effMode = (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode;
         if (stylesheet != null && stylesheet.modes() != null) {
             for (ModeDeclaration md : stylesheet.modes()) {
-                if (md.name().equals(mode)) {
+                if (md.name().equals(effMode) || ("#default".equals(effMode) && "#unnamed".equals(md.name()))) {
                     return md.onMultipleMatch() != null ? md.onMultipleMatch() : "fail";
                 }
             }
         }
         return "fail";
+    }
+
+    private String getOnNoMatch(String mode) {
+        String effMode = (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode;
+        if (stylesheet != null && stylesheet.modes() != null) {
+            for (ModeDeclaration md : stylesheet.modes()) {
+                if (md.name().equals(effMode) || ("#default".equals(effMode) && "#unnamed".equals(md.name()))) {
+                    return md.onNoMatch() != null ? md.onNoMatch() : "text-only-copy";
+                }
+            }
+        }
+        return "text-only-copy";
     }
 
     private DispatchResult resolveCandidate(List<IndexedRule> candidates, String effectiveMode, int nodeId) {
@@ -95,7 +108,7 @@ public final class TemplateDispatcher {
             return result;
         }
 
-        return fallbackBuiltIn(store, nodeId);
+        return fallbackBuiltIn(store, nodeId, effectiveMode);
     }
 
     public DispatchResult dispatchImports(NodeStore store, int nodeId, String mode, int currentImportPrecedence) {
@@ -120,7 +133,7 @@ public final class TemplateDispatcher {
             return result;
         }
 
-        return fallbackBuiltIn(store, nodeId);
+        return fallbackBuiltIn(store, nodeId, effectiveMode);
     }
 
     public DispatchResult dispatchNextMatch(NodeStore store, int nodeId, String mode, TemplateRule currentRule) {
@@ -155,20 +168,45 @@ public final class TemplateDispatcher {
             return result;
         }
 
-        return fallbackBuiltIn(store, nodeId);
+        return fallbackBuiltIn(store, nodeId, effectiveMode);
     }
 
-    private DispatchResult fallbackBuiltIn(NodeStore store, int nodeId) {
-        // Built-in rule fallback according to W3C XSLT 3.0 § 6.7
+    private DispatchResult fallbackBuiltIn(NodeStore store, int nodeId, String mode) {
+        String strategy = getOnNoMatch(mode);
         byte kind = store.getNodeKind(nodeId);
-        return switch (kind) {
-            case NodeKind.DOCUMENT, NodeKind.ELEMENT ->
-                    DispatchResult.builtIn(DispatchResult.BuiltInAction.APPLY_TEMPLATES_CHILDREN);
-            case NodeKind.TEXT, NodeKind.ATTRIBUTE ->
-                    DispatchResult.builtIn(DispatchResult.BuiltInAction.VALUE_OF_STRING);
-            case NodeKind.COMMENT, NodeKind.PROCESSING_INSTRUCTION, NodeKind.NAMESPACE ->
-                    DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
-            default -> DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
+        return switch (strategy) {
+            case "deep-skip" -> {
+                if (kind == NodeKind.DOCUMENT) {
+                    yield DispatchResult.builtIn(DispatchResult.BuiltInAction.APPLY_TEMPLATES_CHILDREN);
+                } else {
+                    yield DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
+                }
+            }
+            case "shallow-skip" -> {
+                if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
+                    yield DispatchResult.builtIn(DispatchResult.BuiltInAction.APPLY_TEMPLATES_CHILDREN);
+                } else {
+                    yield DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
+                }
+            }
+            case "fail" -> {
+                if (kind == NodeKind.DOCUMENT) {
+                    yield DispatchResult.builtIn(DispatchResult.BuiltInAction.APPLY_TEMPLATES_CHILDREN);
+                } else {
+                    throw new XsltDynamicError("XTDE0555", "No template rule matches node " + nodeId + " in mode " + mode + " with on-no-match=fail");
+                }
+            }
+            default -> {
+                yield switch (kind) {
+                    case NodeKind.DOCUMENT, NodeKind.ELEMENT ->
+                            DispatchResult.builtIn(DispatchResult.BuiltInAction.APPLY_TEMPLATES_CHILDREN);
+                    case NodeKind.TEXT, NodeKind.ATTRIBUTE ->
+                            DispatchResult.builtIn(DispatchResult.BuiltInAction.VALUE_OF_STRING);
+                    case NodeKind.COMMENT, NodeKind.PROCESSING_INSTRUCTION, NodeKind.NAMESPACE ->
+                            DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
+                    default -> DispatchResult.builtIn(DispatchResult.BuiltInAction.NO_OP);
+                };
+            }
         };
     }
 

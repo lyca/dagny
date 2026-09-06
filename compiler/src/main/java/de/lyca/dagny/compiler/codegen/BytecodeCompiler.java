@@ -999,6 +999,13 @@ public final class BytecodeCompiler {
                 cob.loadConstant("deep-skip");
                 cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                 cob.ifeq(checkShallowSkip);
+                Label deepSkipNonDoc = cob.newLabel();
+                cob.iload(6);
+                cob.iconst_0(); // DOCUMENT
+                cob.if_icmpne(deepSkipNonDoc);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.labelBinding(deepSkipNonDoc);
                 cob.return_();
 
                 // 2. shallow-skip
