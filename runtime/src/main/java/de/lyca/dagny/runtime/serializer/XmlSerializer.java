@@ -120,7 +120,10 @@ public class XmlSerializer {
             return;
         }
         if (!insideTag) {
-            throw new IllegalStateException("Cannot write attribute outside of start tag");
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+        }
+        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0850", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
         pendingAttributes.put(name, value != null ? value : "");
     }
@@ -169,18 +172,23 @@ public class XmlSerializer {
         }
     }
 
+    public void endElement() {
+        endElement(null, null);
+    }
+
     public void endElement(String prefix, String localName) {
         try {
             closeStartTagIfNeeded();
-            String currentElem = !elementStack.isEmpty() ? elementStack.pop() : localName;
+            String currentElem = !elementStack.isEmpty() ? elementStack.pop() : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
             indentLevel = Math.max(0, indentLevel - 1);
 
             if ("text".equalsIgnoreCase(properties.method())) {
                 return;
             }
 
+            String checkName = (localName != null && !localName.isEmpty()) ? localName : (currentElem.contains(":") ? currentElem.substring(currentElem.indexOf(':') + 1) : currentElem);
             boolean isHtml = "html".equalsIgnoreCase(properties.method());
-            if (isHtml && HTML_VOID_ELEMENTS.contains(localName.toLowerCase())) {
+            if (isHtml && HTML_VOID_ELEMENTS.contains(checkName.toLowerCase())) {
                 lastWasStartTag = false;
                 lastWasEndTag = true;
                 lastWasText = false;
@@ -194,11 +202,7 @@ public class XmlSerializer {
                 }
             }
 
-            out.append("</");
-            if (prefix != null && !prefix.isEmpty()) {
-                out.append(prefix).append(':');
-            }
-            out.append(localName).append('>');
+            out.append("</").append(currentElem).append('>');
 
             lastWasStartTag = false;
             lastWasEndTag = true;

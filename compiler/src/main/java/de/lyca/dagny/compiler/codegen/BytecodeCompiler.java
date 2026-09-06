@@ -44,6 +44,7 @@ public final class BytecodeCompiler {
         BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
         BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
         BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
+        registerDynamicContexts(className, stylesheet);
         byte[] bytes = generateClassBytes(stylesheet, className);
         try {
             Class<?> clazz = classLoader.defineClass(className, bytes);
@@ -1139,6 +1140,59 @@ public final class BytecodeCompiler {
         });
     }
 
+    private void registerDynamicContexts(String className, Stylesheet stylesheet) {
+        for (TemplateRule tr : stylesheet.templates()) {
+            registerDynamicContextsInInstructions(className, tr.body());
+        }
+        for (FunctionDefinition fd : stylesheet.functions()) {
+            registerDynamicContextsInInstructions(className, fd.body());
+        }
+        for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
+            for (AttributeInstruction attr : asd.attributes()) {
+                BytecodeRuntimeHelper.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
+                registerDynamicContextsInInstructions(className, attr.children());
+            }
+        }
+    }
+
+    private void registerDynamicContextsInInstructions(String className, List<XsltInstruction> instructions) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof ElementInstruction elem) {
+                BytecodeRuntimeHelper.registerElementContext(className, elem.id(), elem.inScopeNamespaces(), elem.defaultNamespace());
+                registerDynamicContextsInInstructions(className, elem.children());
+            } else if (inst instanceof AttributeInstruction attr) {
+                BytecodeRuntimeHelper.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
+                registerDynamicContextsInInstructions(className, attr.children());
+            } else if (inst instanceof LiteralResultElement lre) {
+                registerDynamicContextsInInstructions(className, lre.children());
+            } else if (inst instanceof ForEachInstruction fe) {
+                registerDynamicContextsInInstructions(className, fe.body());
+            } else if (inst instanceof ForEachGroupInstruction feg) {
+                registerDynamicContextsInInstructions(className, feg.body());
+            } else if (inst instanceof IterateInstruction it) {
+                registerDynamicContextsInInstructions(className, it.body());
+                if (it.onCompletion() != null) registerDynamicContextsInInstructions(className, it.onCompletion().body());
+            } else if (inst instanceof IfInstruction ifInst) {
+                registerDynamicContextsInInstructions(className, ifInst.body());
+            } else if (inst instanceof ChooseInstruction choose) {
+                for (var w : choose.whenClauses()) registerDynamicContextsInInstructions(className, w.body());
+                if (choose.otherwise() != null) registerDynamicContextsInInstructions(className, choose.otherwise());
+            } else if (inst instanceof TryCatchInstruction tc) {
+                registerDynamicContextsInInstructions(className, tc.tryBody());
+                for (var c : tc.catchClauses()) registerDynamicContextsInInstructions(className, c.body());
+            } else if (inst instanceof FallbackInstruction fb) {
+                registerDynamicContextsInInstructions(className, fb.instructions());
+            } else if (inst instanceof SequenceInstruction seq) {
+                registerDynamicContextsInInstructions(className, seq.children());
+            } else if (inst instanceof CopyInstruction cp) {
+                registerDynamicContextsInInstructions(className, cp.children());
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                registerDynamicContextsInInstructions(className, rd.children());
+            }
+        }
+    }
+
     private void collectIterate(List<XsltInstruction> instructions, List<IterateInstruction> result) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
@@ -1706,9 +1760,10 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
+                cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                cob.loadConstant(attr.id());
                 cob.loadConstant(attr.nameAvt());
-                cob.invokestatic(cdHelper, "evaluateAvt",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
 
                 String staticVal = "";
                 String selectVal = attr.select();
@@ -1734,18 +1789,21 @@ public final class BytecodeCompiler {
                     cob.loadConstant(staticVal);
                 }
 
-                cob.invokevirtual(cdXmlSerializer, "attribute",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.invokestatic(cdHelper, "attributeDynamic",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             } else if (inst instanceof ElementInstruction dynElem) {
                 cob.aload(3); // serializer
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
+                cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                cob.loadConstant(dynElem.id());
                 cob.loadConstant(dynElem.nameAvt());
-                cob.invokestatic(cdHelper, "evaluateAvt",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.loadConstant(dynElem.namespaceAvt() != null ? dynElem.namespaceAvt() : "");
                 cob.invokestatic(cdHelper, "startElementDynamic",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
                 if (dynElem.useAttributeSets() != null && !dynElem.useAttributeSets().isEmpty()) {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
@@ -1760,13 +1818,7 @@ public final class BytecodeCompiler {
                 emitInstructions(cob, thisClass, dynElem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
 
                 cob.aload(3); // serializer
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                cob.loadConstant(dynElem.nameAvt());
-                cob.invokestatic(cdHelper, "evaluateAvt",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                cob.invokestatic(cdHelper, "endElementDynamic",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ConstantDescs.CD_String));
+                cob.invokevirtual(cdXmlSerializer, "endElement", MethodTypeDesc.of(ConstantDescs.CD_void));
 
             } else if (inst instanceof CopyInstruction copyInst) {
                 cob.aload(1); // store

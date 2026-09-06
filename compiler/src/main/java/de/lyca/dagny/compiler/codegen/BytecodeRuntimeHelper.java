@@ -1429,6 +1429,163 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static class DynamicElementContext {
+        public final Map<String, String> inScopeNamespaces;
+        public final String defaultNamespace;
+
+        public DynamicElementContext(Map<String, String> inScopeNamespaces, String defaultNamespace) {
+            this.inScopeNamespaces = inScopeNamespaces != null ? Map.copyOf(inScopeNamespaces) : Map.of();
+            this.defaultNamespace = defaultNamespace;
+        }
+    }
+
+    private static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
+    private static final Map<String, Map<Integer, Map<String, String>>> ATTRIBUTE_CONTEXTS = new ConcurrentHashMap<>();
+
+    public static void registerElementContext(String className, int id, Map<String, String> inScopeNs, String defaultNs) {
+        ELEMENT_CONTEXTS.computeIfAbsent(className, k -> new ConcurrentHashMap<>())
+                .put(id, new DynamicElementContext(inScopeNs, defaultNs));
+    }
+
+    public static void registerAttributeContext(String className, int id, Map<String, String> inScopeNs) {
+        ATTRIBUTE_CONTEXTS.computeIfAbsent(className, k -> new ConcurrentHashMap<>())
+                .put(id, inScopeNs != null ? Map.copyOf(inScopeNs) : Map.of());
+    }
+
+    public static boolean isValidQName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String[] parts = name.split(":", -1);
+        if (parts.length > 2) return false;
+        for (String part : parts) {
+            if (part.isEmpty() || !isValidNCName(part)) return false;
+        }
+        return true;
+    }
+
+    public static boolean isValidNCName(String s) {
+        if (s == null || s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
+        }
+        return true;
+    }
+
+    public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String nameAvt, String namespaceAvt) {
+        String name = evaluateAvt(store, contextNode, nameAvt).trim();
+        if (!isValidQName(name)) {
+            throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
+        }
+        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
+            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot be 'xmlns' or start with 'xmlns:'");
+        }
+
+        String prefix = "";
+        String local = name;
+        int colon = name.indexOf(':');
+        if (colon > 0) {
+            prefix = name.substring(0, colon);
+            local = name.substring(colon + 1);
+        }
+
+        DynamicElementContext ctx = null;
+        Map<Integer, DynamicElementContext> classCtxs = ELEMENT_CONTEXTS.get(className);
+        if (classCtxs != null) {
+            ctx = classCtxs.get(elementId);
+        }
+        Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces : Map.of();
+        String defaultNs = ctx != null ? ctx.defaultNamespace : null;
+
+        String uri = null;
+        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+            uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
+            if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
+                throw new XsltDynamicError("XTDE0830", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+            }
+            if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
+                throw new XsltDynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
+            }
+            if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
+                prefix = "xml";
+            }
+        } else {
+            if (!prefix.isEmpty()) {
+                uri = inScopeNs.get(prefix);
+                if (uri == null) {
+                    throw new XsltDynamicError("XTDE0820", "Undeclared prefix in xsl:element name: " + prefix);
+                }
+            } else {
+                uri = defaultNs != null ? defaultNs : inScopeNs.get("");
+            }
+        }
+
+        serializer.startElement(prefix, local);
+        if (uri != null && !uri.isEmpty()) {
+            serializer.namespace(prefix, uri);
+        } else if (namespaceAvt != null && !namespaceAvt.isEmpty() && uri != null && uri.isEmpty() && prefix.isEmpty()) {
+            serializer.namespace("", "");
+        }
+    }
+
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) {
+        String name = evaluateAvt(store, contextNode, nameAvt).trim();
+        if (!isValidQName(name)) {
+            throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
+        }
+        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
+            throw new XsltDynamicError("XTDE0850", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
+        }
+
+        String prefix = "";
+        String local = name;
+        int colon = name.indexOf(':');
+        if (colon > 0) {
+            prefix = name.substring(0, colon);
+            local = name.substring(colon + 1);
+        }
+
+        Map<Integer, Map<String, String>> classCtxs = ATTRIBUTE_CONTEXTS.get(className);
+        Map<String, String> inScopeNs = classCtxs != null ? classCtxs.get(attrId) : null;
+        if (inScopeNs == null) inScopeNs = Map.of();
+
+        String uri = null;
+        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+            uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
+            if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
+                throw new XsltDynamicError("XTDE0860", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+            }
+            if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
+                throw new XsltDynamicError("XTDE0850", "Prefix 'xml' must be bound to XML namespace");
+            }
+            if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
+                prefix = "xml";
+            }
+            if (!uri.isEmpty() && prefix.isEmpty()) {
+                for (var e : inScopeNs.entrySet()) {
+                    if (uri.equals(e.getValue()) && !e.getKey().isEmpty() && !"xmlns".equals(e.getKey())) {
+                        prefix = e.getKey();
+                        break;
+                    }
+                }
+                if (prefix.isEmpty()) {
+                    prefix = "ns" + Math.abs(uri.hashCode() % 1000);
+                }
+            }
+        } else {
+            if (!prefix.isEmpty()) {
+                uri = inScopeNs.get(prefix);
+                if (uri == null) {
+                    throw new XsltDynamicError("XTDE0850", "Undeclared prefix in xsl:attribute name: " + prefix);
+                }
+            }
+        }
+
+        if (uri != null && !uri.isEmpty() && !prefix.isEmpty()) {
+            serializer.namespace(prefix, uri);
+        }
+        serializer.attribute(prefix.isEmpty() ? local : prefix + ":" + local, value);
+    }
+
     public static void startElementDynamic(XmlSerializer serializer, String qname) {
         if (qname == null || qname.isEmpty()) {
             qname = "element";

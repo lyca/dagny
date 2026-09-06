@@ -1,17 +1,25 @@
 package de.lyca.dagny.compiler.xslt.model;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Represents an {@code <xsl:element>} dynamic element constructor instruction.
  */
 public record ElementInstruction(
+        int id,
         String nameAvt,
         String namespaceAvt,
+        Map<String, String> inScopeNamespaces,
+        String defaultNamespace,
         List<String> useAttributeSets,
         List<XsltInstruction> children
 ) implements XsltInstruction {
+    public ElementInstruction(String nameAvt, String namespaceAvt, List<String> useAttributeSets, List<XsltInstruction> children) {
+        this(0, nameAvt, namespaceAvt, Map.of(), null, useAttributeSets, children);
+    }
+
     public ElementInstruction(String nameAvt, String namespaceAvt, List<XsltInstruction> children) {
-        this(nameAvt, namespaceAvt, List.of(), children);
+        this(0, nameAvt, namespaceAvt, Map.of(), null, List.of(), children);
     }
 }

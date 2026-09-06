@@ -71,6 +71,7 @@ public final class XsltLoader {
     private final ThreadLocal<Deque<String>> defaultModeStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> xpathDefaultNamespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final AtomicInteger INSTRUCTION_ID_COUNTER = new AtomicInteger(1);
     private final ThreadLocal<Deque<String>> versionStack = ThreadLocal.withInitial(ArrayDeque::new);
 
     private String currentVersion() {
@@ -1296,20 +1297,118 @@ public final class XsltLoader {
         return new CopyOfInstruction(select, selectAst, copyNamespaces);
     }
 
+    private Map<String, String> getInScopeNamespaces(Element elem) {
+        Map<String, String> nsMap = new HashMap<>();
+        Node curr = elem;
+        while (curr instanceof Element e) {
+            NamedNodeMap attrs = e.getAttributes();
+            for (int i = 0; i < attrs.getLength(); i++) {
+                Node attr = attrs.item(i);
+                String name = attr.getNodeName();
+                if ("xmlns".equals(name)) {
+                    nsMap.putIfAbsent("", attr.getNodeValue());
+                } else if (name.startsWith("xmlns:")) {
+                    String prefix = name.substring(6);
+                    nsMap.putIfAbsent(prefix, attr.getNodeValue());
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return nsMap;
+    }
+
     private ElementInstruction parseElement(Element elem) {
+        if (!elem.hasAttribute("name")) {
+            throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:element>");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"namespace".equals(aname) && !"inherit-namespaces".equals(aname)
+                        && !"use-attribute-sets".equals(aname) && !"type".equals(aname) && !"validation".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:element>");
+                    }
+                }
+            }
+        }
+
+        if (elem.hasAttribute("inherit-namespaces")) {
+            String inh = elem.getAttribute("inherit-namespaces").trim();
+            if (!"yes".equals(inh) && !"no".equals(inh) && !"true".equals(inh) && !"false".equals(inh) && !"1".equals(inh) && !"0".equals(inh)) {
+                throw new XsltStaticError("XTSE0020", "Invalid value for inherit-namespaces: " + inh);
+            }
+        }
+
         String name = elem.getAttribute("name").trim();
         String ns = elem.hasAttribute("namespace") ? elem.getAttribute("namespace").trim() : null;
+
+        Map<String, String> inScopeNs = getInScopeNamespaces(elem);
+        String defaultNs = currentXpathDefaultNamespace();
+
+        if (!name.contains("{")) {
+            if (!isValidQName(name)) {
+                throw new XsltDynamicError("XTDE0820", "Invalid QName in xsl:element name: " + name);
+            }
+            if (name.equals("xmlns") || name.startsWith("xmlns:")) {
+                throw new XsltDynamicError("XTDE0830", "xsl:element name cannot be 'xmlns' or start with 'xmlns:'");
+            }
+            if (name.contains(":") && ns == null) {
+                String prefix = name.substring(0, name.indexOf(':'));
+                if (!inScopeNs.containsKey(prefix)) {
+                    throw new XsltDynamicError("XTDE0820", "Undeclared prefix in xsl:element name: " + prefix);
+                }
+            }
+        }
+
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new ElementInstruction(name, ns, useAttributeSets, children);
+        return new ElementInstruction(INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, defaultNs, useAttributeSets, children);
     }
 
     private AttributeInstruction parseAttribute(Element elem) {
+        if (!elem.hasAttribute("name")) {
+            throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:attribute>");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"namespace".equals(aname) && !"select".equals(aname)
+                        && !"separator".equals(aname) && !"type".equals(aname) && !"validation".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:attribute>");
+                    }
+                }
+            }
+        }
+
         String name = elem.getAttribute("name").trim();
         String ns = elem.hasAttribute("namespace") ? elem.getAttribute("namespace").trim() : null;
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+
+        Map<String, String> inScopeNs = getInScopeNamespaces(elem);
+
+        if (!name.contains("{")) {
+            if (!isValidQName(name)) {
+                throw new XsltDynamicError("XTDE0850", "Invalid QName in xsl:attribute name: " + name);
+            }
+            if (name.equals("xmlns") || name.startsWith("xmlns:")) {
+                throw new XsltDynamicError("XTDE0850", "xsl:attribute name cannot be 'xmlns' or start with 'xmlns:'");
+            }
+            if (name.contains(":") && ns == null) {
+                String prefix = name.substring(0, name.indexOf(':'));
+                if (!inScopeNs.containsKey(prefix)) {
+                    throw new XsltDynamicError("XTDE0850", "Undeclared prefix in xsl:attribute name: " + prefix);
+                }
+            }
+        }
+
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new AttributeInstruction(name, ns, select, children);
+        return new AttributeInstruction(INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, children);
     }
 
     private XsltInstruction parseText(Element elem) {
