@@ -44,5 +44,7 @@ public sealed interface XsltInstruction permits
         WherePopulatedInstruction,
         AssertInstruction,
         NumberInstruction,
-        DocumentInstruction {
+        DocumentInstruction,
+        MapInstruction,
+        MapEntryInstruction {
 }

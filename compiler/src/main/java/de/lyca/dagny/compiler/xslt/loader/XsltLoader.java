@@ -1274,6 +1274,8 @@ public final class XsltLoader {
                 case "evaluate" -> parseEvaluate(elem);
                 case "result-document" -> parseResultDocument(elem);
                 case "document" -> parseDocument(elem);
+                case "map" -> parseMap(elem);
+                case "map-entry" -> parseMapEntry(elem);
                 case "comment" -> parseComment(elem);
                 case "processing-instruction" -> parseProcessingInstruction(elem);
                 case "on-empty" -> parseOnEmpty(elem);
@@ -2523,6 +2525,49 @@ public final class XsltLoader {
         }
         List<XsltInstruction> children = parseInstructionList(elem);
         return new DocumentInstruction(validation, type, children);
+    }
+
+    private MapInstruction parseMap(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                throw new XsltStaticError("XTSE0020", "xsl:map must not have a '" + name + "' attribute");
+            }
+        }
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new MapInstruction(children);
+    }
+
+    private MapEntryInstruction parseMapEntry(Element elem) {
+        if (!elem.hasAttribute("key")) {
+            throw new XsltStaticError("XTSE0020", "xsl:map-entry must have a key attribute");
+        }
+        String key = elem.getAttribute("key").trim();
+        if (key.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "key attribute on xsl:map-entry cannot be empty");
+        }
+        XPathNode keyAst = parseXPath(key);
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
+        List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE3280", "xsl:map-entry cannot have both select attribute and sequence constructor content");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                if (!"key".equals(name) && !"select".equals(name)) {
+                    throw new XsltStaticError("XTSE0020", "xsl:map-entry must not have a '" + name + "' attribute");
+                }
+            }
+        }
+        return new MapEntryInstruction(key, keyAst, select, selectAst, children);
     }
 
     private OutputDefinition parseOutput(Element elem, int precedence) {

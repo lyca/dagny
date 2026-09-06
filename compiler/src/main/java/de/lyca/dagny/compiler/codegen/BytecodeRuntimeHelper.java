@@ -1086,6 +1086,14 @@ public final class BytecodeRuntimeHelper {
                 if (docInst.children() != null && !docInst.children().isEmpty()) {
                     evaluateFunctionInstructions(store, contextNode, docInst.children(), resultItems);
                 }
+            } else if (inst instanceof MapInstruction mapInst) {
+                if (mapInst.children() != null && !mapInst.children().isEmpty()) {
+                    evaluateFunctionInstructions(store, contextNode, mapInst.children(), resultItems);
+                }
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
+                    evaluateFunctionInstructions(store, contextNode, mapEntry.children(), resultItems);
+                }
             } else if (inst instanceof ValueOfInstruction valOf) {
                 Sequence val = evalSequence(store, contextNode, valOf.select());
                 String str = val.head() != null ? val.head().stringValue() : "";

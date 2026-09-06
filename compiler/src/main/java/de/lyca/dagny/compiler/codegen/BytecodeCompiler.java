@@ -1192,6 +1192,10 @@ public final class BytecodeCompiler {
                 registerDynamicContextsInInstructions(className, seq.children());
             } else if (inst instanceof DocumentInstruction docInst) {
                 registerDynamicContextsInInstructions(className, docInst.children());
+            } else if (inst instanceof MapInstruction mapInst) {
+                registerDynamicContextsInInstructions(className, mapInst.children());
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                registerDynamicContextsInInstructions(className, mapEntry.children());
             } else if (inst instanceof CopyInstruction cp) {
                 registerDynamicContextsInInstructions(className, cp.children());
             } else if (inst instanceof CommentInstruction comm) {
@@ -1289,6 +1293,10 @@ public final class BytecodeCompiler {
                 collectIterate(seq.children(), result);
             } else if (inst instanceof DocumentInstruction docInst) {
                 collectIterate(docInst.children(), result);
+            } else if (inst instanceof MapInstruction mapInst) {
+                collectIterate(mapInst.children(), result);
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                collectIterate(mapEntry.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectIterate(wp.body(), result); }
             }
@@ -1355,6 +1363,10 @@ public final class BytecodeCompiler {
                 collectForEach(seq.children(), result);
             } else if (inst instanceof DocumentInstruction docInst) {
                 collectForEach(docInst.children(), result);
+            } else if (inst instanceof MapInstruction mapInst) {
+                collectForEach(mapInst.children(), result);
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                collectForEach(mapEntry.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectForEach(wp.body(), result); }
             }
@@ -1421,6 +1433,10 @@ public final class BytecodeCompiler {
                 collectForEachGroup(seq.children(), result);
             } else if (inst instanceof DocumentInstruction docInst) {
                 collectForEachGroup(docInst.children(), result);
+            } else if (inst instanceof MapInstruction mapInst) {
+                collectForEachGroup(mapInst.children(), result);
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                collectForEachGroup(mapEntry.children(), result);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 for (WithParamInstruction wp : evalInst.withParams()) { collectForEachGroup(wp.body(), result); }
             }
@@ -1668,6 +1684,18 @@ public final class BytecodeCompiler {
                     }
                 }
 
+            } else if (inst instanceof DocumentInstruction docInst) {
+                if (docInst.children() != null && !docInst.children().isEmpty()) {
+                    emitInstructions(cob, thisClass, docInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+                }
+            } else if (inst instanceof MapInstruction mapInst) {
+                if (mapInst.children() != null && !mapInst.children().isEmpty()) {
+                    emitInstructions(cob, thisClass, mapInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+                }
+            } else if (inst instanceof MapEntryInstruction mapEntry) {
+                if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
+                    emitInstructions(cob, thisClass, mapEntry.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+                }
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
                     cob.aload(1); // store
