@@ -87,9 +87,37 @@ public final class W3cCatalogLoader {
             // Extract expected result assertion
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir);
 
+            String initialTemplate = null;
+            NodeList inits = tcElem.getElementsByTagName("initial-template");
+            if (inits.getLength() > 0) {
+                initialTemplate = ((Element) inits.item(0)).getAttribute("name");
+                if (initialTemplate.isEmpty()) initialTemplate = null;
+            }
+            String initialMode = null;
+            NodeList initModes = tcElem.getElementsByTagName("initial-mode");
+            if (initModes.getLength() > 0) {
+                initialMode = ((Element) initModes.item(0)).getAttribute("name");
+                if (initialMode.isEmpty()) initialMode = null;
+            }
+            Map<String, String> staticParams = new HashMap<>();
+            Map<String, String> dynamicParams = new HashMap<>();
+            NodeList paramNodes = tcElem.getElementsByTagName("param");
+            for (int p = 0; p < paramNodes.getLength(); p++) {
+                Element pElem = (Element) paramNodes.item(p);
+                String pName = pElem.getAttribute("name");
+                String pSelect = pElem.getAttribute("select");
+                String pStatic = pElem.getAttribute("static");
+                if ("yes".equals(pStatic) || "true".equals(pStatic) || "1".equals(pStatic)) {
+                    staticParams.put(pName, pSelect);
+                } else {
+                    dynamicParams.put(pName, pSelect);
+                }
+            }
+
             if (!stylesheet.isBlank()) {
                 cases.add(new W3cTestCase(id, desc, stylesheet, input,
-                        assertion != null ? assertion.expectedDescription() : "", assertion));
+                        assertion != null ? assertion.expectedDescription() : "", assertion,
+                        initialTemplate, initialMode, staticParams, dynamicParams));
             }
         }
 

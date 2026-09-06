@@ -56,6 +56,16 @@ public record Stylesheet(
         this(version, namespaces, templates, globalVariables, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "#default");
     }
 
+    public TemplateRule findTemplateByName(String name) {
+        if (name == null || templates == null) return null;
+        for (TemplateRule t : templates) {
+            if (name.equals(t.name())) {
+                return t;
+            }
+        }
+        return null;
+    }
+
     public OutputProperties effectiveOutputProperties() {
         return effectiveOutputProperties(null);
     }

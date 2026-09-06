@@ -1,9 +1,11 @@
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.xdm.*;
 
 import javax.xml.transform.*;
 import javax.xml.transform.stream.StreamResult;
@@ -38,7 +40,22 @@ public final class DagnyTransformer extends Transformer {
             Writer writer = getResultWriter(xmlResult);
             XmlSerializer serializer = new XmlSerializer(writer);
 
-            compiledStylesheet.transform(store, serializer);
+            Map<String, Sequence> convertedParams = new HashMap<>();
+            for (Map.Entry<String, Object> e : parameters.entrySet()) {
+                convertedParams.put(e.getKey(), toSequence(e.getValue()));
+            }
+            BytecodeRuntimeHelper.setSuppliedParameters(convertedParams);
+
+            String initialTemplate = (String) parameters.get("xsl:initial-template");
+            if (initialTemplate == null) {
+                initialTemplate = (String) parameters.get("initial-template");
+            }
+            String initialMode = (String) parameters.get("xsl:initial-mode");
+            if (initialMode == null) {
+                initialMode = (String) parameters.get("initial-mode");
+            }
+
+            compiledStylesheet.transform(store, initialMode, initialTemplate, serializer);
             writer.flush();
         } catch (Exception e) {
             if (errorListener != null) {
@@ -46,6 +63,17 @@ public final class DagnyTransformer extends Transformer {
             }
             throw new TransformerException("Transformation failed: " + e.getMessage(), e);
         }
+    }
+
+    private Sequence toSequence(Object val) {
+        if (val == null) return Sequence.empty();
+        if (val instanceof Sequence s) return s;
+        if (val instanceof String s) return StringValue.of(s);
+        if (val instanceof Integer i) return IntegerValue.of(i);
+        if (val instanceof Long l) return IntegerValue.of(l);
+        if (val instanceof Double d) return DoubleValue.of(d);
+        if (val instanceof Boolean b) return BooleanValue.of(b);
+        return StringValue.of(val.toString());
     }
 
     private FlatNodeStore loadSourceToStore(Source source) throws Exception {

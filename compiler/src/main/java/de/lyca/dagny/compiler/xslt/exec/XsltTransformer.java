@@ -60,6 +60,10 @@ public final class XsltTransformer {
     }
 
     public void transform(Stylesheet stylesheet, NodeStore store, XmlSerializer serializer) {
+        transform(stylesheet, store, stylesheet.defaultMode(), null, serializer);
+    }
+
+    public void transform(Stylesheet stylesheet, NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
         BytecodeRuntimeHelper.setCurrentKeys(stylesheet.keys());
         if (stylesheet.functions() != null) {
             for (FunctionDefinition f : stylesheet.functions()) {
@@ -90,8 +94,23 @@ public final class XsltTransformer {
             variables.put(var.name(), val);
         }
 
-        // Apply templates starting from document node
-        applyTemplates(store, store.getDocumentNode(), null, dispatcher, serializer, variables, stylesheet);
+        TemplateRule targetRule = null;
+        if (initialTemplate != null) {
+            targetRule = stylesheet.findTemplateByName(initialTemplate);
+            if (targetRule == null) {
+                throw new XsltDynamicError("XTDE0040", "Initial template not found: " + initialTemplate);
+            }
+        } else if (stylesheet.templates().stream().noneMatch(t -> t.matchPattern() != null)) {
+            targetRule = stylesheet.findTemplateByName("xsl:initial-template");
+        }
+
+        String effectiveMode = initialMode != null ? initialMode : stylesheet.defaultMode();
+        if (targetRule != null) {
+            executeInstructions(targetRule.body(), store, store.getDocumentNode(), effectiveMode,
+                    dispatcher, serializer, variables, targetRule.importPrecedence(), stylesheet);
+        } else {
+            applyTemplates(store, store.getDocumentNode(), effectiveMode, dispatcher, serializer, variables, stylesheet);
+        }
     }
 
     private void applyTemplates(NodeStore store, int contextNode, String mode,
@@ -538,9 +557,16 @@ public final class XsltTransformer {
             if (part instanceof AttributeValueTemplate.LiteralPart lit) {
                 sb.append(lit.text());
             } else if (part instanceof AttributeValueTemplate.ExpressionPart expr) {
+                if (expr.ast() == null || expr.expr().isEmpty()) {
+                    continue;
+                }
                 Sequence seq = XPathEvaluator.eval(expr.ast(), store, contextNode, vars);
-                if (!seq.isEmpty()) {
-                    sb.append(seq.head().stringValue());
+                var it = seq.iterate();
+                boolean first = true;
+                while (it.hasNext()) {
+                    if (!first) sb.append(' ');
+                    sb.append(it.next().stringValue());
+                    first = false;
                 }
             }
         }

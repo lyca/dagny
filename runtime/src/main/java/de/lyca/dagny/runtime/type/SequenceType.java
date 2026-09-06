@@ -40,6 +40,10 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
     public static final SequenceType ARRAY = new SequenceType(ArrayTest.ANY, Occurrence.EXACTLY_ONE);
     public static final SequenceType FUNCTION = new SequenceType(FunctionTest.ANY, Occurrence.EXACTLY_ONE);
 
+    public boolean allowsEmpty() {
+        return occurrence.allows(0);
+    }
+
     /**
      * Checks if a runtime sequence matches this SequenceType.
      */

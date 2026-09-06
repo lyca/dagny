@@ -77,7 +77,20 @@ public final class XPathEvaluator {
             if (val == null) {
                 val = ctx.vars().get(var.localName());
             }
-            return val != null ? val : Sequence.empty();
+            if (val == null) {
+                val = ctx.vars().get("$" + var.name());
+            }
+            if (val == null) {
+                val = ctx.vars().get("$" + var.localName());
+            }
+            if (val != null) {
+                return val;
+            }
+            if (ctx.vars().containsKey(var.name()) || ctx.vars().containsKey(var.localName())
+                    || ctx.vars().containsKey("$" + var.name()) || ctx.vars().containsKey("$" + var.localName())) {
+                return Sequence.empty();
+            }
+            throw new XsltStaticError("XPST0008", "Variable $" + var.name() + " has not been declared");
         }
 
         if (node instanceof BinaryExpr bin) {

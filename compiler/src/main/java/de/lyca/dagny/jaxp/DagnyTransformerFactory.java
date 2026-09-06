@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.*;
 import javax.xml.transform.stream.StreamSource;
@@ -12,6 +13,8 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -21,10 +24,18 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     private final XsltLoader xsltLoader = new XsltLoader();
     private final BytecodeCompiler bytecodeCompiler = new BytecodeCompiler();
+    private final Map<String, Sequence> staticParameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
 
     public DagnyTransformerFactory() {
+    }
+
+    public void setStaticParameters(Map<String, Sequence> params) {
+        this.staticParameters.clear();
+        if (params != null) {
+            this.staticParameters.putAll(params);
+        }
     }
 
     @Override
@@ -52,9 +63,10 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         try {
             Reader reader = getSourceReader(source);
             String systemId = source != null ? source.getSystemId() : null;
+            xsltLoader.setStaticParameters(staticParameters);
             Stylesheet stylesheet = xsltLoader.load(reader, systemId);
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
-            return new DagnyTemplates(compiled, new Properties());
+            return new DagnyTemplates(compiled, new Properties(), staticParameters);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -109,11 +121,21 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     @Override
     public void setAttribute(String name, Object value) throws IllegalArgumentException {
-        // Custom attributes
+        if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
+            staticParameters.clear();
+            for (var entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
+                    staticParameters.put(entry.getKey().toString(), seq);
+                }
+            }
+        }
     }
 
     @Override
     public Object getAttribute(String name) throws IllegalArgumentException {
+        if ("static-parameters".equals(name)) {
+            return new HashMap<>(staticParameters);
+        }
         return null;
     }
 

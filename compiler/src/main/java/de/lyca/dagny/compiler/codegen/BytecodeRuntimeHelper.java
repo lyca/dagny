@@ -341,6 +341,11 @@ public final class BytecodeRuntimeHelper {
             return parent != null ? parent.get(name) : null;
         }
 
+        public boolean isDefined(String name) {
+            if (variables.containsKey(name)) return true;
+            return parent != null && parent.isDefined(name);
+        }
+
         public Map<String, Sequence> asMap() {
             Map<String, Sequence> map = parent != null ? new HashMap<>(parent.asMap()) : new HashMap<>();
             map.putAll(variables);
@@ -410,10 +415,23 @@ public final class BytecodeRuntimeHelper {
 
     private BytecodeRuntimeHelper() {}
 
+    private static final ThreadLocal<Map<String, Sequence>> SUPPLIED_PARAMS =
+            ThreadLocal.withInitial(HashMap::new);
+
+    public static void setSuppliedParameters(Map<String, Sequence> params) {
+        SUPPLIED_PARAMS.get().clear();
+        if (params != null) {
+            SUPPLIED_PARAMS.get().putAll(params);
+        }
+    }
+
     public static void initTransform() {
         VariableScope global = new VariableScope(null);
         GLOBAL_SCOPE.set(global);
         CURRENT_SCOPE.set(global);
+        for (Map.Entry<String, Sequence> entry : SUPPLIED_PARAMS.get().entrySet()) {
+            global.set(entry.getKey(), entry.getValue());
+        }
         TEMPLATE_STACK.get().clear();
         PENDING_PARAMS_STACK.get().clear();
         TUNNEL_STACK.get().clear();
@@ -758,6 +776,14 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariable(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
+        if (CURRENT_SCOPE.get().isDefined(name)) {
+            Sequence existing = CURRENT_SCOPE.get().get(name);
+            if (existing != null) {
+                existing = validateAndCoerce(name, existing, asTypeStr);
+                CURRENT_SCOPE.get().set(name, existing);
+                return;
+            }
+        }
         Sequence val = (select != null && !select.isEmpty())
                 ? evalSequence(store, contextNode, select)
                 : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
@@ -770,6 +796,14 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariableLiteral(String name, String text, String asTypeStr) {
+        if (CURRENT_SCOPE.get().isDefined(name)) {
+            Sequence existing = CURRENT_SCOPE.get().get(name);
+            if (existing != null) {
+                existing = validateAndCoerce(name, existing, asTypeStr);
+                CURRENT_SCOPE.get().set(name, existing);
+                return;
+            }
+        }
         Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr);
         CURRENT_SCOPE.get().set(name, val);
     }
@@ -1477,15 +1511,57 @@ public final class BytecodeRuntimeHelper {
             if (part instanceof AttributeValueTemplate.LiteralPart lit) {
                 sb.append(lit.text());
             } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
+                if (exp.ast() == null || exp.expr().isEmpty()) {
+                    continue;
+                }
                 XPathNode ast = COMPILED_XPATHS.computeIfAbsent(exp.expr(), XPathParser::parse);
                 Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
-                Item h = res.head();
-                if (h != null) {
-                    sb.append(h.stringValue());
+                var it = res.iterate();
+                boolean first = true;
+                while (it.hasNext()) {
+                    if (!first) sb.append(' ');
+                    sb.append(it.next().stringValue());
+                    first = false;
                 }
             }
         }
         return sb.toString();
+    }
+
+    
+    public static String evaluateStaticAvt(String avtPattern, Map<String, Sequence> staticVars, NodeStore dummyStore, String defaultNamespace) {
+        if (avtPattern == null || !avtPattern.contains("{")) {
+            return avtPattern != null ? avtPattern : "";
+        }
+        AttributeValueTemplate avt = AttributeValueTemplate.parse(avtPattern, defaultNamespace);
+        StringBuilder sb = new StringBuilder();
+        for (var part : avt.parts()) {
+            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
+                sb.append(lit.text());
+            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
+                if (exp.ast() == null || exp.expr().isEmpty()) {
+                    continue;
+                }
+                try {
+                    Sequence res = XPathEvaluator.eval(exp.ast(), dummyStore, -1, staticVars);
+                    var it = res.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
+                } catch (Exception e) {
+                    if (e instanceof XsltException xe) throw xe;
+                    throw new XsltStaticError("XTSE0350", "Error evaluating shadow attribute AVT '{" + exp.expr() + "}': " + e.getMessage(), e);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    public static void throwInitialTemplateNotFound(String name) {
+        throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
     }
 
     public static int[] selectNodes(NodeStore store, int contextNode, String select) {

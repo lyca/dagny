@@ -1,6 +1,14 @@
 package de.lyca.dagny.harness.w3c;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import java.util.HashMap;
+import java.util.Map;
 import de.lyca.dagny.runtime.error.XsltException;
 
 import javax.xml.transform.Transformer;
@@ -25,9 +33,36 @@ public final class W3cTestSuiteRunner {
         for (W3cTestCase tc : testCases) {
             long start = System.nanoTime();
             try {
-                Transformer transformer = transformerFactory.newTransformer(
+                DagnyTransformerFactory factory = new DagnyTransformerFactory();
+                if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
+                    Map<String, Sequence> evaluatedStatic = new HashMap<>();
+                    NodeStore dummyStore = FlatNodeStore.builder().build();
+                    for (var entry : tc.staticParams().entrySet()) {
+                        XPathNode ast = XPathParser.parse(entry.getValue());
+                        Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                        evaluatedStatic.put(entry.getKey(), val);
+                    }
+                    factory.setStaticParameters(evaluatedStatic);
+                }
+
+                Transformer transformer = factory.newTransformer(
                         new StreamSource(new StringReader(tc.stylesheetXml()))
                 );
+
+                if (tc.initialTemplate() != null) {
+                    transformer.setParameter("initial-template", tc.initialTemplate());
+                }
+                if (tc.initialMode() != null) {
+                    transformer.setParameter("initial-mode", tc.initialMode());
+                }
+                if (tc.dynamicParams() != null && !tc.dynamicParams().isEmpty()) {
+                    NodeStore dummyStore = FlatNodeStore.builder().build();
+                    for (var entry : tc.dynamicParams().entrySet()) {
+                        XPathNode ast = XPathParser.parse(entry.getValue());
+                        Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                        transformer.setParameter(entry.getKey(), val);
+                    }
+                }
 
                 StringWriter writer = new StringWriter();
                 transformer.transform(

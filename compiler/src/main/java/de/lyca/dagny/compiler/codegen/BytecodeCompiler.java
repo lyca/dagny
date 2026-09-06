@@ -68,6 +68,7 @@ public final class BytecodeCompiler {
         MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
         MethodTypeDesc transformType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, cdXmlSerializer);
         MethodTypeDesc transformWithModeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_String, cdXmlSerializer);
+            MethodTypeDesc transformWithModeAndTemplateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer);
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
         );
@@ -999,11 +1000,11 @@ public final class BytecodeCompiler {
                 cob.return_();
             });
 
-            // Overloaded entry point: transform(NodeStore, String, XmlSerializer)V
-            clb.withMethodBody("transform", transformWithModeType, ClassFile.ACC_PUBLIC, cob -> {
+            // Overloaded entry point: transform(NodeStore, String, String, XmlSerializer)V
+            clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(ConstantDescs.CD_void));
-        cob.loadConstant(className);
-        cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                cob.loadConstant(className);
+                cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
@@ -1058,25 +1059,70 @@ public final class BytecodeCompiler {
                 cob.labelBinding(hasMode);
                 cob.aload(2); // initialMode
                 cob.labelBinding(modeReady);
-                cob.astore(4); // effective mode in slot 4
+                cob.astore(5); // effective mode in slot 5
 
-                cob.aload(0); // this
-                cob.aload(1); // store
-                cob.aload(1); // store
-                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.aload(4); // effective initial mode
-                cob.aload(3); // serializer
-                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+                Label tryDefaultTemplate = cob.newLabel();
+                cob.aload(3); // initialTemplate
+                cob.ifnull(tryDefaultTemplate);
+
+                // Explicit initialTemplate provided
+                for (Map.Entry<String, String> entry : namedTemplateMethodMap.entrySet()) {
+                    Label nextTmpl = cob.newLabel();
+                    cob.aload(3);
+                    cob.loadConstant(entry.getKey());
+                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                    cob.ifeq(nextTmpl);
+                    cob.aload(0); cob.aload(1); cob.aload(1);
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, entry.getValue(), templateType);
+                    cob.return_();
+                    cob.labelBinding(nextTmpl);
+                }
+                // Initial template not found
+                cob.aload(3);
+                cob.invokestatic(cdHelper, "throwInitialTemplateNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                cob.return_();
+
+                cob.labelBinding(tryDefaultTemplate);
+                String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
+                if (defInitial != null && stylesheet.templates().stream().noneMatch(t -> t.matchPattern() != null)) {
+                    cob.aload(0); cob.aload(1); cob.aload(1);
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, defInitial, templateType);
+                    cob.return_();
+                } else {
+                    cob.aload(0); // this
+                    cob.aload(1); // store
+                    cob.aload(1); // store
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(5); // effective initial mode
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+                    cob.return_();
+                }
+            });
+
+            // Overloaded entry point: transform(NodeStore, String, XmlSerializer)V
+            clb.withMethodBody("transform", transformWithModeType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(0);
+                cob.aload(1);
+                cob.aload(2);
+                cob.aconst_null();
+                cob.aload(3);
+                cob.invokevirtual(thisClass, "transform", transformWithModeAndTemplateType);
                 cob.return_();
             });
 
-            // Entry point: transform(NodeStore, XmlSerializer)V delegates to transform(store, stylesheet.defaultMode(), serializer)
+            // Entry point: transform(NodeStore, XmlSerializer)V delegates to transform(store, stylesheet.defaultMode(), null, serializer)
             clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0); // this
                 cob.aload(1); // store
                 cob.loadConstant(stylesheet.defaultMode());
+                cob.aconst_null();
                 cob.aload(2); // serializer
-                cob.invokevirtual(thisClass, "transform", transformWithModeType);
+                cob.invokevirtual(thisClass, "transform", transformWithModeAndTemplateType);
                 cob.return_();
             });
         });

@@ -8,6 +8,8 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.compiler.type.SequenceTypeParser;
@@ -52,6 +54,14 @@ public final class XsltLoader {
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
     private URIResolver uriResolver;
+    private final Map<String, Sequence> staticParameters = new HashMap<>();
+
+    public void setStaticParameters(Map<String, Sequence> params) {
+        this.staticParameters.clear();
+        if (params != null) {
+            this.staticParameters.putAll(params);
+        }
+    }
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
     private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
@@ -361,9 +371,9 @@ public final class XsltLoader {
             }
         }
 
-        Map<String, Sequence> staticVars = new HashMap<>();
+        Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
         NodeStore dummyStore = FlatNodeStore.builder().build();
-        preprocessUseWhen(root, staticVars, dummyStore);
+        preprocessStylesheet(root, staticVars, dummyStore);
 
         String version = root.getAttribute("version");
         if (version.isEmpty()) {
@@ -435,9 +445,12 @@ public final class XsltLoader {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
                     if (seenNonImport) {
-                        throw new XsltStaticError("XTSE0190", "xsl:import must precede all other top-level elements");
+                        throw new XsltStaticError("XTSE3450", "XTSE0190: xsl:import must precede all other top-level elements (except static parameters/variables)");
                     }
                     importElements.add(elem);
+                } else if (("variable".equals(localName) || "param".equals(localName))
+                        && ("yes".equals(elem.getAttribute("static")) || "true".equals(elem.getAttribute("static")) || "1".equals(elem.getAttribute("static")))) {
+                    otherElements.add(elem);
                 } else {
                     seenNonImport = true;
                     otherElements.add(elem);
@@ -1329,8 +1342,9 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
+        boolean isParam = "param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
-        validateStaticSequenceType(name, asType, select, selectAst, body, false);
+        validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
     }
 
@@ -1521,8 +1535,9 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
+        boolean isParam = "param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
-        validateStaticSequenceType(name, asType, select, selectAst, body, false);
+        validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         return new VariableInstruction(name, select, selectAst, body, asType);
     }
 
@@ -2129,13 +2144,62 @@ public final class XsltLoader {
     }
 
 
-    private void preprocessUseWhen(Node node, Map<String, Sequence> staticVars, NodeStore dummyStore) {
-        // Collect static variables at this level if any
-        Node child = node.getFirstChild();
-        while (child != null) {
-            Node next = child.getNextSibling();
-            if (child.getNodeType() == Node.ELEMENT_NODE) {
-                Element elem = (Element) child;
+    private boolean isBooleanLiteral(String val) {
+        return "yes".equals(val) || "no".equals(val) || "true".equals(val) || "false".equals(val) || "1".equals(val) || "0".equals(val);
+    }
+
+    private void preprocessStylesheet(Element root, Map<String, Sequence> staticVars, NodeStore dummyStore) {
+        preprocessNode(root, staticVars, dummyStore, false);
+    }
+
+    private boolean preprocessNode(Element elem, Map<String, Sequence> staticVars, NodeStore dummyStore, boolean isTopLevel) {
+        // 1. Literal result element validation
+        if (!XSLT_NS.equals(elem.getNamespaceURI())) {
+            NamedNodeMap attrs = elem.getAttributes();
+            for (int i = 0; i < attrs.getLength(); i++) {
+                Attr attr = (Attr) attrs.item(i);
+                String local = attr.getLocalName();
+                String prefix = attr.getPrefix();
+                if ((XSLT_NS.equals(attr.getNamespaceURI()) || "xsl".equals(prefix)) && local != null && local.startsWith("_") && !local.startsWith("__")) {
+                    throw new XsltStaticError("XTSE0805", "Shadow attributes in XSLT namespace are not allowed on literal result elements: " + attr.getName());
+                }
+            }
+        } else {
+            // 2. Expand shadow attributes on XSLT elements
+            List<Attr> shadowAttrs = new ArrayList<>();
+            NamedNodeMap attrs = elem.getAttributes();
+            for (int i = 0; i < attrs.getLength(); i++) {
+                Attr attr = (Attr) attrs.item(i);
+                String name = attr.getName();
+                String local = attr.getLocalName();
+                if ((name.startsWith("_") && !name.startsWith("__")) || (local != null && local.startsWith("_") && !local.startsWith("__"))) {
+                    shadowAttrs.add(attr);
+                }
+            }
+            for (Attr shadow : shadowAttrs) {
+                String expanded = BytecodeRuntimeHelper.evaluateStaticAvt(shadow.getValue(), staticVars, dummyStore, currentXpathDefaultNamespace());
+                String prefix = shadow.getPrefix();
+                String target;
+                if (prefix != null && !prefix.isEmpty()) {
+                    target = prefix + ":" + shadow.getLocalName().substring(1);
+                } else {
+                    target = shadow.getName().startsWith("_") ? shadow.getName().substring(1) : shadow.getLocalName().substring(1);
+                }
+                elem.setAttribute(target, expanded);
+                elem.removeAttributeNode(shadow);
+            }
+        }
+
+        // Push xpath-default-namespace if present
+        boolean pushedDefaultNs = false;
+        if (elem.hasAttribute("xpath-default-namespace")) {
+            pushXpathDefaultNamespace(elem.getAttribute("xpath-default-namespace").trim());
+            pushedDefaultNs = true;
+        }
+
+        try {
+            // 3. Evaluate use-when (except on root element)
+            if (elem.getParentNode() != null && elem.getParentNode().getNodeType() == Node.ELEMENT_NODE) {
                 String useWhenExpr = null;
                 Attr useWhenAttr = null;
 
@@ -2153,48 +2217,118 @@ public final class XsltLoader {
                 if (useWhenExpr != null && !useWhenExpr.isBlank()) {
                     boolean keep = evaluateUseWhen(useWhenExpr, elem, staticVars, dummyStore);
                     if (!keep) {
-                        node.removeChild(elem);
-                        child = next;
-                        continue;
+                        elem.getParentNode().removeChild(elem);
+                        return false;
                     } else {
                         elem.removeAttributeNode(useWhenAttr);
                     }
                 }
+            }
 
-                if (XSLT_NS.equals(elem.getNamespaceURI()) && ("variable".equals(elem.getLocalName()) || "param".equals(elem.getLocalName()))) {
-                    String isStatic = elem.getAttribute("static");
-                    if ("yes".equals(isStatic) || "true".equals(isStatic)) {
-                        String name = elem.getAttribute("name");
-                        String select = elem.getAttribute("select");
-                        if (!name.isEmpty() && !select.isEmpty()) {
-                            try {
-                                XPathNode ast = parseXPath(select);
-                                Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
-                                if (elem.hasAttribute("as")) {
-                                    SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
-                                    if (!asType.matches(val)) {
-                                        throw new XsltTypeError("XTTE0570", "Static variable $" + name + " value does not match type " + asType);
-                                    }
-                                }
-                                staticVars.put(name, val);
-                                staticVars.put("$" + name, val);
-                            } catch (Exception ignored) {}
-                        }
+            // 4. Static variable and param handling
+            if (XSLT_NS.equals(elem.getNamespaceURI()) && ("variable".equals(elem.getLocalName()) || "param".equals(elem.getLocalName()))) {
+                String isStatic = elem.getAttribute("static").trim();
+                if (!isStatic.isEmpty()) {
+                    if (!isBooleanLiteral(isStatic)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid boolean value for static attribute: '" + isStatic + "'");
                     }
                 }
+                boolean staticFlag = "yes".equals(isStatic) || "true".equals(isStatic) || "1".equals(isStatic);
+                if (staticFlag) {
+                    if (!isTopLevel) {
+                        throw new XsltStaticError("XTSE0010", "static='yes' is only allowed on top-level variable or param");
+                    }
+                    // Validate no child content
+                    Node child = elem.getFirstChild();
+                    while (child != null) {
+                        if (child.getNodeType() == Node.ELEMENT_NODE || (child.getNodeType() == Node.TEXT_NODE && !child.getTextContent().isBlank())) {
+                            throw new XsltStaticError("XTSE0010", "Static variable or param must not contain child content: " + elem.getAttribute("name"));
+                        }
+                        child = child.getNextSibling();
+                    }
 
-                preprocessUseWhen(elem, staticVars, dummyStore);
+                    String name = elem.getAttribute("name").trim();
+                    if ("param".equals(elem.getLocalName())) {
+                        if (elem.hasAttribute("visibility")) {
+                            throw new XsltStaticError("XTSE0090", "visibility attribute is not allowed on xsl:param");
+                        }
+                        if (elem.hasAttribute("tunnel")) {
+                            throw new XsltStaticError("XTSE0020", "tunnel attribute is not allowed on static param");
+                        }
+                        if ("yes".equals(elem.getAttribute("required"))) {
+                            if (elem.hasAttribute("select")) {
+                                throw new XsltStaticError("XTSE0010", "Parameter with required='yes' cannot specify select");
+                            }
+                            if (!staticParameters.containsKey(name)) {
+                                throw new XsltDynamicError("XTDE0050", "Required static parameter $" + name + " was not supplied");
+                            }
+                        }
+                        if (elem.hasAttribute("as") && !elem.hasAttribute("select")) {
+                            SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
+                            if (!asType.allowsEmpty() && !staticParameters.containsKey(name)) {
+                                throw new XsltDynamicError("XTDE0700", "Implicitly mandatory static parameter $" + name + " was not supplied");
+                            }
+                        }
+                    }
+
+                    Sequence val;
+                    if (staticParameters.containsKey(name)) {
+                        val = staticParameters.get(name);
+                    } else if (elem.hasAttribute("select")) {
+                        String select = elem.getAttribute("select");
+                        XPathNode ast = parseXPath(select, currentXpathDefaultNamespace());
+                        val = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+                    } else {
+                        val = Sequence.empty();
+                    }
+
+                    if (elem.hasAttribute("as")) {
+                        SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
+                        val = BytecodeRuntimeHelper.validateAndCoerce(name, val, asType.toString());
+                    }
+
+                    staticVars.put(name, val);
+                    staticVars.put("$" + name, val);
+                }
             }
-            child = next;
+
+            // 5. Recursively process children
+            Node child = elem.getFirstChild();
+            boolean isChildTopLevel = (elem.getParentNode() == null || elem.getParentNode().getNodeType() != Node.ELEMENT_NODE);
+            while (child != null) {
+                Node next = child.getNextSibling();
+                if (child.getNodeType() == Node.ELEMENT_NODE) {
+                    preprocessNode((Element) child, staticVars, dummyStore, isChildTopLevel);
+                }
+                child = next;
+            }
+            return true;
+        } finally {
+            if (pushedDefaultNs) {
+                popXpathDefaultNamespace();
+            }
         }
     }
 
     private boolean evaluateUseWhen(String expr, Element elem, Map<String, Sequence> staticVars, NodeStore dummyStore) {
+        String trimmed = expr != null ? expr.trim() : "";
+        if ("true".equalsIgnoreCase(trimmed) || "1".equals(trimmed)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(trimmed) || "0".equals(trimmed)) {
+            return false;
+        }
         try {
             XPathNode ast = parseXPath(expr, currentXpathDefaultNamespace());
             Sequence result = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
+            if (e instanceof XsltException xe && xe.errorCode() != null) {
+                throw xe;
+            }
+            if (e.getMessage() != null && e.getMessage().contains("XPST0008")) {
+                throw new XsltStaticError("XPST0008", e.getMessage(), e);
+            }
             throw new XsltStaticError("XTSE0550", "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
         }
     }

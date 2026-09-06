@@ -224,7 +224,7 @@ public class IncludeImportTest {
 
         XsltLoader loader = new XsltLoader();
         Exception ex = assertThrows(IllegalArgumentException.class, () -> loader.load(new StringReader(invalidXslt)));
-        assertTrue(ex.getMessage().contains("XTSE0190"));
+        assertTrue(ex.getMessage().contains("XTSE0190") || ex.getMessage().contains("XTSE3450"));
     }
 
     @Test

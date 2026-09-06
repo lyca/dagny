@@ -19,4 +19,8 @@ public interface CompiledStylesheet {
     default void transform(NodeStore store, String initialMode, XmlSerializer serializer) {
         transform(store, serializer);
     }
+
+    default void transform(NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
+        transform(store, initialMode, serializer);
+    }
 }

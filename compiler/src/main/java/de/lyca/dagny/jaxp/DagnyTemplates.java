@@ -1,10 +1,13 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.Templates;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerConfigurationException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -14,15 +17,25 @@ public final class DagnyTemplates implements Templates {
 
     private final CompiledStylesheet compiledStylesheet;
     private final Properties outputProperties;
+    private final Map<String, Sequence> staticParameters;
 
-    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
         this.compiledStylesheet = compiledStylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
+        this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
+    }
+
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
+        this(compiledStylesheet, outputProperties, Map.of());
     }
 
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
-        return new DagnyTransformer(compiledStylesheet, (Properties) outputProperties.clone());
+        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, (Properties) outputProperties.clone());
+        for (var entry : staticParameters.entrySet()) {
+            transformer.setParameter(entry.getKey(), entry.getValue());
+        }
+        return transformer;
     }
 
     @Override

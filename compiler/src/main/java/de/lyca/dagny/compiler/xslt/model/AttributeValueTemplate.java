@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -57,13 +58,46 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         parts.add(new LiteralPart(currentText.toString()));
                         currentText.setLength(0);
                     }
-                    int close = raw.indexOf('}', i + 1);
+                    // Scan forward to matching '}', ignoring strings in '...' and "..."
+                    int depth = 1;
+                    int close = -1;
+                    boolean inSingleQuote = false;
+                    boolean inDoubleQuote = false;
+                    for (int j = i + 1; j < len; j++) {
+                        char ch = raw.charAt(j);
+                        if (inSingleQuote) {
+                            if (ch == '\'') inSingleQuote = false;
+                        } else if (inDoubleQuote) {
+                            if (ch == '"') inDoubleQuote = false;
+                        } else if (ch == '\'') {
+                            inSingleQuote = true;
+                        } else if (ch == '"') {
+                            inDoubleQuote = true;
+                        } else if (ch == '{') {
+                            depth++;
+                        } else if (ch == '}') {
+                            depth--;
+                            if (depth == 0) {
+                                close = j;
+                                break;
+                            }
+                        }
+                    }
                     if (close == -1) {
-                        throw new IllegalArgumentException("Unclosed '{' in attribute value template: " + raw);
+                        throw new XsltStaticError("XTSE0350", "Unclosed '{' in attribute value template: " + raw);
                     }
                     String expr = raw.substring(i + 1, close).trim();
-                    XPathNode ast = XPathParser.parse(expr, defaultNamespace);
-                    parts.add(new ExpressionPart(expr, ast));
+                    if (expr.isEmpty()) {
+                        // Empty AVT expression {} evaluates to empty sequence (empty string)
+                        parts.add(new ExpressionPart("", null));
+                    } else {
+                        try {
+                            XPathNode ast = XPathParser.parse(expr, defaultNamespace);
+                            parts.add(new ExpressionPart(expr, ast));
+                        } catch (Exception e) {
+                            throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
+                        }
+                    }
                     i = close + 1;
                 }
             } else if (c == '}') {
@@ -72,7 +106,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                     currentText.append('}');
                     i += 2;
                 } else {
-                    throw new IllegalArgumentException("Unmatched '}' in attribute value template: " + raw);
+                    throw new XsltStaticError("XTSE0350", "Unmatched '}' in attribute value template: " + raw);
                 }
             } else {
                 currentText.append(c);
