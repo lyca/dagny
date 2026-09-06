@@ -1161,7 +1161,9 @@ public final class XsltLoader {
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
-        String[] rawModes = modeAttr.split("\s+");
+        // Normalize any whitespace chars (tabs, newlines, carriage returns) to space
+        String normalizedModeAttr = modeAttr.replaceAll("[\s\u00A0\u2007\u202F]+", " ").trim();
+        String[] rawModes = normalizedModeAttr.isEmpty() ? new String[0] : normalizedModeAttr.split(" ");
         Set<String> seen = new HashSet<>();
         List<String> modes = new ArrayList<>();
         boolean hasAll = false;
@@ -1177,7 +1179,7 @@ public final class XsltLoader {
             }
             if (!"#all".equals(m) && !"#default".equals(m) && !"#unnamed".equals(m)) {
                 if (!isValidQName(m)) {
-                    throw new IllegalArgumentException("XTSE0550: invalid mode token: " + m);
+                    throw new XsltStaticError("XTSE0550", "Invalid mode token: " + m);
                 }
             }
             modes.add("#unnamed".equals(m) ? "#default" : m);
@@ -3202,6 +3204,12 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
 
     private static boolean isValidQName(String name) {
         if (name == null || name.isEmpty()) return false;
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close < 2) return false;
+            String local = name.substring(close + 1);
+            return isValidNCName(local);
+        }
         String[] parts = name.split(":", -1);
         if (parts.length > 2) return false;
         for (String part : parts) {
@@ -3405,6 +3413,13 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     }
 
     private ModeDeclaration parseMode(Element elem) {
+        NodeList modeChildren = elem.getChildNodes();
+        for (int c = 0; c < modeChildren.getLength(); c++) {
+            Node ch = modeChildren.item(c);
+            if (ch.getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "xsl:mode element must be empty, found: <" + ch.getNodeName() + ">");
+            }
+        }
         String name = "#default";
         if (elem.hasAttribute("name")) {
             name = elem.getAttribute("name").trim();
@@ -3416,7 +3431,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             } else if ("#current".equals(name) || "#all".equals(name)) {
                 throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
             } else if (!"#default".equals(name) && !isValidQName(name)) {
-                throw new IllegalArgumentException("XTSE0550: invalid mode name: " + name);
+                throw new XsltStaticError("XTSE0550", "Invalid mode name: " + name);
             }
         }
 
