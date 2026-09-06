@@ -141,6 +141,13 @@ public final class BytecodeCompiler {
             TemplateRule rule = stylesheet.templates().get(i);
             if (rule.name() != null && !rule.name().isEmpty()) {
                 namedTemplateMethodMap.put(rule.name(), "template_" + i);
+                if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
+                    namedTemplateMethodMap.put("xsl:initial-template", "template_" + i);
+                }
+                if (rule.name().startsWith("Q{") && rule.name().contains("}")) {
+                    String local = rule.name().substring(rule.name().indexOf('}') + 1);
+                    namedTemplateMethodMap.putIfAbsent(local, "template_" + i);
+                }
             }
         }
 

@@ -73,6 +73,21 @@ public record Stylesheet(
                 return t;
             }
         }
+        if ("xsl:initial-template".equals(name)) {
+            for (TemplateRule t : templates) {
+                if ("Q{http://www.w3.org/1999/XSL/Transform}initial-template".equals(t.name())) {
+                    return t;
+                }
+            }
+        }
+        for (TemplateRule t : templates) {
+            if (t.name() != null && t.name().startsWith("Q{") && t.name().contains("}")) {
+                String local = t.name().substring(t.name().indexOf('}') + 1);
+                if (name.equals(local)) {
+                    return t;
+                }
+            }
+        }
         return null;
     }
 

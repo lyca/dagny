@@ -337,6 +337,15 @@ public final class BytecodeRuntimeHelper {
 
         public void set(String name, Sequence value) {
             variables.put(name, value);
+            if (name != null) {
+                if (name.startsWith("Q{") && name.contains("}")) {
+                    String local = name.substring(name.indexOf('}') + 1);
+                    variables.putIfAbsent(local, value);
+                } else if (name.contains(":")) {
+                    String local = name.substring(name.indexOf(':') + 1);
+                    variables.putIfAbsent(local, value);
+                }
+            }
         }
 
         public Sequence get(String name) {
@@ -347,6 +356,15 @@ public final class BytecodeRuntimeHelper {
 
         public boolean isDefined(String name) {
             if (variables.containsKey(name)) return true;
+            if (name != null) {
+                if (name.startsWith("Q{") && name.contains("}")) {
+                    String local = name.substring(name.indexOf('}') + 1);
+                    if (variables.containsKey(local)) return true;
+                } else if (name.contains(":")) {
+                    String local = name.substring(name.indexOf(':') + 1);
+                    if (variables.containsKey(local)) return true;
+                }
+            }
             return parent != null && parent.isDefined(name);
         }
 
@@ -496,7 +514,9 @@ public final class BytecodeRuntimeHelper {
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
-            scope.variables.putAll(pendingStack.peek());
+            for (Map.Entry<String, Sequence> e : pendingStack.peek().entrySet()) {
+                scope.set(e.getKey(), e.getValue());
+            }
         }
         pendingStack.push(new HashMap<>());
         TEMPLATE_STACK.get().push(scope);
@@ -699,14 +719,26 @@ public final class BytecodeRuntimeHelper {
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect, String asTypeStr) {
         VariableScope curr = CURRENT_SCOPE.get();
-        if (!curr.variables.containsKey(name)) {
-            Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
-                    ? evalSequence(store, contextNode, defaultSelect)
-                    : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+        String altKey = null;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                altKey = name.substring(name.indexOf('}') + 1);
+            } else if (name.contains(":")) {
+                altKey = name.substring(name.indexOf(':') + 1);
+            }
+        }
+        if (curr.variables.containsKey(name)) {
+            Sequence val = curr.variables.get(name);
+            val = validateAndCoerce(name, val, asTypeStr);
+            curr.set(name, val);
+        } else if (altKey != null && curr.variables.containsKey(altKey)) {
+            Sequence val = curr.variables.get(altKey);
             val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         } else {
-            Sequence val = curr.variables.get(name);
+            Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
+                    ? evalSequence(store, contextNode, defaultSelect)
+                    : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
             val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         }
@@ -751,6 +783,13 @@ public final class BytecodeRuntimeHelper {
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
+            if (name != null) {
+                if (name.startsWith("Q{") && name.contains("}")) {
+                    stack.peek().putIfAbsent(name.substring(name.indexOf('}') + 1), val);
+                } else if (name.contains(":")) {
+                    stack.peek().putIfAbsent(name.substring(name.indexOf(':') + 1), val);
+                }
+            }
         }
     }
 
@@ -775,6 +814,13 @@ public final class BytecodeRuntimeHelper {
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
+        if (val == null && name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                val = active.get(name.substring(name.indexOf('}') + 1));
+            } else if (name.contains(":")) {
+                val = active.get(name.substring(name.indexOf(':') + 1));
+            }
+        }
         if (val != null) {
             val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);

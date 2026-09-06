@@ -1151,12 +1151,39 @@ public final class XsltLoader {
         }
     }
 
+    public static String resolveQName(Element elem, String qname) {
+        if (qname == null || qname.isEmpty()) return qname;
+        qname = qname.trim();
+        if (qname.startsWith("Q{")) {
+            int close = qname.indexOf('}');
+            if (close >= 0) {
+                String uri = qname.substring(2, close);
+                String local = qname.substring(close + 1).trim();
+                if (uri.isEmpty()) {
+                    return local;
+                }
+                return "Q{" + uri + "}" + local;
+            }
+            return qname;
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            String prefix = qname.substring(0, colon);
+            String local = qname.substring(colon + 1);
+            String uri = elem.lookupNamespaceURI(prefix);
+            if (uri != null) {
+                return "Q{" + uri + "}" + local;
+            }
+        }
+        return qname;
+    }
+
     private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence) {
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
         if (match != null && containsUnquotedBrace(match)) {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
-        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        String name = elem.hasAttribute("name") ? resolveQName(elem, elem.getAttribute("name")) : null;
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
@@ -2283,7 +2310,7 @@ public final class XsltLoader {
     }
 
     private ParamInstruction parseParam(Element elem) {
-        String name = elem.getAttribute("name").trim();
+        String name = resolveQName(elem, elem.getAttribute("name"));
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = false;
@@ -2307,7 +2334,7 @@ public final class XsltLoader {
     }
 
     private WithParamInstruction parseWithParam(Element elem) {
-        String name = elem.getAttribute("name").trim();
+        String name = resolveQName(elem, elem.getAttribute("name"));
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = false;
@@ -2517,7 +2544,7 @@ public final class XsltLoader {
     }
 
     private VariableInstruction parseVariable(Element elem) {
-        String name = elem.getAttribute("name").trim();
+        String name = resolveQName(elem, elem.getAttribute("name"));
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> body;
@@ -2625,7 +2652,7 @@ public final class XsltLoader {
     }
 
     private CallTemplateInstruction parseCallTemplate(Element elem) {
-        String name = elem.getAttribute("name").trim();
+        String name = resolveQName(elem, elem.getAttribute("name"));
         List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
