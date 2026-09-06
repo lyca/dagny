@@ -72,6 +72,7 @@ public final class XsltLoader {
     private final ThreadLocal<Deque<Boolean>> expandTextStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<String>> xpathDefaultNamespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
     private static final AtomicInteger INSTRUCTION_ID_COUNTER = new AtomicInteger(1);
+    private final ThreadLocal<Boolean> insideConditionalConstructor = ThreadLocal.withInitial(() -> false);
     private final ThreadLocal<Deque<String>> versionStack = ThreadLocal.withInitial(ArrayDeque::new);
 
     private String currentVersion() {
@@ -1051,6 +1052,29 @@ public final class XsltLoader {
                     addTextNode(node, instructions);
                 }
             }
+
+            boolean seenOnEmpty = false;
+            boolean hasConditional = false;
+            for (XsltInstruction inst : instructions) {
+                if (inst instanceof OnEmptyInstruction) {
+                    seenOnEmpty = true;
+                    hasConditional = true;
+                } else if (inst instanceof OnNonEmptyInstruction) {
+                    if (seenOnEmpty) {
+                        throw new XsltStaticError("XTSE0010", "xsl:on-empty must not be followed by xsl:on-non-empty");
+                    }
+                    hasConditional = true;
+                } else {
+                    if (seenOnEmpty) {
+                        throw new XsltStaticError("XTSE0010", "xsl:on-empty must not be followed by any other instruction");
+                    }
+                }
+            }
+            if (hasConditional) {
+                List<XsltInstruction> wrapped = new ArrayList<>();
+                wrapped.add(new ConditionalSequenceInstruction(instructions));
+                return wrapped;
+            }
             return instructions;
         } finally {
             popExtensionPrefixes();
@@ -1110,6 +1134,8 @@ public final class XsltLoader {
                 case "result-document" -> parseResultDocument(elem);
                 case "comment" -> parseComment(elem);
                 case "processing-instruction" -> parseProcessingInstruction(elem);
+                case "on-empty" -> parseOnEmpty(elem);
+                case "on-non-empty" -> parseOnNonEmpty(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1317,6 +1343,68 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    private OnEmptyInstruction parseOnEmpty(Element elem) {
+        if (insideConditionalConstructor.get()) {
+            throw new XsltStaticError("XTSE0010", "xsl:on-empty cannot be contained within another xsl:on-empty or xsl:on-non-empty instruction");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"select".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:on-empty>");
+                    }
+                }
+            }
+        }
+
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        insideConditionalConstructor.set(true);
+        List<XsltInstruction> children;
+        try {
+            children = parseInstructionList(elem);
+        } finally {
+            insideConditionalConstructor.set(false);
+        }
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:on-empty cannot have both a select attribute and non-empty content");
+        }
+        return new OnEmptyInstruction(select, children);
+    }
+
+    private OnNonEmptyInstruction parseOnNonEmpty(Element elem) {
+        if (insideConditionalConstructor.get()) {
+            throw new XsltStaticError("XTSE0010", "xsl:on-non-empty cannot be contained within another xsl:on-empty or xsl:on-non-empty instruction");
+        }
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"select".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:on-non-empty>");
+                    }
+                }
+            }
+        }
+
+        String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        insideConditionalConstructor.set(true);
+        List<XsltInstruction> children;
+        try {
+            children = parseInstructionList(elem);
+        } finally {
+            insideConditionalConstructor.set(false);
+        }
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:on-non-empty cannot have both a select attribute and non-empty content");
+        }
+        return new OnNonEmptyInstruction(select, children);
     }
 
     private CommentInstruction parseComment(Element elem) {

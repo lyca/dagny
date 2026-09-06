@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class BytecodeCompiler {
 
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
+    private static final ThreadLocal<Integer> NEXT_LOCAL_SLOT = ThreadLocal.withInitial(() -> 20);
     private final ByteArrayClassLoader classLoader;
 
     public BytecodeCompiler() {
@@ -1197,6 +1198,11 @@ public final class BytecodeCompiler {
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
             } else if (inst instanceof CommentInstruction comm) {
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+                registerDynamicContextsInInstructions(className, cs.instructions());
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 registerDynamicContextsInInstructions(className, rd.children());
             }
@@ -1227,6 +1233,8 @@ public final class BytecodeCompiler {
                 collectIterate(nsInst.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectIterate(rd.children(), result);
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+                collectIterate(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
                 collectIterate(comm.children(), result);
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
@@ -1289,6 +1297,8 @@ public final class BytecodeCompiler {
                 collectForEach(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEach(rd.children(), result);
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+                collectForEach(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
                 collectForEach(comm.children(), result);
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
@@ -1347,6 +1357,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(ns.children(), result);
             } else if (inst instanceof ResultDocumentInstruction rd) {
                 collectForEachGroup(rd.children(), result);
+            } else if (inst instanceof ConditionalSequenceInstruction cs) {
+                collectForEachGroup(cs.instructions(), result);
             } else if (inst instanceof CommentInstruction comm) {
                 collectForEachGroup(comm.children(), result);
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
@@ -2157,6 +2169,98 @@ public final class BytecodeCompiler {
                 cob.loadConstant(selectVal != null ? selectVal : "");
                 cob.invokestatic(cdHelper, "processingInstruction",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
+                int savedSlot = NEXT_LOCAL_SLOT.get();
+                int recorderSlot = savedSlot + 1;
+                NEXT_LOCAL_SLOT.set(savedSlot + 2);
+                try {
+                    // Save real serializer to savedSlot
+                    cob.aload(3);
+                    cob.astore(savedSlot);
+
+                    // Create RecordingXmlSerializer in slot 3
+                    ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
+                    cob.new_(cdRecorder);
+                    cob.dup();
+                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.astore(3);
+
+                    boolean hasOnNonEmpty = false;
+                    List<XsltInstruction> regularInsts = new ArrayList<>();
+                    List<XsltInstruction> onEmptyInsts = new ArrayList<>();
+                    for (XsltInstruction child : condSeq.instructions()) {
+                        if (child instanceof OnEmptyInstruction) {
+                            onEmptyInsts.add(child);
+                        } else if (child instanceof OnNonEmptyInstruction) {
+                            hasOnNonEmpty = true;
+                        } else {
+                            regularInsts.add(child);
+                        }
+                    }
+
+                    // Emit regular instructions writing to slot 3 (recorder)
+                    emitInstructions(cob, thisClass, regularInsts, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+
+                    Label emptyLabel = cob.newLabel();
+                    Label endLabel = cob.newLabel();
+
+                    // Check recorder.hasContent()
+                    cob.aload(3);
+                    cob.invokevirtual(cdRecorder, "hasContent", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                    cob.ifeq(emptyLabel);
+
+                    // Non-empty case:
+                    if (!hasOnNonEmpty) {
+                        cob.aload(3); // recorder
+                        cob.aload(savedSlot); // real serializer
+                        cob.invokevirtual(cdRecorder, "replay", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
+                        cob.aload(savedSlot);
+                        cob.astore(3);
+                    } else {
+                        // restore real serializer to slot 3
+                        cob.aload(savedSlot);
+                        cob.astore(3);
+
+                        List<XsltInstruction> execList = new ArrayList<>();
+                        for (XsltInstruction child : condSeq.instructions()) {
+                            if (child instanceof OnNonEmptyInstruction onne) {
+                                if (onne.select() != null) {
+                                    execList.add(new ValueOfInstruction(onne.select(), null, false));
+                                } else {
+                                    execList.addAll(onne.children());
+                                }
+                            } else if (!(child instanceof OnEmptyInstruction)) {
+                                execList.add(child);
+                            }
+                        }
+                        emitInstructions(cob, thisClass, execList, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+                    }
+                    cob.goto_(endLabel);
+
+                    // Empty case:
+                    cob.labelBinding(emptyLabel);
+                    cob.aload(savedSlot);
+                    cob.astore(3);
+
+                    List<XsltInstruction> execList = new ArrayList<>();
+                    for (XsltInstruction child : onEmptyInsts) {
+                        if (child instanceof OnEmptyInstruction one) {
+                            if (one.select() != null) {
+                                execList.add(new ValueOfInstruction(one.select(), null, false));
+                            } else {
+                                execList.addAll(one.children());
+                            }
+                        }
+                    }
+                    emitInstructions(cob, thisClass, execList, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, namedTemplateMethodMap, defaultMode);
+
+                    cob.labelBinding(endLabel);
+                    cob.aload(savedSlot);
+                    cob.astore(3);
+                } finally {
+                    NEXT_LOCAL_SLOT.set(savedSlot);
+                }
 
             } else if (inst instanceof MessageInstruction msg) {
                 // Evaluate select string

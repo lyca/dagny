@@ -478,6 +478,53 @@ public final class XsltTransformer {
                 }
             }
             BytecodeRuntimeHelper.processingInstruction(serializer, store, contextNode, piInst.nameAvt(), staticVal, selectVal);
+        } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
+            de.lyca.dagny.runtime.serializer.RecordingXmlSerializer recorder = new de.lyca.dagny.runtime.serializer.RecordingXmlSerializer();
+            boolean hasOnNonEmpty = false;
+            List<XsltInstruction> regularInsts = new ArrayList<>();
+            List<XsltInstruction> onEmptyInsts = new ArrayList<>();
+            for (XsltInstruction child : condSeq.instructions()) {
+                if (child instanceof OnEmptyInstruction) {
+                    onEmptyInsts.add(child);
+                } else if (child instanceof OnNonEmptyInstruction) {
+                    hasOnNonEmpty = true;
+                } else {
+                    regularInsts.add(child);
+                }
+            }
+
+            executeInstructions(regularInsts, store, contextNode, mode, dispatcher, recorder, variables, currentImportPrecedence, stylesheet);
+            if (recorder.hasContent()) {
+                if (!hasOnNonEmpty) {
+                    recorder.replay(serializer);
+                } else {
+                    List<XsltInstruction> execList = new ArrayList<>();
+                    for (XsltInstruction child : condSeq.instructions()) {
+                        if (child instanceof OnNonEmptyInstruction onne) {
+                            if (onne.select() != null) {
+                                execList.add(new ValueOfInstruction(onne.select(), null, false));
+                            } else {
+                                execList.addAll(onne.children());
+                            }
+                        } else if (!(child instanceof OnEmptyInstruction)) {
+                            execList.add(child);
+                        }
+                    }
+                    executeInstructions(execList, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+                }
+            } else {
+                List<XsltInstruction> execList = new ArrayList<>();
+                for (XsltInstruction child : onEmptyInsts) {
+                    if (child instanceof OnEmptyInstruction one) {
+                        if (one.select() != null) {
+                            execList.add(new ValueOfInstruction(one.select(), null, false));
+                        } else {
+                            execList.addAll(one.children());
+                        }
+                    }
+                }
+                executeInstructions(execList, store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            }
         } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());

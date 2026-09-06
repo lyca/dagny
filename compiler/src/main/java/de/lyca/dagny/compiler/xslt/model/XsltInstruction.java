@@ -37,5 +37,8 @@ public sealed interface XsltInstruction permits
         FallbackInstruction,
         UnsupportedInstruction,
         CommentInstruction,
-        ProcessingInstructionInstruction {
+        ProcessingInstructionInstruction,
+        OnEmptyInstruction,
+        OnNonEmptyInstruction,
+        ConditionalSequenceInstruction {
 }
