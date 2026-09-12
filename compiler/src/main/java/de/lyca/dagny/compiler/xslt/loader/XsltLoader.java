@@ -56,6 +56,17 @@ import java.util.*;
  * Loads and validates XSLT 3.0 stylesheets into the compiler's semantic model.
  */
 public final class XsltLoader {
+    public record RawModeDeclaration(
+            String name,
+            int importPrecedence,
+            String onNoMatch,
+            String onMultipleMatch,
+            Boolean warningOnNoMatch,
+            Boolean warningOnMultipleMatch,
+            Boolean streamable,
+            String visibility
+    ) {}
+
     private static final Set<String> ALLOWED_PACKAGE_ATTRS = Set.of(
             "id", "name", "package-version", "version", "input-type-annotations",
             "declared-modes", "default-mode", "default-validation", "default-collation",
@@ -351,10 +362,23 @@ public final class XsltLoader {
         Set<String> visitedUris = new HashSet<>();
         AtomicInteger precedenceCounter = new AtomicInteger(0);
         globalContextItemDeclaration.get().clear();
-        return loadInternal(source, systemId, visitedUris, precedenceCounter);
+        List<RawModeDeclaration> allRawModes = new ArrayList<>();
+        Stylesheet sheet = loadInternal(source, systemId, visitedUris, precedenceCounter, allRawModes);
+        boolean isBc = false;
+        try {
+            isBc = Double.parseDouble(sheet.version()) < 3.0;
+        } catch (Exception ignored) {}
+        List<ModeDeclaration> mergedModes = mergeModeDeclarations(allRawModes, isBc);
+        return new Stylesheet(
+                sheet.version(), sheet.namespaces(), sheet.templates(),
+                sheet.globalVariables(), sheet.functions(), mergedModes,
+                sheet.attributeSets(), sheet.keys(), sheet.namespaceAliases(),
+                sheet.outputs(), sheet.characterMaps(), sheet.whitespaceRules(),
+                sheet.defaultMode(), sheet.baseUri(), sheet.stylesheetStore()
+        );
     }
 
-    private Stylesheet loadInternal(InputSource source, String systemId, Set<String> visitedUris, AtomicInteger precedenceCounter) throws Exception {
+    private Stylesheet loadInternal(InputSource source, String systemId, Set<String> visitedUris, AtomicInteger precedenceCounter, List<RawModeDeclaration> allRawModes) throws Exception {
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
             if (!visitedUris.add(canonicalUri)) {
@@ -513,8 +537,12 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
-                    if (seenNonImport) {
-                        throw new XsltStaticError("XTSE3450", "XTSE0190: xsl:import must precede all other top-level elements (except static parameters/variables)");
+                    boolean isBc = false;
+                    try {
+                        isBc = Double.parseDouble(version) < 3.0;
+                    } catch (Exception ignored) {}
+                    if (seenNonImport && isBc) {
+                        throw new XsltStaticError("XTSE0190", "In XSLT 1.0/2.0, xsl:import must precede all other top-level elements");
                     }
                     importElements.add(elem);
                 } else if (("variable".equals(localName) || "param".equals(localName))
@@ -554,7 +582,7 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
             }
             InputSource importSource = resolveSource(href, canonicalUri);
-            Stylesheet imported = loadInternal(importSource, importSource.getSystemId(), visitedUris, precedenceCounter);
+            Stylesheet imported = loadInternal(importSource, importSource.getSystemId(), visitedUris, precedenceCounter, allRawModes);
 
             namespaces.putAll(imported.namespaces());
             templates.addAll(imported.templates());
@@ -567,12 +595,8 @@ public final class XsltLoader {
             characterMaps.addAll(imported.characterMaps());
             whitespaceRules.addAll(imported.whitespaceRules());
             currentAliases.get().addAll(imported.namespaceAliases());
-            for (ModeDeclaration md : imported.modes()) {
-                if (!declaredModes.containsKey(md.name())) {
-                    declaredModes.put(md.name(), md);
-                    modes.add(md);
-                }
-                declaredModeNamesStack.get().peek().add(md.name());
+            for (RawModeDeclaration rmd : allRawModes) {
+                declaredModeNamesStack.get().peek().add(rmd.name());
             }
         }
 
@@ -589,7 +613,7 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
-                    Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence);
+                    Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, allRawModes);
                     namespaces.putAll(included.namespaces());
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
@@ -600,12 +624,8 @@ public final class XsltLoader {
                     outputs.addAll(included.outputs());
                     characterMaps.addAll(included.characterMaps());
                     whitespaceRules.addAll(included.whitespaceRules());
-                    for (ModeDeclaration md : included.modes()) {
-                        if (!declaredModes.containsKey(md.name())) {
-                            declaredModes.put(md.name(), md);
-                            modes.add(md);
-                        }
-                        declaredModeNamesStack.get().peek().add(md.name());
+                    for (RawModeDeclaration rmd : allRawModes) {
+                        declaredModeNamesStack.get().peek().add(rmd.name());
                     }
                 } else if ("accumulator".equals(localName)) {
                     NamedNodeMap aAttrs = elem.getAttributes();
@@ -674,17 +694,9 @@ public final class XsltLoader {
                         }
                     }
                 } else if ("mode".equals(localName)) {
-                    ModeDeclaration modeDecl = parseMode(elem);
-                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
-                    if (existing != null) {
-                        if (!existing.equals(modeDecl)) {
-                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
-                        }
-                    } else {
-                        declaredModes.put(modeDecl.name(), modeDecl);
-                        modes.add(modeDecl);
-                    }
-                    declaredModeNamesStack.get().peek().add(modeDecl.name());
+                    RawModeDeclaration rawMode = parseRawMode(elem, thisPrecedence);
+                    allRawModes.add(rawMode);
+                    declaredModeNamesStack.get().peek().add(rawMode.name());
                 }
             }
         }
@@ -803,17 +815,6 @@ public final class XsltLoader {
                 } else if ("preserve-space".equals(localName)) {
                     parseStripOrPreserveSpace(elem, false, whitespaceRules, thisPrecedence, declarationOrder++);
 
-                } else if ("mode".equals(localName)) {
-                    ModeDeclaration modeDecl = parseMode(elem);
-                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
-                    if (existing != null) {
-                        if (!existing.equals(modeDecl)) {
-                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
-                        }
-                    } else {
-                        declaredModes.put(modeDecl.name(), modeDecl);
-                        modes.add(modeDecl);
-                    }
                 } else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
@@ -843,7 +844,7 @@ public final class XsltLoader {
         }
     }
 
-    private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence) throws Exception {
+    private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence, List<RawModeDeclaration> allRawModes) throws Exception {
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
             if (!visitedUris.add(canonicalUri)) {
@@ -947,7 +948,7 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
-                    Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence);
+                    Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, allRawModes);
                     namespaces.putAll(incStylesheet.namespaces());
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
@@ -959,11 +960,8 @@ public final class XsltLoader {
                     characterMaps.addAll(incStylesheet.characterMaps());
                     whitespaceRules.addAll(incStylesheet.whitespaceRules());
                     currentAliases.get().addAll(incStylesheet.namespaceAliases());
-                    for (ModeDeclaration md : incStylesheet.modes()) {
-                        if (!declaredModes.containsKey(md.name())) {
-                            declaredModes.put(md.name(), md);
-                            modes.add(md);
-                        }
+                    for (RawModeDeclaration rmd : allRawModes) {
+                        declaredModeNamesStack.get().peek().add(rmd.name());
                     }
                 } else if ("use-package".equals(localName)) {
                     String pkgName = elem.getAttribute("name").trim();
@@ -1070,16 +1068,9 @@ public final class XsltLoader {
                         }
                     }
                 } else if ("mode".equals(localName)) {
-                    ModeDeclaration modeDecl = parseMode(elem);
-                    ModeDeclaration existing = declaredModes.get(modeDecl.name());
-                    if (existing != null) {
-                        if (!existing.equals(modeDecl)) {
-                            throw new XsltStaticError("XTSE0545", "Conflicting declarations for mode '" + modeDecl.name() + "'");
-                        }
-                    } else {
-                        declaredModes.put(modeDecl.name(), modeDecl);
-                        modes.add(modeDecl);
-                    }
+                    RawModeDeclaration rawMode = parseRawMode(elem, precedence);
+                    allRawModes.add(rawMode);
+                    declaredModeNamesStack.get().peek().add(rawMode.name());
                 } else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
@@ -1528,6 +1519,7 @@ public final class XsltLoader {
     private XsltInstruction parseInstructionInternal(Element elem) {
         if (XSLT_NS.equals(elem.getNamespaceURI())) {
             return switch (elem.getLocalName()) {
+                case "import" -> throw new XsltStaticError("XTSE0190", "xsl:import must be a top-level element");
                 case "apply-templates" -> parseApplyTemplates(elem);
                 case "apply-imports" -> parseApplyImports(elem);
                 case "next-match" -> parseNextMatch(elem);
@@ -3572,6 +3564,201 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             }
         }
         return new EvaluateInstruction(xpath, xpathAst, contextItem, contextItemAst, withParams);
+    }
+
+    private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
+        NodeList modeChildren = elem.getChildNodes();
+        for (int c = 0; c < modeChildren.getLength(); c++) {
+            Node ch = modeChildren.item(c);
+            if (ch.getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "xsl:mode element must be empty, found: <" + ch.getNodeName() + ">");
+            }
+        }
+
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"streamable".equals(aname) && !"on-no-match".equals(aname)
+                        && !"on-multiple-match".equals(aname) && !"warning-on-no-match".equals(aname)
+                        && !"warning-on-multiple-match".equals(aname) && !"typed".equals(aname)
+                        && !"visibility".equals(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:mode>");
+                    }
+                }
+            }
+        }
+
+        String name = "#default";
+        if (elem.hasAttribute("name")) {
+            name = elem.getAttribute("name").trim();
+            if (name.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "mode name on xsl:mode cannot be empty");
+            }
+            if ("#unnamed".equals(name) || "#default".equals(name)) {
+                name = "#default";
+            } else if ("#current".equals(name) || "#all".equals(name)) {
+                throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
+            } else if (!isValidQName(name)) {
+                throw new XsltStaticError("XTSE0550", "Invalid mode name: " + name);
+            } else {
+                name = resolveQName(elem, name);
+            }
+        }
+
+        String onNoMatch = null;
+        if (elem.hasAttribute("on-no-match")) {
+            onNoMatch = elem.getAttribute("on-no-match").trim();
+            if (!VALID_ON_NO_MATCH.contains(onNoMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-no-match value: " + onNoMatch);
+            }
+        }
+
+        String onMultipleMatch = null;
+        if (elem.hasAttribute("on-multiple-match")) {
+            onMultipleMatch = elem.getAttribute("on-multiple-match").trim();
+            if (!VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-multiple-match value: " + onMultipleMatch);
+            }
+        }
+
+        Boolean warningOnNoMatch = null;
+        if (elem.hasAttribute("warning-on-no-match")) {
+            String s = elem.getAttribute("warning-on-no-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-no-match value: " + s);
+            }
+            warningOnNoMatch = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        Boolean warningOnMultipleMatch = null;
+        if (elem.hasAttribute("warning-on-multiple-match")) {
+            String s = elem.getAttribute("warning-on-multiple-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-multiple-match value: " + s);
+            }
+            warningOnMultipleMatch = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        Boolean streamable = null;
+        if (elem.hasAttribute("streamable")) {
+            String s = elem.getAttribute("streamable").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid streamable value: " + s);
+            }
+            streamable = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        String visibility = null;
+        if (elem.hasAttribute("visibility")) {
+            visibility = elem.getAttribute("visibility").trim();
+            if (!VALID_VISIBILITY.contains(visibility)) {
+                throw new XsltStaticError("XTSE0020", "invalid visibility value: " + visibility);
+            }
+        }
+
+        return new RawModeDeclaration(name, importPrecedence, onNoMatch, onMultipleMatch,
+                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
+    }
+
+    private List<ModeDeclaration> mergeModeDeclarations(List<RawModeDeclaration> rawModes, boolean isBc) {
+        if (rawModes.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, List<RawModeDeclaration>> grouped = new LinkedHashMap<>();
+        for (RawModeDeclaration r : rawModes) {
+            String norm = (r.name() == null || r.name().isEmpty() || "#unnamed".equals(r.name())) ? "#default" : r.name();
+            grouped.computeIfAbsent(norm, k -> new ArrayList<>()).add(r);
+        }
+
+        List<ModeDeclaration> merged = new ArrayList<>();
+        for (Map.Entry<String, List<RawModeDeclaration>> entry : grouped.entrySet()) {
+            String modeName = entry.getKey();
+            List<RawModeDeclaration> decls = entry.getValue();
+
+            String effOnNoMatch = mergeProperty(
+                    modeName, "on-no-match", decls,
+                    RawModeDeclaration::onNoMatch, "text-only-copy"
+            );
+
+            String effOnMultipleMatch = mergeProperty(
+                    modeName, "on-multiple-match", decls,
+                    RawModeDeclaration::onMultipleMatch, null
+            );
+            if (effOnMultipleMatch == null) {
+                boolean anyWarningOnMultipleMatch = decls.stream().anyMatch(d -> d.warningOnMultipleMatch() != null);
+                if (anyWarningOnMultipleMatch) {
+                    effOnMultipleMatch = "use-last";
+                } else {
+                    effOnMultipleMatch = isBc ? "use-last" : "fail";
+                }
+            }
+
+            Boolean effWarningOnNoMatch = mergeProperty(
+                    modeName, "warning-on-no-match", decls,
+                    RawModeDeclaration::warningOnNoMatch, Boolean.FALSE
+            );
+
+            Boolean effWarningOnMultipleMatch = mergeProperty(
+                    modeName, "warning-on-multiple-match", decls,
+                    RawModeDeclaration::warningOnMultipleMatch, Boolean.TRUE
+            );
+
+            Boolean effStreamable = mergeProperty(
+                    modeName, "streamable", decls,
+                    RawModeDeclaration::streamable, Boolean.FALSE
+            );
+
+            String effVisibility = mergeProperty(
+                    modeName, "visibility", decls,
+                    RawModeDeclaration::visibility, "private"
+            );
+
+            merged.add(new ModeDeclaration(
+                    modeName, effOnNoMatch, effOnMultipleMatch,
+                    effWarningOnNoMatch, effWarningOnMultipleMatch,
+                    effStreamable, effVisibility
+            ));
+        }
+
+        return merged;
+    }
+
+    private <T> T mergeProperty(
+            String modeName,
+            String propertyName,
+            List<RawModeDeclaration> decls,
+            java.util.function.Function<RawModeDeclaration, T> getter,
+            T defaultValue
+    ) {
+        List<RawModeDeclaration> specified = decls.stream()
+                .filter(d -> getter.apply(d) != null)
+                .toList();
+        if (specified.isEmpty()) {
+            return defaultValue;
+        }
+
+        int maxPrec = specified.stream()
+                .mapToInt(RawModeDeclaration::importPrecedence)
+                .max()
+                .orElse(0);
+
+        List<T> atMaxPrec = specified.stream()
+                .filter(d -> d.importPrecedence() == maxPrec)
+                .map(getter)
+                .distinct()
+                .toList();
+
+        if (atMaxPrec.size() > 1) {
+            throw new XsltStaticError("XTSE0545",
+                    "Conflicting values for '" + propertyName + "' attribute in xsl:mode declarations for mode '"
+                            + modeName + "' at import precedence " + maxPrec + ": " + atMaxPrec);
+        }
+
+        return atMaxPrec.get(0);
     }
 
     private ModeDeclaration parseMode(Element elem) {

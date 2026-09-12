@@ -730,6 +730,10 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "throwAbsentContextItem", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.labelBinding(validContext);
 
+                cob.aload(3); // mode
+                cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(3);
+
                 // byte kind = store.getNodeKind(contextNode);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
@@ -861,6 +865,10 @@ public final class BytecodeCompiler {
 
             // Synthesize applyImports(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("applyImports", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(3); // mode
+                cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(3);
+
                 cob.invokestatic(cdHelper, "getCurrentPrecedence", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.istore(5); // currentPrecedence in slot 5
 
@@ -925,6 +933,10 @@ public final class BytecodeCompiler {
 
             // Synthesize nextMatch(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("nextMatch", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(3); // mode
+                cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(3);
+
                 cob.invokestatic(cdHelper, "getCurrentRuleRank", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.istore(5); // currentRank in slot 5
 

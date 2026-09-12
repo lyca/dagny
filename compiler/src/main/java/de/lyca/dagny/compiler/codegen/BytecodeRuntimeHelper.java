@@ -2676,6 +2676,10 @@ public final class BytecodeRuntimeHelper {
         STYLESHEET_MODE_ON_MULTIPLE_MATCH.put(className, multipleMatchMap);
     }
 
+    public static String normalizeMode(String mode) {
+        return (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode;
+    }
+
     public static String getModeOnMultipleMatch(String className, String mode) {
         if (Boolean.TRUE.equals(STYLESHEET_BACKWARDS_COMPATIBLE.get(className))) return "use-last";
         Map<String, String> map = STYLESHEET_MODE_ON_MULTIPLE_MATCH.get(className);

@@ -586,6 +586,23 @@ class ModeTest {
     }
 
     @Test
+    void testModeCompatiblePropertiesMerged() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="testMode" on-no-match="shallow-copy"/>
+                    <xsl:mode name="testMode" on-multiple-match="use-last"/>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        Stylesheet sheet = loader.load(new StringReader(xslt));
+        assertThat(sheet.modes()).hasSize(1);
+        var mode = sheet.modes().get(0);
+        assertThat(mode.name()).isEqualTo("testMode");
+        assertThat(mode.onNoMatch()).isEqualTo("shallow-copy");
+        assertThat(mode.onMultipleMatch()).isEqualTo("use-last");
+    }
+
+    @Test
     void testModeAttributeWhitespaceNormalization() throws Exception {
         String xml = "<item>Hello</item>";
         String xslt = """

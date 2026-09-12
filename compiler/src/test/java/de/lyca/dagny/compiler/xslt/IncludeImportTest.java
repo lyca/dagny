@@ -216,15 +216,15 @@ public class IncludeImportTest {
         String invalidXslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
+                        <xsl:import href="other.xsl"/>
                         <root/>
                     </xsl:template>
-                    <xsl:import href="other.xsl"/>
                 </xsl:stylesheet>
                 """;
 
         XsltLoader loader = new XsltLoader();
         Exception ex = assertThrows(IllegalArgumentException.class, () -> loader.load(new StringReader(invalidXslt)));
-        assertTrue(ex.getMessage().contains("XTSE0190") || ex.getMessage().contains("XTSE3450"));
+        assertTrue(ex.getMessage().contains("XTSE0190"));
     }
 
     @Test
