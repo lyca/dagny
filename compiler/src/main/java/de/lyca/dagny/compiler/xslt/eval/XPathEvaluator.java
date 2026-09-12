@@ -441,7 +441,7 @@ public final class XPathEvaluator {
             }
         }
         if (allSameStore) {
-            int[] nodeIds = current.stream().mapToInt(NodeItem::nodeId).toArray();
+            int[] nodeIds = current.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
             return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
         }
         return Sequence.of(current.toArray(Item[]::new));
@@ -458,14 +458,33 @@ public final class XPathEvaluator {
             List<Integer> candidateList = new ArrayList<>(matches.size());
             matches.forEachNodeId(candidateList::add);
 
-            int count = candidateList.size();
-            for (int i = 0; i < count; i++) {
-                int nodeId = candidateList.get(i);
-                DynamicContext stepCtx = new DynamicContext(store, nodeId, i + 1, count, ctx.vars(), NodeItem.of(store, nodeId), ctx.currentNode(), ctx.currentItem(), true);
-                if (step.predicates().isEmpty() || testPredicates(step.predicates(), stepCtx)) {
-                    result.add(NodeItem.of(store, nodeId));
-                }
+            List<NodeItem> currentCandidates = new ArrayList<>(candidateList.size());
+            for (int nodeId : candidateList) {
+                currentCandidates.add(NodeItem.of(store, nodeId));
             }
+
+            for (XPathNode pred : step.predicates()) {
+                List<NodeItem> nextCandidates = new ArrayList<>();
+                int count = currentCandidates.size();
+                for (int i = 0; i < count; i++) {
+                    NodeItem ni = currentCandidates.get(i);
+                    DynamicContext stepCtx = new DynamicContext(
+                            store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true
+                    );
+                    Sequence res = eval(pred, stepCtx);
+                    Item head = res.head();
+                    if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                        long pos = Math.round(ai.asDouble());
+                        if (pos == i + 1) {
+                            nextCandidates.add(ni);
+                        }
+                    } else if (XdmCoercion.effectiveBooleanValue(res)) {
+                        nextCandidates.add(ni);
+                    }
+                }
+                currentCandidates = nextCandidates;
+            }
+            result.addAll(currentCandidates);
         }
 
         return result;

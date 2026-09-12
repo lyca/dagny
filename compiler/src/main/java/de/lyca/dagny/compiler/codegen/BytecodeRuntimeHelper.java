@@ -2272,10 +2272,10 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static int[] selectNodes(NodeStore store, int contextNode, String select, String defaultNamespace) {
-        if (contextNode < 0) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
-        }
         if (select == null || select.isEmpty()) {
+            if (contextNode < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
             List<Integer> list = new ArrayList<>();
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 list.add(c);
@@ -2284,6 +2284,9 @@ public final class BytecodeRuntimeHelper {
         }
 
         if ("@*".equals(select)) {
+            if (contextNode < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
             List<Integer> list = new ArrayList<>();
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 list.add(a);
@@ -2293,6 +2296,9 @@ public final class BytecodeRuntimeHelper {
 
         // Fast-path: element path without predicates/functions/variables, e.g. "catalog/dept/item"
         if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/") && !select.contains("$")) {
+            if (contextNode < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
             String[] steps = select.split("/");
             List<Integer> currentNodes = List.of(contextNode);
             for (String step : steps) {

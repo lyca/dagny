@@ -117,4 +117,70 @@ public class PatternMatchTest {
         String res2 = runInterpreted(stylesheet, xml);
         assertThat(res2).contains("<out><plain-p>top</plain-p><sec-p>nested</sec-p></out>");
     }
+
+    @Test
+    void testMultiplePredicatesPatternMatch() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match="item[@type='special'][2]" priority="3">
+                        <second-special><xsl:value-of select="."/></second-special>
+                    </xsl:template>
+                    <xsl:template match="item[@type='special']" priority="2">
+                        <special><xsl:value-of select="."/></special>
+                    </xsl:template>
+                    <xsl:template match="item" priority="1">
+                        <normal><xsl:value-of select="."/></normal>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = """
+                <root>
+                    <item type="normal">1</item>
+                    <item type="special">2</item>
+                    <item type="normal">3</item>
+                    <item type="special">4</item>
+                    <item type="special">5</item>
+                </root>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res1 = runTransform(stylesheet, xml);
+        assertThat(res1).contains("<out><normal>1</normal><special>2</special><normal>3</normal><second-special>4</second-special><special>5</special></out>");
+
+        String res2 = runInterpreted(stylesheet, xml);
+        assertThat(res2).contains("<out><normal>1</normal><special>2</special><normal>3</normal><second-special>4</second-special><special>5</special></out>");
+    }
+
+    @Test
+    void testAbsoluteRootPatternWithPredicate() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="/*"/></out>
+                    </xsl:template>
+                    <xsl:template match="/root">
+                        <got-root><xsl:apply-templates select="entry"/></got-root>
+                    </xsl:template>
+                    <xsl:template match="/root/entry[1]">
+                        <first-entry><xsl:value-of select="."/></first-entry>
+                    </xsl:template>
+                    <xsl:template match="entry">
+                        <other-entry><xsl:value-of select="."/></other-entry>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root><entry>X</entry><entry>Y</entry></root>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res1 = runTransform(stylesheet, xml);
+        assertThat(res1).contains("<out><got-root><first-entry>X</first-entry><other-entry>Y</other-entry></got-root></out>");
+
+        String res2 = runInterpreted(stylesheet, xml);
+        assertThat(res2).contains("<out><got-root><first-entry>X</first-entry><other-entry>Y</other-entry></got-root></out>");
+    }
 }

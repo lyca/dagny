@@ -12,7 +12,9 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -76,11 +78,11 @@ public final class PatternMatcher {
                 return store.getNodeKind(nodeId) == NodeKind.DOCUMENT;
             }
 
-            if (path.initialExpr() != null && path.steps().isEmpty()) {
+            if (path.initialExpr() != null) {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
                         store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
                 );
-                Sequence seq = XPathEvaluator.eval(path.initialExpr(), ctx);
+                Sequence seq = XPathEvaluator.eval(path, ctx);
                 if (seq != null) {
                     SequenceIterator it = seq.iterate();
                     while (it.hasNext()) {
@@ -134,6 +136,7 @@ public final class PatternMatcher {
         }
 
         StepExpr step = steps.get(stepIdx);
+        StepExpr nextStep = steps.get(stepIdx + 1);
 
         if (step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF) {
             if (stepIdx == 0) {
@@ -143,6 +146,17 @@ public final class PatternMatcher {
             while (ancestor != NodeStore.NULL_NODE) {
                 if (matchesStep(steps.get(stepIdx - 1), store, ancestor, vars)) {
                     if (matchPathSteps(steps, stepIdx - 2, store, ancestor, isAbsolute, vars)) {
+                        return true;
+                    }
+                }
+                ancestor = store.getParent(ancestor);
+            }
+            return false;
+        } else if (nextStep.axis() == Axis.DESCENDANT) {
+            int ancestor = store.getParent(currentNode);
+            while (ancestor != NodeStore.NULL_NODE) {
+                if (matchesStep(step, store, ancestor, vars)) {
+                    if (matchPathSteps(steps, stepIdx - 1, store, ancestor, isAbsolute, vars)) {
                         return true;
                     }
                 }
@@ -165,6 +179,8 @@ public final class PatternMatcher {
             if (kind != NodeKind.ATTRIBUTE) {
                 return false;
             }
+        } else if (step.axis() == Axis.SELF) {
+            // self:: axis can match any kind supported by node test
         } else {
             // child axis patterns cannot match attributes or document directly
             if (kind == NodeKind.ATTRIBUTE) {
@@ -182,45 +198,67 @@ public final class PatternMatcher {
         // Evaluate predicates if present
         if (!step.predicates().isEmpty()) {
             int parent = store.getParent(nodeId);
-            int pos = 1;
-            int total = 1;
+            List<Integer> candidates = new ArrayList<>();
             if (parent != NodeStore.NULL_NODE) {
-                int matchedPos = 0;
-                int count = 0;
                 if (step.axis() == Axis.ATTRIBUTE) {
                     for (int a = store.getFirstAttribute(parent); a != -1; a = store.getNextAttribute(a)) {
                         if (matchesNodeTest(step.nodeTest(), store, a, step.axis())) {
-                            count++;
-                            if (a == nodeId) matchedPos = count;
+                            candidates.add(a);
                         }
                     }
                 } else {
                     for (int c = store.getFirstChild(parent); c != -1; c = store.getNextSibling(c)) {
                         if (matchesNodeTest(step.nodeTest(), store, c, step.axis())) {
-                            count++;
-                            if (c == nodeId) matchedPos = count;
+                            candidates.add(c);
                         }
                     }
                 }
-                pos = matchedPos > 0 ? matchedPos : 1;
-                total = count > 0 ? count : 1;
+            } else {
+                candidates.add(nodeId);
             }
 
             for (XPathNode pred : step.predicates()) {
-                Item ctxItem = nodeId != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, nodeId) : null;
+                int total = candidates.size();
+                int currentPos = candidates.indexOf(nodeId) + 1;
+                if (currentPos == 0) {
+                    return false;
+                }
+
+                Item ctxItem = NodeItem.of(store, nodeId);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                        store, nodeId, pos, total, vars, ctxItem, nodeId, ctxItem, true
+                        store, nodeId, currentPos, total, vars, ctxItem, nodeId, ctxItem, true
                 );
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res.head();
                 if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     long targetPos = Math.round(ai.asDouble());
-                    if (targetPos != pos) {
+                    if (targetPos != currentPos) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {
                     return false;
                 }
+
+                // Filter candidates for subsequent predicates
+                List<Integer> nextCandidates = new ArrayList<>();
+                for (int i = 0; i < candidates.size(); i++) {
+                    int candId = candidates.get(i);
+                    int pos = i + 1;
+                    Item cItem = NodeItem.of(store, candId);
+                    XPathEvaluator.DynamicContext cCtx = new XPathEvaluator.DynamicContext(
+                            store, candId, pos, total, vars, cItem, candId, cItem, true
+                    );
+                    Sequence cRes = XPathEvaluator.eval(pred, cCtx);
+                    Item cHead = cRes.head();
+                    if (cHead instanceof AtomicItem cAi && isNumeric(cAi.atomicType())) {
+                        if (Math.round(cAi.asDouble()) == pos) {
+                            nextCandidates.add(candId);
+                        }
+                    } else if (XdmCoercion.effectiveBooleanValue(cRes)) {
+                        nextCandidates.add(candId);
+                    }
+                }
+                candidates = nextCandidates;
             }
         }
 
@@ -230,6 +268,11 @@ public final class PatternMatcher {
     private static boolean matchesNodeTest(NodeTest test, NodeStore store, int nodeId, Axis axis) {
         byte kind = store.getNodeKind(nodeId);
         if (test instanceof NameTest nt) {
+            if (axis == Axis.ATTRIBUTE) {
+                if (kind != NodeKind.ATTRIBUTE) return false;
+            } else if (axis != Axis.SELF) {
+                if (kind != NodeKind.ELEMENT) return false;
+            }
             String local = store.getLocalName(nodeId);
             if (!Objects.equals(nt.localName(), local)) {
                 return false;
@@ -243,6 +286,11 @@ public final class PatternMatcher {
         } else if (test instanceof KindTest kt) {
             return kt.kind() == NodeKind.ANY || kt.kind() == kind;
         } else if (test instanceof WildcardTest wt) {
+            if (axis == Axis.ATTRIBUTE) {
+                if (kind != NodeKind.ATTRIBUTE) return false;
+            } else if (axis != Axis.SELF) {
+                if (kind != NodeKind.ELEMENT) return false;
+            }
             int code = store.getNameCode(nodeId);
             if (wt.localName() != null) {
                 if (code == -1) return false;
