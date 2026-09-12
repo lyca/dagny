@@ -2243,11 +2243,18 @@ public final class BytecodeRuntimeHelper {
         throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
     }
 
+    public static void throwAbsentContextItem() {
+        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+    }
+
     public static int[] selectNodes(NodeStore store, int contextNode, String select) {
         return selectNodes(store, contextNode, select, null);
     }
 
     public static int[] selectNodes(NodeStore store, int contextNode, String select, String defaultNamespace) {
+        if (contextNode < 0) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
         if (select == null || select.isEmpty()) {
             List<Integer> list = new ArrayList<>();
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {

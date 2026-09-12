@@ -77,6 +77,9 @@ public final class DagnyTransformer extends Transformer {
     }
 
     private FlatNodeStore loadSourceToStore(Source source) throws Exception {
+        if (source == null) {
+            return FlatNodeStore.builder().build();
+        }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
@@ -88,6 +91,7 @@ public final class DagnyTransformer extends Transformer {
             if (streamSource.getSystemId() != null) {
                 return xmlLoader.load(java.nio.file.Path.of(streamSource.getSystemId()), filter);
             }
+            return FlatNodeStore.builder().build();
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }

@@ -117,9 +117,6 @@ public final class W3cCatalogLoader {
 
             // Extract input source
             String input = extractInput(tcElem, environments, baseDir);
-            if (input == null || input.isBlank()) {
-                input = "<dummy/>";
-            }
 
             // Extract expected result assertion
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir);
@@ -141,6 +138,9 @@ public final class W3cCatalogLoader {
                         }
                     }
                 }
+            }
+            if ((input == null || input.isBlank()) && initialTemplate == null) {
+                input = "<dummy/>";
             }
             String initialMode = null;
             NodeList initModes = tcElem.getElementsByTagName("initial-mode");

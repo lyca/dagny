@@ -724,6 +724,12 @@ public final class BytecodeCompiler {
 
             // Synthesize applyTemplates(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("applyTemplates", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                Label validContext = cob.newLabel();
+                cob.iload(2); // contextNode
+                cob.ifge(validContext);
+                cob.invokestatic(cdHelper, "throwAbsentContextItem", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.labelBinding(validContext);
+
                 // byte kind = store.getNodeKind(contextNode);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode

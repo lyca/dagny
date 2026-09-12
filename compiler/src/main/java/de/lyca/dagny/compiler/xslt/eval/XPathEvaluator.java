@@ -132,6 +132,9 @@ public final class XPathEvaluator {
             if (ctx.contextItem() != null) {
                 return ctx.contextItem();
             }
+            if (ctx.contextNode() < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
 
@@ -402,9 +405,24 @@ public final class XPathEvaluator {
                 }
             }
         } else {
-            current = path.isAbsolute()
-                    ? List.of(NodeItem.of(ctx.store(), ctx.store().getDocumentNode()))
-                    : (ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of());
+            if (path.isAbsolute()) {
+                if (ctx.store() == null || ctx.store().getDocumentNode() < 0) {
+                    throw new XsltDynamicError("XPDY0002", "Context item / root document is absent");
+                }
+                current = List.of(NodeItem.of(ctx.store(), ctx.store().getDocumentNode()));
+            } else {
+                if (ctx.contextItem() != null) {
+                    if (ctx.contextItem() instanceof NodeItem ni) {
+                        current = List.of(ni);
+                    } else {
+                        throw new XsltDynamicError("XPTY0019", "Context item is not a node");
+                    }
+                } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
+                    current = List.of(NodeItem.of(ctx.store(), ctx.contextNode()));
+                } else {
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for relative path expression");
+                }
+            }
         }
 
         for (StepExpr step : path.steps()) {
@@ -491,7 +509,7 @@ public final class XPathEvaluator {
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
-            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b, false);
+            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b, false, true);
             case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b), true);
             case MOD -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a % b);
             case CONCAT -> {
@@ -530,7 +548,22 @@ public final class XPathEvaluator {
         }
     }
 
-    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv) {
+    private static boolean isIntegerItem(Item item) {
+        if (item instanceof IntegerValue) return true;
+        if (item instanceof StringValue sv) {
+            String s = sv.stringValue().trim();
+            if (s.isEmpty()) return false;
+            try {
+                Long.parseLong(s);
+                return true;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv, boolean isDiv) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
         Item l = left.head();
         Item r = right.head();
@@ -543,10 +576,14 @@ public final class XPathEvaluator {
         if (isIdiv) {
             return IntegerValue.of((long) res);
         }
-        if (l instanceof IntegerValue && r instanceof IntegerValue && !(op.equals((DoubleBinaryOp) ((a, b) -> a / b)))) {
+        if (!isDiv && isIntegerItem(l) && isIntegerItem(r)) {
             return IntegerValue.of((long) res);
         }
         return DoubleValue.of(res);
+    }
+
+    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv) {
+        return arithmetic(left, right, op, isIdiv, false);
     }
 
     private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op) {
@@ -908,6 +945,10 @@ public final class XPathEvaluator {
                 return IntegerValue.of(ctx.position());
             }
             int curPos = BytecodeRuntimeHelper.currentPosition();
+            if (curPos > 0) return IntegerValue.of(curPos);
+            if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+            }
             return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("regex-group")) {
@@ -932,6 +973,10 @@ public final class XPathEvaluator {
                 return IntegerValue.of(ctx.size());
             }
             int curSize = BytecodeRuntimeHelper.currentSize();
+            if (curSize > 0) return IntegerValue.of(curSize);
+            if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+            }
             return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
         }
         if ((fn.prefix() == null || "fn".equals(fn.prefix()) || "xsl".equals(fn.prefix())) && name.equals("current")) {
@@ -1035,6 +1080,12 @@ public final class XPathEvaluator {
 
         // 0-arity context functions
         if (fn.arguments().isEmpty()) {
+            if (name.equals("string") || name.equals("string-length") || name.equals("normalize-space")
+                    || name.equals("number") || name.equals("local-name") || name.equals("name")) {
+                if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+                }
+            }
             if (name.equals("string")) {
                 return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
             }

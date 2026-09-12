@@ -67,10 +67,10 @@ public final class W3cTestSuiteRunner {
                 }
 
                 StringWriter writer = new StringWriter();
-                transformer.transform(
-                        new StreamSource(new StringReader(tc.inputXml() != null && !tc.inputXml().isEmpty() ? tc.inputXml() : "<dummy/>")),
-                        new StreamResult(writer)
-                );
+                StreamSource src = tc.inputXml() != null && !tc.inputXml().isEmpty()
+                        ? new StreamSource(new StringReader(tc.inputXml()))
+                        : null;
+                transformer.transform(src, new StreamResult(writer));
 
                 long duration = System.nanoTime() - start;
                 String actual = writer.toString();
