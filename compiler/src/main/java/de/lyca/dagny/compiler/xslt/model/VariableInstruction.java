@@ -10,10 +10,15 @@ public record VariableInstruction(
         String select,
         XPathNode selectAst,
         List<XsltInstruction> body,
-        SequenceType asType
+        SequenceType asType,
+        String visibility
 ) implements XsltInstruction {
 
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType) {
+        this(name, select, selectAst, body, asType, "private");
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(name, select, selectAst, body, null);
+        this(name, select, selectAst, body, null, "private");
     }
 }

@@ -9,9 +9,14 @@ public record AttributeSetDefinition(
         String name,
         List<String> useAttributeSets,
         List<AttributeInstruction> attributes,
-        int importPrecedence
+        int importPrecedence,
+        String visibility
 ) {
+    public AttributeSetDefinition(String name, List<String> useAttributeSets, List<AttributeInstruction> attributes, int importPrecedence) {
+        this(name, useAttributeSets, attributes, importPrecedence, "private");
+    }
+
     public AttributeSetDefinition(String name, List<String> useAttributeSets, List<AttributeInstruction> attributes) {
-        this(name, useAttributeSets, attributes, 0);
+        this(name, useAttributeSets, attributes, 0, "private");
     }
 }

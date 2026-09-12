@@ -2255,6 +2255,14 @@ public final class BytecodeRuntimeHelper {
         throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
     }
 
+    public static void throwInitialTemplatePrivate(String name) {
+        throw new XsltDynamicError("XTDE0040", "Initial template '" + name + "' is private in package");
+    }
+
+    public static void throwInitialModePrivateOrNotFound(String name) {
+        throw new XsltDynamicError("XTDE0045", "Initial mode '" + name + "' is not declared or is private");
+    }
+
     public static void throwAbsentContextItem() {
         throw new XsltDynamicError("XPDY0002", "Context item is absent");
     }

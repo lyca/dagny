@@ -1242,6 +1242,41 @@ public final class BytecodeCompiler {
                 cob.labelBinding(modeReady);
                 cob.astore(5); // effective mode in slot 5
 
+                Label modeValidated = cob.newLabel();
+                cob.aload(2);
+                cob.ifnull(modeValidated);
+                cob.aload(2);
+                cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(6);
+                cob.aload(6);
+                cob.loadConstant("#default");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifne(modeValidated);
+
+                for (de.lyca.dagny.compiler.xslt.model.ModeDeclaration m : stylesheet.modes()) {
+                    String normM = m.name();
+                    if (normM == null || normM.isEmpty() || "#unnamed".equals(normM)) {
+                        normM = "#default";
+                    }
+                    if ("#default".equals(normM)) continue;
+                    Label nextMode = cob.newLabel();
+                    cob.aload(6);
+                    cob.loadConstant(normM);
+                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                    cob.ifeq(nextMode);
+                    if ("private".equals(m.visibility())) {
+                        cob.aload(2);
+                        cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
+                    cob.goto_(modeValidated);
+                    cob.labelBinding(nextMode);
+                }
+                if (stylesheet.isPackage()) {
+                    cob.aload(2);
+                    cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                cob.labelBinding(modeValidated);
+
                 Label tryDefaultTemplate = cob.newLabel();
                 cob.aload(3); // initialTemplate
                 cob.ifnull(tryDefaultTemplate);
@@ -1253,11 +1288,18 @@ public final class BytecodeCompiler {
                     cob.loadConstant(entry.getKey());
                     cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                     cob.ifeq(nextTmpl);
-                    cob.aload(0); cob.aload(1); cob.aload(1);
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                    cob.aload(4); // serializer
-                    cob.invokevirtual(thisClass, entry.getValue(), templateType);
-                    cob.return_();
+                    de.lyca.dagny.compiler.xslt.model.TemplateRule targetTmpl = stylesheet.findTemplateByName(entry.getKey());
+                    if (stylesheet.isPackage() && targetTmpl != null && "private".equals(targetTmpl.visibility())) {
+                        cob.aload(3);
+                        cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.return_();
+                    } else {
+                        cob.aload(0); cob.aload(1); cob.aload(1);
+                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(4); // serializer
+                        cob.invokevirtual(thisClass, entry.getValue(), templateType);
+                        cob.return_();
+                    }
                     cob.labelBinding(nextTmpl);
                 }
                 // Initial template not found
@@ -1267,7 +1309,12 @@ public final class BytecodeCompiler {
 
                 cob.labelBinding(tryDefaultTemplate);
                 String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
-                if (defInitial != null && stylesheet.templates().stream().noneMatch(t -> t.matchPattern() != null)) {
+                de.lyca.dagny.compiler.xslt.model.TemplateRule defRule = stylesheet.findTemplateByName("xsl:initial-template");
+                if (defInitial != null && stylesheet.isPackage() && defRule != null && "private".equals(defRule.visibility())) {
+                    cob.loadConstant("xsl:initial-template");
+                    cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    cob.return_();
+                } else if (defInitial != null && stylesheet.templates().stream().noneMatch(t -> t.matchPattern() != null)) {
                     cob.aload(0); cob.aload(1); cob.aload(1);
                     cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(4); // serializer
@@ -1296,11 +1343,11 @@ public final class BytecodeCompiler {
                 cob.return_();
             });
 
-            // Entry point: transform(NodeStore, XmlSerializer)V delegates to transform(store, stylesheet.defaultMode(), null, serializer)
+            // Entry point: transform(NodeStore, XmlSerializer)V delegates to transform(store, null, null, serializer)
             clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0); // this
                 cob.aload(1); // store
-                cob.loadConstant(stylesheet.defaultMode());
+                cob.aconst_null();
                 cob.aconst_null();
                 cob.aload(2); // serializer
                 cob.invokevirtual(thisClass, "transform", transformWithModeAndTemplateType);
