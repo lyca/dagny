@@ -676,6 +676,9 @@ public final class XsltTransformer {
                 }
                 variables.put(param.name(), val);
             } else {
+                if (param.required()) {
+                    throw new XsltDynamicError("XTDE0700", "Required parameter not supplied: " + param.name());
+                }
                 Sequence val = param.selectAst() != null
                         ? XPathEvaluator.eval(param.selectAst(), store, contextNode, variables)
                         : (param.asType() != null ? Sequence.empty() : StringValue.EMPTY);

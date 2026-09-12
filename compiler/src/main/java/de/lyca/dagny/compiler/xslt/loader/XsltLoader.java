@@ -2435,16 +2435,27 @@ public final class XsltLoader {
             }
             tunnel = "yes".equals(t) || "true".equals(t) || "1".equals(t);
         }
+        boolean required = false;
+        if (elem.hasAttribute("required")) {
+            String req = elem.getAttribute("required").trim();
+            if (!isBooleanLiteral(req)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for required attribute: '" + req + "'");
+            }
+            required = "yes".equals(req) || "true".equals(req) || "1".equals(req);
+        }
         List<XsltInstruction> body;
         insideTemplate.set(true);
         try {
             body = parseInstructionList(elem);
+            if (required && (select != null || !body.isEmpty())) {
+                throw new XsltStaticError("XTSE0010", "xsl:param with required='yes' cannot have a select attribute or content");
+            }
         } finally {
             insideTemplate.set(false);
         }
         SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, true);
-        return new ParamInstruction(name, select, selectAst, tunnel, body, asType);
+        return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
     }
 
     private WithParamInstruction parseWithParam(Element elem) {
@@ -3992,6 +4003,32 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                for (XsltInstruction child : target.body()) {
+                    if (child instanceof ParamInstruction p && !p.tunnel() && p.required()) {
+                        boolean supplied = false;
+                        if (call.withParams() != null) {
+                            for (WithParamInstruction wp : call.withParams()) {
+                                if (!wp.tunnel()) {
+                                    String wpName = wp.name();
+                                    String pName = p.name();
+                                    if (wpName.equals(pName)) {
+                                        supplied = true;
+                                        break;
+                                    }
+                                    String wpLocal = wpName.contains(":") ? wpName.substring(wpName.indexOf(':') + 1) : (wpName.startsWith("Q{") && wpName.contains("}") ? wpName.substring(wpName.indexOf('}') + 1) : wpName);
+                                    String pLocal = pName.contains(":") ? pName.substring(pName.indexOf(':') + 1) : (pName.startsWith("Q{") && pName.contains("}") ? pName.substring(pName.indexOf('}') + 1) : pName);
+                                    if (wpLocal.equals(pLocal)) {
+                                        supplied = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (!supplied) {
+                            throw new XsltStaticError("XTSE0690", "xsl:call-template to '" + call.name() + "' does not supply required parameter '" + p.name() + "'");
                         }
                     }
                 }

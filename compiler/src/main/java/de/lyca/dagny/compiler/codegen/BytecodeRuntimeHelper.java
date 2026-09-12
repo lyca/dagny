@@ -757,6 +757,18 @@ public final class BytecodeRuntimeHelper {
         return false;
     }
 
+    public static void checkRequiredParam(String name) {
+        if (!isParamBound(name)) {
+            throw new XsltDynamicError("XTDE0700", "Required parameter not supplied: " + name);
+        }
+    }
+
+    public static void checkRequiredTunnelParam(String name) {
+        if (!isTunnelParamBound(name)) {
+            throw new XsltDynamicError("XTDE0700", "Required tunnel parameter not supplied: " + name);
+        }
+    }
+
     public static XmlSerializer createCaptureSerializer() {
         return new XmlSerializer(new java.io.StringWriter());
     }

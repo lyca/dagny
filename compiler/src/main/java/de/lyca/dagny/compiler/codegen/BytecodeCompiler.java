@@ -2000,6 +2000,11 @@ public final class BytecodeCompiler {
 
             } else if (inst instanceof ParamInstruction param) {
                 if (param.tunnel()) {
+                    if (param.required()) {
+                        cob.loadConstant(param.name());
+                        cob.invokestatic(cdHelper, "checkRequiredTunnelParam",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    } else
                     if (param.select() != null) {
                         cob.aload(1); // store
                         cob.iload(2); // contextNode
@@ -2067,6 +2072,11 @@ public final class BytecodeCompiler {
                         }
                     }
                 } else {
+                    if (param.required()) {
+                        cob.loadConstant(param.name());
+                        cob.invokestatic(cdHelper, "checkRequiredParam",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    } else
                     if (param.select() != null) {
                         cob.aload(1); // store
                         cob.iload(2); // contextNode
