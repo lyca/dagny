@@ -138,16 +138,22 @@ public final class BytecodeCompiler {
 
         // Map named templates to their generated method names
         Map<String, String> namedTemplateMethodMap = new HashMap<>();
+        Map<String, Integer> namedTemplatePrecedenceMap = new HashMap<>();
         for (int i = 0; i < stylesheet.templates().size(); i++) {
             TemplateRule rule = stylesheet.templates().get(i);
             if (rule.name() != null && !rule.name().isEmpty()) {
-                namedTemplateMethodMap.put(rule.name(), "template_" + i);
-                if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
-                    namedTemplateMethodMap.put("xsl:initial-template", "template_" + i);
-                }
-                if (rule.name().startsWith("Q{") && rule.name().contains("}")) {
-                    String local = rule.name().substring(rule.name().indexOf('}') + 1);
-                    namedTemplateMethodMap.putIfAbsent(local, "template_" + i);
+                int prec = rule.importPrecedence();
+                Integer prevPrec = namedTemplatePrecedenceMap.get(rule.name());
+                if (prevPrec == null || prec >= prevPrec) {
+                    namedTemplateMethodMap.put(rule.name(), "template_" + i);
+                    namedTemplatePrecedenceMap.put(rule.name(), prec);
+                    if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
+                        namedTemplateMethodMap.put("xsl:initial-template", "template_" + i);
+                    }
+                    if (rule.name().startsWith("Q{") && rule.name().contains("}")) {
+                        String local = rule.name().substring(rule.name().indexOf('}') + 1);
+                        namedTemplateMethodMap.put(local, "template_" + i);
+                    }
                 }
             }
         }

@@ -285,7 +285,7 @@ public final class XsltTransformer {
         } else if (inst instanceof CallTemplateInstruction call) {
             TemplateRule target = stylesheet.templates().stream()
                     .filter(t -> call.name() != null && call.name().equals(t.name()))
-                    .findFirst()
+                    .max(Comparator.comparingInt(TemplateRule::importPrecedence))
                     .orElse(null);
             if (target != null) {
                 Map<String, Sequence> callVars = new HashMap<>(variables);
@@ -297,6 +297,13 @@ public final class XsltTransformer {
                         pVal = BytecodeRuntimeHelper.validateAndCoerce(wp.name(), pVal, wp.asType().toString());
                     }
                     callVars.put(wp.name(), pVal);
+                    if (wp.name() != null) {
+                        if (wp.name().startsWith("Q{") && wp.name().contains("}")) {
+                            callVars.putIfAbsent(wp.name().substring(wp.name().indexOf('}') + 1), pVal);
+                        } else if (wp.name().contains(":")) {
+                            callVars.putIfAbsent(wp.name().substring(wp.name().indexOf(':') + 1), pVal);
+                        }
+                    }
                 }
                 if (target.asType() != null) {
                     BytecodeRuntimeHelper.enterTemplate(target.importPrecedence(), target.asType().toString());
@@ -644,6 +651,42 @@ public final class XsltTransformer {
                 val = "";
             }
             serializer.attribute(name, val);
+        } else if (inst instanceof ParamInstruction param) {
+            String local = null;
+            if (param.name() != null) {
+                if (param.name().startsWith("Q{") && param.name().contains("}")) {
+                    local = param.name().substring(param.name().indexOf('}') + 1);
+                } else if (param.name().contains(":")) {
+                    local = param.name().substring(param.name().indexOf(':') + 1);
+                }
+            }
+            if (variables.containsKey(param.name())) {
+                Sequence val = variables.get(param.name());
+                if (param.asType() != null) {
+                    val = BytecodeRuntimeHelper.validateAndCoerce(param.name(), val, param.asType().toString());
+                    variables.put(param.name(), val);
+                }
+                if (local != null) {
+                    variables.putIfAbsent(local, val);
+                }
+            } else if (local != null && variables.containsKey(local)) {
+                Sequence val = variables.get(local);
+                if (param.asType() != null) {
+                    val = BytecodeRuntimeHelper.validateAndCoerce(param.name(), val, param.asType().toString());
+                }
+                variables.put(param.name(), val);
+            } else {
+                Sequence val = param.selectAst() != null
+                        ? XPathEvaluator.eval(param.selectAst(), store, contextNode, variables)
+                        : (param.asType() != null ? Sequence.empty() : StringValue.EMPTY);
+                if (param.asType() != null) {
+                    val = BytecodeRuntimeHelper.validateAndCoerce(param.name(), val, param.asType().toString());
+                }
+                variables.put(param.name(), val);
+                if (local != null) {
+                    variables.putIfAbsent(local, val);
+                }
+            }
         } else if (inst instanceof VariableInstruction var) {
             Sequence val;
             if (var.selectAst() != null) {
@@ -662,6 +705,13 @@ public final class XsltTransformer {
                 val = BytecodeRuntimeHelper.validateAndCoerce(var.name(), val, var.asType().toString());
             }
             variables.put(var.name(), val);
+            if (var.name() != null) {
+                if (var.name().startsWith("Q{") && var.name().contains("}")) {
+                    variables.putIfAbsent(var.name().substring(var.name().indexOf('}') + 1), val);
+                } else if (var.name().contains(":")) {
+                    variables.putIfAbsent(var.name().substring(var.name().indexOf(':') + 1), val);
+                }
+            }
         } else if (inst instanceof FallbackInstruction fb) {
             executeInstructions(fb.instructions(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
         } else if (inst instanceof UnsupportedInstruction ui) {

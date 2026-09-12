@@ -1214,6 +1214,9 @@ public final class XsltLoader {
             if (close >= 0) {
                 String uri = qname.substring(2, close);
                 String local = qname.substring(close + 1).trim();
+                if (!isValidNCName(local)) {
+                    throw new XsltStaticError("XTSE0020", "Invalid local name in EQName: '" + local + "'");
+                }
                 if (uri.isEmpty()) {
                     return local;
                 }
@@ -1225,10 +1228,18 @@ public final class XsltLoader {
         if (colon > 0) {
             String prefix = qname.substring(0, colon);
             String local = qname.substring(colon + 1);
-            String uri = elem.lookupNamespaceURI(prefix);
+            if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
+                throw new XsltStaticError("XTSE0020", "Invalid QName: '" + qname + "'");
+            }
+            String uri = elem != null ? elem.lookupNamespaceURI(prefix) : null;
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
+            } else {
+                throw new XsltStaticError("XTSE0280", "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
             }
+        }
+        if (colon == 0 || !isValidNCName(qname)) {
+            throw new XsltStaticError("XTSE0020", "Invalid NCName/QName: '" + qname + "'");
         }
         return qname;
     }
@@ -1239,6 +1250,9 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
         String name = elem.hasAttribute("name") ? resolveQName(elem, elem.getAttribute("name")) : null;
+        if (name != null && name.startsWith("Q{" + XSLT_NS + "}") && !name.equals("Q{" + XSLT_NS + "}initial-template")) {
+            throw new XsltStaticError("XTSE0080", "xsl:template name cannot be in XSLT namespace: " + name);
+        }
         String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
@@ -2408,6 +2422,9 @@ public final class XsltLoader {
 
     private ParamInstruction parseParam(Element elem) {
         String name = resolveQName(elem, elem.getAttribute("name"));
+        if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:param name cannot be in XSLT namespace: " + name);
+        }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = false;
@@ -2432,6 +2449,9 @@ public final class XsltLoader {
 
     private WithParamInstruction parseWithParam(Element elem) {
         String name = resolveQName(elem, elem.getAttribute("name"));
+        if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:with-param name cannot be in XSLT namespace: " + name);
+        }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         boolean tunnel = false;
@@ -2642,6 +2662,9 @@ public final class XsltLoader {
 
     private VariableInstruction parseVariable(Element elem) {
         String name = resolveQName(elem, elem.getAttribute("name"));
+        if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:variable name cannot be in XSLT namespace: " + name);
+        }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> body;
@@ -2751,6 +2774,9 @@ public final class XsltLoader {
 
     private CallTemplateInstruction parseCallTemplate(Element elem) {
         String name = resolveQName(elem, elem.getAttribute("name"));
+        if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:call-template name cannot be in XSLT namespace: " + name);
+        }
         List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
@@ -3903,6 +3929,9 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         for (TemplateRule tr : templates) {
             if (tr.name() != null) {
                 TemplateRule prev = namedTemplates.get(tr.name());
+                if (prev != null && prev.importPrecedence() == tr.importPrecedence()) {
+                    throw new XsltStaticError("XTSE0660", "Duplicate named template '" + tr.name() + "' with the same import precedence");
+                }
                 if (prev == null || tr.importPrecedence() > prev.importPrecedence()) {
                     namedTemplates.put(tr.name(), tr);
                 }

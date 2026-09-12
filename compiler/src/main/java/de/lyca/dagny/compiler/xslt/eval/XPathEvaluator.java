@@ -144,12 +144,26 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof VariableRefExpr var) {
+            String eqName = var.eqName();
+            String clark = var.prefix() != null ? "Q{" + var.prefix() + "}" + var.localName() : null;
             Sequence val = ctx.vars().get(var.name());
+            if (val == null && eqName != null) {
+                val = ctx.vars().get(eqName);
+            }
+            if (val == null && clark != null) {
+                val = ctx.vars().get(clark);
+            }
             if (val == null) {
                 val = ctx.vars().get(var.localName());
             }
             if (val == null) {
                 val = ctx.vars().get("$" + var.name());
+            }
+            if (val == null && eqName != null) {
+                val = ctx.vars().get("$" + eqName);
+            }
+            if (val == null && clark != null) {
+                val = ctx.vars().get("$" + clark);
             }
             if (val == null) {
                 val = ctx.vars().get("$" + var.localName());
@@ -157,8 +171,10 @@ public final class XPathEvaluator {
             if (val != null) {
                 return val;
             }
-            if (ctx.vars().containsKey(var.name()) || ctx.vars().containsKey(var.localName())
-                    || ctx.vars().containsKey("$" + var.name()) || ctx.vars().containsKey("$" + var.localName())) {
+            if (ctx.vars().containsKey(var.name()) || (eqName != null && ctx.vars().containsKey(eqName))
+                    || (clark != null && ctx.vars().containsKey(clark)) || ctx.vars().containsKey(var.localName())
+                    || ctx.vars().containsKey("$" + var.name()) || (eqName != null && ctx.vars().containsKey("$" + eqName))
+                    || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + var.localName())) {
                 return Sequence.empty();
             }
             throw new XsltStaticError("XPST0008", "Variable $" + var.name() + " has not been declared");

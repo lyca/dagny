@@ -14,4 +14,14 @@ public record VariableRefExpr(String prefix, String localName) implements XPathN
     public String name() {
         return prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName;
     }
+
+    public String eqName() {
+        if (prefix != null && !prefix.isEmpty()) {
+            if (prefix.startsWith("Q{") || prefix.contains("/") || prefix.contains(":")) {
+                return "Q{" + prefix.replace("Q{", "").replace("}", "") + "}" + localName;
+            }
+            return prefix + ":" + localName;
+        }
+        return localName;
+    }
 }
