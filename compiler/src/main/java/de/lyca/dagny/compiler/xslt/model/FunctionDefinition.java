@@ -7,12 +7,13 @@ import java.util.List;
 /**
  * Represents an {@code <xsl:function>} declaration.
  *
- * @param name           The QName of the function (e.g. "f:double", "my:add").
- * @param asType         Optional return type declaration (e.g. "xs:integer", "item()*").
- * @param visibility     Optional visibility (e.g. "public", "private", "final", "abstract").
- * @param params         The list of parameter declarations.
- * @param body           The body instructions of the function.
- * @param asSequenceType Parsed SequenceType representation of asType, if present.
+ * @param name               The QName of the function (e.g. "f:double", "my:add").
+ * @param asType             Optional return type declaration (e.g. "xs:integer", "item()*").
+ * @param visibility         Optional effective visibility (e.g. "public", "private", "final", "abstract").
+ * @param params             The list of parameter declarations.
+ * @param body               The body instructions of the function.
+ * @param asSequenceType     Parsed SequenceType representation of asType, if present.
+ * @param declaredVisibility The visibility attribute as explicitly declared on the function, or null if omitted.
  */
 public record FunctionDefinition(
         String name,
@@ -20,10 +21,15 @@ public record FunctionDefinition(
         String visibility,
         List<ParamInstruction> params,
         List<XsltInstruction> body,
-        SequenceType asSequenceType
+        SequenceType asSequenceType,
+        String declaredVisibility
 ) {
+    public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType) {
+        this(name, asType, visibility, params, body, asSequenceType, visibility);
+    }
+
     public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body) {
-        this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null);
+        this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null, visibility);
     }
 
     public int arity() {

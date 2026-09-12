@@ -2,6 +2,8 @@ package de.lyca.dagny.runtime.nodestore;
 
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -41,6 +43,15 @@ public final class FlatNodeStoreBuilder {
 
     // Current attribute tracking for the active element
     private int lastAttributeId = NodeStore.NULL_NODE;
+
+    // In-scope namespaces declared on elements
+    private final Map<Integer, Map<String, String>> elementNamespaces = new HashMap<>();
+    private String documentUri;
+
+    public FlatNodeStoreBuilder setDocumentUri(String documentUri) {
+        this.documentUri = documentUri;
+        return this;
+    }
 
     public FlatNodeStoreBuilder() {
         this(NamePool.getDefault(), INITIAL_CAPACITY);
@@ -85,6 +96,12 @@ public final class FlatNodeStoreBuilder {
 
     public void setMemorySegment(MemorySegment segment) {
         this.memorySegment = segment;
+    }
+
+    public void setElementNamespaces(int elemId, Map<String, String> namespaces) {
+        if (namespaces != null && !namespaces.isEmpty()) {
+            elementNamespaces.put(elemId, Map.copyOf(namespaces));
+        }
     }
 
     private void ensureCapacity() {
@@ -463,7 +480,9 @@ public final class FlatNodeStoreBuilder {
                 finalTextBuffer,
                 memorySegment,
                 namePool,
-                nodeCount
+                nodeCount,
+                elementNamespaces.isEmpty() ? Map.of() : Map.copyOf(elementNamespaces),
+                documentUri
         );
     }
 }

@@ -1,7 +1,10 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.xdm.*;
 
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -14,7 +17,7 @@ public final class BuiltInFunctions {
 
     private BuiltInFunctions() {}
 
-    // --- String Functions ---\n
+    // --- String Functions ---
     public static Sequence string(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
@@ -50,6 +53,25 @@ public final class BuiltInFunctions {
         if (len <= 0) return StringValue.EMPTY;
         int end = Math.min(start + len, str.length());
         return StringValue.of(str.substring(start, end));
+    }
+
+    public static Sequence substringBefore(Sequence arg1, Sequence arg2) {
+        String str = toString(arg1);
+        String find = toString(arg2);
+        if (str.isEmpty() || find.isEmpty()) return StringValue.EMPTY;
+        int idx = str.indexOf(find);
+        if (idx < 0) return StringValue.EMPTY;
+        return StringValue.of(str.substring(0, idx));
+    }
+
+    public static Sequence substringAfter(Sequence arg1, Sequence arg2) {
+        String str = toString(arg1);
+        String find = toString(arg2);
+        if (str.isEmpty()) return StringValue.EMPTY;
+        if (find.isEmpty()) return StringValue.of(str);
+        int idx = str.indexOf(find);
+        if (idx < 0) return StringValue.EMPTY;
+        return StringValue.of(str.substring(idx + find.length()));
     }
 
     public static Sequence stringLength(Sequence seq) {
@@ -223,6 +245,22 @@ public final class BuiltInFunctions {
         return DoubleValue.of(sum);
     }
 
+    public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
+        if (formatName != null && !formatName.isEmpty()) {
+            String name = formatName.head().stringValue().trim();
+            throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
+        }
+        if (value == null || value.isEmpty()) return StringValue.of("NaN");
+        double d = toDouble(value);
+        String pic = picture != null && !picture.isEmpty() ? picture.head().stringValue() : "#0.###";
+        try {
+            DecimalFormat df = new DecimalFormat(pic);
+            return StringValue.of(df.format(d));
+        } catch (Exception e) {
+            return StringValue.of(String.valueOf(d));
+        }
+    }
+
     // --- Higher-Order Functions ---
 
     public static Sequence forEach(Sequence seq, Sequence fnSeq) {
@@ -317,12 +355,12 @@ public final class BuiltInFunctions {
 
     // --- Helpers ---
 
-    private static String toString(Sequence seq) {
+    public static String toString(Sequence seq) {
         if (seq == null || seq.isEmpty()) return "";
         return seq.head().stringValue();
     }
 
-    private static double toDouble(Sequence seq) {
+    public static double toDouble(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Double.NaN;
         Item item = seq.head();
         if (item instanceof AtomicItem ai) {
@@ -631,7 +669,11 @@ public final class BuiltInFunctions {
             if ("fn".equals(prefix)) uri = FunctionRegistry.FN_URI;
             else if ("map".equals(prefix)) uri = FunctionRegistry.MAP_URI;
             else if ("array".equals(prefix)) uri = FunctionRegistry.ARRAY_URI;
-            else if ("xs".equals(prefix)) uri = "http://www.w3.org/2001/XMLSchema";
+            else if ("math".equals(prefix)) uri = FunctionRegistry.MATH_URI;
+            else if ("xs".equals(prefix)) uri = FunctionRegistry.XS_URI;
+            else {
+                return BooleanValue.FALSE;
+            }
         }
         if (uri == null || uri.isEmpty()) uri = FunctionRegistry.FN_URI;
 

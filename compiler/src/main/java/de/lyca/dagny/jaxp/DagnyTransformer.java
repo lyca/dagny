@@ -83,10 +83,10 @@ public final class DagnyTransformer extends Transformer {
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
-                return xmlLoader.load(streamSource.getReader(), filter);
+                return xmlLoader.load(streamSource.getReader(), filter, streamSource.getSystemId());
             }
             if (streamSource.getInputStream() != null) {
-                return xmlLoader.load(streamSource.getInputStream(), filter);
+                return xmlLoader.load(streamSource.getInputStream(), filter, streamSource.getSystemId());
             }
             if (streamSource.getSystemId() != null) {
                 return xmlLoader.load(java.nio.file.Path.of(streamSource.getSystemId()), filter);

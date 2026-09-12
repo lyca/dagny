@@ -9,9 +9,14 @@ public record LiteralResultElement(
         String uri,
         List<String> useAttributeSets,
         Map<String, AttributeValueTemplate> attributes,
+        Map<String, String> inScopeNamespaces,
         List<XsltInstruction> children
 ) implements XsltInstruction {
+    public LiteralResultElement(String prefix, String localName, String uri, List<String> useAttributeSets, Map<String, AttributeValueTemplate> attributes, List<XsltInstruction> children) {
+        this(prefix, localName, uri, useAttributeSets, attributes, Map.of(), children);
+    }
+
     public LiteralResultElement(String prefix, String localName, String uri, Map<String, AttributeValueTemplate> attributes, List<XsltInstruction> children) {
-        this(prefix, localName, uri, List.of(), attributes, children);
+        this(prefix, localName, uri, List.of(), attributes, Map.of(), children);
     }
 }

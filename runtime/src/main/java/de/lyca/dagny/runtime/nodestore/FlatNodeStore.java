@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -28,6 +30,8 @@ public final class FlatNodeStore implements NodeStore {
     private final MemorySegment memorySegment;
     private final NamePool namePool;
     private final int nodeCount;
+    private final Map<Integer, Map<String, String>> elementNamespaces;
+    private final String documentUri;
 
     public FlatNodeStore(
             int[] parent,
@@ -46,6 +50,53 @@ public final class FlatNodeStore implements NodeStore {
             NamePool namePool,
             int nodeCount
     ) {
+        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
+                memorySegment, namePool, nodeCount, Map.of());
+    }
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            char[] textBuffer,
+            MemorySegment memorySegment,
+            NamePool namePool,
+            int nodeCount,
+            Map<Integer, Map<String, String>> elementNamespaces
+    ) {
+        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
+                memorySegment, namePool, nodeCount, elementNamespaces, null);
+    }
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            char[] textBuffer,
+            MemorySegment memorySegment,
+            NamePool namePool,
+            int nodeCount,
+            Map<Integer, Map<String, String>> elementNamespaces,
+            String documentUri
+    ) {
         this.parent = Objects.requireNonNull(parent);
         this.firstChild = Objects.requireNonNull(firstChild);
         this.nextSibling = Objects.requireNonNull(nextSibling);
@@ -61,6 +112,18 @@ public final class FlatNodeStore implements NodeStore {
         this.memorySegment = memorySegment;
         this.namePool = Objects.requireNonNull(namePool);
         this.nodeCount = nodeCount;
+        this.elementNamespaces = elementNamespaces != null ? elementNamespaces : Map.of();
+        this.documentUri = documentUri;
+    }
+
+    @Override
+    public String getDocumentUri() {
+        return documentUri;
+    }
+
+    @Override
+    public String getBaseUri(int nodeId) {
+        return documentUri;
     }
 
     public static FlatNodeStoreBuilder builder() {
@@ -139,6 +202,27 @@ public final class FlatNodeStore implements NodeStore {
     @Override
     public NamePool getNamePool() {
         return namePool;
+    }
+
+    @Override
+    public Map<String, String> getInScopeNamespaces(int nodeId) {
+        if (nodeId == NULL_NODE || elementNamespaces.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> inScope = new HashMap<>();
+        int curr = nodeId;
+        while (curr != NULL_NODE) {
+            if (getNodeKind(curr) == NodeKind.ELEMENT) {
+                Map<String, String> ns = elementNamespaces.get(curr);
+                if (ns != null) {
+                    for (Map.Entry<String, String> entry : ns.entrySet()) {
+                        inScope.putIfAbsent(entry.getKey(), entry.getValue());
+                    }
+                }
+            }
+            curr = getParent(curr);
+        }
+        return inScope;
     }
 
     @Override

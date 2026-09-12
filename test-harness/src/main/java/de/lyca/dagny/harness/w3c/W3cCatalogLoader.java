@@ -55,6 +55,7 @@ public final class W3cCatalogLoader {
         Map<String, String> environments = new HashMap<>();
         Map<String, String> environmentStylesheets = new HashMap<>();
         Map<String, String> environmentStylesheetSystemIds = new HashMap<>();
+        Map<String, String> environmentSourceSystemIds = new HashMap<>();
         NodeList envNodes = doc.getElementsByTagName("environment");
         for (int i = 0; i < envNodes.getLength(); i++) {
             Element envElem = (Element) envNodes.item(i);
@@ -63,6 +64,10 @@ public final class W3cCatalogLoader {
                 String content = extractSourceContent(envElem, baseDir);
                 if (content != null) {
                     environments.put(name, content);
+                }
+                String srcSysId = extractSourceSystemId(envElem, baseDir);
+                if (srcSysId != null) {
+                    environmentSourceSystemIds.put(name, srcSysId);
                 }
                 String sheet = extractStylesheet(envElem, Map.of(), baseDir);
                 if (sheet != null && !sheet.isEmpty()) {
@@ -117,6 +122,7 @@ public final class W3cCatalogLoader {
 
             // Extract input source
             String input = extractInput(tcElem, environments, baseDir);
+            String inputSystemId = extractInputSystemId(tcElem, environmentSourceSystemIds, baseDir);
 
             // Extract expected result assertion
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir);
@@ -167,11 +173,41 @@ public final class W3cCatalogLoader {
             if (!stylesheet.isBlank()) {
                 cases.add(new W3cTestCase(id, desc, stylesheet, input,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId));
             }
         }
 
         return cases;
+    }
+
+    private String extractSourceSystemId(Element parent, File baseDir) {
+        NodeList sources = parent.getElementsByTagName("source");
+        if (sources.getLength() == 0) return null;
+        Element src = (Element) sources.item(0);
+
+        String fileAttr = src.getAttribute("file");
+        if (!fileAttr.isEmpty() && baseDir != null) {
+            File f = new File(baseDir, fileAttr);
+            if (f.exists()) {
+                return f.toURI().toASCIIString();
+            }
+        }
+        return null;
+    }
+
+    private String extractInputSystemId(Element tcElem, Map<String, String> environmentSourceSystemIds, File baseDir) {
+        String inlineSysId = extractSourceSystemId(tcElem, baseDir);
+        if (inlineSysId != null) return inlineSysId;
+
+        NodeList envRefs = tcElem.getElementsByTagName("environment");
+        if (envRefs.getLength() > 0) {
+            Element envRef = (Element) envRefs.item(0);
+            String ref = envRef.getAttribute("ref");
+            if (!ref.isEmpty() && environmentSourceSystemIds.containsKey(ref)) {
+                return environmentSourceSystemIds.get(ref);
+            }
+        }
+        return null;
     }
 
     private String extractSourceContent(Element parent, File baseDir) {

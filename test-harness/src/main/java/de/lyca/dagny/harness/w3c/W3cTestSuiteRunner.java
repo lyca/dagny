@@ -68,7 +68,9 @@ public final class W3cTestSuiteRunner {
 
                 StringWriter writer = new StringWriter();
                 StreamSource src = tc.inputXml() != null && !tc.inputXml().isEmpty()
-                        ? new StreamSource(new StringReader(tc.inputXml()))
+                        ? (tc.inputSystemId() != null
+                                ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
+                                : new StreamSource(new StringReader(tc.inputXml())))
                         : null;
                 transformer.transform(src, new StreamResult(writer));
 

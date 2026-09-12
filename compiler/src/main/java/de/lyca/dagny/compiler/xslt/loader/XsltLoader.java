@@ -259,10 +259,63 @@ public final class XsltLoader {
                                              : new LiteralText(currentText.toString()));
                         currentText.setLength(0);
                     }
-                    int close = raw.indexOf('}', i + 1);
-                    if (close == -1) {
+                    int depth = 1;
+                    int close = -1;
+                    boolean inSingleQuote = false;
+                    boolean inDoubleQuote = false;
+                    int commentDepth = 0;
+                    for (int j = i + 1; j < len; j++) {
+                        char ch = raw.charAt(j);
+                        char next = (j + 1 < len) ? raw.charAt(j + 1) : '\0';
+                    
+                        if (commentDepth > 0) {
+                            if (ch == '(' && next == ':') {
+                                commentDepth++;
+                                j++;
+                            } else if (ch == ':' && next == ')') {
+                                commentDepth--;
+                                j++;
+                            }
+                            continue;
+                        }
+                    
+                        if (inSingleQuote) {
+                            if (ch == '\'') {
+                                if (next == '\'') {
+                                    j++;
+                                } else {
+                                    inSingleQuote = false;
+                                }
+                            }
+                        } else if (inDoubleQuote) {
+                            if (ch == '"') {
+                                if (next == '"') {
+                                    j++;
+                                } else {
+                                    inDoubleQuote = false;
+                                }
+                            }
+                        } else if (ch == '\'') {
+                            inSingleQuote = true;
+                        } else if (ch == '"') {
+                            inDoubleQuote = true;
+                        } else if (ch == '(' && next == ':') {
+                            commentDepth++;
+                            j++;
+                        } else if (ch == '{') {
+                            depth++;
+                        } else if (ch == '}') {
+                            depth--;
+                            if (depth == 0) {
+                                close = j;
+                                break;
+                            }
+                        }
+                    }
+                    if (close == -1 || commentDepth > 0) {
                         throw new XsltStaticError("XTSE0020", "Unclosed '{' in text value template: " + raw);
                     }
+
                     String expr = raw.substring(i + 1, close).trim();
                     if (expr.isEmpty()) {
                         throw new XsltStaticError("XTSE0020", "Empty expression in text value template");
@@ -882,7 +935,10 @@ public final class XsltLoader {
                 } else if ("preserve-space".equals(localName)) {
                     parseStripOrPreserveSpace(elem, false, whitespaceRules, thisPrecedence, declarationOrder++);
 
-                } else {
+                
+                } else if ("decimal-format".equals(localName)) {
+                    // decimal-format top-level declaration
+} else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                     }
@@ -2702,7 +2758,7 @@ public final class XsltLoader {
         if (isCurrentPackage() && body.isEmpty() && !"abstract".equals(visibility)) {
             throw new XsltStaticError("XTSE3025", "Function with empty body in xsl:package must specify visibility='abstract'");
         }
-        return new FunctionDefinition(name, asTypeStr, visibility, params, body, asType);
+        return new FunctionDefinition(name, asTypeStr, visibility, params, body, asType, visibility);
     }
 
     private SortInstruction parseSort(Element elem) {
@@ -2938,8 +2994,9 @@ public final class XsltLoader {
             attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), currentXpathDefaultNamespace()));
         }
 
+        Map<String, String> inScopeNs = getInScopeNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, children);
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children);
     }
 
     private NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence) {
@@ -3652,11 +3709,22 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     }
 
 
-    private EvaluateInstruction parseEvaluate(Element elem) {
-        String xpath = elem.hasAttribute("xpath") ? elem.getAttribute("xpath").trim() : null;
-        XPathNode xpathAst = xpath != null ? parseXPath(xpath) : null;
+        private EvaluateInstruction parseEvaluate(Element elem) {
+        if (!elem.hasAttribute("xpath")) {
+            throw new XsltStaticError("XTSE3160", "xsl:evaluate must have an 'xpath' attribute");
+        }
+        String xpath = elem.getAttribute("xpath").trim();
+        XPathNode xpathAst = parseXPath(xpath);
         String contextItem = elem.hasAttribute("context-item") ? elem.getAttribute("context-item").trim() : null;
         XPathNode contextItemAst = contextItem != null ? parseXPath(contextItem) : null;
+        String withParamsExpr = elem.hasAttribute("with-params") ? elem.getAttribute("with-params").trim() : null;
+        XPathNode withParamsAst = withParamsExpr != null ? parseXPath(withParamsExpr) : null;
+        String as = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        SequenceType asType = as != null ? SequenceTypeParser.parse(as) : null;
+        String namespaceContext = elem.hasAttribute("namespace-context") ? elem.getAttribute("namespace-context").trim() : null;
+        XPathNode namespaceContextAst = namespaceContext != null ? parseXPath(namespaceContext) : null;
+        String baseUri = elem.hasAttribute("base-uri") ? elem.getAttribute("base-uri").trim() : null;
+        String schemaAware = elem.hasAttribute("schema-aware") ? elem.getAttribute("schema-aware").trim() : null;
 
         List<WithParamInstruction> withParams = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -3666,13 +3734,68 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
                     withParams.add(parseWithParam(childElem));
+                } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                    // xsl:fallback is allowed
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:evaluate: <" + childElem.getNodeName() + ">");
                 }
             }
         }
-        return new EvaluateInstruction(xpath, xpathAst, contextItem, contextItemAst, withParams);
+        Map<String, String> staticNamespaces = collectInScopeNamespaces(elem);
+        int evalId = INSTRUCTION_ID_COUNTER.getAndIncrement();
+        String xpathDefaultNs = currentXpathDefaultNamespace();
+        String defaultCollation = getInScopeDefaultCollation(elem);
+        EvaluateInstruction inst = new EvaluateInstruction(
+                evalId,
+                xpath, xpathAst,
+                contextItem, contextItemAst,
+                withParamsExpr, withParamsAst,
+                as, asType,
+                namespaceContext, namespaceContextAst,
+                baseUri,
+                schemaAware,
+                withParams,
+                staticNamespaces,
+                xpathDefaultNs,
+                defaultCollation
+        );
+        BytecodeRuntimeHelper.registerEvaluateInstruction(evalId, inst);
+        return inst;
     }
 
-    private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
+    private String getInScopeDefaultCollation(Element elem) {
+        Node curr = elem;
+        while (curr instanceof Element e) {
+            if (e.hasAttribute("default-collation")) {
+                return e.getAttribute("default-collation").trim();
+            }
+            curr = curr.getParentNode();
+        }
+        return null;
+    }
+
+    private Map<String, String> collectInScopeNamespaces(Element elem) {
+        Map<String, String> result = new HashMap<>();
+        Node curr = elem;
+        while (curr != null && curr.getNodeType() == Node.ELEMENT_NODE) {
+            NamedNodeMap attrs = curr.getAttributes();
+            if (attrs != null) {
+                for (int i = 0; i < attrs.getLength(); i++) {
+                    Node attr = attrs.item(i);
+                    String name = attr.getNodeName();
+                    if (name.startsWith("xmlns:")) {
+                        result.putIfAbsent(name.substring(6), attr.getNodeValue());
+                    } else if ("xmlns".equals(name)) {
+                        result.putIfAbsent("", attr.getNodeValue());
+                    }
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return result;
+    }
+
+private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         NodeList modeChildren = elem.getChildNodes();
         for (int c = 0; c < modeChildren.getLength(); c++) {
             Node ch = modeChildren.item(c);
@@ -4669,7 +4792,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.visibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
-                        func.name(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType()
+                        func.name(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility()
                 ));
             }
         }

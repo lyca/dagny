@@ -99,6 +99,10 @@ public final class XPathParser {
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
+        return parse(xpathExpr, defaultElementNamespace, java.util.Map.of());
+    }
+
+    public static XPathNode parse(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
         final String exprStr = stripComments(xpathExpr);
         CharStream input = CharStreams.fromString(exprStr);
         XPath31Lexer lexer = new XPath31Lexer(input);
@@ -121,18 +125,24 @@ public final class XPathParser {
         });
 
         XPath31Parser.XpathContext tree = parser.xpath();
-        return new XPathAstVisitor(defaultElementNamespace).visit(tree.expr());
+        return new XPathAstVisitor(defaultElementNamespace, namespaces).visit(tree.expr());
     }
 
     private static class XPathAstVisitor extends XPath31BaseVisitor<XPathNode> {
         private final String defaultElementNamespace;
+        private final java.util.Map<String, String> namespaces;
 
         XPathAstVisitor() {
-            this(null);
+            this(null, java.util.Map.of());
         }
 
         XPathAstVisitor(String defaultElementNamespace) {
+            this(defaultElementNamespace, java.util.Map.of());
+        }
+
+        XPathAstVisitor(String defaultElementNamespace, java.util.Map<String, String> namespaces) {
             this.defaultElementNamespace = defaultElementNamespace;
+            this.namespaces = namespaces != null ? namespaces : java.util.Map.of();
         }
 
         @Override
@@ -543,6 +553,8 @@ public final class XPathParser {
                         if (axis != Axis.ATTRIBUTE && defaultElementNamespace != null && !defaultElementNamespace.isEmpty()) {
                             uri = defaultElementNamespace;
                         }
+                    } else if (namespaces.containsKey(parts[0])) {
+                        uri = namespaces.get(parts[0]);
                     }
                     return new NameTest(parts[0], parts[1], uri);
                 }
@@ -744,7 +756,13 @@ public final class XPathParser {
             }
             if (ctx.StringLiteral() != null) {
                 String raw = ctx.StringLiteral().getText();
+                char delimiter = raw.charAt(0);
                 String unquoted = raw.substring(1, raw.length() - 1);
+                if (delimiter == '\'') {
+                    unquoted = unquoted.replace("''", "'");
+                } else if (delimiter == '"') {
+                    unquoted = unquoted.replace("\"\"", "\"");
+                }
                 return new LiteralExpr(StringValue.of(unquoted));
             }
             return super.visitLiteral(ctx);

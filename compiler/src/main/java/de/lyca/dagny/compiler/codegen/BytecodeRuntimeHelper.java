@@ -45,6 +45,12 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
     private static final ThreadLocal<List<KeyDefinition>> CURRENT_KEYS = ThreadLocal.withInitial(ArrayList::new);
+    private static final Map<Integer, EvaluateInstruction> EVALUATE_INSTRUCTIONS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> DYNAMIC_EVALUATION = ThreadLocal.withInitial(() -> false);
+
+    public static void registerEvaluateInstruction(int id, EvaluateInstruction inst) {
+        EVALUATE_INSTRUCTIONS.put(id, inst);
+    }
 
     public static void registerStylesheetKeys(String className, List<KeyDefinition> keys) {
         if (keys != null) {
@@ -769,12 +775,48 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static class CaptureSerializer extends XmlSerializer {
+        private final java.io.StringWriter sw;
+        private Sequence capturedSequence = null;
+
+        public CaptureSerializer(java.io.StringWriter sw) {
+            super(sw);
+            this.sw = sw;
+        }
+
+        public void setCapturedSequence(Sequence seq) {
+            this.capturedSequence = seq;
+        }
+
+        public Sequence getCapturedSequence() {
+            return capturedSequence;
+        }
+
+        @Override
+        public String toString() {
+            return sw.toString();
+        }
+    }
+
     public static XmlSerializer createCaptureSerializer() {
-        return new XmlSerializer(new java.io.StringWriter());
+        return new CaptureSerializer(new java.io.StringWriter());
     }
 
     public static String finishCaptureSerializer(XmlSerializer serializer) {
         return serializer.toString();
+    }
+
+    public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
+            Sequence seq = cs.getCapturedSequence();
+            if (asTypeStr != null) {
+                seq = validateAndCoerce(name, seq, asTypeStr);
+            }
+            CURRENT_SCOPE.get().set(name, seq);
+            return;
+        }
+        String text = capturedSerializer.toString();
+        bindVariableLiteral(name, text, asTypeStr);
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
@@ -867,6 +909,22 @@ public final class BytecodeRuntimeHelper {
                     val = Sequence.empty();
                 } else {
                     val = Sequence.empty();
+                }
+            } catch (Exception e) {
+                val = StringValue.of(text);
+            }
+        } else if (text != null && (asTypeStr == null || asTypeStr.contains("node") || asTypeStr.contains("element")) && text.trim().startsWith("<")) {
+            try {
+                String trimmed = text.trim();
+                NodeStore ns = loadXmlFragment(trimmed);
+                if (asTypeStr != null && asTypeStr.contains("element")) {
+                    int elem = ns.getFirstChild(ns.getDocumentNode());
+                    while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
+                        elem = ns.getNextSibling(elem);
+                    }
+                    val = elem != -1 ? Sequence.of(NodeItem.of(ns, elem)) : Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else {
+                    val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 }
             } catch (Exception e) {
                 val = StringValue.of(text);
@@ -1063,7 +1121,8 @@ public final class BytecodeRuntimeHelper {
         }
         Sequence coerced = coerceToType(val, asType.toString());
         if (!asType.matches(coerced)) {
-            throw new XsltTypeError("XTTE0790",
+            String code = desc.startsWith("with-param") ? "XTTE0570" : "XTTE0790";
+            throw new XsltTypeError(code,
                     "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
         }
         return coerced;
@@ -1075,7 +1134,8 @@ public final class BytecodeRuntimeHelper {
         }
         Sequence coerced = coerceToType(val, asType.toString());
         if (!asType.matches(coerced)) {
-            throw new XsltTypeError("XTTE0780",
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code,
                     "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
         }
         return coerced;
@@ -1089,6 +1149,11 @@ public final class BytecodeRuntimeHelper {
         }
         if (func == null) {
             throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
+        }        if (Boolean.TRUE.equals(DYNAMIC_EVALUATION.get())) {
+            boolean allowed = "public".equals(func.declaredVisibility()) || "final".equals(func.declaredVisibility());
+            if (!allowed) {
+                throw new XsltDynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
+            }
         }
 
         pushScope();
@@ -1468,33 +1533,64 @@ public final class BytecodeRuntimeHelper {
 
     private static Item coerceItemToType(Item item, String baseType) {
         if (item == null) return null;
+        if (baseType.equals("item()") || baseType.startsWith("node()") || baseType.startsWith("element()")
+                || baseType.startsWith("document-node()") || baseType.startsWith("text()") || baseType.startsWith("comment()")) {
+            return item;
+        }
+        if (item instanceof NodeItem ni) {
+            item = new UntypedAtomic(ni.stringValue());
+        }
         if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
             if (item instanceof IntegerValue) return item;
-            try {
-                return IntegerValue.of((long) Double.parseDouble(item.stringValue().trim()));
-            } catch (Exception e) {
-                return item;
+            if (item instanceof UntypedAtomic) {
+                try {
+                    return IntegerValue.of((long) Double.parseDouble(item.stringValue().trim()));
+                } catch (Exception e) {
+                    return item;
+                }
             }
+            return item;
         } else if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
             if (item instanceof DoubleValue) return item;
-            try {
-                return DoubleValue.of(Double.parseDouble(item.stringValue().trim()));
-            } catch (Exception e) {
-                return item;
+            if (item instanceof IntegerValue iv) {
+                return DoubleValue.of(iv.asDouble());
             }
+            if (item instanceof DecimalValue dv) {
+                return DoubleValue.of(dv.asDouble());
+            }
+            if (item instanceof UntypedAtomic) {
+                try {
+                    return DoubleValue.of(Double.parseDouble(item.stringValue().trim()));
+                } catch (Exception e) {
+                    return item;
+                }
+            }
+            return item;
         } else if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
             if (item instanceof DecimalValue) return item;
-            try {
-                return DecimalValue.of(new java.math.BigDecimal(item.stringValue().trim()));
-            } catch (Exception e) {
-                return item;
+            if (item instanceof IntegerValue iv) {
+                return DecimalValue.of(iv.asBigDecimal());
             }
+            if (item instanceof UntypedAtomic) {
+                try {
+                    return DecimalValue.of(new java.math.BigDecimal(item.stringValue().trim()));
+                } catch (Exception e) {
+                    return item;
+                }
+            }
+            return item;
         } else if (baseType.equals("xs:boolean") || baseType.endsWith(":boolean")) {
             if (item instanceof BooleanValue) return item;
-            return BooleanValue.of(Boolean.parseBoolean(item.stringValue().trim()));
+            if (item instanceof UntypedAtomic) {
+                return BooleanValue.of(Boolean.parseBoolean(item.stringValue().trim()));
+            }
+            return item;
         } else if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
             if (item instanceof StringValue) return item;
-            return StringValue.of(item.stringValue());
+            if (item instanceof UntypedAtomic) {
+                return StringValue.of(item.stringValue());
+            }
+            return item;
         }
         return item;
     }
@@ -2131,50 +2227,171 @@ public final class BytecodeRuntimeHelper {
         return true;
     }
 
-    public static void evaluateDynamic(NodeStore store, int contextNode, String xpathExpr, String contextItemExpr, boolean hasParams, XmlSerializer serializer) {
-        Map<String, Sequence> vars = new HashMap<>(currentVariables());
-        if (hasParams && !PENDING_PARAMS_STACK.get().isEmpty()) {
-            Map<String, Sequence> passed = PENDING_PARAMS_STACK.get().pop();
-            vars.putAll(passed);
+    public static void evaluateDynamic(NodeStore store, int contextNode, int evalId, XmlSerializer serializer) {
+        EvaluateInstruction inst = EVALUATE_INSTRUCTIONS.get(evalId);
+        if (inst == null) {
+            return;
         }
 
-        int targetContext = contextNode;
-        if (contextItemExpr != null && !contextItemExpr.isEmpty()) {
-            XPathNode targetAst = COMPILED_XPATHS.computeIfAbsent(contextItemExpr, XPathParser::parse);
-            Sequence targetSeq = XPathEvaluator.eval(targetAst, store, contextNode, vars);
-            if (targetSeq.head() instanceof NodeItem ni) {
-                targetContext = ni.nodeId();
-            }
-        }
-
-        String dynamicQuery = xpathExpr;
-        if (xpathExpr != null && xpathExpr.contains("{")) {
-            dynamicQuery = evaluateAvt(store, contextNode, xpathExpr);
-        } else if (xpathExpr != null && !xpathExpr.isEmpty()) {
-            XPathNode queryAst = COMPILED_XPATHS.computeIfAbsent(xpathExpr, XPathParser::parse);
-            Sequence querySeq = XPathEvaluator.eval(queryAst, store, contextNode, vars);
-            if (!querySeq.isEmpty()) {
-                dynamicQuery = querySeq.head().stringValue();
-            }
-        }
-
-        if (dynamicQuery != null && !dynamicQuery.isEmpty()) {
-            XPathNode dynamicAst = XPathParser.parse(dynamicQuery);
-            Sequence result = XPathEvaluator.eval(dynamicAst, store, targetContext, vars);
-            if (result != null && !result.isEmpty()) {
-                if (result.size() == 1) {
-                    serializer.characters(result.head().stringValue(), false);
-                } else {
+        Map<String, Sequence> targetVars = new HashMap<>();
+        if (inst.withParams() != null && !inst.withParams().isEmpty()) {
+            for (WithParamInstruction wp : inst.withParams()) {
+                Sequence val = Sequence.empty();
+                if (wp.select() != null) {
+                    XPathNode wpAst = COMPILED_XPATHS.computeIfAbsent(wp.select(), XPathParser::parse);
+                    val = XPathEvaluator.eval(wpAst, store, contextNode, currentVariables());
+                } else if (wp.body() != null && !wp.body().isEmpty()) {
                     StringBuilder sb = new StringBuilder();
-                    SequenceIterator it = result.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
+                    for (XsltInstruction child : wp.body()) {
+                        if (child instanceof LiteralText lt) sb.append(lt.text());
+                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
                     }
-                    serializer.characters(sb.toString(), false);
+                    val = StringValue.of(sb.toString());
                 }
+                if (wp.asType() != null) {
+                    val = validateAndCoerceFunctionParam("with-param " + wp.name(), val, wp.asType());
+                }
+                targetVars.put(wp.name(), val);
+                int colon = wp.name().indexOf(':');
+                if (colon > 0) {
+                    targetVars.put(wp.name().substring(colon + 1), val);
+                }
+            }
+        }
+        if (inst.withParamsAst() != null) {
+            Sequence wpSeq = XPathEvaluator.eval(inst.withParamsAst(), store, contextNode, currentVariables());
+            if (!wpSeq.isEmpty()) {
+                Item head = wpSeq.head();
+                if (head instanceof MapItem mapItem) {
+                    for (Map.Entry<Item, Sequence> entry : mapItem.asMap().entrySet()) {
+                        Item key = entry.getKey();
+                        if (!(key instanceof QNameValue qn)) {
+                            throw new XsltTypeError("XTTE3165", "Keys in with-params map must be xs:QName, found: " + key.toString());
+                        }
+                        String paramName = qn.localName();
+                        if (qn.prefix() != null && !qn.prefix().isEmpty()) {
+                            paramName = qn.prefix() + ":" + paramName;
+                        }
+                        targetVars.put(paramName, entry.getValue());
+                        targetVars.put(qn.localName(), entry.getValue());
+                    }
+                } else {
+                    throw new XsltTypeError("XTTE3165", "with-params must evaluate to a map");
+                }
+            }
+        }
+
+        Item targetContextItem = null;
+        boolean isFocusAbsent = false;
+        if (inst.contextItemAst() != null) {
+            Sequence ciSeq = XPathEvaluator.eval(inst.contextItemAst(), store, contextNode, currentVariables());
+            if (ciSeq.isEmpty()) {
+                isFocusAbsent = true;
+            } else if (ciSeq.size() > 1) {
+                throw new XsltTypeError("XTTE3210", "context-item expression evaluated to sequence of length > 1: " + ciSeq.size());
+            } else {
+                targetContextItem = ciSeq.head();
+            }
+        } else {
+            isFocusAbsent = true;
+        }
+
+        Map<String, String> dynamicNamespaces = new HashMap<>(inst.staticNamespaces());
+        if (inst.namespaceContextAst() != null) {
+            Sequence ncSeq = XPathEvaluator.eval(inst.namespaceContextAst(), store, contextNode, currentVariables());
+            if (ncSeq.size() != 1 || !(ncSeq.head() instanceof NodeItem ni && ni.nodeStore().getNodeKind(ni.nodeId()) == NodeKind.ELEMENT)) {
+                throw new XsltTypeError("XTTE3170", "namespace-context must evaluate to a single element node");
+            }
+            NodeItem elemNode = (NodeItem) ncSeq.head();
+            Map<String, String> inScope = elemNode.nodeStore().getInScopeNamespaces(elemNode.nodeId());
+            dynamicNamespaces.putAll(inScope);
+        }
+
+        String baseUri = inst.baseUriAvt() != null ? evaluateAvt(store, contextNode, inst.baseUriAvt()) : null;
+        boolean isSchemaAware = false;
+        if (inst.schemaAwareAvt() != null) {
+            String saVal = evaluateAvt(store, contextNode, inst.schemaAwareAvt()).trim();
+            isSchemaAware = "yes".equalsIgnoreCase(saVal) || "true".equalsIgnoreCase(saVal);
+        }
+
+        String dynamicQuery = null;
+        if (inst.xpathAst() != null) {
+            Sequence qSeq = XPathEvaluator.eval(inst.xpathAst(), store, contextNode, currentVariables());
+            if (!qSeq.isEmpty()) {
+                dynamicQuery = qSeq.head().stringValue();
+            }
+        } else if (inst.xpath() != null) {
+            dynamicQuery = inst.xpath();
+        }
+
+        if (dynamicQuery == null) {
+            return;
+        }
+        
+        XPathNode dynamicAst;
+        try {
+            String defaultElemNs = inst.xpathDefaultNamespace();
+            if (inst.namespaceContextAst() != null && dynamicNamespaces.containsKey("")) {
+                defaultElemNs = dynamicNamespaces.get("");
+            }
+            dynamicAst = XPathParser.parse(dynamicQuery, defaultElemNs, dynamicNamespaces);
+        } catch (Exception e) {
+            throw new XsltDynamicError("XTDE3160", "Syntax error in dynamic XPath expression [" + dynamicQuery + "]: " + e.getMessage(), e);
+        }
+
+        int targetNodeId = (targetContextItem instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;
+        NodeStore targetStore = (targetContextItem instanceof NodeItem ni) ? ni.nodeStore() : store;
+
+        XPathEvaluator.DynamicContext dynCtx = new XPathEvaluator.DynamicContext(
+                targetStore,
+                targetNodeId,
+                1, 1,
+                targetVars,
+                targetContextItem,
+                targetNodeId,
+                targetContextItem,
+                false,
+                isFocusAbsent,
+                true,
+                baseUri,
+                isSchemaAware,
+                inst.defaultCollation()
+        );
+
+        DYNAMIC_EVALUATION.set(Boolean.TRUE);
+        Sequence result;
+        try {
+            result = XPathEvaluator.eval(dynamicAst, dynCtx);
+        } finally {
+            DYNAMIC_EVALUATION.remove();
+        }
+
+        if (inst.asType() != null) {
+            result = validateAndCoerceFunctionReturn("xsl:evaluate as", result, inst.asType());
+        }
+
+        if (serializer instanceof CaptureSerializer cs) {
+            cs.setCapturedSequence(result);
+        }
+
+        recordTemplateItems(result);
+
+        if (result != null && !result.isEmpty()) {
+            SequenceIterator it = result.iterate();
+            boolean first = true;
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (item instanceof NodeItem ni) {
+                    serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
+                } else if (item instanceof de.lyca.dagny.runtime.xdm.FunctionItem) {
+                    // Function items cannot be serialized as characters
+                } else {
+                    if (!first && result.size() > 1) {
+                        serializer.characters(" ", false);
+                    }
+                    serializer.characters(item.stringValue(), false);
+                }
+                first = false;
             }
         }
     }
@@ -2295,7 +2512,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: element path without predicates/functions/variables, e.g. "catalog/dept/item"
-        if (!select.contains("@") && !select.contains("(") && !select.contains("[") && !select.startsWith("/") && !select.contains("$")) {
+        if (isValidElementPath(select)) {
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
@@ -2336,6 +2553,28 @@ public final class BytecodeRuntimeHelper {
             }
         }
         return toIntArray(list);
+    }
+
+    private static boolean isValidElementPath(String select) {
+        if (select.isEmpty() || select.startsWith("/") || select.endsWith("/")) return false;
+        String[] steps = select.split("/");
+        for (String step : steps) {
+            if (step.isEmpty() || step.contains(" ") || step.contains("(") || step.contains(")")
+                    || step.contains("[") || step.contains("]") || step.contains("@")
+                    || step.contains("$") || step.contains(":") || step.contains("*")
+                    || step.contains("+") || step.contains("-") || step.contains(",")
+                    || step.contains("=") || step.contains("<") || step.contains(">")
+                    || !Character.isJavaIdentifierStart(step.charAt(0))) {
+                return false;
+            }
+            for (int i = 1; i < step.length(); i++) {
+                char ch = step.charAt(i);
+                if (!Character.isJavaIdentifierPart(ch) && ch != '-' && ch != '.') {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
@@ -3462,6 +3701,52 @@ public final class BytecodeRuntimeHelper {
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
             return Sequence.empty();
+        }
+    }
+
+    public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
+        try {
+            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xmlFragment));
+        } catch (Exception e) {
+            String wrapped = "<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
+            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped));
+            int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
+            while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
+                wrapElem = wrapStore.getNextSibling(wrapElem);
+            }
+            if (wrapElem == -1) return wrapStore;
+
+            FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(wrapStore.getNamePool());
+            builder.startDocument();
+            for (int child = wrapStore.getFirstChild(wrapElem); child != -1; child = wrapStore.getNextSibling(child)) {
+                copyNodeToBuilder(wrapStore, child, builder);
+            }
+            builder.endDocument();
+            return builder.build();
+        }
+    }
+
+    private static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
+        byte kind = src.getNodeKind(nodeId);
+        switch (kind) {
+            case NodeKind.ELEMENT -> {
+                int code = src.getNameCode(nodeId);
+                int elemId = dst.startElement(code);
+                Map<String, String> ns = src.getInScopeNamespaces(nodeId);
+                if (ns != null && !ns.isEmpty()) {
+                    dst.setElementNamespaces(elemId, ns);
+                }
+                for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
+                    dst.addAttribute(src.getNameCode(a), src.getRawValue(a));
+                }
+                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
+                    copyNodeToBuilder(src, c, dst);
+                }
+                dst.endElement();
+            }
+            case NodeKind.TEXT -> dst.addText(src.getRawValue(nodeId));
+            case NodeKind.COMMENT -> dst.addComment(src.getRawValue(nodeId));
+            case NodeKind.PROCESSING_INSTRUCTION -> dst.addProcessingInstruction(src.getNameCode(nodeId), src.getRawValue(nodeId));
         }
     }
 

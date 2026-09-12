@@ -252,6 +252,28 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
         if (actualOutput == null) return false;
         try {
             FlatNodeStore store = new XmlTreeLoader().load(new StringReader(actualOutput));
+            if (xpathExpr.startsWith("every $") && xpathExpr.contains(" in ") && xpathExpr.contains(" satisfies ")) {
+                int inIdx = xpathExpr.indexOf(" in ");
+                int satIdx = xpathExpr.indexOf(" satisfies ");
+                String varName = xpathExpr.substring(7, inIdx).trim();
+                String path = xpathExpr.substring(inIdx + 4, satIdx).trim();
+                String cond = xpathExpr.substring(satIdx + 11).trim();
+                var pathAst = XPathParser.parse(path);
+                Sequence nodes = XPathEvaluator.eval(pathAst, store, store.getDocumentNode(), Map.of());
+                var it = nodes.iterate();
+                boolean any = false;
+                while (it.hasNext()) {
+                    any = true;
+                    var item = it.next();
+                    Map<String, Sequence> v = Map.of(varName, Sequence.of(item));
+                    var condAst = XPathParser.parse(cond);
+                    Sequence condRes = XPathEvaluator.eval(condAst, store, store.getDocumentNode(), v);
+                    if (!XdmCoercion.effectiveBooleanValue(condRes)) {
+                        return false;
+                    }
+                }
+                return any;
+            }
             var ast = XPathParser.parse(xpathExpr);
             Sequence res = XPathEvaluator.eval(ast, store, store.getDocumentNode(), Map.of());
             return XdmCoercion.effectiveBooleanValue(res);

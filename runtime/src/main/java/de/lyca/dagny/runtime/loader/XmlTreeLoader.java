@@ -17,6 +17,8 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -63,8 +65,12 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(Reader reader, WhitespaceFilter filter) throws XMLStreamException {
+        return load(reader, filter, null);
+    }
+
+    public FlatNodeStore load(Reader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
         XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return load(sr, filter);
+        return load(sr, filter, systemId);
     }
 
     public FlatNodeStore load(InputStream inputStream) throws XMLStreamException {
@@ -72,8 +78,12 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(InputStream inputStream, WhitespaceFilter filter) throws XMLStreamException {
+        return load(inputStream, filter, null);
+    }
+
+    public FlatNodeStore load(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
         XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return load(sr, filter);
+        return load(sr, filter, systemId);
     }
 
     public FlatNodeStore load(Path path) throws IOException, XMLStreamException {
@@ -82,7 +92,7 @@ public final class XmlTreeLoader {
 
     public FlatNodeStore load(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
         try (InputStream in = new BufferedInputStream(Files.newInputStream(path))) {
-            return load(in, filter);
+            return load(in, filter, path.toUri().toASCIIString());
         }
     }
 
@@ -91,7 +101,14 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter) throws XMLStreamException {
+        return load(reader, filter, null);
+    }
+
+    public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(namePool);
+        if (systemId != null) {
+            builder.setDocumentUri(systemId);
+        }
         builder.startDocument();
 
         ArrayDeque<ElementContext> elementStack = new ArrayDeque<>();
@@ -126,7 +143,18 @@ public final class XmlTreeLoader {
                         boolean strip = !preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName);
                         elementStack.push(new ElementContext(preserve, strip));
 
-                        builder.startElement(prefix, uri, localName);
+                        int elemId = builder.startElement(prefix, uri, localName);
+                        int nsCount = reader.getNamespaceCount();
+                        if (nsCount > 0) {
+                            Map<String, String> nsMap = new HashMap<>(nsCount);
+                            for (int i = 0; i < nsCount; i++) {
+                                String p = reader.getNamespacePrefix(i);
+                                String u = reader.getNamespaceURI(i);
+                                nsMap.put(p != null ? p : "", u != null ? u : "");
+                            }
+                            builder.setElementNamespaces(elemId, nsMap);
+                        }
+
                         for (int i = 0; i < attrCount; i++) {
                             String aPrefix = reader.getAttributePrefix(i);
                             String aUri = reader.getAttributeNamespace(i);

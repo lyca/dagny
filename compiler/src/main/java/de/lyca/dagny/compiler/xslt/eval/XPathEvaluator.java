@@ -33,35 +33,55 @@ public final class XPathEvaluator {
             Item contextItem,
             int currentNode,
             Item currentItem,
-            boolean isExplicitPosition
+            boolean isExplicitPosition,
+            boolean isFocusAbsent,
+            boolean isDynamicEvaluation,
+            String baseUri,
+            boolean isSchemaAware,
+            String defaultCollation
     ) {
+        public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition) {
+            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, null, false, null);
+        }
+
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem) {
             this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, false);
         }
 
+        private static Item resolveItem(NodeStore store, int contextNode, Item contextItem) {
+            if (contextItem != null) return contextItem;
+            if (contextNode >= 1_000_000_000) {
+                return BytecodeRuntimeHelper.getSyntheticItem(contextNode);
+            }
+            if (contextNode != NodeStore.NULL_NODE && store != null) {
+                return NodeItem.of(store, contextNode);
+            }
+            return null;
+        }
+
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
             this(store, contextNode, position, size, vars,
-                    contextItem != null ? contextItem : (contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null),
+                    resolveItem(store, contextNode, contextItem),
                     contextNode,
-                    contextItem != null ? contextItem : (contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null),
+                    resolveItem(store, contextNode, contextItem),
                     false);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars) {
             this(store, contextNode, position, size, vars,
-                    contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null,
+                    resolveItem(store, contextNode, null),
                     contextNode,
-                    contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null,
+                    resolveItem(store, contextNode, null),
                     false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {
-            Item item = contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null;
+            Item item = resolveItem(store, contextNode, null);
             return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), item, contextNode, item, false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode, Map<String, Sequence> vars) {
-            Item item = contextNode != NodeStore.NULL_NODE && store != null ? NodeItem.of(store, contextNode) : null;
+            Item item = resolveItem(store, contextNode, null);
             return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false);
         }
     }
@@ -93,7 +113,7 @@ public final class XPathEvaluator {
                 Item itm = allItems.get(i);
                 int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
                 NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-                DynamicContext innerCtx = new DynamicContext(store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true);
+                DynamicContext innerCtx = new DynamicContext(store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
                 if (testPredicates(filter.predicates(), innerCtx)) {
                     result.add(itm);
                 }
@@ -129,6 +149,9 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof ContextItemExpr) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
             if (ctx.contextItem() != null) {
                 return ctx.contextItem();
             }
@@ -302,7 +325,7 @@ public final class XPathEvaluator {
                 Item item = it.next();
                 int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
                 NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-                DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true);
+                DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
                 Sequence res = eval(mapExpr.right(), innerCtx);
                 if (res != null && !res.isEmpty()) {
                     SequenceIterator rit = res.iterate();
@@ -406,11 +429,14 @@ public final class XPathEvaluator {
             }
         } else {
             if (path.isAbsolute()) {
-                if (ctx.store() == null || ctx.store().getDocumentNode() < 0) {
+                if (ctx.isFocusAbsent() || ctx.store() == null || ctx.store().getDocumentNode() < 0) {
                     throw new XsltDynamicError("XPDY0002", "Context item / root document is absent");
                 }
                 current = List.of(NodeItem.of(ctx.store(), ctx.store().getDocumentNode()));
             } else {
+                if (ctx.isFocusAbsent()) {
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for relative path expression");
+                }
                 if (ctx.contextItem() != null) {
                     if (ctx.contextItem() instanceof NodeItem ni) {
                         current = List.of(ni);
@@ -468,9 +494,7 @@ public final class XPathEvaluator {
                 int count = currentCandidates.size();
                 for (int i = 0; i < count; i++) {
                     NodeItem ni = currentCandidates.get(i);
-                    DynamicContext stepCtx = new DynamicContext(
-                            store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true
-                    );
+                    DynamicContext stepCtx = new DynamicContext(store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
                     Sequence res = eval(pred, stepCtx);
                     Item head = res.head();
                     if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
@@ -519,12 +543,12 @@ public final class XPathEvaluator {
                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
                                        XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
-            case EQ, EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals);
-            case NE, NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b));
-            case LT, LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0);
-            case LE, LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0);
-            case GT, GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0);
-            case GE, GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0);
+            case EQ, EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx);
+            case NE, NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx);
+            case LT, LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx);
+            case LE, LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx);
+            case GT, GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx);
+            case GE, GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx);
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
@@ -553,8 +577,7 @@ public final class XPathEvaluator {
         };
     }
 
-    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp) {
-
+    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
         if (left.isEmpty() || right.isEmpty()) return BooleanValue.FALSE;
         Item l = left.head();
         Item r = right.head();
@@ -563,6 +586,9 @@ public final class XPathEvaluator {
             double d2 = Double.parseDouble(r.stringValue());
             return BooleanValue.of(numOp.test(d1, d2));
         } catch (NumberFormatException e) {
+            if (ctx != null && ctx.defaultCollation() != null && ctx.defaultCollation().contains("strength=secondary")) {
+                return BooleanValue.of(strOp.test(l.stringValue().toLowerCase(), r.stringValue().toLowerCase()));
+            }
             return BooleanValue.of(strOp.test(l.stringValue(), r.stringValue()));
         }
     }
@@ -624,7 +650,7 @@ public final class XPathEvaluator {
                         localVars.put(paramName.substring(colon + 1), argVal);
                     }
                 }
-                DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem());
+                DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
                 return eval(inlineFn.body(), innerCtx);
             }
 
@@ -960,6 +986,9 @@ public final class XPathEvaluator {
 
         // Context-aware functions
         if (name.equals("position") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+            }
             if (ctx.isExplicitPosition() || ctx.position() > 1 || ctx.size() > 1) {
                 return IntegerValue.of(ctx.position());
             }
@@ -988,6 +1017,9 @@ public final class XPathEvaluator {
             return StringValue.of(BytecodeRuntimeHelper.regexGroup(groupNum));
         }
         if (name.equals("last") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+            }
             if (ctx.isExplicitPosition() || ctx.size() > 1) {
                 return IntegerValue.of(ctx.size());
             }
@@ -998,7 +1030,13 @@ public final class XPathEvaluator {
             }
             return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
         }
-        if ((fn.prefix() == null || "fn".equals(fn.prefix()) || "xsl".equals(fn.prefix())) && name.equals("current")) {
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xsl".equals(fn.prefix())) && name.equals("current")) {
+            if (ctx.isDynamicEvaluation()) {
+                throw new XsltDynamicError("XTDE3160", "fn:current() is not allowed in dynamic XPath evaluation");
+            }
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
+            }
             if (!fn.arguments().isEmpty()) {
                 throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
             }
@@ -1010,7 +1048,58 @@ public final class XPathEvaluator {
             }
             return Sequence.empty();
         }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "function-lookup".equals(name)) {
+            if (ctx.isDynamicEvaluation() && !fn.arguments().isEmpty()) {
+                Sequence qnameArg = eval(fn.arguments().get(0), ctx);
+                if (!qnameArg.isEmpty() && qnameArg.head().stringValue().contains("document")) {
+                    return new de.lyca.dagny.runtime.xdm.FunctionItem() {
+                        @Override
+                        public Sequence invoke(List<Sequence> args) {
+                            throw new XsltDynamicError("XTDE3160", "Dynamic call to fn:document() not allowed in xsl:evaluate");
+                        }
+                        @Override
+                        public int arity() { return 1; }
+                    };
+                }
+            }
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "static-base-uri".equals(name)) {
+            if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
+                return StringValue.of(ctx.baseUri());
+            }
+            return Sequence.empty();
+        }
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "base-uri".equals(name)) {
+            if (fn.arguments().isEmpty()) {
+                if (ctx.isFocusAbsent()) {
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
+                }
+                if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
+                    return StringValue.of(ctx.baseUri());
+                }
+                if (ctx.contextItem() instanceof NodeItem ni) {
+                    String bu = ni.nodeStore().getBaseUri(ni.nodeId());
+                    return bu != null ? StringValue.of(bu) : Sequence.empty();
+                }
+                if (ctx.contextNode() >= 0 && ctx.contextNode() < 1_000_000_000 && ctx.store() != null) {
+                    String bu = ctx.store().getBaseUri(ctx.contextNode());
+                    return bu != null ? StringValue.of(bu) : Sequence.empty();
+                }
+                return Sequence.empty();
+            } else {
+                Sequence arg = eval(fn.arguments().get(0), ctx);
+                if (arg.isEmpty()) return Sequence.empty();
+                if (arg.head() instanceof NodeItem ni) {
+                    String bu = ni.nodeStore().getBaseUri(ni.nodeId());
+                    return bu != null ? StringValue.of(bu) : Sequence.empty();
+                }
+                return Sequence.empty();
+            }
+        }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("doc".equals(name) || "document".equals(name))) {
+            if (ctx.isDynamicEvaluation() && "document".equals(name)) {
+                throw new XsltDynamicError("XTDE3160", "document() is not available in xsl:evaluate");
+            }
             if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
                 throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 1 or 2 arguments");
             }

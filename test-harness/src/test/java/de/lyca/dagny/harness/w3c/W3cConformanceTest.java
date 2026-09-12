@@ -108,6 +108,11 @@ class W3cConformanceTest {
 
             for (TestResult r : report.results()) {
                 if (!r.success()) {
+                    System.out.println("  FAIL [" + r.testId() + "]: " + r.errorMessage());
+                    if (r.actualOutput() != null) {
+                        System.out.println("    Actual:   " + r.actualOutput().replace("\n", " "));
+                        System.out.println("    Expected: " + r.expectedOutput().replace("\n", " "));
+                    }
                     String reason = r.errorMessage();
                     if (reason == null) reason = "Unknown failure";
                     else if (reason.length() > 60) reason = reason.substring(0, 60) + "...";

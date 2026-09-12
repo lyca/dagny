@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.nodestore;
 
 import java.io.IOException;
+import java.util.Map;
 
 /**
  * Minimal primitive interface for tree navigation, node tests, and payload retrieval
@@ -63,6 +64,10 @@ public interface NodeStore {
         return code != NamePool.NULL_NAME ? getNamePool().getQName(code) : null;
     }
 
+    default Map<String, String> getInScopeNamespaces(int nodeId) {
+        return Map.of();
+    }
+
     // --- Payload ---
 
     CharSequence getRawValue(int nodeId);
@@ -81,4 +86,12 @@ public interface NodeStore {
     int getSubtreeEnd(int nodeId);
 
     int nodeCount();
+
+    default String getDocumentUri() {
+        return null;
+    }
+
+    default String getBaseUri(int nodeId) {
+        return getDocumentUri();
+    }
 }
