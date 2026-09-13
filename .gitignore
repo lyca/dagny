@@ -13,3 +13,7 @@ build
 .idea/
 *.iml
 .vscode/
+
+# Local agent & environment data
+.gemini/
+.devcontainer/

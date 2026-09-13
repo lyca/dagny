@@ -1,32 +1,27 @@
 <!-- SPDX-License-Identifier: Apache-2.0
       https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# Agent Rules: Dagny
+# Agent Rules: Dagný
 
-**Core & Tech Stack**
-- **Java Version**: Java 25 LTS (OpenJDK 25) with modern platform features (Foreign Function & Memory / FFM API `Arena` & `MemorySegment`, Stream Gatherers, Pattern Matching).
-- **Architecture**: Ahead-of-Time (AOT) Java source generation via CodeModel compiled to bytecode via `javax.tools.JavaCompiler` targeting XSLT 3.0 and XPath 3.1.
-- **Data Model**: Struct-of-Arrays (SoA) primitive `NodeStore` (32-bit `nodeId`), Two-Tier `NamePool` (System Pool < 1024, Dynamic Pool >= 1024), continuous zero-copy text buffers / off-heap memory mapping.
-- **XML Parsing**: Woodstox (StAX / StAX2) for high-speed streaming tree construction.
-- **Grammar**: ANTLR 4 for XPath 3.1 grammar and AST parsing.
-- **Tests**: Use JUnit 5 (JUnit Jupiter) exclusively (assertj-core for assertions).
+**Tech Stack & Architecture**
+- **Java**: Java 25 LTS (OpenJDK 25, preconfigured in `PATH`/`JAVA_HOME`).
+- **Engine**: XSLT 3.0 & XPath 3.1 bytecode engine using Java 25 `java.lang.classfile` API.
+- **Data Model**: Struct-of-Arrays (SoA) `FlatNodeStore`, two-tier `NamePool`, Woodstox StAX parser.
+- **Parser**: ANTLR 4 for XPath 3.1 expressions.
+- **Testing**: JUnit 5 (JUnit Jupiter) + AssertJ. W3C Test-Harness via `@TestFactory` Dynamic Tests.
+- **Build**: Gradle multi-project (`:runtime`, `:compiler`, `:test-harness`, `build-logic`).
 
-**Build**
-- **Build System**: Gradle multi-project build using Kotlin DSL (`*.gradle.kts`).
-- **Conventions**: Convention plugins inside `build-logic` (`buildlogic.java-common-conventions`, `buildlogic.java-library-conventions`) to guarantee Configuration Cache compatibility and strict project isolation.
-- **Toolchain**: Enforce Java 25 language version via toolchain in `build-logic`.
-- **Dependency Management**: Centralized Gradle Version Catalog in `gradle/libs.versions.toml`.
-- **Group ID**: `de.lyca.dagny`.
-- **Build & Verification**: Execute `./gradlew check` and `./gradlew test`.
+**Git & Governance**
+- **Commits**: Conventional Commits (`feat:`, `fix:`, `test:`, `refactor:`, `chore:`). Compact, imperative mood.
+- **Commit Footer**: Every commit MUST end with:
+  ```text
+  ---
+  Generated-by: Antigravity
+  ```
+- **Authorship**: Never include AI/agent in author or `Co-Authored-By`.
+- **Untracked Docs**: `PROJECT_PROGRESS.md` and `SESSION_CONTEXT.md` are local scratchpads. NEVER stage or commit them!
 
-**Structure**
-- `:runtime`: Primitive `FlatNodeStore` (SoA topology, off-heap FFM support), Two-Tier `NamePool`, XDM sequence and item model, Woodstox StAX loader, XPath 3.1 built-in function library, and streaming serializers.
-- `:compiler`: ANTLR 4 XPath 3.1 lexer/parser, XSLT 3.0 document AST, pattern matcher & priority resolution, CodeModel Java code generation, and runtime compiler facade.
-- `:test-harness`: W3C test suite runner (XSLT30TS / QT3TS test catalog runner), test fixtures, and end-to-end integration tests.
-- `build-logic`: Reusable Gradle convention plugins for shared build configuration.
-
-**PRs, Commits & Governance**
-- **Attribution**: Autonomous agent PRs MUST append footer: `\n---\nGenerated-by: <Agent>`
-- **Authorship**: NO AI in `Co-Authored-By`. Humans act as authors.
-- **Commits**: USE Conventional Commits (`feat:`, `fix:`, etc.). Keep messages COMPACT. Imperative mood. Explain *why*.
-- **Security**: NO secrets. NO new external dependencies outside `test` scope without user consent.
+**Workflow & Interaction**
+- **Verification**: Run `./gradlew check` before finishing tasks. For W3C tests, use `./gradlew w3cTest -PtestSet="<set>"`.
+- **User Questions**: When asking the user a question, block and wait for answer; do NOT invoke tools concurrently.
+- **Conciseness**: Keep responses brief, structured, and use GitHub markdown links (`file://`).
