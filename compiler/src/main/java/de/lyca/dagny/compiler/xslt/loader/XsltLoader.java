@@ -1699,6 +1699,7 @@ public final class XsltLoader {
                 case "analyze-string" -> parseAnalyzeString(elem);
                 case "merge" -> parseMerge(elem);
                 case "source-document" -> parseSourceDocument(elem);
+                case "fork" -> parseFork(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -2048,6 +2049,27 @@ public final class XsltLoader {
 
         return new SourceDocumentInstruction(href, streamable, useAccumulators, validation, type, children, fallbacks);
     }
+
+    private ForkInstruction parseFork(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!Set.of("version", "exclude-result-prefixes", "extension-element-prefixes",
+                        "xpath-default-namespace", "default-collation", "default-mode", "use-when").contains(aname)) {
+                    if (!isForwardsCompatible()) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:fork>");
+                    }
+                }
+            }
+        }
+
+        List<XsltInstruction> fallbacks = extractFallbacks(elem);
+        List<XsltInstruction> children = parseInstructionList(elem);
+        return new ForkInstruction(children, fallbacks);
+    }
+
 
     private MergeInstruction parseMerge(Element elem) {
         NamedNodeMap attrs = elem.getAttributes();
@@ -4497,6 +4519,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             validateCallTemplatesInInstructions(wp.body(), namedTemplates);
         } else if (inst instanceof FallbackInstruction fb) {
             validateCallTemplatesInInstructions(fb.instructions(), namedTemplates);
+        } else if (inst instanceof ForkInstruction fork) {
+            validateCallTemplatesInInstructions(fork.children(), namedTemplates);
+            validateCallTemplatesInInstructions(fork.fallbacks(), namedTemplates);
         }
     }
 

@@ -1473,6 +1473,8 @@ public final class BytecodeRuntimeHelper {
                 } else {
                     evaluateFunctionInstructions(store, contextNode, elem.children(), resultItems);
                 }
+            } else if (inst instanceof ForkInstruction fork) {
+                evaluateFunctionInstructions(store, contextNode, fork.children(), resultItems);
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 Map<String, Sequence> localVars = new HashMap<>(currentVariables());
                 for (WithParamInstruction wp : evalInst.withParams()) {
@@ -1588,6 +1590,12 @@ public final class BytecodeRuntimeHelper {
             s.characters(ti.text(), false);
         } else if (inst instanceof LiteralText lt) {
             s.characters(lt.text(), false);
+        } else if (inst instanceof ForkInstruction fork) {
+            if (fork.children() != null) {
+                for (XsltInstruction child : fork.children()) {
+                    serializeInstructionToXml(store, contextNode, child, s);
+                }
+            }
         } else if (inst instanceof SequenceInstruction seq) {
             Sequence val;
             if (seq.selectAst() != null) {

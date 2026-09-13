@@ -1484,7 +1484,11 @@ public final class BytecodeCompiler {
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
+            } else if (inst instanceof ForkInstruction fork) {
+                registerDynamicContextsInInstructions(className, fork.children());
+                registerDynamicContextsInInstructions(className, fork.fallbacks());
             } else if (inst instanceof ResultDocumentInstruction rd) {
+
                 registerDynamicContextsInInstructions(className, rd.children());
             }
         }
@@ -1516,6 +1520,8 @@ public final class BytecodeCompiler {
                 collectIterate(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectIterate(wp.children(), result);
+            } else if (inst instanceof ForkInstruction fork) {
+                collectIterate(fork.children(), result);
             } else if (inst instanceof AssertInstruction ai) {
                 collectIterate(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1618,6 +1624,8 @@ public final class BytecodeCompiler {
                 collectForEach(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectForEach(wp.children(), result);
+            } else if (inst instanceof ForkInstruction fork) {
+                collectForEach(fork.children(), result);
             } else if (inst instanceof AssertInstruction ai) {
                 collectForEach(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1692,6 +1700,8 @@ public final class BytecodeCompiler {
                 collectForEachGroup(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectForEachGroup(wp.children(), result);
+            } else if (inst instanceof ForkInstruction fork) {
+                collectForEachGroup(fork.children(), result);
             } else if (inst instanceof AssertInstruction ai) {
                 collectForEachGroup(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1773,6 +1783,8 @@ public final class BytecodeCompiler {
                 collectAnalyzeString(rd.children(), result);
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 collectAnalyzeString(wp.children(), result);
+            } else if (inst instanceof ForkInstruction fork) {
+                collectAnalyzeString(fork.children(), result);
             } else if (inst instanceof AssertInstruction ai) {
                 collectAnalyzeString(ai.children(), result);
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
@@ -1894,6 +1906,12 @@ public final class BytecodeCompiler {
                 String val = vi.select().trim();
                 if ((val.startsWith("'") && val.endsWith("'")) || (val.startsWith("\"") && val.endsWith("\""))) {
                     sb.append(val.substring(1, val.length() - 1));
+                }
+            }
+        } else if (inst instanceof ForkInstruction fork) {
+            if (fork.children() != null) {
+                for (XsltInstruction child : fork.children()) {
+                    serializeStaticContent(child, sb);
                 }
             }
         } else if (inst instanceof SequenceInstruction si) {
@@ -3311,6 +3329,11 @@ public final class BytecodeCompiler {
                 }
                 cob.invokestatic(cdHelper, "triggerIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.return_();
+
+            } else if (inst instanceof ForkInstruction fork) {
+                if (fork.children() != null && !fork.children().isEmpty()) {
+                    emitInstructions(cob, thisClass, fork.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
+                }
 
             } else if (inst instanceof FallbackInstruction fb) {
                 emitInstructions(cob, thisClass, fb.instructions(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);

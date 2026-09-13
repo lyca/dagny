@@ -715,6 +715,10 @@ public final class XsltTransformer {
                     variables.putIfAbsent(var.name().substring(var.name().indexOf(':') + 1), val);
                 }
             }
+        } else if (inst instanceof ForkInstruction fork) {
+            if (fork.children() != null) {
+                executeInstructions(fork.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            }
         } else if (inst instanceof FallbackInstruction fb) {
             executeInstructions(fb.instructions(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
         } else if (inst instanceof UnsupportedInstruction ui) {

@@ -49,5 +49,6 @@ public sealed interface XsltInstruction permits
         MapEntryInstruction,
         AnalyzeStringInstruction,
         MergeInstruction,
-        SourceDocumentInstruction {
+        SourceDocumentInstruction,
+        ForkInstruction {
 }
