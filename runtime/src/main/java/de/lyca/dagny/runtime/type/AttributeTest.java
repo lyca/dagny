@@ -5,11 +5,53 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
 /**
- * ItemType representing {@code attribute()} or {@code attribute(name)}.
+ * ItemType representing {@code attribute()}, {@code attribute(name)}, or {@code attribute(name, type)}.
  */
-public record AttributeTest(String localName) implements ItemType {
+public record AttributeTest(String attributeName, String uri, String localName, String schemaTypeName) implements ItemType {
 
-    public static final AttributeTest ANY = new AttributeTest(null);
+    public static final AttributeTest ANY = new AttributeTest(null, null, null, null);
+
+    public AttributeTest(String attributeName) {
+        this(attributeName, extractUri(attributeName), extractLocal(attributeName), null);
+    }
+
+    public AttributeTest(String attributeName, String schemaTypeName) {
+        this(attributeName, extractUri(attributeName), extractLocal(attributeName), schemaTypeName);
+    }
+
+    public AttributeTest(String uri, String localName, String schemaTypeName) {
+        this(formatAttributeName(uri, localName), uri, localName, schemaTypeName);
+    }
+
+    private static String extractUri(String name) {
+        if (name != null && name.startsWith("Q{")) {
+            int end = name.indexOf('}');
+            return end > 0 ? name.substring(2, end) : null;
+        }
+        return null;
+    }
+
+    private static String extractLocal(String name) {
+        if (name != null && name.startsWith("Q{")) {
+            int end = name.indexOf('}');
+            return end > 0 ? name.substring(end + 1) : name;
+        }
+        if (name != null && name.contains(":") && !name.equals("*")) {
+            return name.substring(name.indexOf(':') + 1);
+        }
+        return name;
+    }
+
+    private static String formatAttributeName(String uri, String localName) {
+        if (uri != null && !uri.isEmpty()) {
+            return "Q{" + uri + "}" + (localName != null ? localName : "*");
+        }
+        return localName;
+    }
+
+    public boolean isWildcard() {
+        return localName == null || "*".equals(localName);
+    }
 
     @Override
     public boolean matches(Item item) {
@@ -19,15 +61,44 @@ public record AttributeTest(String localName) implements ItemType {
         if (node.nodeKind() != NodeKind.ATTRIBUTE) {
             return false;
         }
-        if (localName == null || "*".equals(localName)) {
-            return true;
+        if (localName != null && !"*".equals(localName)) {
+            if (uri != null) {
+                String nodeUri = node.uri() != null ? node.uri() : "";
+                if (!uri.equals(nodeUri) || !localName.equals(node.localName())) {
+                    return false;
+                }
+            } else {
+                boolean localMatches = localName.equals(node.localName());
+                boolean qNameMatches = attributeName != null && attributeName.equals(node.qName());
+                if (!localMatches && !qNameMatches) {
+                    return false;
+                }
+            }
+        } else if (uri != null) {
+            String nodeUri = node.uri() != null ? node.uri() : "";
+            if (!uri.equals(nodeUri)) {
+                return false;
+            }
         }
-        return localName.equals(node.localName()) || localName.equals(node.qName());
+        if (schemaTypeName != null) {
+            String cleanType = schemaTypeName.startsWith("xs:") ? schemaTypeName.substring(3) : schemaTypeName;
+            if (!"untypedAtomic".equals(cleanType) && !"anySimpleType".equals(cleanType) && !"anyAtomicType".equals(cleanType)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
     public String typeName() {
-        return localName == null || "*".equals(localName) ? "attribute()" : "attribute(" + localName + ")";
+        if (attributeName == null && schemaTypeName == null) {
+            return "attribute()";
+        }
+        String name = attributeName != null ? attributeName : "*";
+        if (schemaTypeName != null) {
+            return "attribute(" + name + ", " + schemaTypeName + ")";
+        }
+        return "attribute(" + name + ")";
     }
 
     @Override

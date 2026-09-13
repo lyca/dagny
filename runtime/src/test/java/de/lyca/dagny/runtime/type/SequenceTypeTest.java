@@ -39,6 +39,7 @@ class SequenceTypeTest {
         FlatNodeStoreBuilder builder = FlatNodeStore.builder();
         int docId = builder.startDocument();
         int elemId = builder.startElement("greeting");
+        int attrId = builder.addAttribute("id", "123");
         int textId = builder.addText("world");
         builder.endElement();
         builder.endDocument();
@@ -46,6 +47,7 @@ class SequenceTypeTest {
 
         NodeItem docNode = NodeItem.of(store, docId);
         NodeItem elemNode = NodeItem.of(store, elemId);
+        NodeItem attrNode = NodeItem.of(store, attrId);
         NodeItem textNode = NodeItem.of(store, textId);
 
         assertThat(SequenceType.NODE.matches(docNode)).isTrue();
@@ -62,5 +64,26 @@ class SequenceTypeTest {
 
         SequenceType otherElemType = new SequenceType(new ElementTest("other"), Occurrence.EXACTLY_ONE);
         assertThat(otherElemType.matches(elemNode)).isFalse();
+
+        // Extended ElementTest with type
+        SequenceType untypedElemType = new SequenceType(new ElementTest("*", null, null, "xs:untyped", false), Occurrence.EXACTLY_ONE);
+        assertThat(untypedElemType.matches(elemNode)).isTrue();
+
+        // AttributeTest
+        SequenceType attrType = new SequenceType(new AttributeTest("id", null, "id", "xs:untypedAtomic"), Occurrence.EXACTLY_ONE);
+        assertThat(attrType.matches(attrNode)).isTrue();
+
+        // SchemaElementTest & SchemaAttributeTest
+        SequenceType schemaElemType = new SequenceType(new SchemaElementTest("greeting", null, "greeting"), Occurrence.EXACTLY_ONE);
+        assertThat(schemaElemType.matches(elemNode)).isTrue();
+        SequenceType schemaAttrType = new SequenceType(new SchemaAttributeTest("id", null, "id"), Occurrence.EXACTLY_ONE);
+        assertThat(schemaAttrType.matches(attrNode)).isTrue();
+
+        // DocumentTest with nested ElementTest
+        SequenceType docTypeWithGreeting = new SequenceType(new DocumentTest(new ElementTest("greeting")), Occurrence.EXACTLY_ONE);
+        assertThat(docTypeWithGreeting.matches(docNode)).isTrue();
+
+        SequenceType docTypeWithOther = new SequenceType(new DocumentTest(new ElementTest("other")), Occurrence.EXACTLY_ONE);
+        assertThat(docTypeWithOther.matches(docNode)).isFalse();
     }
 }

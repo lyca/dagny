@@ -231,6 +231,19 @@ public final class XsltLoader {
         return XPathParser.parse(expr, defaultNs);
     }
 
+    private SequenceType parseSequenceType(String asStr, Element elem) {
+        if (asStr == null || asStr.isBlank()) {
+            return null;
+        }
+        java.util.function.Function<String, String> resolver = prefix -> {
+            if (prefix == null || prefix.isEmpty()) {
+                return currentXpathDefaultNamespace();
+            }
+            return elem != null ? elem.lookupNamespaceURI(prefix) : null;
+        };
+        return SequenceTypeParser.parse(asStr, resolver);
+    }
+
     private boolean parseExpandTextValue(String val) {
         if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
             return true;
@@ -1462,7 +1475,7 @@ public final class XsltLoader {
                             throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
                         }
                         try {
-                            SequenceTypeParser.parse(as);
+                            parseSequenceType(as, cElem);
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
                         }
@@ -1481,7 +1494,7 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0020", "The 'as' attribute on xsl:template must not be empty");
             }
             try {
-                asType = SequenceTypeParser.parse(asStr);
+                asType = parseSequenceType(asStr, elem);
             } catch (Exception e) {
                 throw new XsltStaticError("XTSE0020", "Invalid sequence type in 'as' attribute of xsl:template: " + asStr, e);
             }
@@ -2605,7 +2618,7 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
-        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, true);
         return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
     }
@@ -2633,7 +2646,7 @@ public final class XsltLoader {
             insideTemplate.set(false);
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
-        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
     }
@@ -2739,7 +2752,7 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0080", "The name of an xsl:function cannot be in a reserved namespace: " + name);
         }
         String asTypeStr = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
-        SequenceType asType = asTypeStr != null ? SequenceTypeParser.parse(asTypeStr) : null;
+        SequenceType asType = asTypeStr != null ? parseSequenceType(asTypeStr, elem) : null;
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
         if (visibility != null && !VALID_VISIBILITY.contains(visibility)) {
             throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:function: " + visibility);
@@ -2844,7 +2857,7 @@ public final class XsltLoader {
             insideTemplate.set(false);
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
-        SequenceType asType = elem.hasAttribute("as") ? SequenceTypeParser.parse(elem.getAttribute("as").trim()) : null;
+        SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
         if (visibility != null) {
@@ -3742,7 +3755,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         String withParamsExpr = elem.hasAttribute("with-params") ? elem.getAttribute("with-params").trim() : null;
         XPathNode withParamsAst = withParamsExpr != null ? parseXPath(withParamsExpr) : null;
         String as = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
-        SequenceType asType = as != null ? SequenceTypeParser.parse(as) : null;
+        SequenceType asType = as != null ? parseSequenceType(as, elem) : null;
         String namespaceContext = elem.hasAttribute("namespace-context") ? elem.getAttribute("namespace-context").trim() : null;
         XPathNode namespaceContextAst = namespaceContext != null ? parseXPath(namespaceContext) : null;
         String baseUri = elem.hasAttribute("base-uri") ? elem.getAttribute("base-uri").trim() : null;
@@ -4288,7 +4301,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                             }
                         }
                         if (elem.hasAttribute("as") && !elem.hasAttribute("select")) {
-                            SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
+                            SequenceType asType = parseSequenceType(elem.getAttribute("as").trim(), elem);
                             if (!asType.allowsEmpty() && !staticParameters.containsKey(name)) {
                                 throw new XsltDynamicError("XTDE0700", "Implicitly mandatory static parameter $" + name + " was not supplied");
                             }
@@ -4307,7 +4320,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                     }
 
                     if (elem.hasAttribute("as")) {
-                        SequenceType asType = SequenceTypeParser.parse(elem.getAttribute("as").trim());
+                        SequenceType asType = parseSequenceType(elem.getAttribute("as").trim(), elem);
                         val = BytecodeRuntimeHelper.validateAndCoerce(name, val, asType.toString());
                     }
 

@@ -229,11 +229,23 @@ public final class XPathParser {
                 return new BinaryExpr(op, node, right);
             }
             if (ctx.INSTANCE() != null && ctx.sequenceType() != null) {
-                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
+                java.util.function.Function<String, String> resolver = prefix -> {
+                    if (prefix == null || prefix.isEmpty()) {
+                        return defaultElementNamespace;
+                    }
+                    return namespaces != null ? namespaces.get(prefix) : null;
+                };
+                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
                 return new InstanceOfExpr(node, seqType);
             }
             if (ctx.TREAT() != null && ctx.sequenceType() != null) {
-                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText());
+                java.util.function.Function<String, String> resolver = prefix -> {
+                    if (prefix == null || prefix.isEmpty()) {
+                        return defaultElementNamespace;
+                    }
+                    return namespaces != null ? namespaces.get(prefix) : null;
+                };
+                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
                 return new TreatExpr(node, seqType);
             }
             if (ctx.CAST() != null && ctx.singleType() != null) {
@@ -442,7 +454,7 @@ public final class XPathParser {
                 XPathNode stepNode = visit(ctx.stepExpr(i));
                 if (stepNode instanceof StepExpr step) {
                     steps.add(step);
-                } else if (stepNode instanceof PathExpr path) {
+                } else if (stepNode instanceof PathExpr path && !path.isAbsolute() && path.initialExpr() == null) {
                     steps.addAll(path.steps());
                 } else {
                     XPathNode currentPath;
