@@ -1,14 +1,17 @@
 package de.lyca.dagny.compiler.type;
 
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.type.*;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.Item;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Parses W3C SequenceType expressions (e.g., "xs:string", "element()*", "item()?", "empty-sequence()").
+ * Parses W3C SequenceType expressions (e.g., "xs:string", "element()*", "item()?", "function(xs:int) as xs:string", "empty-sequence()").
  */
 public final class SequenceTypeParser {
 
@@ -29,6 +32,100 @@ public final class SequenceTypeParser {
             return SequenceType.EMPTY;
         }
 
+        // Check if enclosed in outer parentheses: ( ... ) or ( ... )* etc.
+        if (str.startsWith("(")) {
+            int matching = findMatchingParen(str, 0);
+            if (matching == str.length() - 1) {
+                // Entirely parenthesized: unwrap
+                return parse(str.substring(1, matching).trim(), namespaceResolver);
+            }
+            if (matching == str.length() - 2) {
+                char occChar = str.charAt(str.length() - 1);
+                Occurrence occ = switch (occChar) {
+                    case '?' -> Occurrence.ZERO_OR_ONE;
+                    case '*' -> Occurrence.ZERO_OR_MORE;
+                    case '+' -> Occurrence.ONE_OR_MORE;
+                    default -> null;
+                };
+                if (occ != null) {
+                    ItemType inner = parseItemType(str.substring(1, matching).trim(), namespaceResolver);
+                    return new SequenceType(inner, occ);
+                }
+            }
+        }
+
+        // Check function(...)
+        if (str.startsWith("function(") || str.startsWith("function (")) {
+            int openParen = str.indexOf('(');
+            int closeParen = findMatchingParen(str, openParen);
+            if (closeParen == -1) {
+                throw new XsltStaticError("XPST0003", "Unclosed parenthesis in function type: " + str);
+            }
+            String inside = str.substring(openParen + 1, closeParen).trim();
+            String after = str.substring(closeParen + 1).trim();
+
+            if (after.isEmpty()) {
+                if ("*".equals(inside)) {
+                    return SequenceType.FUNCTION;
+                }
+                throw new XsltStaticError("XPST0003", "Function test must specify return type: " + str);
+            }
+
+            if (after.equals("?") || after.equals("*") || after.equals("+")) {
+                if ("*".equals(inside)) {
+                    Occurrence occ = switch (after) {
+                        case "?" -> Occurrence.ZERO_OR_ONE;
+                        case "*" -> Occurrence.ZERO_OR_MORE;
+                        case "+" -> Occurrence.ONE_OR_MORE;
+                        default -> Occurrence.EXACTLY_ONE;
+                    };
+                    return new SequenceType(FunctionTest.ANY, occ);
+                }
+                throw new XsltStaticError("XPST0003", "Function test must specify return type: " + str);
+            }
+
+            if (after.startsWith("as")) {
+                String retStr = after.substring(2).trim();
+                List<String> paramStrs = splitCommaAtDepthZero(inside);
+                List<SequenceType> paramTypes = new ArrayList<>();
+                for (String p : paramStrs) {
+                    if (!p.isEmpty()) {
+                        paramTypes.add(parse(p, namespaceResolver));
+                    }
+                }
+                SequenceType returnType = parse(retStr, namespaceResolver);
+                return new SequenceType(new TypedFunctionTest(paramTypes, returnType), Occurrence.EXACTLY_ONE);
+            }
+
+            throw new XsltStaticError("XPST0003", "Invalid function test syntax: " + str);
+        }
+
+        // Other item types with parentheses: element(...), map(...), etc.
+        int parenIdx = str.indexOf('(');
+        if (parenIdx > 0) {
+            int closeIdx = findMatchingParen(str, parenIdx);
+            if (closeIdx != -1) {
+                Occurrence occurrence = Occurrence.EXACTLY_ONE;
+                String itemTypeStr;
+                if (closeIdx == str.length() - 1) {
+                    itemTypeStr = str;
+                } else if (closeIdx == str.length() - 2) {
+                    char c = str.charAt(str.length() - 1);
+                    occurrence = switch (c) {
+                        case '?' -> Occurrence.ZERO_OR_ONE;
+                        case '*' -> Occurrence.ZERO_OR_MORE;
+                        case '+' -> Occurrence.ONE_OR_MORE;
+                        default -> throw new XsltStaticError("XPST0003", "Invalid occurrence indicator: " + c);
+                    };
+                    itemTypeStr = str.substring(0, closeIdx + 1).trim();
+                } else {
+                    throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + str);
+                }
+                ItemType itemType = parseItemType(itemTypeStr, namespaceResolver);
+                return new SequenceType(itemType, occurrence);
+            }
+        }
+
         Occurrence occurrence = Occurrence.EXACTLY_ONE;
         String itemTypeStr = str;
 
@@ -45,6 +142,46 @@ public final class SequenceTypeParser {
 
         ItemType itemType = parseItemType(itemTypeStr, namespaceResolver);
         return new SequenceType(itemType, occurrence);
+    }
+
+    public static int findMatchingParen(String s, int openPos) {
+        int depth = 0;
+        for (int i = openPos; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    public static List<String> splitCommaAtDepthZero(String s) {
+        List<String> list = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                list.add(s.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        if (start < s.length()) {
+            String last = s.substring(start).trim();
+            if (!last.isEmpty()) {
+                list.add(last);
+            }
+        }
+        return list;
     }
 
     private static String stripComments(String s) {
@@ -79,6 +216,13 @@ public final class SequenceTypeParser {
 
     private static ItemType parseItemType(String str, Function<String, String> namespaceResolver) {
         String s = str.trim();
+
+        if (s.startsWith("(") && s.endsWith(")")) {
+            int matching = findMatchingParen(s, 0);
+            if (matching == s.length() - 1) {
+                return parseItemType(s.substring(1, s.length() - 1).trim(), namespaceResolver);
+            }
+        }
 
         if ("item()".equals(s) || s.startsWith("item(")) {
             return AnyItemType.INSTANCE;
@@ -152,7 +296,14 @@ public final class SequenceTypeParser {
             return ArrayTest.ANY;
         }
         if (s.startsWith("function(") && s.endsWith(")")) {
-            return FunctionTest.ANY;
+            String inside = s.substring("function(".length(), s.length() - 1).trim();
+            if ("*".equals(inside)) {
+                return FunctionTest.ANY;
+            }
+            throw new XsltStaticError("XPST0003", "Function test must specify return type: " + s);
+        }
+        if (s.contains("as ") && (s.startsWith("function(") || s.startsWith("function ("))) {
+            return parse(s, namespaceResolver).itemType();
         }
 
         // Atomic / schema types
@@ -181,7 +332,7 @@ public final class SequenceTypeParser {
             case "anyAtomicType" -> AtomicItemType.ANY_ATOMIC_TYPE;
             default -> {
                 if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*")) {
-                    throw new IllegalArgumentException("Invalid SequenceType syntax: " + s);
+                    throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);
                 }
                 yield new AtomicNamedType(s);
             }

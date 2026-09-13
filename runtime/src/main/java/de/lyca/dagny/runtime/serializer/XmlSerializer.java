@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.serializer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,10 +26,12 @@ public class XmlSerializer {
     private boolean documentStarted = false;
     private final Map<String, String> pendingAttributes = new LinkedHashMap<>();
     private final Deque<String> elementStack = new ArrayDeque<>();
+    private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
     private int indentLevel = 0;
     private boolean lastWasStartTag = false;
     private boolean lastWasEndTag = false;
     private boolean lastWasText = false;
+    private boolean lastWasAtomic = false;
 
     public XmlSerializer(Appendable out) {
         this(out, OutputProperties.DEFAULT);
@@ -88,6 +91,7 @@ public class XmlSerializer {
 
             String qName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
             elementStack.push(qName);
+            nsScopeStack.push(new HashMap<>());
 
             if ("text".equalsIgnoreCase(properties.method())) {
                 return;
@@ -109,6 +113,7 @@ public class XmlSerializer {
             lastWasStartTag = true;
             lastWasEndTag = false;
             lastWasText = false;
+            lastWasAtomic = false;
             indentLevel++;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -135,8 +140,21 @@ public class XmlSerializer {
         if (!insideTag) {
             throw new IllegalStateException("Cannot write namespace declaration outside of start tag");
         }
-        String attrName = (prefix == null || prefix.isEmpty()) ? "xmlns" : "xmlns:" + prefix;
-        pendingAttributes.put(attrName, uri != null ? uri : "");
+        String p = prefix != null ? prefix : "";
+        String u = uri != null ? uri : "";
+        for (Map<String, String> scope : nsScopeStack) {
+            if (u.equals(scope.get(p))) {
+                return;
+            }
+            if (scope.containsKey(p)) {
+                break;
+            }
+        }
+        if (!nsScopeStack.isEmpty()) {
+            nsScopeStack.peek().put(p, u);
+        }
+        String attrName = p.isEmpty() ? "xmlns" : "xmlns:" + p;
+        pendingAttributes.put(attrName, u);
     }
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
@@ -231,6 +249,9 @@ public class XmlSerializer {
     public void endElement(String prefix, String localName) {
         try {
             closeStartTagIfNeeded();
+            if (!nsScopeStack.isEmpty()) {
+                nsScopeStack.pop();
+            }
             String currentElem = !elementStack.isEmpty() ? elementStack.pop() : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
             indentLevel = Math.max(0, indentLevel - 1);
 
@@ -259,9 +280,22 @@ public class XmlSerializer {
             lastWasStartTag = false;
             lastWasEndTag = true;
             lastWasText = false;
+            lastWasAtomic = false;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    public void resetAtomicState() {
+        lastWasAtomic = false;
+    }
+
+    public void atomicValue(String val) {
+        if (lastWasAtomic) {
+            characters(" ", false);
+        }
+        characters(val, false);
+        lastWasAtomic = true;
     }
 
     private void closeStartTagIfNeeded() throws IOException {

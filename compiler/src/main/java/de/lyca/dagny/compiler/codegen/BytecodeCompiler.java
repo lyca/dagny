@@ -792,7 +792,7 @@ public final class BytecodeCompiler {
                 // byte kind = store.getNodeKind(contextNode);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(5); // kind in slot 5
 
                 // Group sortedRules by (importPrecedence, priority)
@@ -929,7 +929,7 @@ public final class BytecodeCompiler {
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(6); // kind in slot 6
 
                 for (PrioritizedRule pr : sortedRules) {
@@ -997,7 +997,7 @@ public final class BytecodeCompiler {
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(6); // kind in slot 6
 
                 for (int rank = 0; rank < sortedRules.size(); rank++) {
@@ -1064,7 +1064,7 @@ public final class BytecodeCompiler {
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.invokeinterface(cdNodeStore, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(6); // kind in slot 6
 
                 Label checkShallowSkip = cob.newLabel();
@@ -1373,7 +1373,8 @@ public final class BytecodeCompiler {
                         cob.return_();
                     } else {
                         cob.aload(0); cob.aload(1);
-                        cob.iload(7); // contextNode
+                        cob.aload(1);
+                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                         cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, entry.getValue(), templateType);
                         cob.return_();
@@ -1392,7 +1393,7 @@ public final class BytecodeCompiler {
                     cob.loadConstant("xsl:initial-template");
                     cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     cob.return_();
-                } else if (defInitial != null && stylesheet.templates().stream().noneMatch(t -> t.matchPattern() != null)) {
+                } else if (defInitial != null) {
                     cob.aload(0); cob.aload(1); cob.aload(1);
                     cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(4); // serializer
@@ -2084,7 +2085,7 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "passParam",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
-        } else {
+        } else if (wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction)) {
             StringBuilder sb = new StringBuilder();
             for (XsltInstruction child : wp.body()) {
                 if (child instanceof LiteralText lt) sb.append(lt.text());
@@ -2100,6 +2101,20 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "passParamLiteral",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
+        } else {
+            int id = System.identityHashCode(wp);
+            BytecodeRuntimeHelper.registerWithParamBody(id, wp.body());
+            cob.aload(1); // store
+            cob.iload(2); // contextNode
+            cob.loadConstant(wp.name());
+            cob.loadConstant(id);
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+            } else {
+                cob.aconst_null();
+            }
+            cob.invokestatic(cdHelper, "passParamBody",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String));
         }
     }
 
@@ -2117,7 +2132,7 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "passTunnelParam",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
-        } else {
+        } else if (wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction)) {
             StringBuilder sb = new StringBuilder();
             for (XsltInstruction child : wp.body()) {
                 if (child instanceof LiteralText lt) sb.append(lt.text());
@@ -2133,6 +2148,20 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "passTunnelParamLiteral",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
+        } else {
+            int id = System.identityHashCode(wp);
+            BytecodeRuntimeHelper.registerWithParamBody(id, wp.body());
+            cob.aload(1); // store
+            cob.iload(2); // contextNode
+            cob.loadConstant(wp.name());
+            cob.loadConstant(id);
+            if (wp.asType() != null) {
+                cob.loadConstant(wp.asType().toString());
+            } else {
+                cob.aconst_null();
+            }
+            cob.invokestatic(cdHelper, "passTunnelParamBody",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String));
         }
     }
 
@@ -2413,9 +2442,14 @@ public final class BytecodeCompiler {
                     emitInstructions(cob, thisClass, docInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
                 }
             } else if (inst instanceof MapInstruction mapInst) {
-                if (mapInst.children() != null && !mapInst.children().isEmpty()) {
-                    emitInstructions(cob, thisClass, mapInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
-                }
+                int mapId = System.identityHashCode(mapInst);
+                BytecodeRuntimeHelper.registerMapInstruction(mapId, mapInst);
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(mapId);
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "emitMap",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
                     emitInstructions(cob, thisClass, mapEntry.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
@@ -3465,9 +3499,6 @@ public final class BytecodeCompiler {
     private static boolean isTrulyStatic(XsltInstruction inst) {
         if (inst instanceof LiteralText || inst instanceof TextInstruction || inst instanceof NamespaceInstruction) {
             return true;
-        }
-        if (inst instanceof LiteralResultElement lre) {
-            return lre.children() == null || lre.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
         }
         return false;
     }

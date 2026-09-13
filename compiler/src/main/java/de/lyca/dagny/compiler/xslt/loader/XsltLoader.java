@@ -2698,6 +2698,11 @@ public final class XsltLoader {
         } finally {
             insideTemplate.set(false);
         }
+        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+            select = seq.select();
+            selectAst = seq.selectAst() != null ? seq.selectAst() : parseXPath(select);
+            body = List.of();
+        }
         SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
         validateStaticSequenceType(name, asType, select, selectAst, body, true);
         return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
@@ -2724,6 +2729,11 @@ public final class XsltLoader {
             body = parseInstructionList(elem);
         } finally {
             insideTemplate.set(false);
+        }
+        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+            select = seq.select();
+            selectAst = seq.selectAst() != null ? seq.selectAst() : parseXPath(select);
+            body = List.of();
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
@@ -2873,7 +2883,9 @@ public final class XsltLoader {
         if (isCurrentPackage() && body.isEmpty() && !"abstract".equals(visibility)) {
             throw new XsltStaticError("XTSE3025", "Function with empty body in xsl:package must specify visibility='abstract'");
         }
-        return new FunctionDefinition(name, asTypeStr, visibility, params, body, asType, visibility);
+        String fPrefix = name.contains(":") ? name.substring(0, name.indexOf(':')) : "";
+        String fNsUri = elem.lookupNamespaceURI(fPrefix);
+        return new FunctionDefinition(name, fNsUri != null ? fNsUri : "", asTypeStr, visibility, params, body, asType, visibility);
     }
 
     private SortInstruction parseSort(Element elem) {
@@ -2935,6 +2947,11 @@ public final class XsltLoader {
             body = parseInstructionList(elem);
         } finally {
             insideTemplate.set(false);
+        }
+        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+            select = seq.select();
+            selectAst = seq.selectAst() != null ? seq.selectAst() : parseXPath(select);
+            body = List.of();
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
@@ -4910,7 +4927,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.visibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
-                        func.name(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility()
+                        func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility()
                 ));
             }
         }

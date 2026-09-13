@@ -246,11 +246,24 @@ occurrenceIndicator
 itemType
     : kindTest
     | ITEM LPAREN RPAREN
-    | FUNCTION LPAREN (STAR | (sequenceType (COMMA sequenceType)*)? RPAREN AS sequenceType)
+    | functionTest
     | MAP LPAREN (STAR | (atomicOrUnionType COMMA sequenceType)) RPAREN
     | ARRAY LPAREN (STAR | sequenceType) RPAREN
     | atomicOrUnionType
     | LPAREN itemType RPAREN
+    ;
+
+functionTest
+    : anyFunctionTest
+    | typedFunctionTest
+    ;
+
+anyFunctionTest
+    : FUNCTION LPAREN STAR RPAREN
+    ;
+
+typedFunctionTest
+    : FUNCTION LPAREN (sequenceType (COMMA sequenceType)*)? RPAREN AS sequenceType
     ;
 
 atomicOrUnionType
@@ -287,11 +300,11 @@ namedFunctionRef
     ;
 
 inlineFunctionExpr
-    : FUNCTION LPAREN (param (COMMA param)*)? RPAREN enclosedExpr
+    : FUNCTION LPAREN (param (COMMA param)*)? RPAREN (AS sequenceType)? enclosedExpr
     ;
 
 param
-    : DOLLAR eqName
+    : DOLLAR eqName (AS sequenceType)?
     ;
 
 enclosedExpr

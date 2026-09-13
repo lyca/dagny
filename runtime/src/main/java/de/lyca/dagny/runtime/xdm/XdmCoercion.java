@@ -1,8 +1,10 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 
 /**
@@ -56,6 +58,10 @@ public final class XdmCoercion {
             return Sequence.empty();
         }
 
+        if (sequence instanceof FunctionItem) {
+            throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
+        }
+
         if (sequence instanceof AtomicItem atomic) {
             return atomic;
         }
@@ -72,6 +78,8 @@ public final class XdmCoercion {
                 builder.add(atomic);
             } else if (item instanceof NodeItem node) {
                 builder.add(UntypedAtomic.of(node.stringValue()));
+            } else if (item instanceof FunctionItem) {
+                throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
             } else {
                 throw new XdmException("FOTY0012", "Cannot atomize item: " + item.getClass().getSimpleName());
             }
@@ -140,7 +148,8 @@ public final class XdmCoercion {
                 }
                 case DATE -> DateValue.of(LocalDate.parse(str));
                 case DATE_TIME -> DateTimeValue.of(LocalDateTime.parse(str));
-                case TIME, DURATION, ANY_URI, QNAME -> StringValue.of(str);
+                case TIME -> TimeValue.of(LocalTime.parse(str));
+                case DURATION, ANY_URI, QNAME -> StringValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (NumberFormatException | DateTimeParseException e) {

@@ -144,6 +144,17 @@ public final class W3cCatalogLoader {
                     }
                 }
             }
+            if (initialTemplate == null && sheetRef != null) {
+                try {
+                    String sContent = sheetRef.content();
+                    if (sContent == null && sheetRef.file() != null && sheetRef.file().exists()) {
+                        sContent = java.nio.file.Files.readString(sheetRef.file().toPath());
+                    }
+                    if (sContent != null && sContent.contains("xsl:initial-template")) {
+                        initialTemplate = "xsl:initial-template";
+                    }
+                } catch (Exception ignored) {}
+            }
             if (inputFile == null && (inputXml == null || inputXml.isBlank()) && initialTemplate == null) {
                 inputXml = "<dummy/>";
             }

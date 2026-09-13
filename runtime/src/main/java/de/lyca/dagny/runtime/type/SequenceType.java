@@ -44,6 +44,26 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
         return occurrence.allows(0);
     }
 
+    /**\n     * Checks whether this SequenceType is a subtype of the specified target SequenceType.\n     */
+    public boolean isSubtypeOf(SequenceType other) {
+        if (other == null || other == ANY) {
+            return true;
+        }
+        if (this.occurrence == Occurrence.EMPTY) {
+            return other.allowsEmpty();
+        }
+        if (!this.occurrence.isSubtypeOf(other.occurrence)) {
+            return false;
+        }
+        if (this.itemType == null) {
+            return other.allowsEmpty();
+        }
+        if (other.itemType == null) {
+            return false;
+        }
+        return this.itemType.isSubtypeOf(other.itemType);
+    }
+
     /**
      * Checks if a runtime sequence matches this SequenceType.
      */
@@ -72,6 +92,12 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
     public String toString() {
         if (occurrence == Occurrence.EMPTY || itemType == null) {
             return "empty-sequence()";
+        }
+        if (occurrence == Occurrence.EXACTLY_ONE) {
+            return itemType.typeName();
+        }
+        if (itemType instanceof FunctionTest || itemType instanceof TypedFunctionTest) {
+            return "(" + itemType.typeName() + ")" + occurrence.symbol();
         }
         return itemType.typeName() + occurrence.symbol();
     }

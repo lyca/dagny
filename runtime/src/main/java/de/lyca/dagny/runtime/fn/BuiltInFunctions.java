@@ -1,15 +1,21 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.regex.Pattern;
 
 /**
@@ -24,7 +30,35 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        return StringValue.of(seq.head().stringValue());
+        Item item = seq.head();
+        if (item instanceof DoubleValue dv) {
+            return StringValue.of(formatDoubleForXPath(dv.value()));
+        } else if (item instanceof FloatValue fv) {
+            return StringValue.of(formatFloatForXPath(fv.value()));
+        }
+        return StringValue.of(item.stringValue());
+    }
+
+    public static String formatDoubleForXPath(double value) {
+        if (Double.isNaN(value)) return "NaN";
+        if (value == Double.POSITIVE_INFINITY) return "INF";
+        if (value == Double.NEGATIVE_INFINITY) return "-INF";
+        if (value == 0.0) return (1.0 / value < 0) ? "-0" : "0";
+        if (value == (long) value && Math.abs(value) >= 0.000_001 && Math.abs(value) < 1_000_000) {
+            return Long.toString((long) value);
+        }
+        return Double.toString(value);
+    }
+
+    public static String formatFloatForXPath(float value) {
+        if (Float.isNaN(value)) return "NaN";
+        if (value == Float.POSITIVE_INFINITY) return "INF";
+        if (value == Float.NEGATIVE_INFINITY) return "-INF";
+        if (value == 0.0f) return (1.0f / value < 0) ? "-0" : "0";
+        if (value == (long) value && Math.abs(value) >= 0.000_001f && Math.abs(value) < 1_000_000f) {
+            return Long.toString((long) value);
+        }
+        return Float.toString(value);
     }
 
     public static Sequence concat(Sequence... seqs) {
@@ -58,8 +92,8 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence substringBefore(Sequence arg1, Sequence arg2) {
-        String str = toString(arg1);
-        String find = toString(arg2);
+        String str = requireStringOrUntyped(arg1);
+        String find = requireStringOrUntyped(arg2);
         if (str.isEmpty() || find.isEmpty()) return StringValue.EMPTY;
         int idx = str.indexOf(find);
         if (idx < 0) return StringValue.EMPTY;
@@ -67,8 +101,8 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence substringAfter(Sequence arg1, Sequence arg2) {
-        String str = toString(arg1);
-        String find = toString(arg2);
+        String str = requireStringOrUntyped(arg1);
+        String find = requireStringOrUntyped(arg2);
         if (str.isEmpty()) return StringValue.EMPTY;
         if (find.isEmpty()) return StringValue.of(str);
         int idx = str.indexOf(find);
@@ -80,8 +114,8 @@ public final class BuiltInFunctions {
         if (argSeq == null || argSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String arg = toString(argSeq);
-        String mapString = toString(mapSeq);
+        String arg = requireStringOrUntyped(argSeq);
+        String mapString = requireStringOrUntyped(mapSeq);
         String transString = toString(transSeq);
         if (arg.isEmpty() || mapString.isEmpty()) {
             return StringValue.of(arg);
@@ -214,11 +248,11 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence upperCase(Sequence seq) {
-        return StringValue.of(toString(seq).toUpperCase());
+        return StringValue.of(requireStringOrUntyped(seq).toUpperCase());
     }
 
     public static Sequence lowerCase(Sequence seq) {
-        return StringValue.of(toString(seq).toLowerCase());
+        return StringValue.of(requireStringOrUntyped(seq).toLowerCase());
     }
 
     // --- Boolean Functions ---
@@ -260,6 +294,56 @@ public final class BuiltInFunctions {
         return seq.head();
     }
 
+    public static Sequence subsequence(Sequence seq, Sequence startSeq) {
+        if (seq == null || seq.isEmpty() || startSeq == null || startSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        double dStart;
+        try {
+            dStart = Double.parseDouble(startSeq.head().stringValue().trim());
+        } catch (Exception e) {
+            return Sequence.empty();
+        }
+        if (Double.isNaN(dStart)) {
+            return Sequence.empty();
+        }
+        long start = Math.round(dStart);
+        Sequence.Builder builder = Sequence.builder();
+        int size = seq.size();
+        for (int p = 1; p <= size; p++) {
+            if (p >= start) {
+                builder.add(seq.itemAt(p - 1));
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence subsequence(Sequence seq, Sequence startSeq, Sequence lenSeq) {
+        if (seq == null || seq.isEmpty() || startSeq == null || startSeq.isEmpty() || lenSeq == null || lenSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        double dStart, dLen;
+        try {
+            dStart = Double.parseDouble(startSeq.head().stringValue().trim());
+            dLen = Double.parseDouble(lenSeq.head().stringValue().trim());
+        } catch (Exception e) {
+            return Sequence.empty();
+        }
+        if (Double.isNaN(dStart) || Double.isNaN(dLen) || dLen <= 0) {
+            return Sequence.empty();
+        }
+        long start = Math.round(dStart);
+        long len = Math.round(dLen);
+        Sequence.Builder builder = Sequence.builder();
+        int size = seq.size();
+        for (int p = 1; p <= size; p++) {
+            if (p >= start && p < start + len) {
+                builder.add(seq.itemAt(p - 1));
+            }
+        }
+        return builder.build();
+    }
+
     public static Sequence tail(Sequence seq) {
         if (seq == null || seq.size() <= 1) {
             return Sequence.empty();
@@ -277,8 +361,12 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) {
             return DoubleValue.of(Double.NaN);
         }
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return DoubleValue.of(Double.NaN);
+        }
         try {
-            return DoubleValue.of(Double.parseDouble(seq.head().stringValue().trim()));
+            return DoubleValue.of(Double.parseDouble(atom.head().stringValue().trim()));
         } catch (NumberFormatException e) {
             return DoubleValue.of(Double.NaN);
         }
@@ -363,7 +451,7 @@ public final class BuiltInFunctions {
     public static Sequence forEach(Sequence seq, Sequence fnSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new IllegalArgumentException("XPTY0004: Second argument to fn:for-each must be a function item");
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a function item");
         }
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = seq.iterate();
@@ -383,7 +471,7 @@ public final class BuiltInFunctions {
     public static Sequence filter(Sequence seq, Sequence fnSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new IllegalArgumentException("XPTY0004: Second argument to fn:filter must be a function item");
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a function item");
         }
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = seq.iterate();
@@ -397,9 +485,39 @@ public final class BuiltInFunctions {
         return builder.build();
     }
 
+    public static Sequence distinctValues(Sequence seq) {
+        return distinctValues(seq, null);
+    }
+
+    public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        List<Item> result = new ArrayList<>();
+        Set<Object> seen = new HashSet<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Item atomic = (item instanceof NodeItem ni)
+                    ? StringValue.of(ni.nodeStore().getStringValue(ni.nodeId()))
+                    : item;
+            Object key;
+            if (atomic instanceof AtomicItem ai && (ai.atomicType() == AtomicType.INTEGER || ai.atomicType() == AtomicType.DECIMAL || ai.atomicType() == AtomicType.DOUBLE || ai.atomicType() == AtomicType.FLOAT)) {
+                double d = ai.asDouble();
+                key = Double.isNaN(d) ? "NaN" : Double.valueOf(d);
+            } else if (atomic instanceof BooleanValue bv) {
+                key = Boolean.valueOf(bv.asBoolean());
+            } else {
+                key = atomic.stringValue();
+            }
+            if (seen.add(key)) {
+                result.add(atomic);
+            }
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
         if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new IllegalArgumentException("XPTY0004: Third argument to fn:fold-left must be a function item");
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a function item");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -413,7 +531,7 @@ public final class BuiltInFunctions {
 
     public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
         if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new IllegalArgumentException("XPTY0004: Third argument to fn:fold-right must be a function item");
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a function item");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -431,7 +549,7 @@ public final class BuiltInFunctions {
     public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
         if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
         if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new IllegalArgumentException("XPTY0004: Third argument to fn:for-each-pair must be a function item");
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a function item");
         }
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it1 = seq1.iterate();
@@ -450,6 +568,79 @@ public final class BuiltInFunctions {
         return builder.build();
     }
 
+    public static Sequence functionName(Sequence fnSeq) {
+        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a function item");
+        }
+        QNameValue name = fn.functionName();
+        return name != null ? name : Sequence.empty();
+    }
+
+    public static Sequence functionArity(Sequence fnSeq) {
+        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a function item");
+        }
+        return IntegerValue.of(fn.arity());
+    }
+
+    public static Sequence roundHalfToEven(Sequence val, Sequence precisionSeq) {
+        if (val == null || val.isEmpty()) return Sequence.empty();
+        int prec = 0;
+        if (precisionSeq != null && !precisionSeq.isEmpty()) {
+            prec = (int) toDouble(precisionSeq);
+        }
+        Item head = val.head();
+        if (head instanceof IntegerValue iv) {
+            if (prec >= 0) return iv;
+            BigDecimal bd = BigDecimal.valueOf(iv.asLong());
+            bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
+            return IntegerValue.of(bd.longValue());
+        }
+        if (head instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_EVEN));
+        }
+        double d = toDouble(val);
+        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) return DoubleValue.of(d);
+        BigDecimal bd = BigDecimal.valueOf(d);
+        bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
+        return DoubleValue.of(bd.doubleValue());
+    }
+
+    public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
+        if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
+            throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
+        }
+        if (seq1 == null || seq1.isEmpty()) {
+            return BooleanValue.of(seq2 == null || seq2.isEmpty());
+        }
+        if (seq2 == null || seq2.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        if (seq1.size() != seq2.size()) {
+            return BooleanValue.FALSE;
+        }
+        SequenceIterator it1 = seq1.iterate();
+        SequenceIterator it2 = seq2.iterate();
+        while (it1.hasNext() && it2.hasNext()) {
+            Item i1 = it1.next();
+            Item i2 = it2.next();
+            if (!i1.stringValue().equals(i2.stringValue())) {
+                return BooleanValue.FALSE;
+            }
+        }
+        return BooleanValue.TRUE;
+    }
+
+    private static boolean containsFunctionItem(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return false;
+        if (seq instanceof FunctionItem) return true;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            if (it.next() instanceof FunctionItem) return true;
+        }
+        return false;
+    }
+
     // --- Helpers ---
 
     public static String toString(Sequence seq) {
@@ -457,13 +648,145 @@ public final class BuiltInFunctions {
         return seq.head().stringValue();
     }
 
+    public static String requireStringOrUntyped(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return "";
+        Item item = seq.head();
+        if (item instanceof StringValue sv) return sv.stringValue();
+        if (item instanceof UntypedAtomic ua) return ua.stringValue();
+        if (item instanceof NodeItem ni) return ni.stringValue();
+        throw new XsltTypeError("XPTY0004", "Expected xs:string or xs:untypedAtomic, but got " + item.getClass().getSimpleName());
+    }
+
+    public static Sequence localNameFromQName(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (head instanceof QNameValue qv) {
+            return StringValue.of(qv.localName());
+        }
+        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+    }
+
+    public static Sequence namespaceUriFromQName(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (head instanceof QNameValue qv) {
+            String uri = qv.namespaceUri();
+            if (uri == null || uri.isEmpty()) {
+                return Sequence.empty();
+            }
+            return StringValue.of(uri);
+        }
+        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+    }
+
+    public static Sequence prefixFromQName(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (head instanceof QNameValue qv) {
+            String prefix = qv.prefix();
+            if (prefix == null || prefix.isEmpty()) {
+                return Sequence.empty();
+            }
+            return StringValue.of(prefix);
+        }
+        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+    }
+
+    public static Sequence formatDate(Sequence dateSeq, Sequence pictureSeq) {
+        if (dateSeq == null || dateSeq.isEmpty()) return Sequence.empty();
+        String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "[Y0001]-[M01]-[D01]";
+        LocalDate date;
+        Item head = dateSeq.head();
+        if (head instanceof DateValue dv) {
+            date = dv.asLocalDate();
+        } else if (head instanceof DateTimeValue dtv) {
+            date = dtv.asLocalDateTime().toLocalDate();
+        } else {
+            try {
+                date = LocalDate.parse(head.stringValue().trim());
+            } catch (Exception e) {
+                throw new XsltTypeError("XPTY0004", "Invalid xs:date: " + head.stringValue());
+            }
+        }
+        return StringValue.of(formatDatePicture(date, picture));
+    }
+
+    private static String formatDatePicture(LocalDate date, String picture) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        int len = picture.length();
+        while (i < len) {
+            char c = picture.charAt(i);
+            if (c == '[') {
+                int close = picture.indexOf(']', i);
+                if (close > i) {
+                    String spec = picture.substring(i + 1, close);
+                    sb.append(evaluateDateSpec(date, spec));
+                    i = close + 1;
+                    continue;
+                }
+            }
+            sb.append(c);
+            i++;
+        }
+        return sb.toString();
+    }
+
+    private static String evaluateDateSpec(LocalDate date, String spec) {
+        if (spec.startsWith("D")) {
+            return String.valueOf(date.getDayOfMonth());
+        }
+        if (spec.startsWith("Mi")) {
+            return toRomanNumeral(date.getMonthValue()).toLowerCase();
+        }
+        if (spec.startsWith("MI")) {
+            return toRomanNumeral(date.getMonthValue()).toUpperCase();
+        }
+        if (spec.startsWith("M01")) {
+            return String.format("%02d", date.getMonthValue());
+        }
+        if (spec.startsWith("M")) {
+            return String.valueOf(date.getMonthValue());
+        }
+        if (spec.startsWith("Y0001") || spec.startsWith("Y001") || spec.startsWith("Y01")) {
+            return String.format("%04d", date.getYear());
+        }
+        if (spec.startsWith("Y")) {
+            return String.valueOf(date.getYear());
+        }
+        return spec;
+    }
+
+    private static String toRomanNumeral(int n) {
+        return switch (n) {
+            case 1 -> "I";
+            case 2 -> "II";
+            case 3 -> "III";
+            case 4 -> "IV";
+            case 5 -> "V";
+            case 6 -> "VI";
+            case 7 -> "VII";
+            case 8 -> "VIII";
+            case 9 -> "IX";
+            case 10 -> "X";
+            case 11 -> "XI";
+            case 12 -> "XII";
+            default -> String.valueOf(n);
+        };
+    }
+
     public static double toDouble(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Double.NaN;
         Item item = seq.head();
-        if (item instanceof AtomicItem ai) {
-            return ai.asDouble();
+        if (item instanceof DoubleValue dv) return dv.value();
+        if (item instanceof FloatValue fv) return fv.value();
+        if (item instanceof IntegerValue iv) return iv.asDouble();
+        if (item instanceof DecimalValue dv) return dv.asDouble();
+        try {
+            return Double.parseDouble(item.stringValue().trim());
+        } catch (Exception e) {
+            return Double.NaN;
         }
-        return Double.parseDouble(item.stringValue());
     }
 
     // --- Map Functions ---
@@ -556,6 +879,31 @@ public final class BuiltInFunctions {
             }
         }
         return result;
+    }
+
+    public static Sequence mapForEach(Sequence mapSeq, Sequence actionSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || actionSeq == null || actionSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item mapItem = mapSeq.head();
+        if (!(mapItem instanceof MapItem mi)) {
+            throw new XsltTypeError("XPTY0004", "First argument to map:for-each must be a map, found: " + mapItem);
+        }
+        Item actionItem = actionSeq.head();
+        if (!(actionItem instanceof FunctionItem fi)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
+        }
+        List<Item> result = new ArrayList<>();
+        for (java.util.Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
+            Sequence res = fi.invoke(List.of(Sequence.of(entry.getKey()), entry.getValue()));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator it = res.iterate();
+                while (it.hasNext()) {
+                    result.add(it.next());
+                }
+            }
+        }
+        return Sequence.of(result.toArray(Item[]::new));
     }
 
     public static Sequence mapFind(Sequence input, Sequence keySeq) {

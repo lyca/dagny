@@ -3,6 +3,9 @@ package de.lyca.dagny.runtime.fn;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +61,26 @@ public final class FunctionRegistry {
         if (fn == null && !u.equals(uri)) {
             fn = functions.get(new FunctionKey(uri, localName, arity));
         }
+        if (fn == null && (XS_URI.equals(u) || "xs".equals(uri)) && arity == 1) {
+            return args -> {
+                if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+                String s = args[0].head().stringValue().trim();
+                return switch (localName) {
+                    case "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
+                         "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
+                         "unsignedShort", "unsignedByte" -> IntegerValue.of(Long.parseLong(s));
+                    case "double" -> DoubleValue.of(BuiltInFunctions.toDouble(args[0]));
+                    case "float" -> FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
+                    case "decimal" -> DecimalValue.of(new BigDecimal(s));
+                    case "boolean" -> BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
+                    case "date" -> DateValue.of(s);
+                    case "time" -> TimeValue.of(s);
+                    case "dateTime" -> DateTimeValue.of(s);
+                    case "QName" -> QNameValue.of(s);
+                    default -> StringValue.of(args[0].head().stringValue());
+                };
+            };
+        }
         return fn;
     }
 
@@ -86,6 +109,7 @@ public final class FunctionRegistry {
         register(MAP_URI, "keys", 1, args -> BuiltInFunctions.mapKeys(args[0]));
         register(MAP_URI, "size", 1, args -> BuiltInFunctions.mapSize(args[0]));
         register(MAP_URI, "find", 2, args -> BuiltInFunctions.mapFind(args[0], args[1]));
+        register(MAP_URI, "for-each", 2, args -> BuiltInFunctions.mapForEach(args[0], args[1]));
 
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
@@ -100,7 +124,9 @@ public final class FunctionRegistry {
         register(FN_URI, "substring", 2, args -> BuiltInFunctions.substring(args[0], args[1]));
         register(FN_URI, "substring", 3, args -> BuiltInFunctions.substring(args[0], args[1], args[2]));
         register(FN_URI, "substring-before", 2, args -> BuiltInFunctions.substringBefore(args[0], args[1]));
+        register(FN_URI, "substring-before", 3, args -> BuiltInFunctions.substringBefore(args[0], args[1]));
         register(FN_URI, "substring-after", 2, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
+        register(FN_URI, "substring-after", 3, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
         register(FN_URI, "translate", 3, args -> BuiltInFunctions.translate(args[0], args[1], args[2]));
         register(FN_URI, "QName", 2, args -> {
             String uri = args[0].isEmpty() ? "" : args[0].head().stringValue();
@@ -119,8 +145,11 @@ public final class FunctionRegistry {
         register(FN_URI, "normalize-space", 0, args -> BuiltInFunctions.normalizeSpace(null));
         register(FN_URI, "normalize-space", 1, args -> BuiltInFunctions.normalizeSpace(args[0]));
         register(FN_URI, "contains", 2, args -> BuiltInFunctions.contains(args[0], args[1]));
+        register(FN_URI, "contains", 3, args -> BuiltInFunctions.contains(args[0], args[1]));
         register(FN_URI, "starts-with", 2, args -> BuiltInFunctions.startsWith(args[0], args[1]));
+        register(FN_URI, "starts-with", 3, args -> BuiltInFunctions.startsWith(args[0], args[1]));
         register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
+        register(FN_URI, "ends-with", 3, args -> BuiltInFunctions.endsWith(args[0], args[1]));
         register(FN_URI, "matches", 2, args -> BuiltInFunctions.matches(args[0], args[1]));
         register(FN_URI, "replace", 3, args -> BuiltInFunctions.replace(args[0], args[1], args[2]));
         register(FN_URI, "tokenize", 1, args -> BuiltInFunctions.tokenize(args[0]));
@@ -141,12 +170,18 @@ public final class FunctionRegistry {
         register(FN_URI, "exists", 1, args -> BuiltInFunctions.exists(args[0]));
         register(FN_URI, "head", 1, args -> BuiltInFunctions.head(args[0]));
         register(FN_URI, "tail", 1, args -> BuiltInFunctions.tail(args[0]));
+        register(FN_URI, "subsequence", 2, args -> BuiltInFunctions.subsequence(args[0], args[1]));
+        register(FN_URI, "subsequence", 3, args -> BuiltInFunctions.subsequence(args[0], args[1], args[2]));
+        register(FN_URI, "distinct-values", 1, args -> BuiltInFunctions.distinctValues(args[0]));
+        register(FN_URI, "distinct-values", 2, args -> BuiltInFunctions.distinctValues(args[0], args[1]));
 
         // Numeric functions
         register(FN_URI, "number", 0, args -> BuiltInFunctions.number(null));
         register(FN_URI, "number", 1, args -> BuiltInFunctions.number(args[0]));
         register(FN_URI, "abs", 1, args -> BuiltInFunctions.abs(args[0]));
         register(FN_URI, "round", 1, args -> BuiltInFunctions.round(args[0]));
+        register(FN_URI, "round-half-to-even", 1, args -> BuiltInFunctions.roundHalfToEven(args[0], null));
+        register(FN_URI, "round-half-to-even", 2, args -> BuiltInFunctions.roundHalfToEven(args[0], args[1]));
         register(FN_URI, "floor", 1, args -> BuiltInFunctions.floor(args[0]));
         register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
         register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
@@ -162,6 +197,10 @@ public final class FunctionRegistry {
         register(FN_URI, "fold-left", 3, args -> BuiltInFunctions.foldLeft(args[0], args[1], args[2]));
         register(FN_URI, "fold-right", 3, args -> BuiltInFunctions.foldRight(args[0], args[1], args[2]));
         register(FN_URI, "for-each-pair", 3, args -> BuiltInFunctions.forEachPair(args[0], args[1], args[2]));
+        register(FN_URI, "function-name", 1, args -> BuiltInFunctions.functionName(args[0]));
+        register(FN_URI, "function-arity", 1, args -> BuiltInFunctions.functionArity(args[0]));
+        register(FN_URI, "deep-equal", 2, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
+        register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
 
         // Introspection / Static context functions
         register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));
@@ -235,6 +274,26 @@ public final class FunctionRegistry {
         register(FN_URI, "xml-to-json", 1, args -> BuiltInFunctions.xmlToJson(args[0]));
         register(FN_URI, "xml-to-json", 2, args -> BuiltInFunctions.xmlToJson(args[0], args[1]));
 
+        // Data functions
+        register(FN_URI, "data", 1, args -> XdmCoercion.atomize(args[0]));
+        register(FN_URI, "data", 0, args -> Sequence.empty());
+
+        // QName inspection functions
+        register(FN_URI, "local-name-from-QName", 1, args -> BuiltInFunctions.localNameFromQName(args[0]));
+        register(FN_URI, "namespace-uri-from-QName", 1, args -> BuiltInFunctions.namespaceUriFromQName(args[0]));
+        register(FN_URI, "prefix-from-QName", 1, args -> BuiltInFunctions.prefixFromQName(args[0]));
+
+        // Date/Time functions
+        register(FN_URI, "current-date", 0, args -> DateValue.of(LocalDate.now()));
+        register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(LocalDateTime.now()));
+        register(FN_URI, "current-time", 0, args -> TimeValue.of(LocalTime.now()));
+        register(FN_URI, "format-date", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-date", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-dateTime", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-dateTime", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-time", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-time", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+
         // XML Schema atomic constructor functions
         register(XS_URI, "integer", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
@@ -248,7 +307,7 @@ public final class FunctionRegistry {
         });
         register(XS_URI, "string", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return StringValue.of(args[0].head().stringValue());
+            return BuiltInFunctions.string(args[0]);
         });
         register(XS_URI, "boolean", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
@@ -271,6 +330,10 @@ public final class FunctionRegistry {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return DateValue.of(args[0].head().stringValue().trim());
         });
+        register(XS_URI, "time", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            return TimeValue.of(args[0].head().stringValue().trim());
+        });
         register(XS_URI, "dateTime", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return DateTimeValue.of(args[0].head().stringValue().trim());
@@ -281,7 +344,7 @@ public final class FunctionRegistry {
         });
         register(XS_URI, "untypedAtomic", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return StringValue.of(args[0].head().stringValue());
+            return UntypedAtomic.of(args[0].head().stringValue());
         });
         register(XS_URI, "QName", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();

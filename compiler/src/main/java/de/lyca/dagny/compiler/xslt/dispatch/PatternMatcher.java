@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.xslt.dispatch;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -34,19 +35,34 @@ public final class PatternMatcher {
             return false;
         }
 
+        Item current = null;
+        if (nodeId >= 1_000_000_000) {
+            Item synth = BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            if (synth instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                nodeId = ni.nodeId();
+                current = ni;
+            } else {
+                current = synth;
+            }
+        } else {
+            current = NodeItem.of(store, nodeId);
+        }
+
         if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
             return matches(bin.left(), store, nodeId, vars) || matches(bin.right(), store, nodeId, vars);
         }
 
         if (patternAst instanceof VariableRefExpr varRef) {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+                    store, nodeId, 1, 1, vars, current, nodeId, current, true
             );
             Sequence seq = XPathEvaluator.eval(varRef, ctx);
             if (seq != null) {
                 SequenceIterator it = seq.iterate();
                 while (it.hasNext()) {
                     Item item = it.next();
+                    if (item == current || Objects.equals(item, current)) return true;
                     if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
                         return true;
                     }
@@ -57,18 +73,23 @@ public final class PatternMatcher {
 
         if (patternAst instanceof FilterExpr filter) {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+                    store, nodeId, 1, 1, vars, current, nodeId, current, true
             );
             Sequence seq = XPathEvaluator.eval(filter, ctx);
             if (seq != null) {
                 SequenceIterator it = seq.iterate();
                 while (it.hasNext()) {
                     Item item = it.next();
+                    if (item == current || Objects.equals(item, current)) return true;
                     if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
                         return true;
                     }
                 }
             }
+            return false;
+        }
+
+        if (!(current instanceof NodeItem)) {
             return false;
         }
 

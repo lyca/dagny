@@ -2,6 +2,9 @@ package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.runtime.error.*;
 
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.axis.AxisKind;
@@ -320,9 +323,14 @@ public final class XPathEvaluator {
             Sequence.Builder builder = Sequence.builder();
             int size = leftSeq.size();
             int pos = 1;
+            boolean hasNodes = false;
+            boolean hasNonNodes = false;
             SequenceIterator it = leftSeq.iterate();
             while (it.hasNext()) {
                 Item item = it.next();
+                if (mapExpr.isSlash() && !(item instanceof NodeItem)) {
+                    throw new XsltTypeError("XPTY0019", "Context item for / must be a node");
+                }
                 int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
                 NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
                 DynamicContext innerCtx = new DynamicContext(store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
@@ -330,7 +338,15 @@ public final class XPathEvaluator {
                 if (res != null && !res.isEmpty()) {
                     SequenceIterator rit = res.iterate();
                     while (rit.hasNext()) {
-                        builder.add(rit.next());
+                        Item rItem = rit.next();
+                        if (mapExpr.isSlash()) {
+                            if (rItem instanceof NodeItem) hasNodes = true;
+                            else hasNonNodes = true;
+                            if (hasNodes && hasNonNodes) {
+                                throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
+                            }
+                        }
+                        builder.add(rItem);
                     }
                 }
             }
@@ -656,8 +672,11 @@ public final class XPathEvaluator {
 
     private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
         if (left.isEmpty() || right.isEmpty()) return BooleanValue.FALSE;
-        Item l = left.head();
-        Item r = right.head();
+        Sequence atomLeft = XdmCoercion.atomize(left);
+        Sequence atomRight = XdmCoercion.atomize(right);
+        if (atomLeft.isEmpty() || atomRight.isEmpty()) return BooleanValue.FALSE;
+        Item l = atomLeft.head();
+        Item r = atomRight.head();
         try {
             double d1 = Double.parseDouble(l.stringValue());
             double d2 = Double.parseDouble(r.stringValue());
@@ -687,8 +706,11 @@ public final class XPathEvaluator {
 
     private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv, boolean isDiv) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
-        Item l = left.head();
-        Item r = right.head();
+        Sequence atomLeft = XdmCoercion.atomize(left);
+        Sequence atomRight = XdmCoercion.atomize(right);
+        if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
+        Item l = atomLeft.head();
+        Item r = atomRight.head();
         double d1 = Double.parseDouble(l.stringValue());
         double d2 = Double.parseDouble(r.stringValue());
         if (d2 == 0.0 && (isIdiv || (l instanceof IntegerValue && r instanceof IntegerValue))) {
@@ -721,6 +743,12 @@ public final class XPathEvaluator {
                 for (int i = 0; i < inlineFn.paramNames().size(); i++) {
                     String paramName = inlineFn.paramNames().get(i);
                     Sequence argVal = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
+                    if (inlineFn.paramTypes() != null && i < inlineFn.paramTypes().size()) {
+                        SequenceType pt = inlineFn.paramTypes().get(i);
+                        if (pt != null) {
+                            argVal = BytecodeRuntimeHelper.validateAndCoerceFunctionParam("parameter $" + paramName, argVal, pt);
+                        }
+                    }
                     localVars.put(paramName, argVal);
                     int colon = paramName.indexOf(':');
                     if (colon > 0) {
@@ -728,12 +756,26 @@ public final class XPathEvaluator {
                     }
                 }
                 DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
-                return eval(inlineFn.body(), innerCtx);
+                Sequence res = eval(inlineFn.body(), innerCtx);
+                if (inlineFn.returnType() != null) {
+                    res = BytecodeRuntimeHelper.validateAndCoerceFunctionReturn("inline function return", res, inlineFn.returnType());
+                }
+                return res;
             }
 
             @Override
             public int arity() {
                 return inlineFn.paramNames().size();
+            }
+
+            @Override
+            public List<SequenceType> parameterTypes() {
+                return inlineFn.paramTypes();
+            }
+
+            @Override
+            public SequenceType returnType() {
+                return inlineFn.returnType() != null ? inlineFn.returnType() : SequenceType.ITEM_STAR;
             }
         };
     }
@@ -748,7 +790,7 @@ public final class XPathEvaluator {
             prefix = name.substring(0, colon);
             local = name.substring(colon + 1);
         }
-        final String fPrefix = prefix;
+        final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : "fn";
         final String fLocal = local;
 
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "root".equals(local) && (arity == 0 || arity == 1)) {
@@ -770,6 +812,11 @@ public final class XPathEvaluator {
                 @Override
                 public int arity() {
                     return arity;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "root");
                 }
             };
         }
@@ -793,6 +840,11 @@ public final class XPathEvaluator {
                 public int arity() {
                     return arity;
                 }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "path");
+                }
             };
         }
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text".equals(local) && (arity == 1 || arity == 2)) {
@@ -813,6 +865,11 @@ public final class XPathEvaluator {
                 @Override
                 public int arity() {
                     return arity;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text");
                 }
             };
         }
@@ -835,6 +892,11 @@ public final class XPathEvaluator {
                 public int arity() {
                     return arity;
                 }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text-lines");
+                }
             };
         }
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text-available".equals(local) && (arity == 1 || arity == 2)) {
@@ -856,13 +918,46 @@ public final class XPathEvaluator {
                 public int arity() {
                     return arity;
                 }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text-available");
+                }
+            };
+        }
+        if ("concat".equals(local) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && arity >= 2) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    return BuiltInFunctions.concat(args != null ? args.toArray(Sequence[]::new) : new Sequence[0]);
+                }
+
+                @Override
+                public int arity() {
+                    return arity;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "concat");
+                }
             };
         }
         XPathFunction builtin = FUNCTIONS.lookup(prefix, local, arity);
         if (builtin != null) {
+            String uri = "http://www.w3.org/2005/xpath-functions";
+            if ("math".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/math";
+            else if ("map".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/map";
+            else if ("array".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/array";
+            else if ("xs".equals(prefix)) uri = "http://www.w3.org/2001/XMLSchema";
+            final String finalUri = uri;
+
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
+                    if (args != null && args.size() != arity) {
+                        throw new XsltDynamicError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());
+                    }
                     Sequence[] argArray = args != null ? args.toArray(Sequence[]::new) : new Sequence[0];
                     return builtin.call(argArray);
                 }
@@ -871,9 +966,23 @@ public final class XPathEvaluator {
                 public int arity() {
                     return arity;
                 }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of(fPrefix, finalUri, fLocal);
+                }
             };
         }
 
+        if (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix) || "xs".equals(prefix)) {
+            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
+        }
+
+        if (!BytecodeRuntimeHelper.hasFunction(name, arity)) {
+            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
+        }
+
+        FunctionDefinition fDef = BytecodeRuntimeHelper.getFunction(name, arity);
         return new FunctionItem() {
             @Override
             public Sequence invoke(List<Sequence> args) {
@@ -884,6 +993,29 @@ public final class XPathEvaluator {
             public int arity() {
                 return arity;
             }
+
+            @Override
+            public QNameValue functionName() {
+                String ns = fDef != null && fDef.namespaceUri() != null ? fDef.namespaceUri() : "";
+                return QNameValue.of(fPrefix, ns, fLocal);
+            }
+
+            @Override
+            public List<SequenceType> parameterTypes() {
+                if (fDef != null && fDef.params() != null) {
+                    List<SequenceType> types = new ArrayList<>();
+                    for (ParamInstruction p : fDef.params()) {
+                        types.add(p.asType() != null ? p.asType() : SequenceType.ANY);
+                    }
+                    return types;
+                }
+                return null;
+            }
+
+            @Override
+            public SequenceType returnType() {
+                return fDef != null && fDef.asSequenceType() != null ? fDef.asSequenceType() : SequenceType.ANY;
+            }
         };
     }
 
@@ -891,6 +1023,10 @@ public final class XPathEvaluator {
         Sequence targetSeq = eval(dynCall.functionExpr(), ctx);
         if (!(targetSeq.head() instanceof FunctionItem fnItem)) {
             throw new XsltTypeError("XPTY0004", "Expression in dynamic function call does not evaluate to a function item: " + targetSeq);
+        }
+
+        if (fnItem.arity() != dynCall.arguments().size()) {
+            throw new XsltTypeError("XPTY0004", "Dynamic function call argument count " + dynCall.arguments().size() + " does not match function arity " + fnItem.arity());
         }
 
         boolean isPartial = false;
@@ -1026,8 +1162,12 @@ public final class XPathEvaluator {
             }
             int totalArity = fn.arguments().size();
             XPathFunction builtin = FUNCTIONS.lookup(fn.prefix(), fn.localName(), totalArity);
-            if (builtin == null && fn.prefix() == null) {
+            if (builtin == null && (fn.prefix() == null || fn.prefix().isEmpty())) {
                 builtin = FUNCTIONS.lookup("fn", fn.localName(), totalArity);
+            }
+            String fullName = fn.prefix() != null && !fn.prefix().isEmpty() ? fn.prefix() + ":" + fn.localName() : fn.localName();
+            if (builtin == null && !BytecodeRuntimeHelper.hasFunction(fullName, totalArity) && !BytecodeRuntimeHelper.hasFunction(fn.localName(), totalArity)) {
+                throw new XsltStaticError("XPST0017", "Cannot find function " + fullName + "#" + totalArity);
             }
             final XPathFunction finalBuiltin = builtin;
             return new FunctionItem() {
@@ -1071,6 +1211,9 @@ public final class XPathEvaluator {
                 BytecodeRuntimeHelper.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
                 
                 return StringValue.of(sw.toString());
+            }
+            if (item instanceof MapItem || item instanceof ArrayItem) {
+                return StringValue.of(serializeToJson(item));
             }
             return StringValue.of(item.stringValue());
         }
@@ -1350,6 +1493,16 @@ public final class XPathEvaluator {
             argValues.add(eval(arg, ctx));
         }
 
+        XPathFunction func = null;
+        if (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) {
+            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
+        } else {
+            func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
+        }
+        if (func != null) {
+            return func.call(argValues.toArray(new Sequence[0]));
+        }
+
         // Check user stylesheet function
         String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
                 ? fn.prefix() + ":" + fn.localName()
@@ -1357,16 +1510,8 @@ public final class XPathEvaluator {
         if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
         }
-        if (BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
+        if ((fn.prefix() != null && !fn.prefix().isEmpty()) && BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
-        }
-
-        XPathFunction func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
-        if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
-            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, name, argValues.size());
-        }
-        if (func != null) {
-            return func.call(argValues.toArray(new Sequence[0]));
         }
         return Sequence.empty();
     }
@@ -1744,4 +1889,89 @@ public final class XPathEvaluator {
         return BooleanValue.of(quantExpr.isEvery());
     }
 
+    private static String serializeToJson(Item item) {
+        StringBuilder sb = new StringBuilder();
+        serializeItemToJson(item, sb);
+        return sb.toString();
+    }
+
+    private static void serializeItemToJson(Item item, StringBuilder sb) {
+        if (item == null) {
+            sb.append("null");
+            return;
+        }
+        if (item instanceof MapItem mi) {
+            sb.append("{");
+            boolean first = true;
+            for (Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
+                if (!first) sb.append(",");
+                first = false;
+                escapeJsonString(entry.getKey().stringValue(), sb);
+                sb.append(":");
+                Sequence val = entry.getValue();
+                if (val == null || val.isEmpty()) {
+                    sb.append("null");
+                } else if (val.size() == 1) {
+                    serializeItemToJson(val.head(), sb);
+                } else {
+                    sb.append("[");
+                    for (int i = 0; i < val.size(); i++) {
+                        if (i > 0) sb.append(",");
+                        serializeItemToJson(val.itemAt(i), sb);
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("}");
+        } else if (item instanceof ArrayItem ai) {
+            sb.append("[");
+            for (int i = 1; i <= ai.arrayLength(); i++) {
+                if (i > 1) sb.append(",");
+                Sequence member = ai.get(i);
+                if (member == null || member.isEmpty()) {
+                    sb.append("null");
+                } else if (member.size() == 1) {
+                    serializeItemToJson(member.head(), sb);
+                } else {
+                    sb.append("[");
+                    for (int j = 0; j < member.size(); j++) {
+                        if (j > 0) sb.append(",");
+                        serializeItemToJson(member.itemAt(j), sb);
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("]");
+        } else if (item instanceof BooleanValue bv) {
+            sb.append(bv.asBoolean() ? "true" : "false");
+        } else if (item instanceof IntegerValue || item instanceof DoubleValue || item instanceof DecimalValue || item instanceof FloatValue) {
+            sb.append(item.stringValue());
+        } else {
+            escapeJsonString(item.stringValue(), sb);
+        }
+    }
+
+    private static void escapeJsonString(String s, StringBuilder sb) {
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        sb.append('"');
+    }
 }

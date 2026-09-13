@@ -8,6 +8,7 @@ import java.util.List;
  * Represents an {@code <xsl:function>} declaration.
  *
  * @param name               The QName of the function (e.g. "f:double", "my:add").
+ * @param namespaceUri       The namespace URI of the function name.
  * @param asType             Optional return type declaration (e.g. "xs:integer", "item()*").
  * @param visibility         Optional effective visibility (e.g. "public", "private", "final", "abstract").
  * @param params             The list of parameter declarations.
@@ -17,6 +18,7 @@ import java.util.List;
  */
 public record FunctionDefinition(
         String name,
+        String namespaceUri,
         String asType,
         String visibility,
         List<ParamInstruction> params,
@@ -24,6 +26,10 @@ public record FunctionDefinition(
         SequenceType asSequenceType,
         String declaredVisibility
 ) {
+    public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
+        this(name, "", asType, visibility, params, body, asSequenceType, declaredVisibility);
+    }
+
     public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType) {
         this(name, asType, visibility, params, body, asSequenceType, visibility);
     }

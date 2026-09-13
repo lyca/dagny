@@ -170,7 +170,10 @@ class W3cConformanceTest {
                 return Stream.empty();
             }
 
-            return cases.stream().map(tc -> DynamicTest.dynamicTest(tc.id(), () -> {
+            String caseFilter = System.getProperty("dagny.w3c.caseFilter", "");
+            return cases.stream()
+                    .filter(tc -> caseFilter.isBlank() || tc.id().contains(caseFilter))
+                    .map(tc -> DynamicTest.dynamicTest(tc.id(), () -> {
                 TestResult result = runner.runTestCase(tc);
                 setTotal.incrementAndGet();
                 if (result.success()) {
@@ -196,6 +199,7 @@ class W3cConformanceTest {
                         if (exp.length() > 300) exp = exp.substring(0, 300) + "...";
                         sb.append("\n  Expected: ").append(exp);
                     }
+                    System.err.println("TEST FAILURE DETAILS: " + sb.toString());
                     Assertions.fail(sb.toString());
                 }
             }));

@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.SequenceType;
 import java.util.List;
 
 /**
@@ -19,7 +21,7 @@ public interface FunctionItem extends Item {
 
     @Override
     default String stringValue() {
-        throw new UnsupportedOperationException("FOTY0014: Function item does not have a string value");
+        throw new XsltTypeError("FOTY0014", "Function item does not have a string value");
     }
 
     /**
@@ -27,5 +29,26 @@ public interface FunctionItem extends Item {
      */
     default int arity() {
         return -1;
+    }
+
+    /**
+     * Returns the QName of this function if named, or null if anonymous.
+     */
+    default QNameValue functionName() {
+        return null;
+    }
+
+    /**
+     * Returns the declared parameter types if known, or null.
+     */
+    default List<SequenceType> parameterTypes() {
+        return null;
+    }
+
+    /**
+     * Returns the declared return type if known, or null.
+     */
+    default SequenceType returnType() {
+        return null;
     }
 }

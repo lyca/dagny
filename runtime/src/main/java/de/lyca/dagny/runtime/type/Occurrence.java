@@ -35,4 +35,9 @@ public enum Occurrence {
     public boolean allows(int count) {
         return count >= min && count <= max;
     }
+
+    public boolean isSubtypeOf(Occurrence other) {
+        if (other == null) return true;
+        return this.min >= other.min && this.max <= other.max;
+    }
 }

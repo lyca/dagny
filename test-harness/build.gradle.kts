@@ -101,9 +101,10 @@ tasks.register<Test>("w3cTest") {
     }
     systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
     systemProperty("dagny.w3c.filter", providers.gradleProperty("testSet").getOrElse("apply-templates"))
+    systemProperty("dagny.w3c.caseFilter", providers.gradleProperty("testCase").getOrElse(""))
     filter {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
     maxHeapSize = "8g"
-    jvmArgs("-XX:+UseG1GC")
+    jvmArgs("-XX:+UseG1GC", "-Xss8m")
 }

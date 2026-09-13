@@ -465,7 +465,7 @@ public final class XPathParser {
                     } else {
                         currentPath = new PathExpr(false, initialExpr, steps);
                     }
-                    initialExpr = new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(currentPath, stepNode);
+                    initialExpr = new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(currentPath, stepNode, true);
                     steps = new ArrayList<>();
                 }
             }
@@ -676,14 +676,29 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitInlineFunctionExpr(XPath31Parser.InlineFunctionExprContext ctx) {
+            java.util.function.Function<String, String> resolver = prefix -> {
+                if (prefix == null || prefix.isEmpty()) {
+                    return defaultElementNamespace;
+                }
+                return namespaces != null ? namespaces.get(prefix) : null;
+            };
             List<String> paramNames = new ArrayList<>();
+            List<SequenceType> paramTypes = new ArrayList<>();
             if (ctx.param() != null) {
                 for (var p : ctx.param()) {
                     paramNames.add(p.eqName().getText());
+                    if (p.sequenceType() != null) {
+                        paramTypes.add(SequenceTypeParser.parse(p.sequenceType().getText(), resolver));
+                    } else {
+                        paramTypes.add(SequenceType.ANY);
+                    }
                 }
             }
+            SequenceType returnType = ctx.sequenceType() != null
+                    ? SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver)
+                    : null;
             XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : null;
-            return new InlineFunctionExpr(paramNames, body);
+            return new InlineFunctionExpr(paramNames, paramTypes, returnType, body);
         }
 
         @Override
