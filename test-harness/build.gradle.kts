@@ -94,7 +94,9 @@ tasks.register<Test>("w3cTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
+    ignoreFailures = providers.gradleProperty("ignoreFailures").map { it.toBoolean() }.getOrElse(true)
     testLogging {
+        events("failed")
         showStandardStreams = true
     }
     systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)

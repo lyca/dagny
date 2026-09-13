@@ -62,108 +62,110 @@ public final class W3cTestSuiteRunner {
         }
     }
 
-    public TestReport run(List<W3cTestCase> testCases) {
-        List<TestResult> results = new ArrayList<>();
-
-        for (W3cTestCase tc : testCases) {
-            long start = System.nanoTime();
-            Transformer transformer = null;
-            try {
-                DagnyTransformerFactory factory = new DagnyTransformerFactory();
-                if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
-                    Map<String, Sequence> evaluatedStatic = new HashMap<>();
-                    NodeStore dummyStore = FlatNodeStore.builder().build();
-                    for (var entry : tc.staticParams().entrySet()) {
-                        XPathNode ast = XPathParser.parse(entry.getValue());
-                        Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
-                        evaluatedStatic.put(entry.getKey(), val);
-                    }
-                    factory.setStaticParameters(evaluatedStatic);
+    public TestResult runTestCase(W3cTestCase tc) {
+        long start = System.nanoTime();
+        Transformer transformer = null;
+        try {
+            DagnyTransformerFactory factory = new DagnyTransformerFactory();
+            if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
+                Map<String, Sequence> evaluatedStatic = new HashMap<>();
+                NodeStore dummyStore = FlatNodeStore.builder().build();
+                for (var entry : tc.staticParams().entrySet()) {
+                    XPathNode ast = XPathParser.parse(entry.getValue());
+                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                    evaluatedStatic.put(entry.getKey(), val);
                 }
-
-                StreamSource stylesheetSource = null;
-                if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
-                    stylesheetSource = new StreamSource(tc.stylesheetFile());
-                    if (tc.stylesheetSystemId() != null) {
-                        stylesheetSource.setSystemId(tc.stylesheetSystemId());
-                    }
-                } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
-                    stylesheetSource = tc.stylesheetSystemId() != null
-                            ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
-                            : new StreamSource(new StringReader(tc.stylesheetXml()));
-                }
-
-                transformer = factory.newTransformer(stylesheetSource);
-
-                if (tc.initialTemplate() != null) {
-                    transformer.setParameter("initial-template", tc.initialTemplate());
-                }
-                if (tc.initialMode() != null) {
-                    transformer.setParameter("initial-mode", tc.initialMode());
-                }
-                if (tc.dynamicParams() != null && !tc.dynamicParams().isEmpty()) {
-                    NodeStore dummyStore = FlatNodeStore.builder().build();
-                    for (var entry : tc.dynamicParams().entrySet()) {
-                        XPathNode ast = XPathParser.parse(entry.getValue());
-                        Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
-                        transformer.setParameter(entry.getKey(), val);
-                    }
-                }
-
-                BoundedStringWriter writer = new BoundedStringWriter(10 * 1024 * 1024);
-                StreamSource src = null;
-                if (tc.inputFile() != null && tc.inputFile().exists()) {
-                    src = new StreamSource(tc.inputFile());
-                    if (tc.inputSystemId() != null) {
-                        src.setSystemId(tc.inputSystemId());
-                    }
-                } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
-                    src = tc.inputSystemId() != null
-                            ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
-                            : new StreamSource(new StringReader(tc.inputXml()));
-                }
-                transformer.transform(src, new StreamResult(writer));
-
-                long duration = System.nanoTime() - start;
-                String actual = writer.toString();
-
-                ResultAssertion assertion = tc.assertion();
-                if (assertion != null) {
-                    if (assertion.matchesSuccess(actual)) {
-                        results.add(TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration));
-                    } else {
-                        String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;
-                        results.add(TestResult.failure(
-                                tc.id(), truncatedActual, assertion.expectedDescription(),
-                                "Output did not match expected result", duration
-                        ));
-                    }
-                } else {
-                    results.add(TestResult.success(tc.id(), actual, "", duration));
-                }
-            } catch (Throwable e) {
-                long duration = System.nanoTime() - start;
-                String errorCode = extractErrorCode(e);
-                ResultAssertion assertion = tc.assertion();
-                if (assertion != null && assertion.matchesError(errorCode, e)) {
-                    results.add(TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration));
-                } else {
-                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                    if (msg != null && msg.length() > 500) {
-                        msg = msg.substring(0, 500) + "...";
-                    }
-                    results.add(TestResult.failure(tc.id(), null,
-                            assertion != null ? assertion.expectedDescription() : tc.expectedOutput(),
-                            msg, duration));
-                }
-            } finally {
-                if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
-                    BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
-                }
-                BytecodeRuntimeHelper.cleanupTransform();
+                factory.setStaticParameters(evaluatedStatic);
             }
-        }
 
+            StreamSource stylesheetSource = null;
+            if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
+                stylesheetSource = new StreamSource(tc.stylesheetFile());
+                if (tc.stylesheetSystemId() != null) {
+                    stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                }
+            } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
+                stylesheetSource = tc.stylesheetSystemId() != null
+                        ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
+                        : new StreamSource(new StringReader(tc.stylesheetXml()));
+            }
+
+            transformer = factory.newTransformer(stylesheetSource);
+
+            if (tc.initialTemplate() != null) {
+                transformer.setParameter("initial-template", tc.initialTemplate());
+            }
+            if (tc.initialMode() != null) {
+                transformer.setParameter("initial-mode", tc.initialMode());
+            }
+            if (tc.dynamicParams() != null && !tc.dynamicParams().isEmpty()) {
+                NodeStore dummyStore = FlatNodeStore.builder().build();
+                for (var entry : tc.dynamicParams().entrySet()) {
+                    XPathNode ast = XPathParser.parse(entry.getValue());
+                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                    transformer.setParameter(entry.getKey(), val);
+                }
+            }
+
+            BoundedStringWriter writer = new BoundedStringWriter(10 * 1024 * 1024);
+            StreamSource src = null;
+            if (tc.inputFile() != null && tc.inputFile().exists()) {
+                src = new StreamSource(tc.inputFile());
+                if (tc.inputSystemId() != null) {
+                    src.setSystemId(tc.inputSystemId());
+                }
+            } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
+                src = tc.inputSystemId() != null
+                        ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
+                        : new StreamSource(new StringReader(tc.inputXml()));
+            }
+            transformer.transform(src, new StreamResult(writer));
+
+            long duration = System.nanoTime() - start;
+            String actual = writer.toString();
+
+            ResultAssertion assertion = tc.assertion();
+            if (assertion != null) {
+                if (assertion.matchesSuccess(actual)) {
+                    return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
+                } else {
+                    String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;
+                    return TestResult.failure(
+                            tc.id(), truncatedActual, assertion.expectedDescription(),
+                            "Output did not match expected result", duration
+                    );
+                }
+            } else {
+                return TestResult.success(tc.id(), actual, "", duration);
+            }
+        } catch (Throwable e) {
+            long duration = System.nanoTime() - start;
+            String errorCode = extractErrorCode(e);
+            ResultAssertion assertion = tc.assertion();
+            if (assertion != null && assertion.matchesError(errorCode, e)) {
+                return TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration);
+            } else {
+                String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                if (msg != null && msg.length() > 500) {
+                    msg = msg.substring(0, 500) + "...";
+                }
+                return TestResult.failure(tc.id(), null,
+                        assertion != null ? assertion.expectedDescription() : tc.expectedOutput(),
+                        msg, duration);
+            }
+        } finally {
+            if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
+                BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
+            }
+            BytecodeRuntimeHelper.cleanupTransform();
+        }
+    }
+
+    public TestReport run(List<W3cTestCase> testCases) {
+        List<TestResult> results = new ArrayList<>(testCases.size());
+        for (W3cTestCase tc : testCases) {
+            results.add(runTestCase(tc));
+        }
         return new TestReport(results);
     }
 
