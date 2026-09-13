@@ -81,7 +81,7 @@ class EvaluateInstructionTest {
                 """;
 
         String result = transform(xml, xslt);
-        assertThat(result).contains("<out>testChild</out>");
+        assertThat(result).contains("<out name=\"testChild\">");
     }
 
     @Test

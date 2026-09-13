@@ -1460,9 +1460,19 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof LiteralResultElement lre) {
-                evaluateFunctionInstructions(store, contextNode, lre.children(), resultItems);
+                NodeItem elemItem = constructElementFromInstruction(store, contextNode, lre);
+                if (elemItem != null) {
+                    resultItems.add(elemItem);
+                } else {
+                    evaluateFunctionInstructions(store, contextNode, lre.children(), resultItems);
+                }
             } else if (inst instanceof ElementInstruction elem) {
-                evaluateFunctionInstructions(store, contextNode, elem.children(), resultItems);
+                NodeItem elemItem = constructElementFromInstruction(store, contextNode, elem);
+                if (elemItem != null) {
+                    resultItems.add(elemItem);
+                } else {
+                    evaluateFunctionInstructions(store, contextNode, elem.children(), resultItems);
+                }
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 Map<String, Sequence> localVars = new HashMap<>(currentVariables());
                 for (WithParamInstruction wp : evalInst.withParams()) {
@@ -1496,6 +1506,133 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             }
+        }
+    }
+
+    private static void serializeInstructionToXml(NodeStore store, int contextNode, XsltInstruction inst, XmlSerializer s) {
+        if (inst instanceof LiteralResultElement lre) {
+            s.startElement(lre.prefix(), lre.localName());
+            if (lre.uri() != null && !lre.uri().isEmpty()) {
+                s.namespace(lre.prefix(), lre.uri());
+            }
+            if (lre.inScopeNamespaces() != null) {
+                for (Map.Entry<String, String> ns : lre.inScopeNamespaces().entrySet()) {
+                    s.namespace(ns.getKey(), ns.getValue());
+                }
+            }
+            if (lre.attributes() != null) {
+                for (Map.Entry<String, AttributeValueTemplate> attr : lre.attributes().entrySet()) {
+                    String val = evaluateAvt(store, contextNode, attr.getValue().toPattern());
+                    s.attribute(attr.getKey(), val);
+                }
+            }
+            if (lre.children() != null) {
+                for (XsltInstruction child : lre.children()) {
+                    serializeInstructionToXml(store, contextNode, child, s);
+                }
+            }
+            s.endElement(lre.prefix(), lre.localName());
+        } else if (inst instanceof ElementInstruction elem) {
+            String qname = evaluateAvt(store, contextNode, elem.nameAvt());
+            String nsUri = elem.namespaceAvt() != null ? evaluateAvt(store, contextNode, elem.namespaceAvt()) : "";
+            int colon = qname.indexOf(":");
+            String prefix = colon > 0 ? qname.substring(0, colon) : "";
+            String local = colon > 0 ? qname.substring(colon + 1) : qname;
+            s.startElement(prefix, local);
+            if (!nsUri.isEmpty()) {
+                s.namespace(prefix, nsUri);
+            }
+            if (elem.children() != null) {
+                for (XsltInstruction child : elem.children()) {
+                    serializeInstructionToXml(store, contextNode, child, s);
+                }
+            }
+            s.endElement(prefix, local);
+        } else if (inst instanceof AttributeInstruction attr) {
+            String aname = evaluateAvt(store, contextNode, attr.nameAvt());
+            String aval = "";
+            if (attr.select() != null) {
+                aval = evaluateString(store, contextNode, attr.select());
+            } else if (attr.children() != null) {
+                StringBuilder sb = new StringBuilder();
+                List<Item> temp = new ArrayList<>();
+                evaluateFunctionInstructions(store, contextNode, attr.children(), temp);
+                for (Item itm : temp) {
+                    sb.append(itm.stringValue());
+                }
+                aval = sb.toString();
+            }
+            s.attribute(aname, aval);
+        } else if (inst instanceof ValueOfInstruction voi) {
+            Sequence val;
+            if (voi.selectAst() != null) {
+                val = XPathEvaluator.eval(voi.selectAst(), store, contextNode, currentVariables());
+            } else if (voi.select() != null) {
+                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(voi.select(), XPathParser::parse);
+                val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+            } else {
+                val = Sequence.empty();
+            }
+            if (!val.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                SequenceIterator it = val.iterate();
+                boolean first = true;
+                while (it.hasNext()) {
+                    if (!first) sb.append(' ');
+                    sb.append(it.next().stringValue());
+                    first = false;
+                }
+                s.characters(sb.toString(), false);
+            }
+        } else if (inst instanceof TextInstruction ti) {
+            s.characters(ti.text(), false);
+        } else if (inst instanceof LiteralText lt) {
+            s.characters(lt.text(), false);
+        } else if (inst instanceof SequenceInstruction seq) {
+            Sequence val;
+            if (seq.selectAst() != null) {
+                val = XPathEvaluator.eval(seq.selectAst(), store, contextNode, currentVariables());
+            } else if (seq.select() != null) {
+                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(seq.select(), XPathParser::parse);
+                val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+            } else {
+                val = Sequence.empty();
+            }
+            SequenceIterator it = val.iterate();
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (item instanceof NodeItem ni) {
+                    serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), s);
+                } else {
+                    s.characters(item.stringValue(), false);
+                }
+            }
+        } else {
+            List<Item> temp = new ArrayList<>();
+            evaluateFunctionInstructions(store, contextNode, List.of(inst), temp);
+            for (Item it : temp) {
+                if (it instanceof NodeItem ni) {
+                    serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), s);
+                } else {
+                    s.characters(it.stringValue(), false);
+                }
+            }
+        }
+    }
+
+    private static NodeItem constructElementFromInstruction(NodeStore store, int contextNode, XsltInstruction inst) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            XmlSerializer s = new XmlSerializer(sw);
+            serializeInstructionToXml(store, contextNode, inst, s);
+            NodeStore ns = loadXmlFragment(sw.toString());
+            int elem = ns.getFirstChild(ns.getDocumentNode());
+            while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
+                elem = ns.getNextSibling(elem);
+            }
+            return NodeItem.of(ns, elem != -1 ? elem : ns.getDocumentNode());
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -1542,6 +1679,16 @@ public final class BytecodeRuntimeHelper {
         }
         if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
             if (item instanceof IntegerValue) return item;
+            if (item instanceof DoubleValue dv && !Double.isNaN(dv.value()) && !Double.isInfinite(dv.value()) && dv.value() == (long) dv.value()) {
+                return IntegerValue.of((long) dv.value());
+            }
+            if (item instanceof DecimalValue dv) {
+                try {
+                    return IntegerValue.of(dv.asBigDecimal().longValueExact());
+                } catch (ArithmeticException e) {
+                    return item;
+                }
+            }
             if (item instanceof UntypedAtomic) {
                 try {
                     return IntegerValue.of((long) Double.parseDouble(item.stringValue().trim()));
@@ -1701,7 +1848,7 @@ public final class BytecodeRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
-                serializeNodeSubtree(store, ni.nodeId(), copyNamespaces, serializer);
+                serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
             } else {
                 serializer.characters(item.stringValue(), false);
             }
@@ -1718,7 +1865,7 @@ public final class BytecodeRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
-                serializeNodeSubtree(store, ni.nodeId(), serializer);
+                serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
                 prevWasAtomic = false;
             } else {
                 if (prevWasAtomic) {
@@ -2027,7 +2174,7 @@ public final class BytecodeRuntimeHelper {
         if (qname == null || qname.isEmpty()) {
             qname = "element";
         }
-        int colon = qname.indexOf(':');
+        int colon = qname.indexOf(":");
         if (colon > 0) {
             serializer.startElement(qname.substring(0, colon), qname.substring(colon + 1));
         } else {
@@ -2039,7 +2186,7 @@ public final class BytecodeRuntimeHelper {
         if (qname == null || qname.isEmpty()) {
             qname = "element";
         }
-        int colon = qname.indexOf(':');
+        int colon = qname.indexOf(":");
         if (colon > 0) {
             serializer.endElement(qname.substring(0, colon), qname.substring(colon + 1));
         } else {

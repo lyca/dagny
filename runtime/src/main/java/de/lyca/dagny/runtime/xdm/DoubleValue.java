@@ -54,9 +54,6 @@ public record DoubleValue(double value) implements AtomicItem {
         if (value == 0.0 && 1.0 / value < 0) {
             return "-0";
         }
-        if (value == (long) value && !Double.isInfinite(value) && Math.abs(value) < 1_000_000) {
-            return Long.toString((long) value);
-        }
         return Double.toString(value);
     }
 

@@ -116,6 +116,29 @@ class FunctionTest {
         assertThat(result).contains("<result>17</result>");
     }
 
+    @Test
+    void testFunctionReturningElement() throws Exception {
+        String xml = "<data><val>hello</val></data>";
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:my="http://example.com/ns">
+
+                    <xsl:function name="my:wrap" as="element()">
+                        <xsl:param name="text"/>
+                        <wrapped><xsl:value-of select="$text"/></wrapped>
+                    </xsl:function>
+
+                    <xsl:template match="data">
+                        <out><xsl:sequence select="my:wrap(val)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out><wrapped>hello</wrapped></out>");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

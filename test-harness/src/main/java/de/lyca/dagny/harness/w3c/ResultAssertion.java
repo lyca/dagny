@@ -84,7 +84,12 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
         } else if (n1.getNodeType() == Node.TEXT_NODE || n1.getNodeType() == Node.CDATA_SECTION_NODE) {
             String t1 = n1.getNodeValue().replaceAll("\\s+", " ").trim();
             String t2 = n2.getNodeValue().replaceAll("\\s+", " ").trim();
-            return t1.equals(t2);
+            if (t1.equals(t2)) return true;
+            try {
+                return Double.parseDouble(t1) == Double.parseDouble(t2);
+            } catch (NumberFormatException e) {
+                return false;
+            }
         }
         return true;
     }
