@@ -1107,7 +1107,13 @@ public final class BytecodeRuntimeHelper {
     public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {
 
         if (expr == null || expr.isEmpty()) return Sequence.empty();
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+        XPathNode ast;
+        if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+            ast = XPathParser.parse(expr, null, sheet.namespaces());
+        } else {
+            ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        }
         return XPathEvaluator.eval(ast, store, contextNode, currentVariables());
     }
 
@@ -1820,17 +1826,21 @@ public final class BytecodeRuntimeHelper {
                     serializer.namespace(prefix, uri);
                 }
             }
-
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int aCode = store.getNameCode(a);
-                String aName = store.getNamePool().getLocalName(aCode);
+                String aLocal = store.getNamePool().getLocalName(aCode);
+                String aPrefix = store.getNamePool().getPrefix(aCode);
+                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
                 serializer.attribute(aName, store.getRawValue(a).toString());
             }
+
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
         } else if (kind == NodeKind.ATTRIBUTE) {
             int aCode = store.getNameCode(contextNode);
-            String aName = store.getNamePool().getLocalName(aCode);
+            String aPrefix = store.getNamePool().getPrefix(aCode);
+            String aLocal = store.getNamePool().getLocalName(aCode);
+            String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
             serializer.attribute(aName, store.getRawValue(contextNode).toString());
         }
     }
@@ -2216,7 +2226,13 @@ public final class BytecodeRuntimeHelper {
             }
             return "";
         }
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+        XPathNode ast;
+        if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+            ast = XPathParser.parse(expr, null, sheet.namespaces());
+        } else {
+            ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        }
         Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         Item h = res.head();
         return h != null ? h.stringValue() : "";
@@ -3485,6 +3501,12 @@ public final class BytecodeRuntimeHelper {
     public static void registerStylesheet(String className, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         if (stylesheet != null) {
             REGISTERED_STYLESHEETS.put(className, stylesheet);
+            for (var tr : stylesheet.templates()) {
+                if (tr.patternAst() != null) {
+                    String key = (tr.xpathDefaultNamespace() != null ? tr.xpathDefaultNamespace() + "#" : "") + tr.matchPattern();
+                    COMPILED_PATTERNS.put(key, tr.patternAst());
+                }
+            }
         }
     }
 

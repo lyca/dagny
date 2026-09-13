@@ -635,7 +635,7 @@ public final class BytecodeCompiler {
             for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
                 VariableInstruction gv = stylesheet.globalVariables().get(i);
                 if (gv.select() == null) {
-                    boolean allText = gv.body() == null || gv.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement || c instanceof NamespaceInstruction);
+                    boolean allText = gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                     if (!allText) {
                         final int gvIdx = i;
                         clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {
@@ -675,6 +675,13 @@ public final class BytecodeCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
+                cob.iload(7);
+                cob.iconst_1();
+                cob.iadd();
+                cob.aload(6);
+                cob.arraylength();
+                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+
                 // this.applyTemplates(store, nodes[i], mode, serializer)
                 cob.aload(0); // this
                 cob.aload(1); // store
@@ -684,6 +691,8 @@ public final class BytecodeCompiler {
                 cob.aload(4); // mode
                 cob.aload(5); // serializer
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+
+                cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 // i++
                 cob.iinc(7, 1);
@@ -728,6 +737,13 @@ public final class BytecodeCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
+                cob.iload(10);
+                cob.iconst_1();
+                cob.iadd();
+                cob.aload(9);
+                cob.arraylength();
+                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+
                 // this.applyTemplates(store, nodes[i], mode, serializer)
                 cob.aload(0); // this
                 cob.aload(1); // store
@@ -737,6 +753,8 @@ public final class BytecodeCompiler {
                 cob.aload(7); // mode
                 cob.aload(8); // serializer
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+
+                cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 // i++
                 cob.iinc(10, 1);
@@ -1225,13 +1243,25 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "initStylesheetModes",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean));
 
+                Label hasInitTmpl = cob.newLabel();
+                Label doneInitNode = cob.newLabel();
+                cob.aload(3); // initialTemplate
+                cob.ifnonnull(hasInitTmpl);
+                cob.aload(1);
+                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.istore(7);
+                cob.goto_(doneInitNode);
+                cob.labelBinding(hasInitTmpl);
+                cob.iconst_m1();
+                cob.istore(7);
+                cob.labelBinding(doneInitNode);
+
                 // Bind global variables
                 for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
                     VariableInstruction gv = stylesheet.globalVariables().get(i);
                     if (gv.select() != null) {
                         cob.aload(1); // store
-                        cob.aload(1); // store
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.iload(7); // contextNode
                         cob.loadConstant(gv.name());
                         cob.loadConstant(gv.select());
                         if (gv.asType() != null) {
@@ -1243,7 +1273,7 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     } else {
-                        boolean allText = gv.body() == null || gv.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement || c instanceof NamespaceInstruction);
+                        boolean allText = gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             for (XsltInstruction child : gv.body()) {
@@ -1333,8 +1363,8 @@ public final class BytecodeCompiler {
                         cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         cob.return_();
                     } else {
-                        cob.aload(0); cob.aload(1); cob.aload(1);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(0); cob.aload(1);
+                        cob.iload(7); // contextNode
                         cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, entry.getValue(), templateType);
                         cob.return_();
@@ -2366,6 +2396,35 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(cdXmlSerializer, "startElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
+                if (elem.uri() != null && !elem.uri().isEmpty()) {
+                    cob.aload(3);
+                    cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
+                    cob.loadConstant(elem.uri());
+                    cob.invokevirtual(cdXmlSerializer, "namespace",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                } else if (elem.prefix() != null && !elem.prefix().isEmpty() && elem.inScopeNamespaces() != null && elem.inScopeNamespaces().containsKey(elem.prefix())) {
+                    cob.aload(3);
+                    cob.loadConstant(elem.prefix());
+                    cob.loadConstant(elem.inScopeNamespaces().get(elem.prefix()));
+                    cob.invokevirtual(cdXmlSerializer, "namespace",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                }
+                if (elem.inScopeNamespaces() != null && elem.attributes() != null) {
+                    for (String attrKey : elem.attributes().keySet()) {
+                        int colon = attrKey.indexOf(58);
+                        if (colon > 0) {
+                            String p = attrKey.substring(0, colon);
+                            if (!"xml".equals(p) && !"xmlns".equals(p) && elem.inScopeNamespaces().containsKey(p)) {
+                                cob.aload(3);
+                                cob.loadConstant(p);
+                                cob.loadConstant(elem.inScopeNamespaces().get(p));
+                                cob.invokevirtual(cdXmlSerializer, "namespace",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            }
+                        }
+                    }
+                }
+
 
 
                 if (elem.useAttributeSets() != null && !elem.useAttributeSets().isEmpty()) {
@@ -3357,6 +3416,16 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
             }
         }
+    }
+
+    private static boolean isTrulyStatic(XsltInstruction inst) {
+        if (inst instanceof LiteralText || inst instanceof TextInstruction || inst instanceof NamespaceInstruction) {
+            return true;
+        }
+        if (inst instanceof LiteralResultElement lre) {
+            return lre.children() == null || lre.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+        }
+        return false;
     }
 
     public static final class ByteArrayClassLoader extends ClassLoader {

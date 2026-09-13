@@ -602,6 +602,29 @@ public final class BuiltInFunctions {
         return stringJoin(seq, StringValue.EMPTY);
     }
 
+    public static Sequence stringToCodepoints(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return Sequence.empty();
+        }
+        String str = arg.head().stringValue();
+        Sequence.Builder builder = Sequence.builder();
+        str.codePoints().forEach(cp -> builder.add(IntegerValue.of(cp)));
+        return builder.build();
+    }
+
+    public static Sequence codepointsToString(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        StringBuilder sb = new StringBuilder();
+        var it = arg.iterate();
+        while (it.hasNext()) {
+            long cp = Long.parseLong(it.next().stringValue());
+            sb.appendCodePoint((int) cp);
+        }
+        return StringValue.of(sb.toString());
+    }
+
     public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;

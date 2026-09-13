@@ -95,7 +95,7 @@ public final class DagnyTransformer extends Transformer {
                 return xmlLoader.load(streamSource.getInputStream(), filter, streamSource.getSystemId());
             }
             if (streamSource.getSystemId() != null) {
-                return xmlLoader.load(java.nio.file.Path.of(streamSource.getSystemId()), filter);
+                String sysId = streamSource.getSystemId(); java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId); return xmlLoader.load(path, filter);
             }
             return FlatNodeStore.builder().build();
         }

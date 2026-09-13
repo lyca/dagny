@@ -90,6 +90,8 @@ public final class FunctionRegistry {
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
         register(FN_URI, "string", 1, args -> BuiltInFunctions.string(args[0]));
+        register(FN_URI, "string-to-codepoints", 1, args -> BuiltInFunctions.stringToCodepoints(args[0]));
+        register(FN_URI, "codepoints-to-string", 1, args -> BuiltInFunctions.codepointsToString(args[0]));
         register(FN_URI, "string-join", 1, args -> BuiltInFunctions.stringJoin(args[0]));
         register(FN_URI, "string-join", 2, args -> BuiltInFunctions.stringJoin(args[0], args[1]));
         register(FN_URI, "concat", 2, args -> BuiltInFunctions.concat(args[0], args[1]));

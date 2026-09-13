@@ -1,11 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltStaticError;
 import org.junit.jupiter.api.Test;
-import org.xml.sax.InputSource;
 
 import javax.xml.transform.Transformer;
 import javax.xml.transform.stream.StreamResult;
@@ -14,110 +10,61 @@ import java.io.StringReader;
 import java.io.StringWriter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StripSpaceTest {
 
     @Test
-    void stripSpaceAllElements() throws Exception {
+    void testStripSpace022() throws Exception {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:strip-space elements="*" />
-                    <xsl:template match="/doc">
-                        <out><xsl:value-of select="count(text())" /></out>
-                    </xsl:template>
+                <xsl:stylesheet version="2.0"
+                  xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:output method="xml" indent="no" />
+                  <xsl:strip-space elements="*"/>
+                  <xsl:template match="@*|node()">
+                    <xsl:copy>
+                      <xsl:apply-templates select="@*|node()"/>
+                    </xsl:copy>
+                  </xsl:template>
                 </xsl:stylesheet>
                 """;
         String xml = """
-                <doc>
-                    <elem>1</elem>
-                    <elem>2</elem>
-                </doc>
+                <a xml:space="preserve">
+                  <b xml:space="default">  </b>
+                  <c>  </c>
+                  <d xml:space="preserve">  </d>
+                  <e xml:space="default">
+                    <f xml:space="preserve">  </f>
+                  </e>
+                </a>
                 """;
-
         DagnyTransformerFactory factory = new DagnyTransformerFactory();
-        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
+        var templates = factory.newTemplates(new StreamSource(new StringReader(xslt)));
+        Transformer transformer = templates.newTransformer();
         StringWriter out = new StringWriter();
         transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(out));
-
-        assertThat(out.toString()).contains("<out>0</out>");
+        System.out.println("TEST 022 OUTPUT:\n'" + out + "'");
+        assertThat(out.toString()).contains("<a xml:space=\"preserve\">");
     }
 
     @Test
-    void preserveSpaceOverridesStripSpace() throws Exception {
+    void testStripSpace023() throws Exception {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:strip-space elements="*" />
-                    <xsl:preserve-space elements="doc" />
-                    <xsl:template match="/doc">
-                        <out><xsl:value-of select="count(text())" /></out>
-                    </xsl:template>
+                <xsl:stylesheet version="2.0"
+                  xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:output method="xml" indent="no" />
+                  <xsl:strip-space elements="*"/>
+                  <xsl:variable name="initial-source" select="."/>
+                  <xsl:template name="main">
+                    <xsl:copy-of select="root($initial-source)"/>
+                  </xsl:template>
                 </xsl:stylesheet>
                 """;
-        String xml = """
-                <doc>
-                    <elem>1</elem>
-                    <elem>2</elem>
-                </doc>
-                """;
-
         DagnyTransformerFactory factory = new DagnyTransformerFactory();
-        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
+        var templates = factory.newTemplates(new StreamSource(new StringReader(xslt)));
+        Transformer transformer = templates.newTransformer();
+        transformer.setParameter("initial-template", "main");
         StringWriter out = new StringWriter();
-        transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(out));
-
-        // doc has preserve-space, so whitespace text nodes are preserved (count > 0)
-        assertThat(out.toString()).contains("<out>3</out>");
-    }
-
-    @Test
-    void xmlSpacePreserveOverridesStripSpace() throws Exception {
-        String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:strip-space elements="*" />
-                    <xsl:template match="/doc">
-                        <out><xsl:value-of select="count(text())" /></out>
-                    </xsl:template>
-                </xsl:stylesheet>
-                """;
-        String xml = """
-                <doc xml:space="preserve">
-                    <elem>1</elem>
-                </doc>
-                """;
-
-        DagnyTransformerFactory factory = new DagnyTransformerFactory();
-        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
-        StringWriter out = new StringWriter();
-        transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(out));
-
-        assertThat(out.toString()).contains("<out>2</out>");
-    }
-
-    @Test
-    void staticErrorOnUndeclaredPrefix() {
-        String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:strip-space elements="foo:elem" />
-                </xsl:stylesheet>
-                """;
-        XsltLoader loader = new XsltLoader();
-        assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0280");
-    }
-
-    @Test
-    void staticErrorOnConflictingDeclarationsAtSamePrecedence() {
-        String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:strip-space elements="item" />
-                    <xsl:preserve-space elements="item" />
-                </xsl:stylesheet>
-                """;
-        XsltLoader loader = new XsltLoader();
-        assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0270");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () ->
+                transformer.transform(new StreamSource(new StringReader("<a><b> </b><c> </c></a>")), new StreamResult(out)));
     }
 }

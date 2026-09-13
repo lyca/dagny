@@ -1519,7 +1519,7 @@ public final class XsltLoader {
         List<String> subPatterns = splitUnionPatterns(match);
 
         for (String subPattern : subPatterns) {
-            XPathNode patternAst = parseXPath(subPattern);
+            XPathNode patternAst = XPathParser.parse(subPattern, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
             double priority;
             if (elem.hasAttribute("priority")) {
                 priority = Double.parseDouble(elem.getAttribute("priority").trim());
@@ -1920,6 +1920,60 @@ public final class XsltLoader {
             curr = curr.getParentNode();
         }
         return nsMap;
+    }
+
+    private Map<String, String> getLiteralResultNamespaces(Element elem) {
+        Map<String, String> nsMap = getInScopeNamespaces(elem);
+        Set<String> excludedPrefixes = new HashSet<>();
+        boolean excludeAll = false;
+
+        Node curr = elem;
+        while (curr instanceof Element e) {
+            String excl = null;
+            if (XSLT_NS.equals(e.getNamespaceURI())) {
+                if (e.hasAttribute("exclude-result-prefixes")) {
+                    excl = e.getAttribute("exclude-result-prefixes");
+                }
+            } else {
+                if (e.hasAttributeNS(XSLT_NS, "exclude-result-prefixes")) {
+                    excl = e.getAttributeNS(XSLT_NS, "exclude-result-prefixes");
+                } else if (e.hasAttribute("xsl:exclude-result-prefixes")) {
+                    excl = e.getAttribute("xsl:exclude-result-prefixes");
+                }
+            }
+            if (excl != null) {
+                for (String p : excl.trim().split("\s+")) {
+                    if ("#all".equals(p)) {
+                        excludeAll = true;
+                    } else if ("#default".equals(p)) {
+                        excludedPrefixes.add("");
+                    } else if (!p.isEmpty()) {
+                        excludedPrefixes.add(p);
+                    }
+                }
+            }
+            curr = curr.getParentNode();
+        }
+
+        Map<String, String> result = new HashMap<>();
+        for (var entry : nsMap.entrySet()) {
+            String p = entry.getKey();
+            String u = entry.getValue();
+            if (XSLT_NS.equals(u)) {
+                continue;
+            }
+            if (excludeAll) {
+                String elemPrefix = elem.getPrefix() != null ? elem.getPrefix() : "";
+                if (!p.equals(elemPrefix)) {
+                    continue;
+                }
+            }
+            if (excludedPrefixes.contains(p)) {
+                continue;
+            }
+            result.put(p, u);
+        }
+        return result;
     }
 
     
@@ -3029,7 +3083,7 @@ public final class XsltLoader {
             attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), currentXpathDefaultNamespace()));
         }
 
-        Map<String, String> inScopeNs = getInScopeNamespaces(elem);
+        Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
         return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children);
     }

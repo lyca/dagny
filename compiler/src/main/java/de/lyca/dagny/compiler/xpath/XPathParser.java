@@ -582,7 +582,7 @@ public final class XPathParser {
                 }
                 if (wildText.endsWith(":*")) {
                     String prefix = wildText.substring(0, wildText.length() - 2);
-                    String uri = null;
+                    String uri = namespaces != null ? namespaces.get(prefix) : null;
                     return new WildcardTest(prefix, null, uri);
                 }
                 return new WildcardTest(null, null, null);

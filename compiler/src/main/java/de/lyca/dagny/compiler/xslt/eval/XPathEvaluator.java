@@ -458,19 +458,7 @@ public final class XPathEvaluator {
         if (current.isEmpty()) {
             return Sequence.empty();
         }
-        NodeStore firstStore = current.get(0).nodeStore();
-        boolean allSameStore = true;
-        for (NodeItem ni : current) {
-            if (ni.nodeStore() != firstStore) {
-                allSameStore = false;
-                break;
-            }
-        }
-        if (allSameStore) {
-            int[] nodeIds = current.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
-            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
-        }
-        return Sequence.of(current.toArray(Item[]::new));
+        return toDocumentOrderedNodeSequence(current);
     }
 
     private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
@@ -573,8 +561,97 @@ public final class XPathEvaluator {
                 }
                 yield builder.build();
             }
+            case UNION -> {
+                Sequence right = eval(bin.right(), ctx);
+                List<NodeItem> leftNodes = toNodeItemList(left);
+                List<NodeItem> rightNodes = toNodeItemList(right);
+                List<NodeItem> combined = new ArrayList<>(leftNodes.size() + rightNodes.size());
+                combined.addAll(leftNodes);
+                combined.addAll(rightNodes);
+                yield toDocumentOrderedNodeSequence(combined);
+            }
+            case INTERSECT -> {
+                Sequence right = eval(bin.right(), ctx);
+                List<NodeItem> leftNodes = toNodeItemList(left);
+                List<NodeItem> rightNodes = toNodeItemList(right);
+                Set<NodeItem> rightSet = new HashSet<>(rightNodes);
+                List<NodeItem> common = new ArrayList<>();
+                for (NodeItem ni : leftNodes) {
+                    if (rightSet.contains(ni)) {
+                        common.add(ni);
+                    }
+                }
+                yield toDocumentOrderedNodeSequence(common);
+            }
+            case EXCEPT -> {
+                Sequence right = eval(bin.right(), ctx);
+                List<NodeItem> leftNodes = toNodeItemList(left);
+                List<NodeItem> rightNodes = toNodeItemList(right);
+                Set<NodeItem> rightSet = new HashSet<>(rightNodes);
+                List<NodeItem> diff = new ArrayList<>();
+                for (NodeItem ni : leftNodes) {
+                    if (!rightSet.contains(ni)) {
+                        diff.add(ni);
+                    }
+                }
+                yield toDocumentOrderedNodeSequence(diff);
+            }
             default -> Sequence.empty();
         };
+    }
+
+
+    public static Sequence toDocumentOrderedNodeSequence(List<NodeItem> nodes) {
+        if (nodes.isEmpty()) {
+            return Sequence.empty();
+        }
+        NodeStore firstStore = nodes.get(0).nodeStore();
+        boolean allSameStore = true;
+        for (NodeItem ni : nodes) {
+            if (ni.nodeStore() != firstStore) {
+                allSameStore = false;
+                break;
+            }
+        }
+        if (allSameStore) {
+            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
+            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+        }
+        List<NodeItem> distinct = new ArrayList<>();
+        Set<NodeItem> seen = new HashSet<>();
+        for (NodeItem ni : nodes) {
+            if (seen.add(ni)) {
+                distinct.add(ni);
+            }
+        }
+        distinct.sort((a, b) -> {
+            if (a.nodeStore() == b.nodeStore()) {
+                return Integer.compare(a.nodeId(), b.nodeId());
+            }
+            return Integer.compare(System.identityHashCode(a.nodeStore()), System.identityHashCode(b.nodeStore()));
+        });
+        return Sequence.of(distinct.toArray(Item[]::new));
+    }
+
+    private static List<NodeItem> toNodeItemList(Sequence seq) {
+        List<NodeItem> list = new ArrayList<>();
+        if (seq instanceof NodeSequence ns) {
+            int sz = ns.size();
+            for (int i = 0; i < sz; i++) {
+                list.add((NodeItem) ns.itemAt(i));
+            }
+        } else {
+            SequenceIterator it = seq.iterate();
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (item instanceof NodeItem ni) {
+                    list.add(ni);
+                } else {
+                    throw new XsltDynamicError("XPTY0004", "Sequence operand of set operation contains non-node item: " + item);
+                }
+            }
+        }
+        return list;
     }
 
     private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
@@ -984,7 +1061,33 @@ public final class XPathEvaluator {
             };
         }
 
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "serialize".equals(name) && !fn.arguments().isEmpty()) {
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) return StringValue.EMPTY;
+            Item item = arg.head();
+            if (item instanceof NodeItem ni) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                de.lyca.dagny.runtime.serializer.XmlSerializer ser = new de.lyca.dagny.runtime.serializer.XmlSerializer(sw);
+                BytecodeRuntimeHelper.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
+                
+                return StringValue.of(sw.toString());
+            }
+            return StringValue.of(item.stringValue());
+        }
+
         // Context-aware functions
+        if (name.equals("string") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
+            }
+            if (ctx.contextItem() != null) {
+                return StringValue.of(ctx.contextItem().stringValue());
+            }
+            if (ctx.contextNode() < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
+            }
+            return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
+        }
         if (name.equals("position") && fn.arguments().isEmpty()) {
             if (ctx.isFocusAbsent()) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
