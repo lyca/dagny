@@ -340,9 +340,12 @@ public final class BytecodeRuntimeHelper {
     public static void registerFunction(FunctionDefinition func) {
         ACTIVE_FUNCTIONS.get().put(func.name() + "#" + func.arity(), func);
         int colon = func.name().indexOf(':');
+        String local = colon > 0 ? func.name().substring(colon + 1) : func.name();
         if (colon > 0) {
-            String local = func.name().substring(colon + 1);
             ACTIVE_FUNCTIONS.get().putIfAbsent(local + "#" + func.arity(), func);
+        }
+        if (func.namespaceUri() != null && !func.namespaceUri().isEmpty()) {
+            ACTIVE_FUNCTIONS.get().put("Q{" + func.namespaceUri() + "}" + local + "#" + func.arity(), func);
         }
     }
 
@@ -352,6 +355,25 @@ public final class BytecodeRuntimeHelper {
 
     public static FunctionDefinition getFunction(String name, int arity) {
         return ACTIVE_FUNCTIONS.get().get(name + "#" + arity);
+    }
+
+    public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
+        if (uri != null && !uri.isEmpty()) {
+            FunctionDefinition f = ACTIVE_FUNCTIONS.get().get("Q{" + uri + "}" + local + "#" + arity);
+            if (f != null) {
+                if ("abstract".equals(f.visibility())) return null;
+                return f;
+            }
+        }
+        FunctionDefinition f = ACTIVE_FUNCTIONS.get().get(local + "#" + arity);
+        if (f != null) {
+            if (uri != null && !uri.isEmpty() && f.namespaceUri() != null && !f.namespaceUri().isEmpty() && !uri.equals(f.namespaceUri())) {
+                return null;
+            }
+            if ("abstract".equals(f.visibility())) return null;
+            return f;
+        }
+        return null;
     }
 
     public static final class VariableScope {
@@ -1517,31 +1539,89 @@ public final class BytecodeRuntimeHelper {
     public static MapItem evaluateMapInstruction(NodeStore store, int contextNode, MapInstruction mapInst) {
         Map<MapItem.ItemKey, Sequence> entries = new LinkedHashMap<>();
         if (mapInst.children() != null) {
-            for (XsltInstruction child : mapInst.children()) {
-                if (child instanceof MapEntryInstruction entry) {
-                    Sequence keySeq = entry.keyAst() != null
-                            ? XPathEvaluator.eval(entry.keyAst(), store, contextNode, currentVariables())
-                            : (entry.key() != null ? evalSequence(store, contextNode, entry.key()) : Sequence.empty());
-                    if (keySeq == null || keySeq.isEmpty()) {
-                        throw new XsltTypeError("XPTY0004", "Map key cannot be empty");
+            collectMapEntries(store, contextNode, mapInst.children(), entries);
+        }
+        return new MapItem(entries);
+    }
+
+    private static void collectMapEntries(
+            NodeStore store,
+            int contextNode,
+            List<XsltInstruction> instructions,
+            Map<MapItem.ItemKey, Sequence> entries
+    ) {
+        if (instructions == null) return;
+        for (XsltInstruction child : instructions) {
+            if (child instanceof MapEntryInstruction entry) {
+                Sequence keySeq = entry.keyAst() != null
+                        ? XPathEvaluator.eval(entry.keyAst(), store, contextNode, currentVariables())
+                        : (entry.key() != null ? evalSequence(store, contextNode, entry.key()) : Sequence.empty());
+                if (keySeq == null || keySeq.isEmpty()) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty");
+                }
+                Sequence valSeq;
+                if (entry.selectAst() != null) {
+                    valSeq = XPathEvaluator.eval(entry.selectAst(), store, contextNode, currentVariables());
+                } else if (entry.select() != null) {
+                    valSeq = evalSequence(store, contextNode, entry.select());
+                } else if (entry.children() != null && !entry.children().isEmpty()) {
+                    List<Item> valItems = new ArrayList<>();
+                    evaluateFunctionInstructions(store, contextNode, entry.children(), valItems);
+                    valSeq = Sequence.of(valItems.toArray(Item[]::new));
+                } else {
+                    valSeq = Sequence.empty();
+                }
+                entries.put(new MapItem.ItemKey(keySeq.head()), valSeq);
+            } else if (child instanceof ForEachInstruction fe) {
+                Sequence seq;
+                if (fe.selectAst() != null) {
+                    seq = XPathEvaluator.eval(fe.selectAst(), store, contextNode, currentVariables());
+                } else if (fe.select() != null) {
+                    seq = evalSequence(store, contextNode, fe.select());
+                } else {
+                    seq = Sequence.empty();
+                }
+                int count = seq.size();
+                for (int j = 0; j < count; j++) {
+                    Item item = seq.itemAt(j);
+                    NodeStore currStore = store;
+                    int currNode = contextNode;
+                    if (item instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
                     }
-                    Sequence valSeq;
-                    if (entry.selectAst() != null) {
-                        valSeq = XPathEvaluator.eval(entry.selectAst(), store, contextNode, currentVariables());
-                    } else if (entry.select() != null) {
-                        valSeq = evalSequence(store, contextNode, entry.select());
-                    } else if (entry.children() != null && !entry.children().isEmpty()) {
-                        List<Item> valItems = new ArrayList<>();
-                        evaluateFunctionInstructions(store, contextNode, entry.children(), valItems);
-                        valSeq = Sequence.of(valItems.toArray(Item[]::new));
-                    } else {
-                        valSeq = Sequence.empty();
+                    pushIteration(j + 1, count);
+                    pushScope();
+                    try {
+                        collectMapEntries(currStore, currNode, fe.body(), entries);
+                    } finally {
+                        popScope();
+                        popIteration();
                     }
-                    entries.put(new MapItem.ItemKey(keySeq.head()), valSeq);
+                }
+            } else if (child instanceof IfInstruction ifInst) {
+                if (evalEffectiveBooleanValue(store, contextNode, ifInst.test())) {
+                    collectMapEntries(store, contextNode, ifInst.body(), entries);
+                }
+            } else if (child instanceof ChooseInstruction choose) {
+                boolean matched = false;
+                for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
+                    if (evalEffectiveBooleanValue(store, contextNode, wc.test())) {
+                        collectMapEntries(store, contextNode, wc.body(), entries);
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched && choose.otherwise() != null && !choose.otherwise().isEmpty()) {
+                    collectMapEntries(store, contextNode, choose.otherwise(), entries);
+                }
+            } else if (child instanceof MapInstruction nestedMap) {
+                MapItem nested = evaluateMapInstruction(store, contextNode, nestedMap);
+                for (var e : nested.asMap().entrySet()) {
+                    entries.put(new MapItem.ItemKey(e.getKey()), e.getValue());
                 }
             }
         }
-        return new MapItem(entries);
     }
 
     private static void evaluateFunctionInstructions(

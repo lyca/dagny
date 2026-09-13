@@ -816,7 +816,22 @@ public final class XsltLoader {
                             if ("accept".equals(chName)) {
                                 parseAccept(childEl);
                             } else if ("override".equals(chName)) {
-                                // xsl:override block
+                                NodeList ovChildren = childEl.getChildNodes();
+                                for (int oc = 0; oc < ovChildren.getLength(); oc++) {
+                                    Node ovNode = ovChildren.item(oc);
+                                    if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
+                                    Element ovEl = (Element) ovNode;
+                                    if (XSLT_NS.equals(ovEl.getNamespaceURI())) {
+                                        String ovLocal = ovEl.getLocalName();
+                                        if ("function".equals(ovLocal)) {
+                                            functions.add(parseFunction(ovEl));
+                                        } else if ("template".equals(ovLocal)) {
+                                            templates.addAll(parseTemplate(ovEl, defaultMode, thisPrecedence));
+                                        } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
+                                            globalVariables.add(parseVariable(ovEl));
+                                        }
+                                    }
+                                }
                             } else {
                                 throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
                             }
@@ -1140,7 +1155,22 @@ public final class XsltLoader {
                             if ("accept".equals(chName)) {
                                 parseAccept(childEl);
                             } else if ("override".equals(chName)) {
-                                // xsl:override block
+                                NodeList ovChildren = childEl.getChildNodes();
+                                for (int oc = 0; oc < ovChildren.getLength(); oc++) {
+                                    Node ovNode = ovChildren.item(oc);
+                                    if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
+                                    Element ovEl = (Element) ovNode;
+                                    if (XSLT_NS.equals(ovEl.getNamespaceURI())) {
+                                        String ovLocal = ovEl.getLocalName();
+                                        if ("function".equals(ovLocal)) {
+                                            functions.add(parseFunction(ovEl));
+                                        } else if ("template".equals(ovLocal)) {
+                                            templates.addAll(parseTemplate(ovEl, defaultMode, precedence));
+                                        } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
+                                            globalVariables.add(parseVariable(ovEl));
+                                        }
+                                    }
+                                }
                             } else {
                                 throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
                             }

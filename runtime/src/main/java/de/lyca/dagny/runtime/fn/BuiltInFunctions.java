@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
@@ -385,9 +386,31 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence round(Sequence seq) {
+        return round(seq, null);
+    }
+
+    public static Sequence round(Sequence seq, Sequence precisionSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
+        int prec = 0;
+        if (precisionSeq != null && !precisionSeq.isEmpty()) {
+            prec = (int) toDouble(precisionSeq);
+        }
+        Item head = seq.head();
+        if (head instanceof IntegerValue iv) {
+            if (prec >= 0) return iv;
+            BigDecimal bd = BigDecimal.valueOf(iv.asLong());
+            bd = bd.setScale(prec, java.math.RoundingMode.HALF_UP);
+            return IntegerValue.of(bd.longValue());
+        }
+        if (head instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_UP));
+        }
         double d = toDouble(seq);
-        return DoubleValue.of(Math.round(d));
+        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) {
+            return DoubleValue.of(d);
+        }
+        BigDecimal bd = BigDecimal.valueOf(d).setScale(prec, java.math.RoundingMode.HALF_UP);
+        return DoubleValue.of(bd.doubleValue());
     }
 
     public static Sequence floor(Sequence seq) {
@@ -1218,5 +1241,82 @@ public final class BuiltInFunctions {
             local = local.substring(local.indexOf(':') + 1);
         }
         return BooleanValue.of(KNOWN_SCHEMA_TYPES.contains(local));
+    }
+
+    public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {
+        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "First argument to fn:apply must be a function item");
+        }
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arr)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:apply must be an array");
+        }
+        if (arr.arrayLength() != fn.arity()) {
+            throw new XsltDynamicError("FOAP0001", "Array size (" + arr.arrayLength() + ") does not match function arity (" + fn.arity() + ")");
+        }
+        List<Sequence> args = new ArrayList<>(arr.arrayLength());
+        for (int i = 1; i <= arr.arrayLength(); i++) {
+            args.add(arr.get(i));
+        }
+        return fn.invoke(args);
+    }
+
+    public static Sequence langNode(Sequence testSeq, NodeStore store, int nodeId) {
+        if (testSeq == null || testSeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        String test = testSeq.head().stringValue().trim();
+        if (store == null || nodeId < 0) {
+            return BooleanValue.FALSE;
+        }
+        int curr = nodeId;
+        String xmlLang = null;
+        while (curr >= 0) {
+            int attr = store.getFirstAttribute(curr);
+            while (attr >= 0) {
+                int nameCode = store.getNameCode(attr);
+                String local = store.getNamePool().getLocalName(nameCode);
+                String uri = store.getNamePool().getUri(nameCode);
+                if ("lang".equals(local) && "http://www.w3.org/XML/1998/namespace".equals(uri)) {
+                    xmlLang = store.getStringValue(attr);
+                    break;
+                }
+                attr = store.getNextAttribute(attr);
+            }
+            if (xmlLang != null) break;
+            curr = store.getParent(curr);
+        }
+        if (xmlLang == null) {
+            return BooleanValue.FALSE;
+        }
+        xmlLang = xmlLang.trim();
+        boolean matches = xmlLang.equalsIgnoreCase(test) ||
+                (xmlLang.length() > test.length() &&
+                 xmlLang.substring(0, test.length()).equalsIgnoreCase(test) &&
+                 xmlLang.charAt(test.length()) == '-');
+        return BooleanValue.of(matches);
+    }
+
+    public static Sequence formatInteger(Sequence valueSeq, Sequence pictureSeq) {
+        if (valueSeq == null || valueSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        long val;
+        Item item = valueSeq.head();
+        if (item instanceof IntegerValue iv) {
+            val = iv.asLong();
+        } else {
+            try {
+                val = Long.parseLong(item.stringValue().trim());
+            } catch (Exception e) {
+                val = (long) toDouble(valueSeq);
+            }
+        }
+        String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "0";
+        try {
+            DecimalFormat df = new DecimalFormat(picture, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US));
+            return StringValue.of(df.format(val));
+        } catch (Exception e) {
+            return StringValue.of(String.valueOf(val));
+        }
     }
 }

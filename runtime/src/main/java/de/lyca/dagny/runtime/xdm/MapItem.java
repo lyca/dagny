@@ -88,7 +88,11 @@ public final class MapItem implements FunctionItem {
         if (argSeq == null || argSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        return get(argSeq.head());
+        Sequence atom = XdmCoercion.atomize(argSeq);
+        if (atom.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        return get(atom.head());
     }
 
     @Override
