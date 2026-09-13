@@ -362,13 +362,26 @@ public final class XsltLoader {
 
     private void addTextNode(Node node, List<XsltInstruction> instructions) {
         String text = node.getNodeValue();
-        if (!text.isBlank()) {
+        if (!text.isBlank() || isPreserveSpace(node)) {
             if (node.getNodeType() == Node.TEXT_NODE && Boolean.TRUE.equals(expandTextStack.get().peek())) {
                 expandTvtInto(text, instructions, false);
             } else {
                 instructions.add(new LiteralText(text));
             }
         }
+    }
+
+    private static boolean isPreserveSpace(Node node) {
+        Node curr = node;
+        while (curr != null) {
+            if (curr instanceof Element el) {
+                if (el.hasAttribute("xml:space")) {
+                    return "preserve".equals(el.getAttribute("xml:space"));
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return false;
     }
 
     private void parseTextInto(Element elem, List<XsltInstruction> instructions) {
@@ -951,7 +964,9 @@ public final class XsltLoader {
                 
                 } else if ("decimal-format".equals(localName)) {
                     // decimal-format top-level declaration
-} else {
+                } else if ("import-schema".equals(localName)) {
+                    // Ignored by basic (non-schema-aware) processor
+                } else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                     }
@@ -1212,6 +1227,8 @@ public final class XsltLoader {
                     RawModeDeclaration rawMode = parseRawMode(elem, precedence);
                     allRawModes.add(rawMode);
                     declaredModeNamesStack.get().peek().add(rawMode.name());
+                } else if ("import-schema".equals(localName)) {
+                    // Ignored by basic (non-schema-aware) processor
                 } else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
@@ -1956,19 +1973,28 @@ public final class XsltLoader {
         }
 
         Map<String, String> result = new HashMap<>();
+        String elemPrefix = elem.getPrefix() != null ? elem.getPrefix() : "";
+        Set<String> usedPrefixes = new HashSet<>();
+        usedPrefixes.add(elemPrefix);
+        NamedNodeMap attrs = elem.getAttributes();
+        if (attrs != null) {
+            for (int i = 0; i < attrs.getLength(); i++) {
+                Node attr = attrs.item(i);
+                if (attr.getPrefix() != null && !attr.getPrefix().isEmpty() && !"xmlns".equals(attr.getPrefix())) {
+                    usedPrefixes.add(attr.getPrefix());
+                }
+            }
+        }
         for (var entry : nsMap.entrySet()) {
             String p = entry.getKey();
             String u = entry.getValue();
             if (XSLT_NS.equals(u)) {
                 continue;
             }
-            if (excludeAll) {
-                String elemPrefix = elem.getPrefix() != null ? elem.getPrefix() : "";
-                if (!p.equals(elemPrefix)) {
-                    continue;
-                }
+            if (excludeAll && !usedPrefixes.contains(p)) {
+                continue;
             }
-            if (excludedPrefixes.contains(p)) {
+            if (excludedPrefixes.contains(p) && !usedPrefixes.contains(p)) {
                 continue;
             }
             result.put(p, u);

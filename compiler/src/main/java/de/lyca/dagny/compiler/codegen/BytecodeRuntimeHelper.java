@@ -399,6 +399,26 @@ public final class BytecodeRuntimeHelper {
         return SYNTHETIC_ITEMS.get(id);
     }
 
+    public static NodeStore resolveStore(NodeStore store, int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            if (synth instanceof NodeItem ni) {
+                return ni.nodeStore();
+            }
+        }
+        return store;
+    }
+
+    public static int resolveNodeId(int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            if (synth instanceof NodeItem ni) {
+                return ni.nodeId();
+            }
+        }
+        return contextNode;
+    }
+
     public record IterationContext(int position, int size) {}
     private static final ThreadLocal<Deque<IterationContext>> ITERATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
@@ -929,6 +949,7 @@ public final class BytecodeRuntimeHelper {
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
+
         } else {
             val = StringValue.of(text);
         }
@@ -1097,6 +1118,14 @@ public final class BytecodeRuntimeHelper {
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
+        } else if (text != null && asTypeStr == null && text.trim().startsWith("<") && text.trim().endsWith(">")) {
+            try {
+                String trimmed = text.trim();
+                NodeStore ns = loadXmlFragment(trimmed);
+                val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+            } catch (Exception e) {
+                val = StringValue.of(text);
+            }
         } else {
             val = StringValue.of(text);
         }
@@ -1105,6 +1134,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {
+
 
         if (expr == null || expr.isEmpty()) return Sequence.empty();
         de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
@@ -2705,17 +2735,33 @@ public final class BytecodeRuntimeHelper {
 
         // Fallback to XPathEvaluator
         String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + select;
+
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(key, k -> XPathParser.parse(select, defaultNamespace));
         Sequence seq = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+
         List<Integer> list = new ArrayList<>();
         if (seq instanceof NodeSequence ns) {
-            ns.forEachNodeId(list::add);
+            if (ns.nodeStore() != store) {
+                ns.forEachNodeId(nid -> {
+                    int id = SYNTHETIC_COUNTER.incrementAndGet();
+                    SYNTHETIC_ITEMS.put(id, NodeItem.of(ns.nodeStore(), nid));
+                    list.add(id);
+                });
+            } else {
+                ns.forEachNodeId(list::add);
+            }
         } else {
             SequenceIterator it = seq.iterate();
             while (it.hasNext()) {
                 Item item = it.next();
                 if (item instanceof NodeItem ni) {
-                    list.add(ni.nodeId());
+                    if (ni.nodeStore() != store) {
+                        int id = SYNTHETIC_COUNTER.incrementAndGet();
+                        SYNTHETIC_ITEMS.put(id, ni);
+                        list.add(id);
+                    } else {
+                        list.add(ni.nodeId());
+                    }
                 } else if (item != null) {
                     int id = SYNTHETIC_COUNTER.incrementAndGet();
                     SYNTHETIC_ITEMS.put(id, item);
@@ -3141,7 +3187,11 @@ public final class BytecodeRuntimeHelper {
         int code = store.getNameCode(contextNode);
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
+        String uri = store.getNamePool().getUri(code);
         serializer.startElement(prefix, local);
+        if (uri != null && !uri.isEmpty()) {
+            serializer.namespace(prefix, uri);
+        }
     }
 
     public static void endElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
@@ -3882,10 +3932,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
+        String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
         try {
-            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xmlFragment));
+            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
         } catch (Exception e) {
-            String wrapped = "<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
+            String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
             NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped));
             int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
             while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {

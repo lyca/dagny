@@ -54,6 +54,7 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
 
             return isXmlEqual(docActual.getDocumentElement(), docExpected.getDocumentElement());
         } catch (Exception e) {
+            if (normActual.isEmpty() || normExpected.isEmpty()) return false;
             return normActual.contains(normExpected) || normExpected.contains(normActual);
         }
     }

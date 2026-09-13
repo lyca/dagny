@@ -1,6 +1,8 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.json.JsonToXmlConverter;
+import de.lyca.dagny.runtime.json.XmlToJsonConverter;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.math.BigDecimal;
@@ -74,6 +76,52 @@ public final class BuiltInFunctions {
         return StringValue.of(str.substring(idx + find.length()));
     }
 
+    public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
+        if (argSeq == null || argSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String arg = toString(argSeq);
+        String mapString = toString(mapSeq);
+        String transString = toString(transSeq);
+        if (arg.isEmpty() || mapString.isEmpty()) {
+            return StringValue.of(arg);
+        }
+        StringBuilder sb = new StringBuilder(arg.length());
+        for (int i = 0; i < arg.length(); ) {
+            int cp = arg.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            int idx = -1;
+            int mapIdx = 0;
+            for (int j = 0; j < mapString.length(); ) {
+                int mcp = mapString.codePointAt(j);
+                int mCount = Character.charCount(mcp);
+                if (mcp == cp) {
+                    idx = mapIdx;
+                    break;
+                }
+                mapIdx++;
+                j += mCount;
+            }
+            if (idx == -1) {
+                sb.appendCodePoint(cp);
+            } else {
+                int transIdx = 0;
+                for (int k = 0; k < transString.length(); ) {
+                    int tcp = transString.codePointAt(k);
+                    int tCount = Character.charCount(tcp);
+                    if (transIdx == idx) {
+                        sb.appendCodePoint(tcp);
+                        break;
+                    }
+                    transIdx++;
+                    k += tCount;
+                }
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
     public static Sequence stringLength(Sequence seq) {
         String str = toString(seq);
         return IntegerValue.of(str.length());
@@ -114,6 +162,55 @@ public final class BuiltInFunctions {
         String regex = toString(patternSeq);
         String replacement = toString(replacementSeq);
         return StringValue.of(Pattern.compile(regex).matcher(input).replaceAll(replacement));
+    }
+
+    public static Sequence tokenize(Sequence inputSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String input = toString(inputSeq).trim();
+        if (input.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String[] parts = input.split("\\s+");
+        Item[] items = new Item[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            items[i] = StringValue.of(parts[i]);
+        }
+        return Sequence.of(items);
+    }
+
+    public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq) {
+        return tokenize(inputSeq, patternSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String input = toString(inputSeq);
+        if (input.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String pattern = toString(patternSeq);
+        int flags = 0;
+        if (flagsSeq != null && !flagsSeq.isEmpty()) {
+            String f = toString(flagsSeq);
+            if (f.contains("s")) flags |= Pattern.DOTALL;
+            if (f.contains("m")) flags |= Pattern.MULTILINE;
+            if (f.contains("i")) flags |= Pattern.CASE_INSENSITIVE;
+            if (f.contains("x")) flags |= Pattern.COMMENTS;
+        }
+        Pattern p = Pattern.compile(pattern, flags);
+        if (p.matcher("").matches()) {
+            throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
+        }
+        String[] parts = p.split(input, -1);
+        Item[] items = new Item[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            items[i] = StringValue.of(parts[i]);
+        }
+        return Sequence.of(items);
     }
 
     public static Sequence upperCase(Sequence seq) {
@@ -641,6 +738,23 @@ public final class BuiltInFunctions {
         return StringValue.of(sb.toString());
     }
 
+    // --- JSON Functions ---
+    public static Sequence jsonToXml(Sequence jsonSeq) {
+        return JsonToXmlConverter.convert(jsonSeq, null);
+    }
+
+    public static Sequence jsonToXml(Sequence jsonSeq, Sequence optionsSeq) {
+        return JsonToXmlConverter.convert(jsonSeq, optionsSeq);
+    }
+
+    public static Sequence xmlToJson(Sequence nodeSeq) {
+        return XmlToJsonConverter.convert(nodeSeq, null);
+    }
+
+    public static Sequence xmlToJson(Sequence nodeSeq, Sequence optionsSeq) {
+        return XmlToJsonConverter.convert(nodeSeq, optionsSeq);
+    }
+
     // --- System / Introspection Functions ---
     public static Sequence systemProperty(Sequence propSeq) {
         if (propSeq == null || propSeq.isEmpty()) {
@@ -656,9 +770,9 @@ public final class BuiltInFunctions {
 
         return switch (local) {
             case "version" -> StringValue.of("3.0");
-            case "vendor" -> StringValue.of("Dagný");
+            case "vendor" -> StringValue.of("Dagn\u00fd");
             case "vendor-url" -> StringValue.of("https://github.com/lyca/dagny");
-            case "product-name" -> StringValue.of("Dagný");
+            case "product-name" -> StringValue.of("Dagn\u00fd");
             case "product-version" -> StringValue.of("1.0.0");
             case "is-schema-aware" -> StringValue.of("no");
             case "supports-streaming" -> StringValue.of("no");

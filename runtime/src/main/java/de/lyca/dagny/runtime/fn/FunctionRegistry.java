@@ -101,6 +101,7 @@ public final class FunctionRegistry {
         register(FN_URI, "substring", 3, args -> BuiltInFunctions.substring(args[0], args[1], args[2]));
         register(FN_URI, "substring-before", 2, args -> BuiltInFunctions.substringBefore(args[0], args[1]));
         register(FN_URI, "substring-after", 2, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
+        register(FN_URI, "translate", 3, args -> BuiltInFunctions.translate(args[0], args[1], args[2]));
         register(FN_URI, "QName", 2, args -> {
             String uri = args[0].isEmpty() ? "" : args[0].head().stringValue();
             String qname = args[1].isEmpty() ? "" : args[1].head().stringValue();
@@ -122,6 +123,9 @@ public final class FunctionRegistry {
         register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
         register(FN_URI, "matches", 2, args -> BuiltInFunctions.matches(args[0], args[1]));
         register(FN_URI, "replace", 3, args -> BuiltInFunctions.replace(args[0], args[1], args[2]));
+        register(FN_URI, "tokenize", 1, args -> BuiltInFunctions.tokenize(args[0]));
+        register(FN_URI, "tokenize", 2, args -> BuiltInFunctions.tokenize(args[0], args[1]));
+        register(FN_URI, "tokenize", 3, args -> BuiltInFunctions.tokenize(args[0], args[1], args[2]));
         register(FN_URI, "upper-case", 1, args -> BuiltInFunctions.upperCase(args[0]));
         register(FN_URI, "lower-case", 1, args -> BuiltInFunctions.lowerCase(args[0]));
 
@@ -224,6 +228,12 @@ public final class FunctionRegistry {
             double x = BuiltInFunctions.toDouble(args[1]);
             return DoubleValue.of(Math.atan2(y, x));
         });
+
+        // JSON functions
+        register(FN_URI, "json-to-xml", 1, args -> BuiltInFunctions.jsonToXml(args[0]));
+        register(FN_URI, "json-to-xml", 2, args -> BuiltInFunctions.jsonToXml(args[0], args[1]));
+        register(FN_URI, "xml-to-json", 1, args -> BuiltInFunctions.xmlToJson(args[0]));
+        register(FN_URI, "xml-to-json", 2, args -> BuiltInFunctions.xmlToJson(args[0], args[1]));
 
         // XML Schema atomic constructor functions
         register(XS_URI, "integer", 1, args -> {

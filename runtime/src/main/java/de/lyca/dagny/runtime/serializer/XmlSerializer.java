@@ -295,7 +295,14 @@ public class XmlSerializer {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
-                default -> out.append(c);
+                case 13 -> out.append("&#xd;");
+                default -> {
+                    if (c < 0x20 && c != 9 && c != 10) {
+                        out.append("&#").append(Integer.toString((int) c)).append(';');
+                    } else {
+                        out.append(c);
+                    }
+                }
             }
         }
     }
@@ -319,7 +326,16 @@ public class XmlSerializer {
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
                 case '"' -> out.append("&quot;");
-                default -> out.append(c);
+                case 13 -> out.append("&#xd;");
+                case 10 -> out.append("&#xa;");
+                case 9 -> out.append("&#x9;");
+                default -> {
+                    if (c < 0x20) {
+                        out.append("&#").append(Integer.toString((int) c)).append(';');
+                    } else {
+                        out.append(c);
+                    }
+                }
             }
         }
     }

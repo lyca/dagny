@@ -780,6 +780,15 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(3);
 
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+                cob.astore(1);
+
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.istore(2);
+
                 // byte kind = store.getNodeKind(contextNode);
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
@@ -1876,11 +1885,42 @@ public final class BytecodeCompiler {
         }
     }
 
+        private static String escapeXmlAttr(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("\"", "&quot;")
+                .replace("<", "&lt;")
+                .replace("\n", "&#xa;")
+                .replace("\r", "&#xd;")
+                .replace("\t", "&#x9;");
+    }
+
+    private static String escapeXmlText(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '&' -> sb.append("&amp;");
+                case '<' -> sb.append("&lt;");
+                case 13 -> sb.append("&#xd;");
+                default -> {
+                    if (c < 0x20 && c != 9 && c != 10) {
+                        sb.append("&#").append((int) c).append(";");
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     private static void serializeStaticContent(XsltInstruction inst, StringBuilder sb) {
         if (inst instanceof LiteralText lt) {
-            sb.append(lt.text());
+            sb.append(escapeXmlText(lt.text()));
         } else if (inst instanceof TextInstruction ti) {
-            sb.append(ti.text());
+            sb.append(escapeXmlText(ti.text()));
         } else if (inst instanceof ElementInstruction el) {
             String name = el.nameAvt();
             if (name == null || name.contains("{")) {
@@ -1966,19 +2006,22 @@ public final class BytecodeCompiler {
                     }
                 }
             }
+            boolean elemPrefixEmitted = false;
             if (lre.inScopeNamespaces() != null && !lre.inScopeNamespaces().isEmpty()) {
                 for (var entry : lre.inScopeNamespaces().entrySet()) {
                     String p = entry.getKey();
                     String u = entry.getValue();
                     if ("xml".equals(p) || "xmlns".equals(p)) continue;
                     if (childNsPrefixes.contains(p)) continue;
+                    if (p.equals(lre.prefix() != null ? lre.prefix() : "")) elemPrefixEmitted = true;
                     if (p.isEmpty()) {
                         sb.append(" xmlns=\"").append(u).append("\"");
                     } else {
                         sb.append(" xmlns:").append(p).append("=\"").append(u).append("\"");
                     }
                 }
-            } else if (lre.uri() != null && !lre.uri().isEmpty()) {
+            }
+            if (!elemPrefixEmitted && lre.uri() != null && !lre.uri().isEmpty()) {
                 if (lre.prefix() != null && !lre.prefix().isEmpty()) {
                     sb.append(" xmlns:").append(lre.prefix()).append("=\"").append(lre.uri()).append("\"");
                 } else {
@@ -1987,7 +2030,8 @@ public final class BytecodeCompiler {
             }
             if (lre.attributes() != null) {
                 for (var attr : lre.attributes().entrySet()) {
-                    sb.append(" ").append(attr.getKey()).append("=\"").append(attr.getValue().toPattern()).append("\"");
+                    String val = attr.getValue().toPattern();
+                    sb.append(" ").append(attr.getKey()).append("=\"").append(escapeXmlAttr(val)).append("\"");
                 }
             }
             if (lre.children() != null) {
@@ -2138,7 +2182,7 @@ public final class BytecodeCompiler {
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
                 } else {
-                    boolean allText = var.body() == null || var.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement || c instanceof NamespaceInstruction);
+                    boolean allText = var.body() == null || var.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                     if (allText) {
                         StringBuilder sb = new StringBuilder();
                         if (var.body() != null) {
@@ -2200,7 +2244,7 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     } else {
-                        boolean allText = param.body() == null || param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement || c instanceof NamespaceInstruction);
+                        boolean allText = param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {
@@ -2272,7 +2316,7 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     } else {
-                        boolean allText = param.body() == null || param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction || c instanceof LiteralResultElement || c instanceof NamespaceInstruction);
+                        boolean allText = param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {

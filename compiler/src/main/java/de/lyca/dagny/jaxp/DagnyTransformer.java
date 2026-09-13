@@ -84,7 +84,10 @@ public final class DagnyTransformer extends Transformer {
 
     private FlatNodeStore loadSourceToStore(Source source) throws Exception {
         if (source == null) {
-            return FlatNodeStore.builder().build();
+            de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            b.startDocument();
+            b.endDocument();
+            return b.build();
         }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
