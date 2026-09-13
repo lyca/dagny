@@ -3750,4 +3750,56 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static void unregisterStylesheet(String className) {
+        if (className == null) return;
+        STYLESHEET_FUNCTIONS.remove(className);
+        STYLESHEET_ATTRIBUTE_SETS.remove(className);
+        STYLESHEET_KEYS.remove(className);
+        REGISTERED_STYLESHEETS.remove(className);
+        STYLESHEET_WHITESPACE_FILTERS.remove(className);
+        ELEMENT_CONTEXTS.remove(className);
+        ATTRIBUTE_CONTEXTS.remove(className);
+        STYLESHEET_MODE_ON_NO_MATCH.remove(className);
+        STYLESHEET_MODE_ON_MULTIPLE_MATCH.remove(className);
+        STYLESHEET_BACKWARDS_COMPATIBLE.remove(className);
+    }
+
+    public static void clearAllStylesheetRegistrations() {
+        STYLESHEET_FUNCTIONS.clear();
+        STYLESHEET_ATTRIBUTE_SETS.clear();
+        STYLESHEET_KEYS.clear();
+        REGISTERED_STYLESHEETS.clear();
+        STYLESHEET_WHITESPACE_FILTERS.clear();
+        ELEMENT_CONTEXTS.clear();
+        ATTRIBUTE_CONTEXTS.clear();
+        STYLESHEET_MODE_ON_NO_MATCH.clear();
+        STYLESHEET_MODE_ON_MULTIPLE_MATCH.clear();
+        STYLESHEET_BACKWARDS_COMPATIBLE.clear();
+        COMPILED_XPATHS.clear();
+        COMPILED_PATTERNS.clear();
+        EVALUATE_INSTRUCTIONS.clear();
+        SYNTHETIC_ITEMS.clear();
+    }
+
+    public static void cleanupTransform() {
+        CURRENT_STYLESHEET.remove();
+        CURRENT_STYLESHEET_STORE.remove();
+        CURRENT_RESULT_DOCUMENT_HANDLER.remove();
+        GLOBAL_SCOPE.remove();
+        CURRENT_SCOPE.remove();
+        TEMPLATE_STACK.remove();
+        PENDING_PARAMS_STACK.remove();
+        TUNNEL_STACK.remove();
+        MODE_STACK.remove();
+        PRECEDENCE_STACK.remove();
+        RULE_RANK_STACK.remove();
+        ITERATION_STACK.remove();
+        GROUPING_STACK.remove();
+        REGEX_GROUP_STACK.remove();
+        ACTIVE_FUNCTIONS.remove();
+        SUPPLIED_PARAMS.remove();
+        TEMPLATE_FRAME_STACK.remove();
+        CURRENT_KEYS.remove();
+        DYNAMIC_EVALUATION.remove();
+    }
 }

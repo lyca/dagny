@@ -47,12 +47,14 @@ public final class BytecodeCompiler {
         BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
         BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
         registerDynamicContexts(className, stylesheet);
-        byte[] bytes = generateClassBytes(stylesheet, className);
         try {
+            byte[] bytes = generateClassBytes(stylesheet, className);
             Class<?> clazz = classLoader.defineClass(className, bytes);
             Constructor<?> constructor = clazz.getDeclaredConstructor();
             return (CompiledStylesheet) constructor.newInstance();
-        } catch (ReflectiveOperationException e) {
+        } catch (Throwable e) {
+            BytecodeRuntimeHelper.unregisterStylesheet(className);
+            if (e instanceof RuntimeException re) throw re;
             throw new IllegalStateException("Failed to instantiate compiled stylesheet: " + className, e);
         }
     }

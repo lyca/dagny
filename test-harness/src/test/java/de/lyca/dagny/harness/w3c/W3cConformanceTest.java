@@ -1,5 +1,6 @@
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -18,6 +19,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class W3cConformanceTest {
+
+    record TestSetDescriptor(String name, String relFile) {}
 
     @Test
     void runW3cConformanceSuite() throws Exception {
@@ -53,8 +56,7 @@ class W3cConformanceTest {
         W3cCatalogLoader loader = new W3cCatalogLoader();
         W3cTestSuiteRunner runner = new W3cTestSuiteRunner();
 
-        Map<String, List<W3cTestCase>> testSets = new LinkedHashMap<>();
-        int totalDiscovered = 0;
+        List<TestSetDescriptor> matchingTestSets = new ArrayList<>();
 
         for (int i = 0; i < testSetNodes.getLength(); i++) {
             Element tsElem = (Element) testSetNodes.item(i);
@@ -62,23 +64,12 @@ class W3cConformanceTest {
             String relFile = tsElem.getAttribute("file");
 
             if (filter.isEmpty() || name.contains(filter) || relFile.contains(filter)) {
-                File testSetFile = new File(suiteDir, relFile);
-                if (testSetFile.exists()) {
-                    try {
-                        List<W3cTestCase> cases = loader.load(testSetFile);
-                        if (!cases.isEmpty()) {
-                            testSets.put(name, cases);
-                            totalDiscovered += cases.size();
-                        }
-                    } catch (Exception e) {
-                        System.err.println("Warning: Failed to load test set " + relFile + ": " + e.getMessage());
-                    }
-                }
+                matchingTestSets.add(new TestSetDescriptor(name, relFile));
             }
         }
 
-        System.out.println("Discovered " + totalDiscovered + " valid executable test cases across " + testSets.size() + " test sets for filter '" + filter + "'.");
-        if (totalDiscovered == 0) {
+        System.out.println("Discovered " + matchingTestSets.size() + " test sets matching filter '" + filter + "'.");
+        if (matchingTestSets.isEmpty()) {
             System.out.println("No matching executable test cases found.");
             return;
         }
@@ -93,9 +84,24 @@ class W3cConformanceTest {
         System.out.printf("| %-25s | %-7s | %-7s | %-7s | %-8s |%n", "Test Set", "Total", "Passed", "Failed", "Pass %");
         System.out.println("----------------------------------------------------------------------------------");
 
-        for (Map.Entry<String, List<W3cTestCase>> entry : testSets.entrySet()) {
-            String tsName = entry.getKey();
-            List<W3cTestCase> cases = entry.getValue();
+        for (TestSetDescriptor ts : matchingTestSets) {
+            File testSetFile = new File(suiteDir, ts.relFile());
+            if (!testSetFile.exists()) {
+                continue;
+            }
+
+            List<W3cTestCase> cases;
+            try {
+                cases = loader.load(testSetFile);
+            } catch (Exception e) {
+                System.err.println("Warning: Failed to load test set " + ts.relFile() + ": " + e.getMessage());
+                continue;
+            }
+
+            if (cases.isEmpty()) {
+                continue;
+            }
+
             TestReport report = runner.run(cases);
 
             globalTotal += report.totalCount();
@@ -104,14 +110,18 @@ class W3cConformanceTest {
 
             double pct = (100.0 * report.passedCount()) / Math.max(1, report.totalCount());
             System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%%  |%n",
-                    tsName, report.totalCount(), report.passedCount(), report.failedCount(), pct);
+                    ts.name(), report.totalCount(), report.passedCount(), report.failedCount(), pct);
 
             for (TestResult r : report.results()) {
                 if (!r.success()) {
                     System.out.println("  FAIL [" + r.testId() + "]: " + r.errorMessage());
                     if (r.actualOutput() != null) {
-                        System.out.println("    Actual:   " + r.actualOutput().replace("\n", " "));
-                        System.out.println("    Expected: " + r.expectedOutput().replace("\n", " "));
+                        String act = r.actualOutput().replace("\n", " ");
+                        if (act.length() > 200) act = act.substring(0, 200) + "...";
+                        System.out.println("    Actual:   " + act);
+                        String exp = r.expectedOutput() != null ? r.expectedOutput().replace("\n", " ") : "";
+                        if (exp.length() > 200) exp = exp.substring(0, 200) + "...";
+                        System.out.println("    Expected: " + exp);
                     }
                     String reason = r.errorMessage();
                     if (reason == null) reason = "Unknown failure";
@@ -119,6 +129,8 @@ class W3cConformanceTest {
                     failureReasons.put(reason, failureReasons.getOrDefault(reason, 0) + 1);
                 }
             }
+
+            BytecodeRuntimeHelper.clearAllStylesheetRegistrations();
         }
 
         System.out.println("----------------------------------------------------------------------------------");

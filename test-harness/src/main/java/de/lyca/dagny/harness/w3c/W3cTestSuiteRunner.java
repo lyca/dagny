@@ -1,12 +1,16 @@
 package de.lyca.dagny.harness.w3c;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.jaxp.DagnyTransformer;
+import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import java.io.IOException;
+import java.io.Writer;
 import java.util.HashMap;
 import java.util.Map;
 import de.lyca.dagny.runtime.error.XsltException;
@@ -16,7 +20,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,11 +30,44 @@ public final class W3cTestSuiteRunner {
 
     private final TransformerFactory transformerFactory = new DagnyTransformerFactory();
 
+    private static class BoundedStringWriter extends Writer {
+        private final StringBuilder sb = new StringBuilder();
+        private final int maxChars;
+
+        public BoundedStringWriter(int maxChars) {
+            this.maxChars = maxChars;
+        }
+
+        @Override
+        public void write(char[] cbuf, int off, int len) throws IOException {
+            if (sb.length() + len > maxChars) {
+                int allowed = Math.max(0, maxChars - sb.length());
+                if (allowed > 0) {
+                    sb.append(cbuf, off, allowed);
+                }
+                throw new IllegalStateException("Transformation output exceeded maximum size limit of " + (maxChars / (1024 * 1024)) + "MB (possible infinite loop)");
+            }
+            sb.append(cbuf, off, len);
+        }
+
+        @Override
+        public void flush() {}
+
+        @Override
+        public void close() {}
+
+        @Override
+        public String toString() {
+            return sb.toString();
+        }
+    }
+
     public TestReport run(List<W3cTestCase> testCases) {
         List<TestResult> results = new ArrayList<>();
 
         for (W3cTestCase tc : testCases) {
             long start = System.nanoTime();
+            Transformer transformer = null;
             try {
                 DagnyTransformerFactory factory = new DagnyTransformerFactory();
                 if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
@@ -45,11 +81,19 @@ public final class W3cTestSuiteRunner {
                     factory.setStaticParameters(evaluatedStatic);
                 }
 
-                Transformer transformer = factory.newTransformer(
-                        tc.stylesheetSystemId() != null
-                                ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
-                                : new StreamSource(new StringReader(tc.stylesheetXml()))
-                );
+                StreamSource stylesheetSource = null;
+                if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
+                    stylesheetSource = new StreamSource(tc.stylesheetFile());
+                    if (tc.stylesheetSystemId() != null) {
+                        stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                    }
+                } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
+                    stylesheetSource = tc.stylesheetSystemId() != null
+                            ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
+                            : new StreamSource(new StringReader(tc.stylesheetXml()));
+                }
+
+                transformer = factory.newTransformer(stylesheetSource);
 
                 if (tc.initialTemplate() != null) {
                     transformer.setParameter("initial-template", tc.initialTemplate());
@@ -66,12 +110,18 @@ public final class W3cTestSuiteRunner {
                     }
                 }
 
-                StringWriter writer = new StringWriter();
-                StreamSource src = tc.inputXml() != null && !tc.inputXml().isEmpty()
-                        ? (tc.inputSystemId() != null
-                                ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
-                                : new StreamSource(new StringReader(tc.inputXml())))
-                        : null;
+                BoundedStringWriter writer = new BoundedStringWriter(10 * 1024 * 1024);
+                StreamSource src = null;
+                if (tc.inputFile() != null && tc.inputFile().exists()) {
+                    src = new StreamSource(tc.inputFile());
+                    if (tc.inputSystemId() != null) {
+                        src.setSystemId(tc.inputSystemId());
+                    }
+                } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
+                    src = tc.inputSystemId() != null
+                            ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
+                            : new StreamSource(new StringReader(tc.inputXml()));
+                }
                 transformer.transform(src, new StreamResult(writer));
 
                 long duration = System.nanoTime() - start;
@@ -82,8 +132,9 @@ public final class W3cTestSuiteRunner {
                     if (assertion.matchesSuccess(actual)) {
                         results.add(TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration));
                     } else {
+                        String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;
                         results.add(TestResult.failure(
-                                tc.id(), actual, assertion.expectedDescription(),
+                                tc.id(), truncatedActual, assertion.expectedDescription(),
                                 "Output did not match expected result", duration
                         ));
                     }
@@ -98,10 +149,18 @@ public final class W3cTestSuiteRunner {
                     results.add(TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration));
                 } else {
                     String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    if (msg != null && msg.length() > 500) {
+                        msg = msg.substring(0, 500) + "...";
+                    }
                     results.add(TestResult.failure(tc.id(), null,
                             assertion != null ? assertion.expectedDescription() : tc.expectedOutput(),
                             msg, duration));
                 }
+            } finally {
+                if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
+                    BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
+                }
+                BytecodeRuntimeHelper.cleanupTransform();
             }
         }
 
@@ -115,14 +174,13 @@ public final class W3cTestSuiteRunner {
         }
         String msg = t.getMessage();
         if (msg != null) {
-            int bracketStart = msg.indexOf('[');
-            int bracketEnd = msg.indexOf(']');
-            if (bracketStart >= 0 && bracketEnd > bracketStart) {
-                return msg.substring(bracketStart + 1, bracketEnd);
-            }
-            int colon = msg.indexOf(':');
-            if (colon > 0 && colon < 20) {
-                return msg.substring(0, colon).trim();
+            int start = msg.indexOf('[');
+            int end = msg.indexOf(']');
+            if (start >= 0 && end > start + 1) {
+                String potential = msg.substring(start + 1, end).trim();
+                if (potential.matches("^[A-Z]{4}\\d{4}$")) {
+                    return potential;
+                }
             }
         }
         if (t.getCause() != null && t.getCause() != t) {

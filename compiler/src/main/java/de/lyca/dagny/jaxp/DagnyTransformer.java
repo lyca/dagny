@@ -33,6 +33,10 @@ public final class DagnyTransformer extends Transformer {
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
     }
 
+    public CompiledStylesheet compiledStylesheet() {
+        return compiledStylesheet;
+    }
+
     @Override
     public void transform(Source xmlSource, Result xmlResult) throws TransformerException {
         try {
@@ -62,6 +66,8 @@ public final class DagnyTransformer extends Transformer {
                 errorListener.fatalError(new TransformerException(e));
             }
             throw new TransformerException("Transformation failed: " + e.getMessage(), e);
+        } finally {
+            BytecodeRuntimeHelper.cleanupTransform();
         }
     }
 

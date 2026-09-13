@@ -102,4 +102,6 @@ tasks.register<Test>("w3cTest") {
     filter {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
+    maxHeapSize = "8g"
+    jvmArgs("-XX:+UseG1GC")
 }
