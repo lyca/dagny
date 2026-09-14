@@ -90,6 +90,8 @@ public final class FunctionRegistry {
         register(ARRAY_URI, "get", 2, args -> BuiltInFunctions.arrayGet(args[0], args[1]));
         register(ARRAY_URI, "put", 3, args -> BuiltInFunctions.arrayPut(args[0], args[1], args[2]));
         register(ARRAY_URI, "append", 2, args -> BuiltInFunctions.arrayAppend(args[0], args[1]));
+        register(ARRAY_URI, "insert-before", 3, args -> BuiltInFunctions.arrayInsertBefore(args[0], args[1], args[2]));
+        register(ARRAY_URI, "remove", 2, args -> BuiltInFunctions.arrayRemove(args[0], args[1]));
         register(ARRAY_URI, "subarray", 2, args -> BuiltInFunctions.arraySubarray(args[0], args[1]));
         register(ARRAY_URI, "subarray", 3, args -> BuiltInFunctions.arraySubarray(args[0], args[1], args[2]));
         register(ARRAY_URI, "head", 1, args -> BuiltInFunctions.arrayHead(args[0]));
@@ -288,9 +290,15 @@ public final class FunctionRegistry {
         register(FN_URI, "prefix-from-QName", 1, args -> BuiltInFunctions.prefixFromQName(args[0]));
 
         // Date/Time functions
-        register(FN_URI, "current-date", 0, args -> DateValue.of(LocalDate.now()));
-        register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(LocalDateTime.now()));
-        register(FN_URI, "current-time", 0, args -> TimeValue.of(LocalTime.now()));
+        register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(java.time.OffsetDateTime.now().toString()));
+        register(FN_URI, "current-date", 0, args -> DateValue.of(java.time.OffsetDateTime.now().toLocalDate().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
+        register(FN_URI, "current-time", 0, args -> TimeValue.of(java.time.OffsetDateTime.now().toLocalTime().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
+        register(FN_URI, "adjust-dateTime-to-timezone", 1, args -> BuiltInFunctions.adjustDateTimeToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "adjust-dateTime-to-timezone", 2, args -> BuiltInFunctions.adjustDateTimeToTimezone(args[0], args[1]));
+        register(FN_URI, "adjust-date-to-timezone", 1, args -> BuiltInFunctions.adjustDateToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "adjust-date-to-timezone", 2, args -> BuiltInFunctions.adjustDateToTimezone(args[0], args[1]));
+        register(FN_URI, "adjust-time-to-timezone", 1, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "adjust-time-to-timezone", 2, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], args[1]));
         register(FN_URI, "format-date", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
         register(FN_URI, "format-date", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
         register(FN_URI, "format-dateTime", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));

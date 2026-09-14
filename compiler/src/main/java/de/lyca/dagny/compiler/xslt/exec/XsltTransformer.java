@@ -746,6 +746,7 @@ public final class XsltTransformer {
                     continue;
                 }
                 Sequence seq = XPathEvaluator.eval(expr.ast(), store, contextNode, vars);
+                seq = de.lyca.dagny.runtime.xdm.XdmCoercion.atomize(seq);
                 var it = seq.iterate();
                 boolean first = true;
                 while (it.hasNext()) {

@@ -547,12 +547,18 @@ public final class XPathEvaluator {
                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
                                        XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
-            case EQ, EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx);
-            case NE, NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx);
-            case LT, LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx);
-            case LE, LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx);
-            case GT, GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx);
-            case GE, GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx);
+            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx, false);
+            case EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx, true);
+            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx, false);
+            case NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx, true);
+            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx, false);
+            case LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx, true);
+            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx, false);
+            case LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx, true);
+            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx, false);
+            case GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx, true);
+            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx, false);
+            case GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx, true);
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
@@ -670,22 +676,43 @@ public final class XPathEvaluator {
         return list;
     }
 
-    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
-        if (left.isEmpty() || right.isEmpty()) return BooleanValue.FALSE;
+    private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx, boolean isValueComp) {
+        if (left.isEmpty() || right.isEmpty()) return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
         Sequence atomLeft = XdmCoercion.atomize(left);
         Sequence atomRight = XdmCoercion.atomize(right);
-        if (atomLeft.isEmpty() || atomRight.isEmpty()) return BooleanValue.FALSE;
-        Item l = atomLeft.head();
-        Item r = atomRight.head();
+        if (atomLeft.isEmpty() || atomRight.isEmpty()) return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
+
+        if (isValueComp) {
+            if (atomLeft.size() > 1 || atomRight.size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
+            }
+            return BooleanValue.of(compareItems(atomLeft.head(), atomRight.head(), numOp, strOp, ctx));
+        }
+
+        SequenceIterator itL = atomLeft.iterate();
+        while (itL.hasNext()) {
+            Item l = itL.next();
+            SequenceIterator itR = atomRight.iterate();
+            while (itR.hasNext()) {
+                Item r = itR.next();
+                if (compareItems(l, r, numOp, strOp, ctx)) {
+                    return BooleanValue.TRUE;
+                }
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    private static boolean compareItems(Item l, Item r, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
         try {
             double d1 = Double.parseDouble(l.stringValue());
             double d2 = Double.parseDouble(r.stringValue());
-            return BooleanValue.of(numOp.test(d1, d2));
+            return numOp.test(d1, d2);
         } catch (NumberFormatException e) {
             if (ctx != null && ctx.defaultCollation() != null && ctx.defaultCollation().contains("strength=secondary")) {
-                return BooleanValue.of(strOp.test(l.stringValue().toLowerCase(), r.stringValue().toLowerCase()));
+                return strOp.test(l.stringValue().toLowerCase(), r.stringValue().toLowerCase());
             }
-            return BooleanValue.of(strOp.test(l.stringValue(), r.stringValue()));
+            return strOp.test(l.stringValue(), r.stringValue());
         }
     }
 
@@ -1524,7 +1551,7 @@ public final class XPathEvaluator {
         if ((fn.prefix() != null && !fn.prefix().isEmpty()) && BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
         }
-        return Sequence.empty();
+        throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());
     }
 
     private static AxisKind toRuntimeAxis(Axis axis) {

@@ -7,18 +7,23 @@ import java.util.Objects;
 /**
  * An XDM xs:date atomic value backed by {@link LocalDate}.
  */
-public record DateValue(LocalDate asLocalDate) implements AtomicItem {
+public record DateValue(LocalDate asLocalDate, String rawString) implements AtomicItem {
+
+    public DateValue(LocalDate asLocalDate) {
+        this(asLocalDate, null);
+    }
 
     public DateValue {
         Objects.requireNonNull(asLocalDate, "asLocalDate must not be null");
     }
 
     public static DateValue of(LocalDate date) {
-        return new DateValue(date);
+        return new DateValue(date, null);
     }
 
     public static DateValue of(String isoDate) {
-        return new DateValue(LocalDate.parse(isoDate));
+        LocalDate date = DateTimeFormatter.ISO_DATE.parse(isoDate, LocalDate::from);
+        return new DateValue(date, isoDate);
     }
 
     @Override
@@ -28,7 +33,7 @@ public record DateValue(LocalDate asLocalDate) implements AtomicItem {
 
     @Override
     public String stringValue() {
-        return DateTimeFormatter.ISO_LOCAL_DATE.format(asLocalDate);
+        return rawString != null ? rawString : DateTimeFormatter.ISO_LOCAL_DATE.format(asLocalDate);
     }
 
     @Override

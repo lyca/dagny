@@ -110,7 +110,7 @@ public final class XPathParser {
         lexer.addErrorListener(new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
+                throw new XsltStaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
             }
         });
 
@@ -120,7 +120,7 @@ public final class XPathParser {
         parser.addErrorListener(new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new IllegalArgumentException("XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
+                throw new XsltStaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
             }
         });
 

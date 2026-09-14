@@ -102,7 +102,7 @@ public final class MapItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new UnsupportedOperationException("FOTY0014: A map does not have a string value");
+        throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "A map does not have a string value");
     }
 
     @Override
@@ -154,6 +154,19 @@ public final class MapItem implements FunctionItem {
                 if (isNumeric(a1) && isNumeric(a2)) {
                     return Double.compare(asDouble(a1), asDouble(a2)) == 0;
                 }
+                if (a1 instanceof DateTimeValue dt1 && a2 instanceof DateTimeValue dt2) {
+                    boolean tz1 = dt1.rawString() != null && hasTz(dt1.rawString());
+                    boolean tz2 = dt2.rawString() != null && hasTz(dt2.rawString());
+                    if (tz1 != tz2) return false;
+                } else if (a1 instanceof DateValue d1 && a2 instanceof DateValue d2) {
+                    boolean tz1 = d1.rawString() != null && hasTz(d1.rawString());
+                    boolean tz2 = d2.rawString() != null && hasTz(d2.rawString());
+                    if (tz1 != tz2) return false;
+                } else if (a1 instanceof TimeValue t1 && a2 instanceof TimeValue t2) {
+                    boolean tz1 = t1.rawString() != null && hasTz(t1.rawString());
+                    boolean tz2 = t2.rawString() != null && hasTz(t2.rawString());
+                    if (tz1 != tz2) return false;
+                }
                 return a1.stringValue().equals(a2.stringValue());
             }
             return item.equals(other.item);
@@ -165,6 +178,10 @@ public final class MapItem implements FunctionItem {
                 return Double.hashCode(asDouble(a));
             }
             return item instanceof AtomicItem a ? a.stringValue().hashCode() : item.hashCode();
+        }
+
+        private static boolean hasTz(String s) {
+            return s.endsWith("Z") || s.contains("+") || s.lastIndexOf('-') > 10;
         }
 
         private static boolean isNumeric(AtomicItem a) {

@@ -10,7 +10,7 @@ public final class PriorityCalculator {
     private PriorityCalculator() {}
 
     public static double calculateDefaultPriority(XPathNode patternAst) {
-        if (patternAst instanceof VariableRefExpr) {
+        if (patternAst instanceof VariableRefExpr || patternAst instanceof ContextItemExpr) {
             return -0.5;
         }
         if (patternAst instanceof FilterExpr) {

@@ -143,7 +143,7 @@ public final class ArrayItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new UnsupportedOperationException("FOTY0014: An array does not have a string value");
+        throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "An array does not have a string value");
     }
 
     @Override

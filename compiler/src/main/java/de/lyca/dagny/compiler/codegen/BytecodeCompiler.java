@@ -504,12 +504,9 @@ public final class BytecodeCompiler {
                             cob.aload(1); // store
                             cob.iload(2); // contextNode
                             cob.loadConstant(iter.onCompletion().select());
-                            cob.invokestatic(cdHelper, "evaluateString", MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                            cob.astore(5);
                             cob.aload(3); // serializer
-                            cob.aload(5);
-                            cob.iconst_0();
-                            cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                            cob.invokestatic(cdHelper, "sequence",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
                         }
                         if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
                             emitInstructions(cob, thisClass, iter.onCompletion().body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, stylesheet.defaultMode());
@@ -1057,6 +1054,22 @@ public final class BytecodeCompiler {
 
             // Synthesize executeBuiltinRule(NodeStore store, int contextNode, String mode, XmlSerializer serializer)V
             clb.withMethodBody("executeBuiltinRule", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                Label nonArray = cob.newLabel();
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "isArrayItem", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int));
+                cob.ifeq(nonArray);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.loadConstant("?*"); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                cob.return_();
+                cob.labelBinding(nonArray);
+
+                Label nonMap = cob.newLabel();
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "isMapItem", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int));
+                cob.ifeq(nonMap);
+                cob.return_();
+                cob.labelBinding(nonMap);
+
                 cob.loadConstant(className);
                 cob.aload(3); // mode
                 cob.invokestatic(cdHelper, "getModeOnNoMatch", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
@@ -2451,9 +2464,14 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "emitMap",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof MapEntryInstruction mapEntry) {
-                if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
-                    emitInstructions(cob, thisClass, mapEntry.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
-                }
+                int entryId = System.identityHashCode(mapEntry);
+                BytecodeRuntimeHelper.registerMapEntryInstruction(entryId, mapEntry);
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(entryId);
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "emitMapEntry",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
                     cob.aload(1); // store
@@ -3452,14 +3470,9 @@ public final class BytecodeCompiler {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.loadConstant(brk.select());
-                    cob.invokestatic(cdHelper, "evaluateString",
-                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                    cob.astore(16);
-                    cob.aload(3);
-                    cob.aload(16);
-                    cob.iconst_0();
-                    cob.invokevirtual(cdXmlSerializer, "characters",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                    cob.aload(3); // serializer
+                    cob.invokestatic(cdHelper, "sequence",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
                 }
                 if (brk.body() != null && !brk.body().isEmpty()) {
                     emitInstructions(cob, thisClass, brk.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);

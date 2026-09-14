@@ -71,6 +71,10 @@ public final class PatternMatcher {
             return false;
         }
 
+        if (patternAst instanceof ContextItemExpr) {
+            return true;
+        }
+
         if (patternAst instanceof FilterExpr filter) {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
                     store, nodeId, 1, 1, vars, current, nodeId, current, true

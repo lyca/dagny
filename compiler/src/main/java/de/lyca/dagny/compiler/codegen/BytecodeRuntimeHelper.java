@@ -445,6 +445,7 @@ public final class BytecodeRuntimeHelper {
 
     private static final ThreadLocal<VariableScope> GLOBAL_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
     private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
+    private static final ThreadLocal<Deque<VariableScope>> PREV_SCOPE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
@@ -585,6 +586,7 @@ public final class BytecodeRuntimeHelper {
         for (Map.Entry<String, Sequence> entry : SUPPLIED_PARAMS.get().entrySet()) {
             global.set(entry.getKey(), entry.getValue());
         }
+        PREV_SCOPE_STACK.get().clear();
         TEMPLATE_STACK.get().clear();
         PENDING_PARAMS_STACK.get().clear();
         TUNNEL_STACK.get().clear();
@@ -613,6 +615,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void enterTemplate(int precedence, int ruleRank, String asTypeStr) {
+        PREV_SCOPE_STACK.get().push(CURRENT_SCOPE.get());
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
@@ -658,7 +661,8 @@ public final class BytecodeRuntimeHelper {
         if (!rankStack.isEmpty()) {
             rankStack.pop();
         }
-        CURRENT_SCOPE.set(stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek());
+        Deque<VariableScope> prevScopes = PREV_SCOPE_STACK.get();
+        CURRENT_SCOPE.set(!prevScopes.isEmpty() ? prevScopes.pop() : (stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek()));
 
         Deque<TemplateFrame> frameStack = TEMPLATE_FRAME_STACK.get();
         TemplateFrame frame = !frameStack.isEmpty() ? frameStack.pop() : null;
@@ -791,6 +795,7 @@ public final class BytecodeRuntimeHelper {
             return val;
         }
         SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr, SequenceTypeParser::parse);
+
         if (st.matches(val)) {
             return val;
         }
@@ -1079,7 +1084,9 @@ public final class BytecodeRuntimeHelper {
             }
 
         } else {
-            val = StringValue.of(text);
+            val = (text == null || text.isEmpty()) && asTypeStr != null
+                    ? Sequence.empty()
+                    : StringValue.of(text);
         }
         val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         curr.set(name, val);
@@ -1171,7 +1178,10 @@ public final class BytecodeRuntimeHelper {
             val = validateAndCoerce(name, val, asTypeStr);
             curr.set(name, val);
         } else {
-            Sequence defVal = validateAndCoerce(name, StringValue.of(text), asTypeStr);
+            Sequence defVal = (text == null || text.isEmpty()) && asTypeStr != null
+                    ? Sequence.empty()
+                    : StringValue.of(text);
+            defVal = validateAndCoerce(name, defVal, asTypeStr);
             curr.set(name, defVal);
         }
     }
@@ -1522,6 +1532,30 @@ public final class BytecodeRuntimeHelper {
 
     private static final Map<Integer, MapInstruction> MAP_INSTRUCTIONS = new ConcurrentHashMap<>();
 
+    private static final Map<Integer, MapEntryInstruction> MAP_ENTRY_INSTRUCTIONS = new ConcurrentHashMap<>();
+
+    public static void registerMapEntryInstruction(int id, MapEntryInstruction inst) {
+        MAP_ENTRY_INSTRUCTIONS.put(id, inst);
+    }
+
+    public static MapItem evaluateMapEntryInstruction(NodeStore store, int contextNode, MapEntryInstruction entry) {
+        Map<MapItem.ItemKey, Sequence> entries = new LinkedHashMap<>();
+        collectMapEntries(store, contextNode, List.of(entry), entries);
+        return new MapItem(entries);
+    }
+
+    public static void emitMapEntry(NodeStore store, int contextNode, int id, XmlSerializer serializer) {
+        MapEntryInstruction entry = MAP_ENTRY_INSTRUCTIONS.get(id);
+        if (entry == null) return;
+        MapItem mapItem = evaluateMapEntryInstruction(store, contextNode, entry);
+        recordTemplateItem(mapItem);
+        if (serializer instanceof CaptureSerializer cs) {
+            cs.recordItem(mapItem);
+        } else {
+            throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+        }
+    }
+
     public static void registerMapInstruction(int id, MapInstruction inst) {
         MAP_INSTRUCTIONS.put(id, inst);
     }
@@ -1533,6 +1567,8 @@ public final class BytecodeRuntimeHelper {
         recordTemplateItem(mapItem);
         if (serializer instanceof CaptureSerializer cs) {
             cs.recordItem(mapItem);
+        } else {
+            throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
         }
     }
 
@@ -1589,6 +1625,10 @@ public final class BytecodeRuntimeHelper {
                     if (item instanceof NodeItem ni) {
                         currStore = ni.nodeStore();
                         currNode = ni.nodeId();
+                    } else if (item != null) {
+                        int id = SYNTHETIC_COUNTER.incrementAndGet();
+                        SYNTHETIC_ITEMS.put(id, item);
+                        currNode = id;
                     }
                     pushIteration(j + 1, count);
                     pushScope();
@@ -1620,6 +1660,29 @@ public final class BytecodeRuntimeHelper {
                 for (var e : nested.asMap().entrySet()) {
                     entries.put(new MapItem.ItemKey(e.getKey()), e.getValue());
                 }
+            } else if (child instanceof SequenceInstruction seq) {
+                Sequence s = seq.selectAst() != null
+                        ? XPathEvaluator.eval(seq.selectAst(), store, contextNode, currentVariables())
+                        : (seq.select() != null ? evalSequence(store, contextNode, seq.select()) : Sequence.empty());
+                SequenceIterator it = s.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof MapItem m) {
+                        for (var e : m.asMap().entrySet()) {
+                            entries.put(new MapItem.ItemKey(e.getKey()), e.getValue());
+                        }
+                    } else {
+                        throw new XsltTypeError("XTTE3375", "Item in xsl:map sequence constructor is not a map: " + item);
+                    }
+                }
+            } else if (child instanceof VariableInstruction var) {
+                bindVariable(store, contextNode, var.name(), var.select(), var.asType() != null ? var.asType().toString() : null);
+            } else if (child instanceof LiteralText lt) {
+                if (!lt.text().isBlank()) {
+                    throw new XsltTypeError("XTTE3375", "Text in xsl:map sequence constructor is not allowed: " + lt.text());
+                }
+            } else {
+                throw new XsltTypeError("XTTE3375", "Instruction in xsl:map sequence constructor is not a map: " + child);
             }
         }
     }
@@ -1813,9 +1876,7 @@ public final class BytecodeRuntimeHelper {
                 executeAnalyzeString(store, contextNode, asi.select(), asi.regexAvt(), asi.flagsAvt(),
                         asi.matchingSubstring(), asi.nonMatchingSubstring(), null, resultItems);
             } else if (inst instanceof MapEntryInstruction mapEntry) {
-                if (mapEntry.children() != null && !mapEntry.children().isEmpty()) {
-                    evaluateFunctionInstructions(store, contextNode, mapEntry.children(), resultItems);
-                }
+                resultItems.add(evaluateMapEntryInstruction(store, contextNode, mapEntry));
             } else if (inst instanceof ValueOfInstruction valOf) {
                 Sequence val = evalSequence(store, contextNode, valOf.select());
                 String str = val.head() != null ? val.head().stringValue() : "";
@@ -1882,6 +1943,89 @@ public final class BytecodeRuntimeHelper {
                         state.exitGroup();
                     }
                 }
+            } else if (inst instanceof IterateInstruction iter) {
+                pushIterateScope();
+                try {
+                    for (ParamInstruction p : iter.params()) {
+                        if (p.select() != null) {
+                            bindIterateParam(store, contextNode, p.name(), p.select());
+                        } else if (p.body() != null && !p.body().isEmpty()) {
+                            List<Item> pItems = new ArrayList<>();
+                            evaluateFunctionInstructions(store, contextNode, p.body(), pItems);
+                            Sequence pSeq = Sequence.of(pItems.toArray(Item[]::new));
+                            IterateScope scope = ITERATE_STACK.get().peek();
+                            if (scope != null) {
+                                scope.currentParams.put(p.name(), pSeq);
+                                scope.nextParams.put(p.name(), pSeq);
+                            }
+                        } else {
+                            bindIterateParamLiteral(p.name(), "");
+                        }
+                    }
+                    int[] nodes = selectNodes(store, contextNode, iter.select());
+                    boolean broken = false;
+                    for (int j = 0; j < nodes.length; j++) {
+                        pushIteration(j + 1, nodes.length);
+                        enterIterateBody();
+                        try {
+                            evaluateFunctionInstructions(store, nodes[j], iter.body(), resultItems);
+                        } finally {
+                            exitIterateBody();
+                            popIteration();
+                        }
+                        if (isIterateBreak()) {
+                            broken = true;
+                            clearIterateBreak();
+                            break;
+                        }
+                        advanceIterateParams();
+                    }
+                    if (!broken && iter.onCompletion() != null) {
+                        enterIterateBody();
+                        try {
+                            if (iter.onCompletion().select() != null) {
+                                Sequence s = evalSequence(store, contextNode, iter.onCompletion().select());
+                                SequenceIterator sit = s.iterate();
+                                while (sit.hasNext()) {
+                                    resultItems.add(sit.next());
+                                }
+                            }
+                            if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
+                                evaluateFunctionInstructions(store, contextNode, iter.onCompletion().body(), resultItems);
+                            }
+                        } finally {
+                            exitIterateBody();
+                        }
+                    }
+                } finally {
+                    popIterateScope();
+                }
+            } else if (inst instanceof NextIterationInstruction nextIter) {
+                for (WithParamInstruction wp : nextIter.withParams()) {
+                    if (wp.select() != null) {
+                        setNextIterateParam(store, contextNode, wp.name(), wp.select());
+                    } else if (wp.body() != null && !wp.body().isEmpty()) {
+                        List<Item> wpItems = new ArrayList<>();
+                        evaluateFunctionInstructions(store, contextNode, wp.body(), wpItems);
+                        Sequence wpSeq = Sequence.of(wpItems.toArray(Item[]::new));
+                        IterateScope scope = ITERATE_STACK.get().peek();
+                        if (scope != null) {
+                            scope.nextParams.put(wp.name(), wpSeq);
+                        }
+                    }
+                }
+            } else if (inst instanceof BreakInstruction brk) {
+                if (brk.select() != null) {
+                    Sequence s = evalSequence(store, contextNode, brk.select());
+                    SequenceIterator sit = s.iterate();
+                    while (sit.hasNext()) {
+                        resultItems.add(sit.next());
+                    }
+                }
+                if (brk.body() != null && !brk.body().isEmpty()) {
+                    evaluateFunctionInstructions(store, contextNode, brk.body(), resultItems);
+                }
+                triggerIterateBreak();
             } else if (inst instanceof LiteralResultElement lre) {
                 NodeItem elemItem = constructElementFromInstruction(store, contextNode, lre);
                 if (elemItem != null) {
@@ -2189,6 +2333,22 @@ public final class BytecodeRuntimeHelper {
         return item;
     }
 
+    public static boolean isArrayItem(int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            return synth instanceof ArrayItem;
+        }
+        return false;
+    }
+
+    public static boolean isMapItem(int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            return synth instanceof MapItem;
+        }
+        return false;
+    }
+
     public static byte getNodeKind(NodeStore store, int contextNode) {
         if (contextNode >= 1_000_000_000) {
             Item synth = SYNTHETIC_ITEMS.get(contextNode);
@@ -2309,6 +2469,23 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    private static void emitSequenceItem(Item item, XmlSerializer serializer) {
+        if (item instanceof NodeItem ni) {
+            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
+            serializer.resetAtomicState();
+        } else if (item instanceof ArrayItem arr) {
+            Sequence flat = arr.flatten();
+            SequenceIterator it = flat.iterate();
+            while (it.hasNext()) {
+                emitSequenceItem(it.next(), serializer);
+            }
+        } else if (item instanceof FunctionItem) {
+            throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
+        } else {
+            serializer.atomicValue(item.stringValue());
+        }
+    }
+
     public static void sequence(NodeStore store, int contextNode, String select, XmlSerializer serializer) {
         if (select == null || select.isEmpty()) return;
         Sequence s = evalSequence(store, contextNode, select);
@@ -2320,13 +2497,7 @@ public final class BytecodeRuntimeHelper {
         }
         SequenceIterator it = s.iterate();
         while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof NodeItem ni) {
-                serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
-                serializer.resetAtomicState();
-            } else {
-                serializer.atomicValue(item.stringValue());
-            }
+            emitSequenceItem(it.next(), serializer);
         }
     }
 
@@ -2804,6 +2975,7 @@ public final class BytecodeRuntimeHelper {
         XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         if (result != null && !result.isEmpty()) {
+            result = XdmCoercion.atomize(result);
             recordTemplateItems(result);
             if (result.size() == 1) {
                 serializer.characters(result.head().stringValue(), disableOutputEscaping);
@@ -3030,6 +3202,7 @@ public final class BytecodeRuntimeHelper {
                 }
                 XPathNode ast = COMPILED_XPATHS.computeIfAbsent(exp.expr(), XPathParser::parse);
                 Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+                res = XdmCoercion.atomize(res);
                 var it = res.iterate();
                 boolean first = true;
                 while (it.hasNext()) {
@@ -3058,6 +3231,7 @@ public final class BytecodeRuntimeHelper {
                 }
                 try {
                     Sequence res = XPathEvaluator.eval(exp.ast(), dummyStore, -1, staticVars);
+                    res = XdmCoercion.atomize(res);
                     var it = res.iterate();
                     boolean first = true;
                     while (it.hasNext()) {
@@ -3759,8 +3933,8 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static final class IterateScope {
-        final Map<String, String> currentParams = new HashMap<>();
-        final Map<String, String> nextParams = new HashMap<>();
+        final Map<String, Sequence> currentParams = new HashMap<>();
+        final Map<String, Sequence> nextParams = new HashMap<>();
         boolean breakTriggered = false;
     }
 
@@ -3775,7 +3949,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindIterateParam(NodeStore store, int contextNode, String name, String select) {
-        String val = evaluateString(store, contextNode, select);
+        Sequence val = evalSequence(store, contextNode, select);
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
             scope.currentParams.put(name, val);
@@ -3784,15 +3958,16 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindIterateParamLiteral(String name, String value) {
+        Sequence val = (value == null || value.isEmpty()) ? Sequence.empty() : StringValue.of(value);
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
-            scope.currentParams.put(name, value);
-            scope.nextParams.put(name, value);
+            scope.currentParams.put(name, val);
+            scope.nextParams.put(name, val);
         }
     }
 
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, String select) {
-        String val = evaluateString(store, contextNode, select);
+        Sequence val = evalSequence(store, contextNode, select);
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
             scope.nextParams.put(name, val);
@@ -3800,9 +3975,10 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void setNextIterateParamLiteral(String name, String value) {
+        Sequence val = (value == null || value.isEmpty()) ? Sequence.empty() : StringValue.of(value);
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
-            scope.nextParams.put(name, value);
+            scope.nextParams.put(name, val);
         }
     }
 
@@ -3817,9 +3993,20 @@ public final class BytecodeRuntimeHelper {
         pushScope();
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
-            for (Map.Entry<String, String> entry : scope.currentParams.entrySet()) {
-                bindVariableLiteral(entry.getKey(), entry.getValue());
+            for (Map.Entry<String, Sequence> entry : scope.currentParams.entrySet()) {
+                bindVariableValue(entry.getKey(), entry.getValue());
             }
+        }
+    }
+
+    public static void bindVariableValue(String name, Sequence val) {
+        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
+            return;
+        }
+        CURRENT_SCOPE.get().set(name, val);
+        int colon = name.indexOf(':');
+        if (colon > 0) {
+            CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
         }
     }
 

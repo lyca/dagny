@@ -715,6 +715,42 @@ public final class BuiltInFunctions {
         throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
     }
 
+    public static Sequence adjustDateTimeToTimezone(Sequence dtSeq, Sequence tzSeq) {
+        if (dtSeq == null || dtSeq.isEmpty()) return Sequence.empty();
+        Item head = dtSeq.head();
+        LocalDateTime ldt;
+        if (head instanceof DateTimeValue dtv) {
+            ldt = dtv.asLocalDateTime();
+        } else {
+            ldt = java.time.format.DateTimeFormatter.ISO_DATE_TIME.parse(head.stringValue().trim(), LocalDateTime::from);
+        }
+        return DateTimeValue.of(ldt);
+    }
+
+    public static Sequence adjustDateToTimezone(Sequence dSeq, Sequence tzSeq) {
+        if (dSeq == null || dSeq.isEmpty()) return Sequence.empty();
+        Item head = dSeq.head();
+        LocalDate ld;
+        if (head instanceof DateValue dv) {
+            ld = dv.asLocalDate();
+        } else {
+            ld = java.time.format.DateTimeFormatter.ISO_DATE.parse(head.stringValue().trim(), LocalDate::from);
+        }
+        return DateValue.of(ld);
+    }
+
+    public static Sequence adjustTimeToTimezone(Sequence tSeq, Sequence tzSeq) {
+        if (tSeq == null || tSeq.isEmpty()) return Sequence.empty();
+        Item head = tSeq.head();
+        LocalTime lt;
+        if (head instanceof TimeValue tv) {
+            lt = tv.asLocalTime();
+        } else {
+            lt = java.time.format.DateTimeFormatter.ISO_TIME.parse(head.stringValue().trim(), LocalTime::from);
+        }
+        return TimeValue.of(lt);
+    }
+
     public static Sequence formatDate(Sequence dateSeq, Sequence pictureSeq) {
         if (dateSeq == null || dateSeq.isEmpty()) return Sequence.empty();
         String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "[Y0001]-[M01]-[D01]";
@@ -984,6 +1020,31 @@ public final class BuiltInFunctions {
             throw new IllegalArgumentException("XPTY0004: Expected array in array:append");
         }
         return arrayItem.append(member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayInsertBefore(Sequence arraySeq, Sequence posSeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:insert-before");
+        }
+        int pos = (int) Math.round(Double.parseDouble(posSeq.head().stringValue()));
+        return arrayItem.insertBefore(pos, member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayRemove(Sequence arraySeq, Sequence posSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:remove");
+        }
+        List<Integer> positions = new ArrayList<>();
+        SequenceIterator it = posSeq.iterate();
+        while (it.hasNext()) {
+            positions.add((int) Math.round(Double.parseDouble(it.next().stringValue())));
+        }
+        positions.sort(Collections.reverseOrder());
+        ArrayItem result = arrayItem;
+        for (int p : positions) {
+            result = result.remove(p);
+        }
+        return result;
     }
 
     public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq) {
