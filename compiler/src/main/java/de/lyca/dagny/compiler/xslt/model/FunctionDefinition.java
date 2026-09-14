@@ -15,6 +15,7 @@ import java.util.List;
  * @param body               The body instructions of the function.
  * @param asSequenceType     Parsed SequenceType representation of asType, if present.
  * @param declaredVisibility The visibility attribute as explicitly declared on the function, or null if omitted.
+ * @param cached             Whether results of this function should be cached (memoized).
  */
 public record FunctionDefinition(
         String name,
@@ -24,10 +25,15 @@ public record FunctionDefinition(
         List<ParamInstruction> params,
         List<XsltInstruction> body,
         SequenceType asSequenceType,
-        String declaredVisibility
+        String declaredVisibility,
+        boolean cached
 ) {
+    public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, false);
+    }
+
     public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
-        this(name, "", asType, visibility, params, body, asSequenceType, declaredVisibility);
+        this(name, "", asType, visibility, params, body, asSequenceType, declaredVisibility, false);
     }
 
     public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType) {

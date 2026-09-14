@@ -2911,9 +2911,20 @@ public final class XsltLoader {
         if (isCurrentPackage() && body.isEmpty() && !"abstract".equals(visibility)) {
             throw new XsltStaticError("XTSE3025", "Function with empty body in xsl:package must specify visibility='abstract'");
         }
+        boolean cached = false;
+        if (elem.hasAttribute("cache")) {
+            String c = elem.getAttribute("cache").trim();
+            if ("yes".equals(c) || "true".equals(c) || "1".equals(c)) {
+                cached = true;
+            } else if ("no".equals(c) || "false".equals(c) || "0".equals(c)) {
+                cached = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid cache attribute value on xsl:function: " + c);
+            }
+        }
         String fPrefix = name.contains(":") ? name.substring(0, name.indexOf(':')) : "";
         String fNsUri = elem.lookupNamespaceURI(fPrefix);
-        return new FunctionDefinition(name, fNsUri != null ? fNsUri : "", asTypeStr, visibility, params, body, asType, visibility);
+        return new FunctionDefinition(name, fNsUri != null ? fNsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached);
     }
 
     private SortInstruction parseSort(Element elem) {
@@ -4936,7 +4947,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.visibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
-                        func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility()
+                        func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility(), func.cached()
                 ));
             }
         }

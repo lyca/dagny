@@ -589,6 +589,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void initTransform() {
         SYNTHETIC_ITEMS.clear();
+        FUNCTION_CACHE.get().clear();
         VariableScope global = new VariableScope(null);
         GLOBAL_SCOPE.set(global);
         CURRENT_SCOPE.set(global);
@@ -1550,6 +1551,10 @@ public final class BytecodeRuntimeHelper {
         return coerced;
     }
 
+    public record FunctionCacheKey(String name, int arity, List<List<Item>> args) {}
+    private static final ThreadLocal<Map<FunctionCacheKey, Sequence>> FUNCTION_CACHE =
+            ThreadLocal.withInitial(HashMap::new);
+
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
         int arity = args != null ? args.size() : 0;
         FunctionDefinition func = getFunction(name, arity);
@@ -1558,7 +1563,26 @@ public final class BytecodeRuntimeHelper {
         }
         if (func == null) {
             throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
-        }        if (Boolean.TRUE.equals(DYNAMIC_EVALUATION.get())) {
+        }
+        FunctionCacheKey cacheKey = null;
+        if (func.cached()) {
+            List<List<Item>> argItems = new ArrayList<>();
+            if (args != null) {
+                for (Sequence arg : args) {
+                    List<Item> items = new ArrayList<>(arg.size());
+                    for (int j = 0; j < arg.size(); j++) {
+                        items.add(arg.itemAt(j));
+                    }
+                    argItems.add(items);
+                }
+            }
+            cacheKey = new FunctionCacheKey(func.name(), arity, argItems);
+            Sequence cached = FUNCTION_CACHE.get().get(cacheKey);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        if (Boolean.TRUE.equals(DYNAMIC_EVALUATION.get())) {
             boolean allowed = "public".equals(func.declaredVisibility()) || "final".equals(func.declaredVisibility());
             if (!allowed) {
                 throw new XsltDynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
@@ -1593,6 +1617,9 @@ public final class BytecodeRuntimeHelper {
             }
             if (returnType != null) {
                 result = validateAndCoerceFunctionReturn("function " + name, result, returnType);
+            }
+            if (cacheKey != null) {
+                FUNCTION_CACHE.get().put(cacheKey, result);
             }
             return result;
         } finally {
@@ -4738,6 +4765,7 @@ public final class BytecodeRuntimeHelper {
         MODE_STACK.remove();
         PRECEDENCE_STACK.remove();
         MIN_PRECEDENCE_STACK.remove();
+        FUNCTION_CACHE.get().clear();
         RULE_RANK_STACK.remove();
         DECLARATION_ID_STACK.remove();
         PRIORITY_STACK.remove();
