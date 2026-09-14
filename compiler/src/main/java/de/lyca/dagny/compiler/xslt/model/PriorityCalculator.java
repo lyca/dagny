@@ -60,7 +60,12 @@ public final class PriorityCalculator {
             }
             return -0.5; // * or @*
         }
-        if (test instanceof KindTest) {
+        if (test instanceof KindTest kt) {
+            if (kt.name() != null && !kt.name().equals("*")) {
+                return kt.typeName() != null ? 0.25 : 0.0;
+            } else if (kt.typeName() != null) {
+                return -0.25;
+            }
             return -0.5;
         }
         return 0.5;

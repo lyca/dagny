@@ -451,7 +451,10 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Integer>> PRECEDENCE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Integer>> MIN_PRECEDENCE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Integer>> RULE_RANK_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Integer>> DECLARATION_ID_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<Double>> PRIORITY_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     private static final Map<Integer, Item> SYNTHETIC_ITEMS = new ConcurrentHashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER = new java.util.concurrent.atomic.AtomicInteger(1_000_000_000);
@@ -600,7 +603,10 @@ public final class BytecodeRuntimeHelper {
         MODE_STACK.get().clear();
         MODE_STACK.get().push("#default");
         PRECEDENCE_STACK.get().clear();
+        MIN_PRECEDENCE_STACK.get().clear();
         RULE_RANK_STACK.get().clear();
+        DECLARATION_ID_STACK.get().clear();
+        PRIORITY_STACK.get().clear();
         ITERATION_STACK.get().clear();
         GROUPING_STACK.get().clear();
         REGEX_GROUP_STACK.get().clear();
@@ -620,7 +626,7 @@ public final class BytecodeRuntimeHelper {
         enterTemplate(precedence, null);
     }
 
-    public static void enterTemplate(int precedence, int ruleRank, String asTypeStr) {
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
         PREV_SCOPE_STACK.get().push(CURRENT_SCOPE.get());
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
@@ -632,8 +638,16 @@ public final class BytecodeRuntimeHelper {
         pendingStack.push(new HashMap<>());
         TEMPLATE_STACK.get().push(scope);
         CURRENT_SCOPE.set(scope);
-        PRECEDENCE_STACK.get().push(precedence);
-        RULE_RANK_STACK.get().push(ruleRank);
+        int effPrec = !PRECEDENCE_STACK.get().isEmpty() ? PRECEDENCE_STACK.get().peek() : precedence;
+        int effMinPrec = !MIN_PRECEDENCE_STACK.get().isEmpty() ? MIN_PRECEDENCE_STACK.get().peek() : minPrecedence;
+        int effRank = !RULE_RANK_STACK.get().isEmpty() ? RULE_RANK_STACK.get().peek() : -1;
+        int effDeclId = !DECLARATION_ID_STACK.get().isEmpty() ? DECLARATION_ID_STACK.get().peek() : declId;
+        double effPriority = !PRIORITY_STACK.get().isEmpty() ? PRIORITY_STACK.get().peek() : priority;
+        PRECEDENCE_STACK.get().push(ruleRank >= 0 ? precedence : effPrec);
+        MIN_PRECEDENCE_STACK.get().push(ruleRank >= 0 ? minPrecedence : effMinPrec);
+        RULE_RANK_STACK.get().push(ruleRank >= 0 ? ruleRank : effRank);
+        DECLARATION_ID_STACK.get().push(ruleRank >= 0 ? declId : effDeclId);
+        PRIORITY_STACK.get().push(ruleRank >= 0 ? priority : effPriority);
 
         SequenceType asType = (asTypeStr != null && !asTypeStr.isBlank())
                 ? SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse)
@@ -641,8 +655,51 @@ public final class BytecodeRuntimeHelper {
         TEMPLATE_FRAME_STACK.get().push(new TemplateFrame(asType, asType != null ? new ArrayList<>() : null));
     }
 
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, double priority, String asTypeStr) {
+        enterTemplate(precedence, minPrecedence, ruleRank, -1, priority, asTypeStr);
+    }
+
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, String asTypeStr) {
+        enterTemplate(precedence, minPrecedence, ruleRank, declId, 0.0, asTypeStr);
+    }
+
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, String asTypeStr) {
+        enterTemplate(precedence, minPrecedence, ruleRank, -1, asTypeStr);
+    }
+
+    public static void enterTemplate(int precedence, int ruleRank, String asTypeStr) {
+        enterTemplate(precedence, precedence, ruleRank, -1, asTypeStr);
+    }
+
     public static void enterTemplate(int precedence, String asTypeStr) {
-        enterTemplate(precedence, -1, asTypeStr);
+        enterTemplate(precedence, precedence, -1, -1, asTypeStr);
+    }
+
+    public static double getCurrentPriority() {
+        Deque<Double> stack = PRIORITY_STACK.get();
+        return stack.isEmpty() ? Double.NEGATIVE_INFINITY : stack.peek();
+    }
+
+    public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) {
+        int currentRank = getCurrentRuleRank();
+        if (currentRank < 0) return false;
+        if (ruleRank <= currentRank) return false;
+        int currentDeclId = getCurrentDeclarationId();
+        double currentPriority = getCurrentPriority();
+        if (ruleDeclId >= 0 && ruleDeclId == currentDeclId && Double.compare(rulePriority, currentPriority) == 0) {
+            return false;
+        }
+        return true;
+    }
+
+    public static int getCurrentDeclarationId() {
+        Deque<Integer> stack = DECLARATION_ID_STACK.get();
+        return stack.isEmpty() ? -1 : stack.peek();
+    }
+
+    public static int getCurrentMinPrecedence() {
+        Deque<Integer> stack = MIN_PRECEDENCE_STACK.get();
+        return stack.isEmpty() ? 0 : stack.peek();
     }
 
     public static int getCurrentRuleRank() {
@@ -663,9 +720,21 @@ public final class BytecodeRuntimeHelper {
         if (!precStack.isEmpty()) {
             precStack.pop();
         }
+        Deque<Integer> minStack = MIN_PRECEDENCE_STACK.get();
+        if (!minStack.isEmpty()) {
+            minStack.pop();
+        }
         Deque<Integer> rankStack = RULE_RANK_STACK.get();
         if (!rankStack.isEmpty()) {
             rankStack.pop();
+        }
+        Deque<Integer> declStack = DECLARATION_ID_STACK.get();
+        if (!declStack.isEmpty()) {
+            declStack.pop();
+        }
+        Deque<Double> prioStack = PRIORITY_STACK.get();
+        if (!prioStack.isEmpty()) {
+            prioStack.pop();
         }
         Deque<VariableScope> prevScopes = PREV_SCOPE_STACK.get();
         CURRENT_SCOPE.set(!prevScopes.isEmpty() ? prevScopes.pop() : (stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek()));
@@ -878,6 +947,36 @@ public final class BytecodeRuntimeHelper {
         if (!isTunnelParamBound(name)) {
             throw new XsltDynamicError("XTDE0700", "Required tunnel parameter not supplied: " + name);
         }
+    }
+
+    public static void enterFocusReset() {
+        RULE_RANK_STACK.get().push(-1);
+        PRECEDENCE_STACK.get().push(-1);
+        MIN_PRECEDENCE_STACK.get().push(-1);
+        DECLARATION_ID_STACK.get().push(-1);
+        PRIORITY_STACK.get().push(Double.NEGATIVE_INFINITY);
+    }
+
+    public static void exitFocusReset() {
+        if (!RULE_RANK_STACK.get().isEmpty()) {
+            RULE_RANK_STACK.get().pop();
+        }
+        if (!PRECEDENCE_STACK.get().isEmpty()) {
+            PRECEDENCE_STACK.get().pop();
+        }
+        if (!MIN_PRECEDENCE_STACK.get().isEmpty()) {
+            MIN_PRECEDENCE_STACK.get().pop();
+        }
+        if (!DECLARATION_ID_STACK.get().isEmpty()) {
+            DECLARATION_ID_STACK.get().pop();
+        }
+        if (!PRIORITY_STACK.get().isEmpty()) {
+            PRIORITY_STACK.get().pop();
+        }
+    }
+
+    public static void raiseNoCurrentTemplateRuleError() {
+        throw new XsltDynamicError("XTDE0560", "xsl:next-match or xsl:apply-imports evaluated when the current template rule is null");
     }
 
     public static class CaptureSerializer extends XmlSerializer {
@@ -2355,6 +2454,23 @@ public final class BytecodeRuntimeHelper {
         return false;
     }
 
+    public static boolean isAtomicItem(int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            return synth != null && !(synth instanceof NodeItem) && !(synth instanceof ArrayItem) && !(synth instanceof MapItem) && !(synth instanceof FunctionItem);
+        }
+        return false;
+    }
+
+    public static void outputAtomicItem(int contextNode, XmlSerializer serializer) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            if (synth != null) {
+                serializer.characters(synth.stringValue(), false);
+            }
+        }
+    }
+
     public static byte getNodeKind(NodeStore store, int contextNode) {
         if (contextNode >= 1_000_000_000) {
             Item synth = SYNTHETIC_ITEMS.get(contextNode);
@@ -2388,9 +2504,10 @@ public final class BytecodeRuntimeHelper {
 
         if (pattern.equals("/")) return kind == NodeKind.DOCUMENT;
         if (pattern.equals("*")) return kind == NodeKind.ELEMENT;
-        if (pattern.equals("node()")) return true;
+        if (pattern.equals("node()")) return kind != NodeKind.DOCUMENT && kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE;
         if (pattern.equals("text()")) return kind == NodeKind.TEXT;
         if (pattern.equals("@*")) return kind == NodeKind.ATTRIBUTE;
+        if (pattern.equals("attribute()")) return kind == NodeKind.ATTRIBUTE;
 
         // Fast-path: single element name "book"
         if (isSimpleNCName(pattern)) {
@@ -3996,6 +4113,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void enterIterateBody() {
+        enterFocusReset();
         pushScope();
         IterateScope scope = ITERATE_STACK.get().peek();
         if (scope != null) {
@@ -4018,6 +4136,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void exitIterateBody() {
         popScope();
+        exitFocusReset();
     }
 
     public static void triggerIterateBreak() {
@@ -4618,7 +4737,10 @@ public final class BytecodeRuntimeHelper {
         TUNNEL_STACK.remove();
         MODE_STACK.remove();
         PRECEDENCE_STACK.remove();
+        MIN_PRECEDENCE_STACK.remove();
         RULE_RANK_STACK.remove();
+        DECLARATION_ID_STACK.remove();
+        PRIORITY_STACK.remove();
         ITERATION_STACK.remove();
         GROUPING_STACK.remove();
         REGEX_GROUP_STACK.remove();

@@ -163,7 +163,10 @@ public final class BytecodeCompiler {
         // Sort rules according to W3C conflict resolution: highest priority first, then declaration order descending
         List<PrioritizedRule> sortedRules = new ArrayList<>();
         for (int i = 0; i < stylesheet.templates().size(); i++) {
-            sortedRules.add(new PrioritizedRule(stylesheet.templates().get(i), i, i));
+            TemplateRule r = stylesheet.templates().get(i);
+            if (r.matchPattern() != null) {
+                sortedRules.add(new PrioritizedRule(r, i, i));
+            }
         }
         sortedRules.sort(Comparator
                 .<PrioritizedRule>comparingInt(r -> r.rule().importPrecedence())
@@ -194,14 +197,23 @@ public final class BytecodeCompiler {
                 int ruleRank = originalIndexToRank.getOrDefault(i, -1);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.loadConstant(rule.importPrecedence());
+                    cob.loadConstant(rule.minImportPrecedence());
                     cob.loadConstant(ruleRank);
+                    cob.loadConstant(rule.declarationId());
+                    cob.loadConstant(rule.priority());
                     if (rule.asType() != null) {
                         cob.loadConstant(rule.asType().toString());
                     } else {
                         cob.aconst_null();
                     }
-                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, ConstantDescs.CD_String));
+                    if (rule.contextItemAbsent()) {
+                        cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, stylesheet.defaultMode());
+                    if (rule.contextItemAbsent()) {
+                        cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
@@ -284,9 +296,11 @@ public final class BytecodeCompiler {
 
                 // forEachBody_i(NodeStore store, int contextNode, XmlSerializer serializer)
                 clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, fe.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, stylesheet.defaultMode());
                     cob.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
             }
@@ -378,9 +392,11 @@ public final class BytecodeCompiler {
 
                 // forEachGroupBody_i(NodeStore store, int contextNode, XmlSerializer serializer)
                 clb.withMethodBody("forEachGroupBody_" + fegIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, feg.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, stylesheet.defaultMode());
                     cob.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
             }
@@ -924,6 +940,15 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "getCurrentPrecedence", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.istore(5); // currentPrecedence in slot 5
 
+                cob.invokestatic(cdHelper, "getCurrentMinPrecedence", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.istore(7); // currentMinPrecedence in slot 7
+
+                Label hasPrec = cob.newLabel();
+                cob.iload(5);
+                cob.ifge(hasPrec);
+                cob.invokestatic(cdHelper, "raiseNoCurrentTemplateRuleError", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.labelBinding(hasPrec);
+
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
@@ -939,6 +964,10 @@ public final class BytecodeCompiler {
                     cob.loadConstant(r.importPrecedence());
                     cob.iload(5);
                     cob.if_icmpge(nextRule);
+
+                    cob.loadConstant(r.importPrecedence());
+                    cob.iload(7);
+                    cob.if_icmplt(nextRule);
 
                     if (!"#all".equals(r.mode())) {
                         cob.loadConstant(r.mode());
@@ -992,6 +1021,12 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "getCurrentRuleRank", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.istore(5); // currentRank in slot 5
 
+                Label hasRank = cob.newLabel();
+                cob.iload(5);
+                cob.ifge(hasRank);
+                cob.invokestatic(cdHelper, "raiseNoCurrentTemplateRuleError", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.labelBinding(hasRank);
+
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
@@ -1005,10 +1040,11 @@ public final class BytecodeCompiler {
                     String pattern = r.matchPattern();
                     Label nextRule = cob.newLabel();
 
-                    // If currentRank >= rank, skip candidate
-                    cob.iload(5);
                     cob.loadConstant(rank);
-                    cob.if_icmpge(nextRule);
+                    cob.loadConstant(r.declarationId());
+                    cob.loadConstant(r.priority());
+                    cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
+                    cob.ifeq(nextRule);
 
                     if (!"#all".equals(r.mode())) {
                         cob.loadConstant(r.mode());
@@ -1074,6 +1110,42 @@ public final class BytecodeCompiler {
                 cob.aload(3); // mode
                 cob.invokestatic(cdHelper, "getModeOnNoMatch", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(5); // strategy in slot 5
+
+                Label nonAtomic = cob.newLabel();
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "isAtomicItem", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int));
+                cob.ifeq(nonAtomic);
+
+                Label atomicSkip = cob.newLabel();
+                cob.aload(5);
+                cob.loadConstant("deep-skip");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifne(atomicSkip);
+
+                cob.aload(5);
+                cob.loadConstant("shallow-skip");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifne(atomicSkip);
+
+                Label notFailAtomic = cob.newLabel();
+                cob.aload(5);
+                cob.loadConstant("fail");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(notFailAtomic);
+                cob.aload(3); // mode
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "raiseNoMatchError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int));
+                cob.return_();
+
+                cob.labelBinding(notFailAtomic);
+                cob.iload(2); // contextNode
+                cob.aload(4); // serializer
+                cob.invokestatic(cdHelper, "outputAtomicItem", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdXmlSerializer));
+
+                cob.labelBinding(atomicSkip);
+                cob.return_();
+
+                cob.labelBinding(nonAtomic);
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
@@ -2735,7 +2807,13 @@ public final class BytecodeCompiler {
                             MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String.arrayType(), cdXmlSerializer));
                 }
 
+                if (copyInst.select() != null) {
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
                 emitInstructions(cob, thisClass, copyInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
+                if (copyInst.select() != null) {
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode

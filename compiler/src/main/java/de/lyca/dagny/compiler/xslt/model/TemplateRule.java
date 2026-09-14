@@ -13,23 +13,38 @@ public record TemplateRule(
         String name,
         List<XsltInstruction> body,
         int importPrecedence,
+        int minImportPrecedence,
+        int declarationId,
         SequenceType asType,
         String xpathDefaultNamespace,
-        String visibility
+        String visibility,
+        boolean contextItemAbsent
 ) {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, 0, asType, xpathDefaultNamespace, visibility, contextItemAbsent);
+    }
+
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, SequenceType asType, String xpathDefaultNamespace, String visibility) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, 0, asType, xpathDefaultNamespace, visibility, false);
+    }
+
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, SequenceType asType, String xpathDefaultNamespace, String visibility) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, importPrecedence, 0, asType, xpathDefaultNamespace, visibility, false);
+    }
+
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, SequenceType asType, String xpathDefaultNamespace) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, asType, xpathDefaultNamespace, "private");
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, importPrecedence, 0, asType, xpathDefaultNamespace, "private", false);
     }
 
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, SequenceType asType) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, asType, null, "private");
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, importPrecedence, 0, asType, null, "private", false);
     }
 
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, null, null, "private");
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, importPrecedence, 0, null, null, "private", false);
     }
 
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body) {
-        this(matchPattern, patternAst, priority, mode, name, body, 0, null, null, "private");
+        this(matchPattern, patternAst, priority, mode, name, body, 0, 0, 0, null, null, "private", false);
     }
 }

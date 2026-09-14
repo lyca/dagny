@@ -309,7 +309,33 @@ public final class PatternMatcher {
                 return nodeUri == null || nodeUri.isEmpty();
             }
         } else if (test instanceof KindTest kt) {
-            return kt.kind() == NodeKind.ANY || kt.kind() == kind;
+            if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
+                return false;
+            }
+            if (kt.name() != null && !kt.name().equals("*")) {
+                String local = store.getLocalName(nodeId);
+                String matchName = kt.name();
+                if (matchName.contains(":")) {
+                    matchName = matchName.substring(matchName.indexOf(":") + 1);
+                }
+                if (!Objects.equals(matchName, local)) {
+                    return false;
+                }
+            }
+            if (kt.typeName() != null) {
+                String t = kt.typeName();
+                if (t.contains(":")) t = t.substring(t.indexOf(":") + 1);
+                if (kind == NodeKind.ATTRIBUTE) {
+                    if (!t.equals("untypedAtomic") && !t.equals("anySimpleType") && !t.equals("anyAtomicType")) {
+                        return false;
+                    }
+                } else if (kind == NodeKind.ELEMENT) {
+                    if (!t.equals("untyped") && !t.equals("anyType")) {
+                        return false;
+                    }
+                }
+            }
+            return true;
         } else if (test instanceof WildcardTest wt) {
             if (axis == Axis.ATTRIBUTE) {
                 if (kind != NodeKind.ATTRIBUTE) return false;

@@ -111,13 +111,13 @@ public final class TemplateDispatcher {
         return fallbackBuiltIn(store, nodeId, effectiveMode);
     }
 
-    public DispatchResult dispatchImports(NodeStore store, int nodeId, String mode, int currentImportPrecedence) {
+    public DispatchResult dispatchImports(NodeStore store, int nodeId, String mode, int currentImportPrecedence, int currentMinImportPrecedence) {
         String effectiveMode = (mode == null || mode.isEmpty()) ? "#default" : mode;
 
         List<IndexedRule> candidates = new ArrayList<>();
         for (IndexedRule indexed : indexedRules) {
             TemplateRule rule = indexed.rule();
-            if (rule.importPrecedence() >= currentImportPrecedence) {
+            if (rule.importPrecedence() >= currentImportPrecedence || rule.importPrecedence() < currentMinImportPrecedence) {
                 continue;
             }
             if (!modeMatches(rule.mode(), effectiveMode)) {
@@ -136,6 +136,10 @@ public final class TemplateDispatcher {
         return fallbackBuiltIn(store, nodeId, effectiveMode);
     }
 
+    public DispatchResult dispatchImports(NodeStore store, int nodeId, String mode, int currentImportPrecedence) {
+        return dispatchImports(store, nodeId, mode, currentImportPrecedence, 0);
+    }
+
     public DispatchResult dispatchNextMatch(NodeStore store, int nodeId, String mode, TemplateRule currentRule) {
         String effectiveMode = (mode == null || mode.isEmpty()) ? "#default" : mode;
 
@@ -152,8 +156,14 @@ public final class TemplateDispatcher {
         List<IndexedRule> candidates = new ArrayList<>();
         for (IndexedRule indexed : indexedRules) {
             TemplateRule rule = indexed.rule();
-            if (currentIndexed != null && RULE_ORDER.compare(indexed, currentIndexed) >= 0) {
-                continue;
+            if (currentIndexed != null) {
+                if (RULE_ORDER.compare(indexed, currentIndexed) >= 0) {
+                    continue;
+                }
+                if (rule.declarationId() >= 0 && rule.declarationId() == currentRule.declarationId()
+                        && Double.compare(rule.priority(), currentRule.priority()) == 0) {
+                    continue;
+                }
             }
             if (!modeMatches(rule.mode(), effectiveMode)) {
                 continue;

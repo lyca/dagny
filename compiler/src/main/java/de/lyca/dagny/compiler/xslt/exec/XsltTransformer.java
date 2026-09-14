@@ -45,6 +45,7 @@ import java.util.Map;
  */
 public final class XsltTransformer {
 
+    private static final TemplateRule ABSENT_RULE = new TemplateRule(null, null, -1.0, null, null, null);
     private final Deque<TemplateRule> ruleStack = new ArrayDeque<>();
     private ResultDocumentHandler resultDocumentHandler;
 
@@ -317,7 +318,13 @@ public final class XsltTransformer {
                 }
             }
         } else if (inst instanceof ApplyImportsInstruction applyImports) {
-            DispatchResult dispatch = dispatcher.dispatchImports(store, contextNode, mode, currentImportPrecedence);
+            if (ruleStack.isEmpty() || ruleStack.peek() == ABSENT_RULE) {
+                throw new XsltDynamicError("XTDE0560", "xsl:apply-imports cannot be evaluated when there is no current template rule");
+            }
+            TemplateRule currentRule = ruleStack.peek();
+            int callerImportPrec = currentRule.importPrecedence();
+            int currentMinImportPrecedence = currentRule.minImportPrecedence();
+            DispatchResult dispatch = dispatcher.dispatchImports(store, contextNode, mode, callerImportPrec, currentMinImportPrecedence);
             if (!dispatch.isBuiltIn()) {
                 Map<String, Sequence> callVars = new HashMap<>(variables);
                 for (WithParamInstruction wp : applyImports.withParams()) {
@@ -329,7 +336,12 @@ public final class XsltTransformer {
                     }
                     callVars.put(wp.name(), val);
                 }
-                executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
+                ruleStack.push(dispatch.rule());
+                try {
+                    executeInstructions(dispatch.rule().body(), store, contextNode, mode, dispatcher, serializer, callVars, dispatch.rule().importPrecedence(), stylesheet);
+                } finally {
+                    ruleStack.pop();
+                }
             } else {
                 switch (dispatch.builtInAction()) {
                     case APPLY_TEMPLATES_CHILDREN -> {
@@ -346,6 +358,9 @@ public final class XsltTransformer {
                 }
             }
         } else if (inst instanceof NextMatchInstruction nextMatch) {
+            if (ruleStack.isEmpty() || ruleStack.peek() == ABSENT_RULE) {
+                throw new XsltDynamicError("XTDE0560", "xsl:next-match cannot be evaluated when there is no current template rule");
+            }
             TemplateRule currentRule = ruleStack.peek();
             DispatchResult dispatch = dispatcher.dispatchNextMatch(store, contextNode, mode, currentRule);
             if (!dispatch.isBuiltIn()) {
@@ -382,20 +397,25 @@ public final class XsltTransformer {
             }
         } else if (inst instanceof ForEachInstruction forEach) {
             Sequence seq = XPathEvaluator.eval(forEach.selectAst(), store, contextNode, variables);
-            if (seq instanceof NodeSequence ns) {
-                ns.forEachNodeId(nodeId ->
-                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet)
-                );
-            } else {
-                for (int i = 0; i < seq.size(); i++) {
-                    Item itm = seq.itemAt(i);
-                    if (itm != null) {
-                        int nodeId = (itm instanceof NodeItem ni)
-                                ? ni.nodeId()
-                                : BytecodeRuntimeHelper.registerSyntheticItem(itm);
-                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+            ruleStack.push(ABSENT_RULE);
+            try {
+                if (seq instanceof NodeSequence ns) {
+                    ns.forEachNodeId(nodeId ->
+                            executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet)
+                    );
+                } else {
+                    for (int i = 0; i < seq.size(); i++) {
+                        Item itm = seq.itemAt(i);
+                        if (itm != null) {
+                            int nodeId = (itm instanceof NodeItem ni)
+                                    ? ni.nodeId()
+                                    : BytecodeRuntimeHelper.registerSyntheticItem(itm);
+                            executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+                        }
                     }
                 }
+            } finally {
+                ruleStack.pop();
             }
         } else if (inst instanceof SequenceInstruction seq) {
             if (seq.selectAst() != null) {

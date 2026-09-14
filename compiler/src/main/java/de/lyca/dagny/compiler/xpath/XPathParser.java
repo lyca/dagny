@@ -508,6 +508,9 @@ public final class XPathParser {
                         axis = Axis.CHILD;
                     }
                     nodeTest = parseNodeTest(abbrev.nodeTest(), axis);
+                    if (axis == Axis.CHILD && nodeTest instanceof KindTest kt && kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.ATTRIBUTE) {
+                        axis = Axis.ATTRIBUTE;
+                    }
                 }
             } else {
                 var rev = ctx.reverseStep();
@@ -592,8 +595,18 @@ public final class XPathParser {
                 if (kt.textTest() != null) return new KindTest(NodeKind.TEXT);
                 if (kt.commentTest() != null) return new KindTest(NodeKind.COMMENT);
                 if (kt.piTest() != null) return new KindTest(NodeKind.PROCESSING_INSTRUCTION);
-                if (kt.elementTest() != null) return new KindTest(NodeKind.ELEMENT);
-                if (kt.attributeTest() != null) return new KindTest(NodeKind.ATTRIBUTE);
+                if (kt.elementTest() != null) {
+                    var et = kt.elementTest();
+                    String name = et.elementNameOrWildcard() != null ? et.elementNameOrWildcard().getText() : null;
+                    String typeName = et.typeName() != null ? et.typeName().getText() : null;
+                    return new KindTest(NodeKind.ELEMENT, name, typeName);
+                }
+                if (kt.attributeTest() != null) {
+                    var at = kt.attributeTest();
+                    String name = at.attribNameOrWildcard() != null ? at.attribNameOrWildcard().getText() : null;
+                    String typeName = at.typeName() != null ? at.typeName().getText() : null;
+                    return new KindTest(NodeKind.ATTRIBUTE, name, typeName);
+                }
                 if (kt.documentTest() != null) return new KindTest(NodeKind.DOCUMENT);
                 if (kt.anyKindTest() != null) return new KindTest(NodeKind.ANY);
                 return new KindTest(NodeKind.ANY);

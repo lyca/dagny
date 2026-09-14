@@ -87,7 +87,8 @@ public final class XsltLoader {
         }
     }
     private final ThreadLocal<List<NamespaceAliasDefinition>> currentAliases = ThreadLocal.withInitial(ArrayList::new);
-    private final ThreadLocal<Boolean> insideTemplate = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Integer> templateDepth = ThreadLocal.withInitial(() -> 0);
+    private final java.util.concurrent.atomic.AtomicInteger templateDeclCounter = new java.util.concurrent.atomic.AtomicInteger();
     private final ThreadLocal<Map<String, String>> globalContextItemDeclaration = ThreadLocal.withInitial(HashMap::new);
     private final ThreadLocal<Deque<Boolean>> declaredModesRequiredStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Set<String>>> declaredModeNamesStack = ThreadLocal.withInitial(ArrayDeque::new);
@@ -663,6 +664,7 @@ public final class XsltLoader {
         Map<String, Element> declaredAccumulators = new HashMap<>();
 
         // 1. Process imports in post-order precedence assignment
+        int minImportPrecedence = precedenceCounter.get() + 1;
         for (Element importElem : importElements) {
             String href = importElem.getAttribute("href").trim();
             if (href.isEmpty()) {
@@ -689,6 +691,9 @@ public final class XsltLoader {
 
         // 2. Precedence for this stylesheet level
         int thisPrecedence = precedenceCounter.incrementAndGet();
+        if (importElements.isEmpty()) {
+            minImportPrecedence = thisPrecedence;
+        }
 
         // Pass 1: collect all modes from includes and mode declarations
         for (Element elem : otherElements) {
@@ -700,7 +705,7 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
-                    Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, allRawModes);
+                    Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, minImportPrecedence, allRawModes);
                     namespaces.putAll(included.namespaces());
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
@@ -826,7 +831,7 @@ public final class XsltLoader {
                                         if ("function".equals(ovLocal)) {
                                             functions.add(parseFunction(ovEl));
                                         } else if ("template".equals(ovLocal)) {
-                                            templates.addAll(parseTemplate(ovEl, defaultMode, thisPrecedence));
+                                            templates.addAll(parseTemplate(ovEl, defaultMode, thisPrecedence, minImportPrecedence));
                                         } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
                                             globalVariables.add(parseVariable(ovEl));
                                         }
@@ -943,7 +948,7 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0010", "xsl:" + localName + " is not allowed inside xsl:package");
                     }
                 } else if ("template".equals(localName)) {
-                    templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence));
+                    templates.addAll(parseTemplate(elem, defaultMode, thisPrecedence, minImportPrecedence));
                 } else if ("character-map".equals(localName)) {
                     characterMaps.add(parseCharacterMap(elem, thisPrecedence));
                 } else if ("output".equals(localName)) {
@@ -1014,7 +1019,7 @@ public final class XsltLoader {
         }
     }
 
-    private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence, List<RawModeDeclaration> allRawModes) throws Exception {
+    private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence, int minImportPrecedence, List<RawModeDeclaration> allRawModes) throws Exception {
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
             if (!visitedUris.add(canonicalUri)) {
@@ -1119,7 +1124,7 @@ public final class XsltLoader {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
                     }
                     InputSource incSource = resolveSource(href, canonicalUri);
-                    Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, allRawModes);
+                    Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, minImportPrecedence, allRawModes);
                     namespaces.putAll(incStylesheet.namespaces());
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
@@ -1165,7 +1170,7 @@ public final class XsltLoader {
                                         if ("function".equals(ovLocal)) {
                                             functions.add(parseFunction(ovEl));
                                         } else if ("template".equals(ovLocal)) {
-                                            templates.addAll(parseTemplate(ovEl, defaultMode, precedence));
+                                            templates.addAll(parseTemplate(ovEl, defaultMode, precedence, minImportPrecedence));
                                         } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
                                             globalVariables.add(parseVariable(ovEl));
                                         }
@@ -1185,7 +1190,7 @@ public final class XsltLoader {
                     namespaceAliases.add(alias);
                     currentAliases.get().add(alias);
                 } else if ("template".equals(localName)) {
-                    templates.addAll(parseTemplate(elem, defaultMode, precedence));
+                    templates.addAll(parseTemplate(elem, defaultMode, precedence, minImportPrecedence));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
@@ -1342,7 +1347,7 @@ public final class XsltLoader {
         }
     }
 
-    private List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence) {
+    private List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence) {
         String tmplNs = extractXpathDefaultNamespace(elem);
         String prevNs = currentXpathDefaultNamespace();
         String activeNs = tmplNs != null ? (tmplNs.isEmpty() ? null : tmplNs) : prevNs;
@@ -1363,7 +1368,7 @@ public final class XsltLoader {
             defaultModeStack.get().push(defaultMode);
         }
         try {
-            return parseTemplateInternal(elem, defaultMode, importPrecedence);
+            return parseTemplateInternal(elem, defaultMode, importPrecedence, minImportPrecedence);
         } finally {
             if (elemDefMode != null) {
                 defaultModeStack.get().pop();
@@ -1423,7 +1428,7 @@ public final class XsltLoader {
         return qname;
     }
 
-    private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence) {
+    private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence) {
         if (!elem.hasAttribute("name") && elem.hasAttribute("visibility")) {
             throw new XsltStaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
         }
@@ -1493,7 +1498,9 @@ public final class XsltLoader {
             }
         }
 
+        int declId = templateDeclCounter.incrementAndGet();
         int contextItemCount = 0;
+        boolean contextItemAbsent = false;
         NodeList tmplChildren = elem.getChildNodes();
         for (int i = 0; i < tmplChildren.getLength(); i++) {
             Node n = tmplChildren.item(i);
@@ -1530,6 +1537,9 @@ public final class XsltLoader {
                     if ("absent".equals(use) && cElem.hasAttribute("as")) {
                         throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
                     }
+                    if ("absent".equals(use)) {
+                        contextItemAbsent = true;
+                    }
                 }
             }
         }
@@ -1548,17 +1558,17 @@ public final class XsltLoader {
         }
 
         List<XsltInstruction> body;
-        insideTemplate.set(true);
+        templateDepth.set(templateDepth.get() + 1);
         try {
             body = parseInstructionList(elem);
         } finally {
-            insideTemplate.set(false);
+            templateDepth.set(templateDepth.get() - 1);
         }
 
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private"));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private", contextItemAbsent));
             }
             return rules;
         }
@@ -1574,7 +1584,7 @@ public final class XsltLoader {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private"));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private", contextItemAbsent));
             }
         }
         return rules;
@@ -2591,8 +2601,8 @@ public final class XsltLoader {
     }
 
     private NextMatchInstruction parseNextMatch(Element elem) {
-        if (!insideTemplate.get()) {
-            throw new XsltStaticError("XTSE0010", "xsl:next-match is only allowed within an xsl:template");
+        if (templateDepth.get() <= 0) {
+            throw new XsltStaticError("XTSE0010", "xsl:next-match is only allowed within an xsl:template or xsl:attribute-set");
         }
         List<WithParamInstruction> withParams = new ArrayList<>();
         List<XsltInstruction> fallbacks = new ArrayList<>();
@@ -2614,8 +2624,8 @@ public final class XsltLoader {
     }
 
     private ApplyImportsInstruction parseApplyImports(Element elem) {
-        if (!insideTemplate.get()) {
-            throw new XsltStaticError("XTSE0010", "xsl:apply-imports is only allowed within an xsl:template");
+        if (templateDepth.get() <= 0) {
+            throw new XsltStaticError("XTSE0010", "xsl:apply-imports is only allowed within an xsl:template or xsl:attribute-set");
         }
         org.w3c.dom.NamedNodeMap attrs = elem.getAttributes();
         for (int i = 0; i < attrs.getLength(); i++) {
@@ -2718,15 +2728,9 @@ public final class XsltLoader {
             }
             required = "yes".equals(req) || "true".equals(req) || "1".equals(req);
         }
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-            if (required && (select != null || !body.isEmpty())) {
-                throw new XsltStaticError("XTSE0010", "xsl:param with required='yes' cannot have a select attribute or content");
-            }
-        } finally {
-            insideTemplate.set(false);
+        List<XsltInstruction> body = parseInstructionList(elem);
+        if (required && (select != null || !body.isEmpty())) {
+            throw new XsltStaticError("XTSE0010", "xsl:param with required='yes' cannot have a select attribute or content");
         }
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
@@ -2753,13 +2757,7 @@ public final class XsltLoader {
             }
             tunnel = "yes".equals(t) || "true".equals(t) || "1".equals(t);
         }
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-        } finally {
-            insideTemplate.set(false);
-        }
+        List<XsltInstruction> body = parseInstructionList(elem);
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : parseXPath(select);
@@ -2932,13 +2930,7 @@ public final class XsltLoader {
     private IfInstruction parseIf(Element elem) {
         String test = elem.getAttribute("test").trim();
         XPathNode testAst = parseXPath(test);
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-        } finally {
-            insideTemplate.set(false);
-        }
+        List<XsltInstruction> body = parseInstructionList(elem);
         return new IfInstruction(test, testAst, body);
     }
 
@@ -2971,13 +2963,7 @@ public final class XsltLoader {
         }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-        } finally {
-            insideTemplate.set(false);
-        }
+        List<XsltInstruction> body = parseInstructionList(elem);
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : parseXPath(select);
@@ -3603,6 +3589,8 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     }
 
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {
+        templateDepth.set(templateDepth.get() + 1);
+        try {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "name attribute missing on xsl:attribute-set");
@@ -3629,6 +3617,9 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             }
         }
         return new AttributeSetDefinition(name, useAttributeSets, attributes, precedence, visibility);
+        } finally {
+            templateDepth.set(templateDepth.get() - 1);
+        }
     }
 
     private static List<String> parseUseAttributeSets(String attrVal) {
@@ -3848,25 +3839,13 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
 
     private BreakInstruction parseBreak(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-        } finally {
-            insideTemplate.set(false);
-        }
+        List<XsltInstruction> body = parseInstructionList(elem);
         return new BreakInstruction(select, body);
     }
 
     private OnCompletionInstruction parseOnCompletion(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        List<XsltInstruction> body;
-        insideTemplate.set(true);
-        try {
-            body = parseInstructionList(elem);
-        } finally {
-            insideTemplate.set(false);
-        }
+        List<XsltInstruction> body = parseInstructionList(elem);
         return new OnCompletionInstruction(select, body);
     }
 
@@ -4946,8 +4925,8 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (!effVis.equals(rule.visibility())) {
                 templates.set(i, new TemplateRule(
                         rule.matchPattern(), rule.patternAst(), rule.priority(), rule.mode(),
-                        rule.name(), rule.body(), rule.importPrecedence(), rule.asType(),
-                        rule.xpathDefaultNamespace(), effVis
+                        rule.name(), rule.body(), rule.importPrecedence(), rule.minImportPrecedence(), rule.declarationId(), rule.asType(),
+                        rule.xpathDefaultNamespace(), effVis, rule.contextItemAbsent()
                 ));
             }
         }
