@@ -765,7 +765,7 @@ public final class XPathParser {
                 if (ctx.parenthesizedExpr().expr() != null) {
                     return visit(ctx.parenthesizedExpr().expr());
                 }
-                return new LiteralExpr(StringValue.of(""));
+                return de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr.INSTANCE;
             }
             return new LiteralExpr(StringValue.of(ctx.getText()));
         }

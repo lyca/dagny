@@ -275,6 +275,8 @@ public final class FunctionRegistry {
         });
 
         // JSON functions
+        register(FN_URI, "parse-json", 1, args -> BuiltInFunctions.parseJson(args[0]));
+        register(FN_URI, "parse-json", 2, args -> BuiltInFunctions.parseJson(args[0], args[1]));
         register(FN_URI, "json-to-xml", 1, args -> BuiltInFunctions.jsonToXml(args[0]));
         register(FN_URI, "json-to-xml", 2, args -> BuiltInFunctions.jsonToXml(args[0], args[1]));
         register(FN_URI, "xml-to-json", 1, args -> BuiltInFunctions.xmlToJson(args[0]));

@@ -388,8 +388,12 @@ public final class XsltTransformer {
                 );
             } else {
                 for (int i = 0; i < seq.size(); i++) {
-                    if (seq.itemAt(i) instanceof NodeItem ni) {
-                        executeInstructions(forEach.body(), store, ni.nodeId(), mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+                    Item itm = seq.itemAt(i);
+                    if (itm != null) {
+                        int nodeId = (itm instanceof NodeItem ni)
+                                ? ni.nodeId()
+                                : BytecodeRuntimeHelper.registerSyntheticItem(itm);
+                        executeInstructions(forEach.body(), store, nodeId, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
                     }
                 }
             }

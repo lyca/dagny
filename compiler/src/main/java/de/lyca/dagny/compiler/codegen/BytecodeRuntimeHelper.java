@@ -460,6 +460,12 @@ public final class BytecodeRuntimeHelper {
         return SYNTHETIC_ITEMS.get(id);
     }
 
+    public static int registerSyntheticItem(Item item) {
+        int id = SYNTHETIC_COUNTER.incrementAndGet();
+        SYNTHETIC_ITEMS.put(id, item);
+        return id;
+    }
+
     public static NodeStore resolveStore(NodeStore store, int contextNode) {
         if (contextNode >= 1_000_000_000) {
             Item synth = SYNTHETIC_ITEMS.get(contextNode);

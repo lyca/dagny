@@ -1114,6 +1114,16 @@ public final class XPathEvaluator {
         boolean isWildcard = keySpec instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
         Sequence keySeq = !isWildcard ? eval(keySpec, ctx) : null;
 
+        if (!isWildcard && keySeq != null && !keySeq.isEmpty()) {
+            SequenceIterator checkIt = keySeq.iterate();
+            while (checkIt.hasNext()) {
+                Item k = checkIt.next();
+                if (!(k instanceof AtomicItem)) {
+                    throw new XsltTypeError("XPTY0004", "Key specifier in lookup must evaluate to atomic values, got: " + k.getClass().getSimpleName());
+                }
+            }
+        }
+
         SequenceIterator it = targetSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
@@ -1150,9 +1160,12 @@ public final class XPathEvaluator {
                     SequenceIterator kit = keySeq.iterate();
                     while (kit.hasNext()) {
                         Item k = kit.next();
-                        int idx = (int) Math.round(Double.parseDouble(k.stringValue()));
+                        if (!(k instanceof IntegerValue)) {
+                            throw new XsltTypeError("XPTY0004", "Array lookup index must be an integer, got: " + k.getClass().getSimpleName());
+                        }
+                        long idx = ((IntegerValue) k).asLong();
                         if (idx >= 1 && idx <= arrayItem.arrayLength()) {
-                            Sequence val = arrayItem.get(idx);
+                            Sequence val = arrayItem.get((int) idx);
                             if (val != null && !val.isEmpty()) {
                                 SequenceIterator vit = val.iterate();
                                 while (vit.hasNext()) {
@@ -1162,6 +1175,8 @@ public final class XPathEvaluator {
                         }
                     }
                 }
+            } else {
+                throw new XsltTypeError("XPTY0004", "Lookup target must be a map or an array, got: " + item.getClass().getSimpleName());
             }
         }
         return builder.build();

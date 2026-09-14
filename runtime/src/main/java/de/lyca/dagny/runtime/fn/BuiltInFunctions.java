@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.json.JsonParser;
 import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
 import de.lyca.dagny.runtime.xdm.*;
@@ -1171,6 +1172,14 @@ public final class BuiltInFunctions {
     }
 
     // --- JSON Functions ---
+    public static Sequence parseJson(Sequence jsonSeq) {
+        return JsonParser.parse(jsonSeq, null);
+    }
+
+    public static Sequence parseJson(Sequence jsonSeq, Sequence optionsSeq) {
+        return JsonParser.parse(jsonSeq, optionsSeq);
+    }
+
     public static Sequence jsonToXml(Sequence jsonSeq) {
         return JsonToXmlConverter.convert(jsonSeq, null);
     }
