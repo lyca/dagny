@@ -4,6 +4,14 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 
+import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
+import de.lyca.dagny.compiler.xslt.loader.PackageVersion;
+import de.lyca.dagny.compiler.xslt.loader.VersionRanges;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
@@ -99,6 +107,19 @@ public final class XsltLoader {
     private final ThreadLocal<Boolean> insideConditionalConstructor = ThreadLocal.withInitial(() -> false);
     private final ThreadLocal<Deque<String>> versionStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Boolean>> isPackageStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<Map<String, String>>> namespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private Map<String, String> currentNamespaces() {
+        Deque<Map<String, String>> stack = namespaceStack.get();
+        return stack.isEmpty() ? Map.of() : stack.peek();
+    }
+    private final PackageRegistry packageRegistry = new PackageRegistry();
+    private static final ThreadLocal<Set<String>> PACKAGE_LOADING_STACK = ThreadLocal.withInitial(HashSet::new);
+
+    public void registerPackage(String uri, String version, Object source, String systemId) {
+        packageRegistry.register(uri, version, source, systemId);
+    }
+
 
     private boolean isCurrentPackage() {
         Deque<Boolean> stack = isPackageStack.get();
@@ -229,7 +250,7 @@ public final class XsltLoader {
 
     private XPathNode parseXPath(String expr, String defaultNs) {
         if (expr == null || expr.trim().isEmpty()) return null;
-        return XPathParser.parse(expr, defaultNs);
+        return XPathParser.parse(expr, defaultNs, currentNamespaces());
     }
 
     private SequenceType parseSequenceType(String asStr, Element elem) {
@@ -460,7 +481,9 @@ public final class XsltLoader {
                 sheet.globalVariables(), sheet.functions(), mergedModes,
                 sheet.attributeSets(), sheet.keys(), sheet.namespaceAliases(),
                 sheet.outputs(), sheet.characterMaps(), sheet.whitespaceRules(),
-                sheet.defaultMode(), sheet.baseUri(), sheet.stylesheetStore()
+                sheet.defaultMode(), sheet.baseUri(), sheet.stylesheetStore(),
+                sheet.isPackage(), sheet.packageName(), sheet.packageVersion(),
+                sheet.exposeDeclarations()
         );
     }
 
@@ -542,6 +565,7 @@ public final class XsltLoader {
             }
         }
 
+        namespaceStack.get().push(namespaces);
         boolean isPackage = "package".equals(root.getLocalName());
         isPackageStack.get().push(isPackage);
         if (!isPackage && root.hasAttribute("package-version")) {
@@ -801,47 +825,8 @@ public final class XsltLoader {
                     // Already processed in Pass 1
                     continue;
                 } else if ("use-package".equals(localName)) {
-                    String pkgName = elem.getAttribute("name").trim();
-                    if (pkgName.isEmpty()) {
-                        throw new XsltStaticError("XTSE0020", "xsl:use-package must have a non-empty name attribute");
-                    }
-                    if (elem.hasAttribute("package-version")) {
-                        String pv = elem.getAttribute("package-version").trim();
-                        if (pv.isEmpty()) {
-                            throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
-                        }
-                    }
-                    NodeList pkgChildren = elem.getChildNodes();
-                    for (int c = 0; c < pkgChildren.getLength(); c++) {
-                        Node ch = pkgChildren.item(c);
-                        if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
-                        Element childEl = (Element) ch;
-                        if (XSLT_NS.equals(childEl.getNamespaceURI())) {
-                            String chName = childEl.getLocalName();
-                            if ("accept".equals(chName)) {
-                                parseAccept(childEl);
-                            } else if ("override".equals(chName)) {
-                                NodeList ovChildren = childEl.getChildNodes();
-                                for (int oc = 0; oc < ovChildren.getLength(); oc++) {
-                                    Node ovNode = ovChildren.item(oc);
-                                    if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
-                                    Element ovEl = (Element) ovNode;
-                                    if (XSLT_NS.equals(ovEl.getNamespaceURI())) {
-                                        String ovLocal = ovEl.getLocalName();
-                                        if ("function".equals(ovLocal)) {
-                                            functions.add(parseFunction(ovEl));
-                                        } else if ("template".equals(ovLocal)) {
-                                            templates.addAll(parseTemplate(ovEl, defaultMode, thisPrecedence, minImportPrecedence));
-                                        } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
-                                            globalVariables.add(parseVariable(ovEl));
-                                        }
-                                    }
-                                }
-                            } else {
-                                throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
-                            }
-                        }
-                    }
+                    processUsePackage(elem, defaultMode, thisPrecedence, minImportPrecedence,
+                            templates, globalVariables, functions, attributeSets, modes, canonicalUri);
                 } else if ("global-context-item".equals(localName)) {
                     globalContextItemCount++;
                     if (globalContextItemCount > 1) {
@@ -897,7 +882,7 @@ public final class XsltLoader {
                     if (!Set.of("public", "private", "final", "abstract").contains(vis)) {
                         throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:expose: " + vis);
                     }
-                    if (("mode".equals(comp) || "variable".equals(comp) || "attribute-set".equals(comp)) && "abstract".equals(vis)) {
+                    if ("mode".equals(comp) && "abstract".equals(vis)) {
                         throw new XsltStaticError("XTSE0020", "component '" + comp + "' cannot have visibility='abstract' in xsl:expose");
                     }
                     if ("mode".equals(comp) && !Set.of("public", "private", "final").contains(vis)) {
@@ -999,6 +984,7 @@ public final class XsltLoader {
         }
 
         validateNoCircularAttributeSets(attributeSets);
+        validateAttributeSetReferences(attributeSets, templates, functions, globalVariables);
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
         validateWhitespaceRules(whitespaceRules);
@@ -1015,6 +1001,7 @@ public final class XsltLoader {
             if (!declaredModesRequiredStack.get().isEmpty()) declaredModesRequiredStack.get().pop();
             if (!declaredModeNamesStack.get().isEmpty()) declaredModeNamesStack.get().pop();
             if (!defaultModeStack.get().isEmpty()) defaultModeStack.get().pop();
+            if (!namespaceStack.get().isEmpty()) namespaceStack.get().pop();
             if (!isPackageStack.get().isEmpty()) isPackageStack.get().pop();
         }
     }
@@ -1140,47 +1127,8 @@ public final class XsltLoader {
                         declaredModeNamesStack.get().peek().add(rmd.name());
                     }
                 } else if ("use-package".equals(localName)) {
-                    String pkgName = elem.getAttribute("name").trim();
-                    if (pkgName.isEmpty()) {
-                        throw new XsltStaticError("XTSE0020", "xsl:use-package must have a non-empty name attribute");
-                    }
-                    if (elem.hasAttribute("package-version")) {
-                        String pv = elem.getAttribute("package-version").trim();
-                        if (pv.isEmpty()) {
-                            throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
-                        }
-                    }
-                    NodeList pkgChildren = elem.getChildNodes();
-                    for (int c = 0; c < pkgChildren.getLength(); c++) {
-                        Node ch = pkgChildren.item(c);
-                        if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
-                        Element childEl = (Element) ch;
-                        if (XSLT_NS.equals(childEl.getNamespaceURI())) {
-                            String chName = childEl.getLocalName();
-                            if ("accept".equals(chName)) {
-                                parseAccept(childEl);
-                            } else if ("override".equals(chName)) {
-                                NodeList ovChildren = childEl.getChildNodes();
-                                for (int oc = 0; oc < ovChildren.getLength(); oc++) {
-                                    Node ovNode = ovChildren.item(oc);
-                                    if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
-                                    Element ovEl = (Element) ovNode;
-                                    if (XSLT_NS.equals(ovEl.getNamespaceURI())) {
-                                        String ovLocal = ovEl.getLocalName();
-                                        if ("function".equals(ovLocal)) {
-                                            functions.add(parseFunction(ovEl));
-                                        } else if ("template".equals(ovLocal)) {
-                                            templates.addAll(parseTemplate(ovEl, defaultMode, precedence, minImportPrecedence));
-                                        } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
-                                            globalVariables.add(parseVariable(ovEl));
-                                        }
-                                    }
-                                }
-                            } else {
-                                throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
-                            }
-                        }
-                    }
+                    processUsePackage(elem, defaultMode, precedence, minImportPrecedence,
+                            templates, globalVariables, functions, attributeSets, modes, canonicalUri);
                 } else if ("character-map".equals(localName)) {
                     characterMaps.add(parseCharacterMap(elem, precedence));
                 } else if ("output".equals(localName)) {
@@ -1568,7 +1516,7 @@ public final class XsltLoader {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private", contextItemAbsent));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent));
             }
             return rules;
         }
@@ -1584,7 +1532,7 @@ public final class XsltLoader {
                 priority = PriorityCalculator.calculateDefaultPriority(patternAst);
             }
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility != null ? visibility : "private", contextItemAbsent));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent));
             }
         }
         return rules;
@@ -2483,7 +2431,7 @@ public final class XsltLoader {
             }
         }
 
-        String name = elem.getAttribute("name").trim();
+        String name = resolveQName(elem, elem.getAttribute("name"));
         if (!name.contains("{")) {
             if (!isValidNCName(name) || "xml".equalsIgnoreCase(name)) {
                 throw new XsltDynamicError("XTDE0890", "Invalid processing instruction name: " + name);
@@ -2982,15 +2930,22 @@ public final class XsltLoader {
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
         SequenceType asType = elem.hasAttribute("as") ? parseSequenceType(elem.getAttribute("as").trim(), elem) : null;
-        validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
         if (visibility != null) {
             if (!VALID_VISIBILITY.contains(visibility)) {
                 throw new XsltStaticError("XTSE0020", "Invalid visibility on variable: " + visibility);
             }
             if ("abstract".equals(visibility)) {
-                throw new XsltStaticError("XTSE0020", "xsl:variable cannot have visibility='abstract'");
+                if (!isCurrentPackage()) {
+                    throw new XsltStaticError("XTSE0020", "visibility='abstract' on variable only allowed at package level");
+                }
+                if (select != null || (body != null && !body.isEmpty())) {
+                    throw new XsltStaticError("XTSE3025", "abstract variable must not have select or body");
+                }
             }
+        }
+        if (!"abstract".equals(visibility)) {
+            validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         }
         return new VariableInstruction(name, select, selectAst, body, asType, visibility);
     }
@@ -3602,10 +3557,11 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {
         templateDepth.set(templateDepth.get() + 1);
         try {
-        String name = elem.getAttribute("name").trim();
-        if (name.isEmpty()) {
+        String rawName = elem.getAttribute("name").trim();
+        if (rawName.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "name attribute missing on xsl:attribute-set");
         }
+        String name = resolveQName(elem, rawName);
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<AttributeInstruction> attributes = new ArrayList<>();
         NodeList children = elem.getChildNodes();
@@ -3624,7 +3580,12 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:attribute-set: " + visibility);
             }
             if ("abstract".equals(visibility)) {
-                throw new XsltStaticError("XTSE0020", "xsl:attribute-set cannot have visibility='abstract'");
+                if (!isCurrentPackage()) {
+                    throw new XsltStaticError("XTSE0020", "xsl:attribute-set visibility='abstract' only allowed in xsl:package");
+                }
+                if (!attributes.isEmpty() || !useAttributeSets.isEmpty()) {
+                    throw new XsltStaticError("XTSE3025", "abstract xsl:attribute-set cannot have content or use-attribute-sets");
+                }
             }
         }
         return new AttributeSetDefinition(name, useAttributeSets, attributes, precedence, visibility);
@@ -3645,6 +3606,94 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             }
         }
         return result;
+    }
+
+    private void validateAttributeSetReferences(List<AttributeSetDefinition> attributeSets, List<TemplateRule> templates, List<FunctionDefinition> functions, List<VariableInstruction> variables) {
+        if (attributeSets == null) return;
+        Set<String> defined = new HashSet<>();
+        for (AttributeSetDefinition asd : attributeSets) {
+            defined.add(asd.name());
+            if (asd.name().contains("}")) {
+                defined.add(asd.name().substring(asd.name().indexOf('}') + 1));
+            } else if (asd.name().contains(":")) {
+                defined.add(asd.name().substring(asd.name().indexOf(':') + 1));
+            }
+        }
+        for (AttributeSetDefinition asd : attributeSets) {
+            for (String use : asd.useAttributeSets()) {
+                if (!isAttributeSetDefined(use, defined)) {
+                    throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                }
+            }
+        }
+        for (TemplateRule tr : templates) {
+            validateInstructionsAttributeSets(tr.body(), defined);
+        }
+        for (FunctionDefinition fd : functions) {
+            validateInstructionsAttributeSets(fd.body(), defined);
+        }
+        for (VariableInstruction vi : variables) {
+            validateInstructionsAttributeSets(vi.body(), defined);
+        }
+    }
+
+    private boolean isAttributeSetDefined(String use, Set<String> defined) {
+        if (defined.contains(use)) return true;
+        String local = use.contains("}") ? use.substring(use.indexOf('}') + 1) : (use.contains(":") ? use.substring(use.indexOf(':') + 1) : use);
+        return defined.contains(local);
+    }
+
+    private void validateInstructionsAttributeSets(List<XsltInstruction> insts, Set<String> defined) {
+        if (insts == null) return;
+        for (XsltInstruction inst : insts) {
+            if (inst instanceof ElementInstruction el) {
+                if (el.useAttributeSets() != null) {
+                    for (String use : el.useAttributeSets()) {
+                        if (!isAttributeSetDefined(use, defined)) {
+                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                        }
+                    }
+                }
+                validateInstructionsAttributeSets(el.children(), defined);
+            } else if (inst instanceof LiteralResultElement lre) {
+                if (lre.useAttributeSets() != null) {
+                    for (String use : lre.useAttributeSets()) {
+                        if (!isAttributeSetDefined(use, defined)) {
+                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                        }
+                    }
+                }
+                validateInstructionsAttributeSets(lre.children(), defined);
+            } else if (inst instanceof CopyInstruction cp) {
+                if (cp.useAttributeSets() != null) {
+                    for (String use : cp.useAttributeSets()) {
+                        if (!isAttributeSetDefined(use, defined)) {
+                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                        }
+                    }
+                }
+                validateInstructionsAttributeSets(cp.children(), defined);
+            } else if (inst instanceof IfInstruction ifInst) {
+                validateInstructionsAttributeSets(ifInst.body(), defined);
+            } else if (inst instanceof ChooseInstruction chooseInst) {
+                for (ChooseInstruction.WhenClause wc : chooseInst.whenClauses()) {
+                    validateInstructionsAttributeSets(wc.body(), defined);
+                }
+                validateInstructionsAttributeSets(chooseInst.otherwise(), defined);
+            } else if (inst instanceof ForEachInstruction fe) {
+                validateInstructionsAttributeSets(fe.body(), defined);
+            } else if (inst instanceof ForEachGroupInstruction feg) {
+                validateInstructionsAttributeSets(feg.body(), defined);
+            } else if (inst instanceof IterateInstruction iter) {
+                validateInstructionsAttributeSets(iter.body(), defined);
+                if (iter.onCompletion() != null) validateInstructionsAttributeSets(iter.onCompletion().body(), defined);
+            } else if (inst instanceof TryCatchInstruction tc) {
+                validateInstructionsAttributeSets(tc.tryBody(), defined);
+                for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
+                    validateInstructionsAttributeSets(cc.body(), defined);
+                }
+            }
+        }
     }
 
     private void validateNoCircularAttributeSets(List<AttributeSetDefinition> attributeSets) {
@@ -4226,21 +4275,770 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
     }
 
 
-    private void parseAccept(Element elem) {
-        String comp = elem.getAttribute("component").trim();
-        if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
-            throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
+    public record AcceptDeclaration(String component, String names, String visibility) {
+        public boolean matches(String compType, String qname, int arity) {
+            if (!"*".equals(component) && !compType.equals(component)) {
+                return false;
+            }
+            return matchesName(names, qname, arity);
         }
-        String vis = elem.getAttribute("visibility").trim();
-        if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
-            throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
+
+        public double getPriority(String compType, String targetQName, int arity) {
+            double best = Double.NEGATIVE_INFINITY;
+            String[] patterns = names.split("\\s+");
+            for (String pat : patterns) {
+                if (matchesSingle(pat, targetQName, arity)) {
+                    double p = getTokenPriority(pat);
+                    if (p > best) best = p;
+                }
+            }
+            return best;
         }
-        String names = elem.getAttribute("names").trim();
-        if (names.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
+
+        private static boolean matchesName(String patternList, String targetQName, int arity) {
+            String[] patterns = patternList.split("\\s+");
+            for (String pat : patterns) {
+                if (matchesSingle(pat, targetQName, arity)) return true;
+            }
+            return false;
         }
-        if ("*".equals(comp) && !names.equals("*") && !names.contains(":*") && !names.contains("*")) {
-            throw new XsltStaticError("XTSE3032", "xsl:accept component=* requires wildcard in names attribute");
+
+        private static boolean matchesSingle(String pat, String targetQName, int arity) {
+            if ("*".equals(pat)) return true;
+            if (pat.contains("#")) {
+                String[] fp = pat.split("#", 2);
+                String fName = fp[0];
+                String fArity = fp[1];
+                boolean arityMatch = "*".equals(fArity) || String.valueOf(arity).equals(fArity);
+                if (arityMatch) {
+                    return "*".equals(fName) || matchQName(fName, targetQName);
+                }
+                return false;
+            }
+            return matchQName(pat, targetQName);
+        }
+
+        private static boolean matchQName(String pat, String target) {
+            if (pat.equals(target)) return true;
+            if ("*".equals(pat)) return true;
+            if (pat.startsWith("Q{") && pat.endsWith("}*")) {
+                String uri = pat.substring(2, pat.length() - 2);
+                if (uri.isEmpty()) {
+                    return !target.startsWith("Q{") && !target.contains(":");
+                }
+                if (target.startsWith("Q{" + uri + "}")) return true;
+                return false;
+            }
+            if (pat.endsWith(":*")) {
+                String prefix = pat.substring(0, pat.length() - 2);
+                if (target.startsWith(prefix + ":")) return true;
+            }
+            if (pat.startsWith("*:")) {
+                String local = pat.substring(2);
+                String targetLocal = target.contains("}") ? target.substring(target.indexOf('}') + 1) : (target.contains(":") ? target.substring(target.indexOf(':') + 1) : target);
+                return local.equals(targetLocal);
+            }
+            if (pat.startsWith("Q{") && !target.startsWith("Q{")) {
+                if (pat.startsWith("Q{}")) {
+                    return pat.substring(3).equals(target);
+                }
+            }
+            if (!pat.startsWith("Q{") && target.startsWith("Q{}")) {
+                return pat.equals(target.substring(3));
+            }
+            return false;
+        }
+    }
+
+    private void processUsePackage(Element elem, String defaultMode, int thisPrecedence, int minImportPrecedence,
+                                   List<TemplateRule> templates, List<VariableInstruction> globalVariables,
+                                   List<FunctionDefinition> functions, List<AttributeSetDefinition> attributeSets,
+                                   List<ModeDeclaration> modes, String baseUri) {
+        String pkgName = elem.getAttribute("name").trim();
+        if (pkgName.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "xsl:use-package must have a non-empty name attribute");
+        }
+        VersionRanges ranges = null;
+        if (elem.hasAttribute("package-version")) {
+            String pv = elem.getAttribute("package-version").trim();
+            if (pv.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
+            }
+            ranges = VersionRanges.parse(pv);
+        } else {
+            ranges = new VersionRanges(List.of(new VersionRanges.AnyRange()));
+        }
+
+        List<AcceptDeclaration> accepts = new ArrayList<>();
+        List<Element> overrideElems = new ArrayList<>();
+
+        NodeList pkgChildren = elem.getChildNodes();
+        for (int c = 0; c < pkgChildren.getLength(); c++) {
+            Node ch = pkgChildren.item(c);
+            if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element childEl = (Element) ch;
+            if (XSLT_NS.equals(childEl.getNamespaceURI())) {
+                String chName = childEl.getLocalName();
+                if ("accept".equals(chName)) {
+                    String comp = childEl.getAttribute("component").trim();
+                    if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
+                    }
+                    String vis = childEl.getAttribute("visibility").trim();
+                    if ("abstract".equals(vis)) {
+                        throw new XsltStaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept");
+                    }
+                    if (!Set.of("public", "private", "final", "hidden").contains(vis)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
+                    }
+                    String names = childEl.getAttribute("names").trim();
+                    if (names.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
+                    }
+                    if ("*".equals(comp) && !names.equals("*") && !names.contains(":*") && !names.contains("*")) {
+                        throw new XsltStaticError("XTSE3032", "xsl:accept component=* requires wildcard in names attribute");
+                    }
+                    String[] rawTokens = names.split("\\s+");
+                    List<String> resolvedTokens = new ArrayList<>();
+                    for (String tok : rawTokens) {
+                        if (!tok.isEmpty()) {
+                            resolvedTokens.add(resolveAcceptToken(childEl, tok));
+                        }
+                    }
+                    String resolvedNames = String.join(" ", resolvedTokens);
+                    accepts.add(new AcceptDeclaration(comp, resolvedNames, vis));
+                } else if ("override".equals(chName)) {
+                    NodeList ovChildren = childEl.getChildNodes();
+                    for (int oc = 0; oc < ovChildren.getLength(); oc++) {
+                        Node ovNode = ovChildren.item(oc);
+                        if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
+                        Element ovEl = (Element) ovNode;
+                        if (XSLT_NS.equals(ovEl.getNamespaceURI())) {
+                            String ovLocal = ovEl.getLocalName();
+                            if (Set.of("function", "template", "variable", "param", "attribute-set").contains(ovLocal)) {
+                                overrideElems.add(ovEl);
+                            } else {
+                                throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:override: <xsl:" + ovLocal + ">");
+                            }
+                        }
+                    }
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
+                }
+            }
+        }
+
+        // Resolve used package
+        Stylesheet usedPkg = resolvePackage(pkgName, ranges, baseUri);
+
+        // Validate explicit names in xsl:accept (XTSE3030 / XTSE3040)
+        for (AcceptDeclaration acc : accepts) {
+            String[] tokens = acc.names().split("\\s+");
+            for (String tok : tokens) {
+                if (tok.isEmpty() || getTokenPriority(tok) < 0.0) continue;
+                String comp = acc.component();
+                if ("variable".equals(comp) || "*".equals(comp)) {
+                    VariableInstruction vi = findVariableInPackage(usedPkg, tok);
+                    if ("variable".equals(comp)) {
+                        if (vi == null) throw new XsltStaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
+                        if ("private".equals(vi.visibility()) || "hidden".equals(vi.visibility())) {
+                            throw new XsltStaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
+                        }
+                    }
+                }
+                if ("template".equals(comp) || "*".equals(comp)) {
+                    TemplateRule tr = findTemplateInPackage(usedPkg, tok);
+                    if ("template".equals(comp)) {
+                        if (tr == null) throw new XsltStaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
+                        if ("private".equals(tr.visibility()) || "hidden".equals(tr.visibility())) {
+                            throw new XsltStaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
+                        }
+                    }
+                }
+                if ("function".equals(comp) || "*".equals(comp)) {
+                    int arity = -1;
+                    String fName = tok;
+                    if (tok.contains("#")) {
+                        String[] parts = tok.split("#", 2);
+                        fName = parts[0];
+                        try { arity = Integer.parseInt(parts[1]); } catch (NumberFormatException ignored) {}
+                    }
+                    FunctionDefinition fd = findFunctionInPackage(usedPkg, fName, arity);
+                    if ("function".equals(comp)) {
+                        if (fd == null) throw new XsltStaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
+                        if ("private".equals(fd.visibility()) || "hidden".equals(fd.visibility())) {
+                            throw new XsltStaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
+                        }
+                    }
+                }
+                if ("attribute-set".equals(comp) || "*".equals(comp)) {
+                    AttributeSetDefinition asd = findAttributeSetInPackage(usedPkg, tok);
+                    if ("attribute-set".equals(comp)) {
+                        if (asd == null) throw new XsltStaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
+                        if ("private".equals(asd.visibility()) || "hidden".equals(asd.visibility())) {
+                            throw new XsltStaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check XTSE3051: explicit accept matching override
+        for (Element ovEl : overrideElems) {
+            String ovLocal = ovEl.getLocalName();
+            String rawName = ovEl.getAttribute("name").trim();
+            String ovComp = switch (ovLocal) {
+                case "function" -> "function";
+                case "template" -> "template";
+                case "variable" -> "variable";
+                case "attribute-set" -> "attribute-set";
+                default -> "";
+            };
+            int arity = 0;
+            if ("function".equals(ovLocal)) {
+                arity = ovEl.getElementsByTagNameNS(XSLT_NS, "param").getLength();
+            }
+            String qname = resolveQName(ovEl, rawName);
+            for (AcceptDeclaration ad : accepts) {
+                if ((ad.matches(ovComp, qname, arity) && ad.getPriority(ovComp, qname, arity) == 0.0)
+                        || (ad.matches(ovComp, rawName, arity) && ad.getPriority(ovComp, rawName, arity) == 0.0)) {
+                    throw new XsltStaticError("XTSE3051", "Component overridden in xsl:override cannot be explicitly named in xsl:accept: " + rawName);
+                }
+            }
+        }
+
+        // Process overrides
+        Set<String> overriddenFuncs = new HashSet<>();
+        Set<String> overriddenTemplates = new HashSet<>();
+        Set<String> overriddenVars = new HashSet<>();
+        Set<String> overriddenAttrSets = new HashSet<>();
+
+        for (Element ovEl : overrideElems) {
+            String ovLocal = ovEl.getLocalName();
+            if ("function".equals(ovLocal)) {
+                String fName = ovEl.getAttribute("name").trim();
+                int arity = 0;
+                NodeList fCh = ovEl.getElementsByTagNameNS(XSLT_NS, "param");
+                arity = fCh.getLength();
+                String key = fName + "#" + arity;
+                if (!overriddenFuncs.add(key)) {
+                    throw new XsltStaticError("XTSE3051", "Duplicate override for function " + key);
+                }
+                FunctionDefinition target = findFunctionInPackage(usedPkg, fName, arity);
+                if (target == null) {
+                    throw new XsltStaticError("XTSE3050", "Overriding function not found in used package: " + key);
+                }
+                if ("final".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3060", "Cannot override final function: " + key);
+                }
+                if ("private".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3050", "Cannot override private function: " + key);
+                }
+                String origName = fName + "_original_";
+                if (!"abstract".equals(target.visibility())) {
+                    FunctionDefinition origCopy = new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(), target.params(), target.body(), target.asSequenceType(), target.declaredVisibility(), target.cached());
+                    functions.add(origCopy);
+                }
+
+                rewriteOriginalInElement(ovEl, origName);
+                FunctionDefinition ovFunc = parseFunction(ovEl);
+                functions.add(ovFunc);
+            } else if ("template".equals(ovLocal)) {
+                String tName = ovEl.getAttribute("name").trim();
+                if (!tName.isEmpty()) {
+                    if (!overriddenTemplates.add(tName)) {
+                        throw new XsltStaticError("XTSE3051", "Duplicate override for template " + tName);
+                    }
+                    TemplateRule target = findTemplateInPackage(usedPkg, tName);
+                    if (target == null) {
+                        throw new XsltStaticError("XTSE3050", "Overriding template not found in used package: " + tName);
+                    }
+                    if ("final".equals(target.visibility())) {
+                        throw new XsltStaticError("XTSE3060", "Cannot override final template: " + tName);
+                    }
+                    if ("private".equals(target.visibility())) {
+                        throw new XsltStaticError("XTSE3050", "Cannot override private template: " + tName);
+                    }
+                    String origName = tName + "_original_";
+                    if (!"abstract".equals(target.visibility())) {
+                        TemplateRule origCopy = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(), origName, target.body(), thisPrecedence, minImportPrecedence, INSTRUCTION_ID_COUNTER.incrementAndGet(), target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent());
+                        templates.add(origCopy);
+                    }
+
+                    rewriteOriginalInElement(ovEl, origName);
+                    List<TemplateRule> ovTemplates = parseTemplate(ovEl, defaultMode, thisPrecedence, minImportPrecedence);
+                    templates.addAll(ovTemplates);
+                } else {
+                    List<TemplateRule> ovTemplates = parseTemplate(ovEl, defaultMode, thisPrecedence, minImportPrecedence);
+                    templates.addAll(ovTemplates);
+                }
+            } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
+                String vName = ovEl.getAttribute("name").trim();
+                if (!overriddenVars.add(vName)) {
+                    throw new XsltStaticError("XTSE3051", "Duplicate override for variable " + vName);
+                }
+                VariableInstruction target = findVariableInPackage(usedPkg, vName);
+                if (target == null) {
+                    throw new XsltStaticError("XTSE3050", "Overriding variable not found in used package: " + vName);
+                }
+                if ("final".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3060", "Cannot override final variable: " + vName);
+                }
+                if ("private".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3050", "Cannot override private variable: " + vName);
+                }
+                String origName = vName + "_original_";
+                if (!"abstract".equals(target.visibility())) {
+                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility());
+                    globalVariables.add(origCopy);
+                }
+
+                rewriteOriginalInElement(ovEl, origName);
+                VariableInstruction ovVar = parseVariable(ovEl);
+                globalVariables.add(ovVar);
+            } else if ("attribute-set".equals(ovLocal)) {
+                String asName = ovEl.getAttribute("name").trim();
+                if (!overriddenAttrSets.add(asName)) {
+                    throw new XsltStaticError("XTSE3051", "Duplicate override for attribute-set " + asName);
+                }
+                AttributeSetDefinition target = findAttributeSetInPackage(usedPkg, asName);
+                if (target == null) {
+                    throw new XsltStaticError("XTSE3050", "Overriding attribute-set not found in used package: " + asName);
+                }
+                if ("final".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3060", "Cannot override final attribute-set: " + asName);
+                }
+                if ("private".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3050", "Cannot override private attribute-set: " + asName);
+                }
+                String origName = asName + "_original_";
+                if (!"abstract".equals(target.visibility())) {
+                    AttributeSetDefinition origCopy = new AttributeSetDefinition(origName, target.useAttributeSets(), target.attributes(), thisPrecedence, target.visibility());
+                    attributeSets.add(origCopy);
+                }
+
+                rewriteOriginalInElement(ovEl, origName);
+                AttributeSetDefinition ovAs = parseAttributeSet(ovEl, thisPrecedence);
+                attributeSets.add(ovAs);
+            }
+        }
+
+        // Import non-overridden components from usedPkg
+        // Functions:
+        for (FunctionDefinition fd : usedPkg.functions()) {
+            int arity = fd.params() != null ? fd.params().size() : 0;
+            String key = fd.name() + "#" + arity;
+            if (overriddenFuncs.contains(key)) continue;
+            String vis = fd.visibility();
+            if ("private".equals(vis)) {
+                functions.add(fd);
+                continue;
+            }
+            if (vis == null) continue;
+            String funcQName = "Q{" + fd.namespaceUri() + "}" + (fd.name().contains(":") ? fd.name().substring(fd.name().indexOf(':') + 1) : fd.name());
+            String effectiveVis = applyAccepts(accepts, "function", funcQName, arity, vis);
+            if ("hidden".equals(effectiveVis)) {
+                if ("abstract".equals(vis)) {
+                    functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), "abstract", fd.params(), fd.body(), fd.asSequenceType(), "abstract", fd.cached()));
+                }
+                continue;
+            }
+            functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis, fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached()));
+        }
+
+        // Templates:
+        for (TemplateRule tr : usedPkg.templates()) {
+            if (tr.name() != null && !tr.name().isEmpty()) {
+                if (overriddenTemplates.contains(tr.name())) continue;
+                String vis = tr.visibility();
+                if ("private".equals(vis)) {
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, INSTRUCTION_ID_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent()));
+                    continue;
+                }
+                if (vis == null) continue;
+                String effectiveVis = applyAccepts(accepts, "template", tr.name(), 0, vis);
+                if ("hidden".equals(effectiveVis)) {
+                    if ("abstract".equals(vis)) {
+                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, INSTRUCTION_ID_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "abstract", tr.contextItemAbsent()));
+                    }
+                    continue;
+                }
+                templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, INSTRUCTION_ID_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent()));
+            } else if (tr.matchPattern() != null) {
+                String mode = tr.mode();
+                if (mode == null || mode.isEmpty() || "#default".equals(mode) || "#unnamed".equals(mode)) {
+                    continue;
+                }
+                ModeDeclaration md = findModeInPackage(usedPkg, mode);
+                if (md != null && ("public".equals(md.visibility()) || "final".equals(md.visibility()))) {
+                    String effectiveVis = applyAccepts(accepts, "mode", mode, 0, md.visibility());
+                    if (!"hidden".equals(effectiveVis)) {
+                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, INSTRUCTION_ID_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent()));
+                    }
+                }
+            }
+        }
+
+        // Global variables:
+        for (VariableInstruction vi : usedPkg.globalVariables()) {
+            if (overriddenVars.contains(vi.name())) continue;
+            String vis = vi.visibility();
+            if ("private".equals(vis)) {
+                globalVariables.add(vi);
+                continue;
+            }
+            if (vis == null) continue;
+            String effectiveVis = applyAccepts(accepts, "variable", vi.name(), 0, vis);
+            if ("hidden".equals(effectiveVis)) {
+                if ("abstract".equals(vis)) {
+                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract"));
+                }
+                continue;
+            }
+            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis));
+        }
+
+        // Attribute sets:
+        for (AttributeSetDefinition asd : usedPkg.attributeSets()) {
+            if (overriddenAttrSets.contains(asd.name())) continue;
+            String vis = asd.visibility();
+            if ("private".equals(vis)) {
+                attributeSets.add(asd);
+                continue;
+            }
+            if (vis == null) continue;
+            String effectiveVis = applyAccepts(accepts, "attribute-set", asd.name(), 0, vis);
+            if ("hidden".equals(effectiveVis)) {
+                if ("abstract".equals(vis)) {
+                    attributeSets.add(new AttributeSetDefinition(asd.name(), asd.useAttributeSets(), asd.attributes(), thisPrecedence - 1, "abstract"));
+                }
+                continue;
+            }
+            attributeSets.add(new AttributeSetDefinition(asd.name(), asd.useAttributeSets(), asd.attributes(), thisPrecedence - 1, effectiveVis));
+        }
+
+        // Modes:
+        for (ModeDeclaration md : usedPkg.modes()) {
+            String vis = md.visibility();
+            if (vis == null || "private".equals(vis)) continue;
+            String effectiveVis = applyAccepts(accepts, "mode", md.name(), 0, vis);
+            if ("hidden".equals(effectiveVis)) continue;
+            modes.add(new ModeDeclaration(md.name(), md.onNoMatch(), md.onMultipleMatch(), md.warningOnNoMatch(), md.warningOnMultipleMatch(), md.streamable(), effectiveVis));
+        }
+    }
+
+    private static double getTokenPriority(String tok) {
+        if ("*".equals(tok)) {
+            return -0.5;
+        }
+        if (tok.endsWith(":*") || tok.startsWith("*:")) {
+            return -0.25;
+        }
+        if (tok.startsWith("Q{") && tok.endsWith("}*")) {
+            return -0.25;
+        }
+        return 0.0;
+    }
+
+    private String resolveAcceptToken(Element elem, String tok) {
+        if ("*".equals(tok)) return "*";
+        if (tok.endsWith(":*")) {
+            String prefix = tok.substring(0, tok.indexOf(':'));
+            String uri = elem.lookupNamespaceURI(prefix);
+            if (uri != null) {
+                return "Q{" + uri + "}*";
+            }
+            throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+        }
+        if (tok.startsWith("*:")) {
+            return tok;
+        }
+        if (tok.contains("#")) {
+            int hash = tok.indexOf('#');
+            String fn = tok.substring(0, hash);
+            String arity = tok.substring(hash + 1);
+            if (fn.contains(":")) {
+                String prefix = fn.substring(0, fn.indexOf(':'));
+                String local = fn.substring(fn.indexOf(':') + 1);
+                String uri = elem.lookupNamespaceURI(prefix);
+                if (uri != null) {
+                    return "Q{" + uri + "}" + local + "#" + arity;
+                }
+                throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+            }
+            return tok;
+        }
+        if (tok.contains(":")) {
+            String prefix = tok.substring(0, tok.indexOf(':'));
+            String local = tok.substring(tok.indexOf(':') + 1);
+            String uri = elem.lookupNamespaceURI(prefix);
+            if (uri != null) {
+                return "Q{" + uri + "}" + local;
+            }
+            throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+        }
+        return tok;
+    }
+
+    private String applyAccepts(List<AcceptDeclaration> accepts, String compType, String qname, int arity, String origVis) {
+        double bestPriority = Double.NEGATIVE_INFINITY;
+        String lastVis = null;
+        Set<String> explicitVis = new LinkedHashSet<>();
+
+        for (AcceptDeclaration ad : accepts) {
+            if (ad.matches(compType, qname, arity)) {
+                double prio = ad.getPriority(compType, qname, arity);
+                if ("abstract".equals(origVis) && ("public".equals(ad.visibility()) || "final".equals(ad.visibility()))) {
+                    if (prio < 0.0) {
+                        continue; // Wildcard: treated as non-match
+                    } else {
+                        throw new XsltStaticError("XTSE3040", "Cannot accept abstract component " + qname + " as " + ad.visibility());
+                    }
+                }
+                if (prio > bestPriority) {
+                    bestPriority = prio;
+                    lastVis = ad.visibility();
+                    if (prio == 0.0) {
+                        explicitVis.clear();
+                        explicitVis.add(ad.visibility());
+                    }
+                } else if (prio == bestPriority) {
+                    lastVis = ad.visibility();
+                    if (prio == 0.0) {
+                        explicitVis.add(ad.visibility());
+                    }
+                }
+            }
+        }
+
+        if (explicitVis.size() > 1) {
+            throw new XsltStaticError("XTSE3025", "Conflicting accept visibility for " + compType + " " + qname + ": " + explicitVis);
+        }
+
+        String effectiveVis = lastVis != null ? lastVis : ("abstract".equals(origVis) ? "abstract" : "private");
+        if (effectiveVis != null && "public".equals(effectiveVis) && "final".equals(origVis)) {
+            throw new XsltStaticError("XTSE3040", "Cannot widen visibility of final " + compType + " to public: " + qname);
+        }
+        if (effectiveVis == null) {
+            effectiveVis = isCurrentPackage() ? "private" : "public";
+        }
+        return effectiveVis;
+    }
+
+    private void rewriteOriginalInElement(Element elem, String origName) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String val = attr.getNodeValue();
+            if (val != null && val.contains("original")) {
+                attr.setNodeValue(rewriteOriginalString(val, origName));
+            }
+        }
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node ch = children.item(i);
+            if (ch.getNodeType() == Node.ELEMENT_NODE) {
+                Element chEl = (Element) ch;
+                if (XSLT_NS.equals(chEl.getNamespaceURI()) && "call-template".equals(chEl.getLocalName())) {
+                    String ctName = chEl.getAttribute("name").trim();
+                    if ("xsl:original".equals(ctName) || ctName.endsWith(":original")) {
+                        chEl.setAttribute("name", origName);
+                    }
+                }
+                rewriteOriginalInElement(chEl, origName);
+            } else if (ch.getNodeType() == Node.TEXT_NODE || ch.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String val = ch.getNodeValue();
+                if (val != null && val.contains("original")) {
+                    ch.setNodeValue(rewriteOriginalString(val, origName));
+                }
+            }
+        }
+    }
+
+    private static String rewriteOriginalString(String str, String origName) {
+        return str.replaceAll("\\$([a-zA-Z0-9_-]+:)?original\\b", "\\$" + java.util.regex.Matcher.quoteReplacement(origName))
+                  .replaceAll("(?<![a-zA-Z0-9_$-])([a-zA-Z0-9_-]+:)?original(?=\\s*[(#])", java.util.regex.Matcher.quoteReplacement(origName))
+                  .replaceAll("(?<![a-zA-Z0-9_$-])([a-zA-Z0-9_-]+:)?original\\b", java.util.regex.Matcher.quoteReplacement(origName));
+    }
+
+    private FunctionDefinition findFunctionInPackage(Stylesheet pkg, String name, int arity) {
+        String targetUri = "";
+        String targetLocal = name;
+        if (name.startsWith("Q{") && name.contains("}")) {
+            targetUri = name.substring(2, name.indexOf('}'));
+            targetLocal = name.substring(name.indexOf('}') + 1);
+        }
+
+        for (FunctionDefinition fd : pkg.functions()) {
+            int fArity = fd.params() != null ? fd.params().size() : 0;
+            if (arity != -1 && fArity != arity) continue;
+
+            String fdUri = fd.namespaceUri() != null ? fd.namespaceUri() : "";
+            String fdLocal = fd.name().contains(":") ? fd.name().substring(fd.name().indexOf(':') + 1) : fd.name();
+
+            if (!targetUri.isEmpty()) {
+                if (targetUri.equals(fdUri) && targetLocal.equals(fdLocal)) {
+                    return fd;
+                }
+            } else {
+                if (matchQNameExact(fd.name(), name)) {
+                    return fd;
+                }
+            }
+        }
+        return null;
+    }
+
+    private TemplateRule findTemplateInPackage(Stylesheet pkg, String name) {
+        for (TemplateRule tr : pkg.templates()) {
+            if (tr.name() != null && matchQNameExact(tr.name(), name)) {
+                return tr;
+            }
+        }
+        return null;
+    }
+
+    private VariableInstruction findVariableInPackage(Stylesheet pkg, String name) {
+        for (VariableInstruction vi : pkg.globalVariables()) {
+            if (matchQNameExact(vi.name(), name)) {
+                return vi;
+            }
+        }
+        return null;
+    }
+
+    private AttributeSetDefinition findAttributeSetInPackage(Stylesheet pkg, String name) {
+        for (AttributeSetDefinition asd : pkg.attributeSets()) {
+            if (matchQNameExact(asd.name(), name)) {
+                return asd;
+            }
+        }
+        return null;
+    }
+
+    private ModeDeclaration findModeInPackage(Stylesheet pkg, String name) {
+        for (ModeDeclaration md : pkg.modes()) {
+            if (matchQNameExact(md.name(), name)) {
+                return md;
+            }
+        }
+        return null;
+    }
+
+    private boolean matchQNameExact(String name1, String name2) {
+        if (name1 == null || name2 == null) return false;
+        if (name1.equals(name2)) return true;
+
+        String uri1 = "", local1 = name1;
+        if (name1.startsWith("Q{") && name1.contains("}")) {
+            uri1 = name1.substring(2, name1.indexOf('}'));
+            local1 = name1.substring(name1.indexOf('}') + 1);
+        }
+        String uri2 = "", local2 = name2;
+        if (name2.startsWith("Q{") && name2.contains("}")) {
+            uri2 = name2.substring(2, name2.indexOf('}'));
+            local2 = name2.substring(name2.indexOf('}') + 1);
+        }
+
+        if (!uri1.isEmpty() && !uri2.isEmpty()) {
+            return uri1.equals(uri2) && local1.equals(local2);
+        }
+
+        String pureLocal1 = local1.contains(":") ? local1.substring(local1.indexOf(':') + 1) : local1;
+        String pureLocal2 = local2.contains(":") ? local2.substring(local2.indexOf(':') + 1) : local2;
+        return pureLocal1.equals(pureLocal2);
+    }
+
+    public Stylesheet resolvePackage(String uri, VersionRanges ranges, String baseUri) {
+        PackageRegistry.Entry entry = packageRegistry.find(uri, ranges);
+        if (entry == null && baseUri != null) {
+            scanDirectoryForPackages(baseUri);
+            entry = packageRegistry.find(uri, ranges);
+        }
+        if (entry == null) {
+            throw new XsltStaticError("XTSE3000", "No package matching name '" + uri + "' could be located");
+        }
+
+        Set<String> stack = PACKAGE_LOADING_STACK.get();
+        if (stack.contains(entry.uri())) {
+            throw new XsltStaticError("XTSE3005", "Circular package dependency: " + entry.uri());
+        }
+
+        if (entry.stylesheet() != null) {
+            return entry.stylesheet();
+        }
+
+        stack.add(entry.uri());
+        try {
+            Stylesheet loaded = loadPackageEntry(entry);
+            entry.setStylesheet(loaded);
+            return loaded;
+        } finally {
+            stack.remove(entry.uri());
+        }
+    }
+
+    private Stylesheet loadPackageEntry(PackageRegistry.Entry entry) {
+        try {
+            if (entry.source() instanceof File f) {
+                try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
+                    return load(r, f.toURI().toASCIIString());
+                }
+            } else if (entry.source() instanceof String xml) {
+                return load(new StringReader(xml), entry.systemId());
+            } else if (entry.source() instanceof Reader r) {
+                return load(r, entry.systemId());
+            } else if (entry.source() instanceof InputStream in) {
+                return load(in, entry.systemId());
+            }
+        } catch (XsltException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltStaticError("XTSE3000", "Failed to load package " + entry.uri() + ": " + e.getMessage(), e);
+        }
+        throw new XsltStaticError("XTSE3000", "Cannot load package: " + entry.uri());
+    }
+
+    private void scanDirectoryForPackages(String baseUri) {
+        try {
+            File baseFile = null;
+            if (baseUri.startsWith("file:")) {
+                baseFile = new File(URI.create(baseUri));
+            } else {
+                baseFile = new File(baseUri);
+            }
+            File dir = baseFile.isDirectory() ? baseFile : baseFile.getParentFile();
+            if (dir == null || !dir.isDirectory()) return;
+
+            File[] files = dir.listFiles((d, name) -> name.endsWith(".xsl") || name.endsWith(".xslt"));
+            if (files == null) return;
+
+            for (File f : files) {
+                quickRegisterPackageFile(f);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void quickRegisterPackageFile(File f) {
+        try {
+            byte[] bytes = new byte[2048];
+            int read;
+            try (FileInputStream fis = new FileInputStream(f)) {
+                read = fis.read(bytes);
+            }
+            if (read <= 0) return;
+            String header = new String(bytes, 0, read, StandardCharsets.UTF_8);
+            if (!header.contains("<xsl:package") && !header.contains("<package")) return;
+
+            java.util.regex.Matcher mName = java.util.regex.Pattern.compile("name\\s*=\\s*\"([^\"]+)\"").matcher(header);
+            if (mName.find()) {
+                String pkgName = mName.group(1).trim();
+                java.util.regex.Matcher mVer = java.util.regex.Pattern.compile("package-version\\s*=\\s*\"([^\"]+)\"").matcher(header);
+                String pkgVer = mVer.find() ? mVer.group(1).trim() : null;
+                packageRegistry.register(pkgName, pkgVer, f, f.toURI().toASCIIString());
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -4515,7 +5313,8 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (tr.name() != null) {
                 TemplateRule prev = namedTemplates.get(tr.name());
                 if (prev != null && prev.importPrecedence() == tr.importPrecedence()) {
-                    throw new XsltStaticError("XTSE0660", "Duplicate named template '" + tr.name() + "' with the same import precedence");
+                    String errCode = isCurrentPackage() ? "XTSE3050" : "XTSE0660";
+                    throw new XsltStaticError(errCode, "Duplicate named template '" + tr.name() + "' with the same import precedence");
                 }
                 if (prev == null || tr.importPrecedence() > prev.importPrecedence()) {
                     namedTemplates.put(tr.name(), tr);
@@ -4944,7 +5743,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
 
         for (int i = 0; i < functions.size(); i++) {
             FunctionDefinition func = functions.get(i);
-            String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.visibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.declaredVisibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
                         func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility(), func.cached()
@@ -4997,34 +5796,47 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             Element rootElem,
             boolean isPackage
     ) {
-        Set<String> matchedVis = new LinkedHashSet<>();
+        double bestPriority = Double.NEGATIVE_INFINITY;
+        Set<String> bestVis = new LinkedHashSet<>();
+
         for (ExposeDeclaration exp : exposes) {
             if (!exp.component().equals("*") && !exp.component().equals(compKind)) {
                 continue;
             }
             for (String tok : exp.names()) {
                 if (matchesToken(compKind, compName, arity, tok, rootElem)) {
-                    matchedVis.add(exp.visibility());
+                    double prio = getTokenPriority(tok);
+                    if (prio > bestPriority) {
+                        bestPriority = prio;
+                        bestVis.clear();
+                        bestVis.add(exp.visibility());
+                    } else if (prio == bestPriority) {
+                        bestVis.add(exp.visibility());
+                    }
                     break;
                 }
             }
         }
 
-        if (matchedVis.size() > 1) {
-            throw new XsltStaticError("XTSE3025", "Conflicting visibility in xsl:expose declarations for " + compKind + " '" + compName + "': " + matchedVis);
+        if (bestVis.size() > 1) {
+            throw new XsltStaticError("XTSE3025", "Conflicting visibility in xsl:expose declarations for " + compKind + " '" + compName + "': " + bestVis);
         }
 
-        String exposeVis = matchedVis.isEmpty() ? null : matchedVis.iterator().next();
+        String exposeVis = bestVis.isEmpty() ? null : bestVis.iterator().next();
 
         if (declaredVis != null && exposeVis != null) {
-            if ("private".equals(declaredVis) && !"private".equals(exposeVis)) {
-                throw new XsltStaticError("XTSE3010", "Cannot increase visibility of private " + compKind + " '" + compName + "' to " + exposeVis);
-            }
-            if ("final".equals(declaredVis) && "public".equals(exposeVis)) {
-                throw new XsltStaticError("XTSE3010", "Cannot increase visibility of final " + compKind + " '" + compName + "' to public");
-            }
-            if (!declaredVis.equals(exposeVis)) {
-                throw new XsltStaticError("XTSE3025", "Conflicting visibility between declaration (" + declaredVis + ") and expose (" + exposeVis + ") for " + compKind + " '" + compName + "'");
+            if (bestPriority == 0.0) {
+                if ("private".equals(declaredVis) && !"private".equals(exposeVis)) {
+                    throw new XsltStaticError("XTSE3010", "Cannot increase visibility of private " + compKind + " '" + compName + "' to " + exposeVis);
+                }
+                if ("final".equals(declaredVis) && "public".equals(exposeVis)) {
+                    throw new XsltStaticError("XTSE3010", "Cannot increase visibility of final " + compKind + " '" + compName + "' to public");
+                }
+                if (!declaredVis.equals(exposeVis)) {
+                    throw new XsltStaticError("XTSE3025", "Conflicting visibility between declaration (" + declaredVis + ") and expose (" + exposeVis + ") for " + compKind + " '" + compName + "'");
+                }
+            } else {
+                return declaredVis;
             }
         }
 
@@ -5059,6 +5871,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         }
         if (tok.startsWith("Q{") && tok.endsWith("}*")) {
             String uri = tok.substring(2, tok.length() - 2);
+            if (uri.isEmpty()) {
+                return !compName.startsWith("Q{") && !compName.contains(":");
+            }
             String prefixEQ = "Q{" + uri + "}";
             return compName.startsWith(prefixEQ);
         }

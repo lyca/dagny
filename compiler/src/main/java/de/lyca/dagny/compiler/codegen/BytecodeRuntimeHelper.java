@@ -42,6 +42,16 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BytecodeRuntimeHelper {
 
     private static final Map<String, XPathNode> COMPILED_XPATHS = new ConcurrentHashMap<>();
+    private static XPathNode getCompiledXPath(String expr) {
+        if (expr == null || expr.isEmpty()) return null;
+        return COMPILED_XPATHS.computeIfAbsent(expr, e -> {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+                return XPathParser.parse(e, null, sheet.namespaces());
+            }
+            return XPathParser.parse(e);
+        });
+    }
     private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
@@ -264,6 +274,14 @@ public final class BytecodeRuntimeHelper {
         serializer.namespace(prefix, uri);
     }
 
+    private static boolean attributeSetNameMatches(String defName, String requestedName) {
+        if (defName == null || requestedName == null) return false;
+        if (defName.equals(requestedName)) return true;
+        String defLocal = defName.contains("}") ? defName.substring(defName.indexOf('}') + 1) : (defName.contains(":") ? defName.substring(defName.indexOf(':') + 1) : defName);
+        String reqLocal = requestedName.contains("}") ? requestedName.substring(requestedName.indexOf('}') + 1) : (requestedName.contains(":") ? requestedName.substring(requestedName.indexOf(':') + 1) : requestedName);
+        return defLocal.equals(reqLocal);
+    }
+
     public static void registerStylesheetAttributeSets(String className, List<AttributeSetDefinition> attrSets) {
         if (attrSets != null) {
             STYLESHEET_ATTRIBUTE_SETS.put(className, attrSets);
@@ -285,13 +303,16 @@ public final class BytecodeRuntimeHelper {
     private static void applyAttributeSetRecursive(List<AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer) {
         List<AttributeSetDefinition> matching = new ArrayList<>();
         for (AttributeSetDefinition def : allSets) {
-            if (def.name().equals(setName)) {
+            if (def.name().equals(setName) || attributeSetNameMatches(def.name(), setName)) {
                 matching.add(def);
             }
         }
         matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
 
         for (AttributeSetDefinition def : matching) {
+            if ("abstract".equals(def.visibility())) {
+                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
+            }
             if (def.useAttributeSets() != null) {
                 for (String used : def.useAttributeSets()) {
                     applyAttributeSetRecursive(allSets, used, store, contextNode, serializer);
@@ -361,7 +382,6 @@ public final class BytecodeRuntimeHelper {
         if (uri != null && !uri.isEmpty()) {
             FunctionDefinition f = ACTIVE_FUNCTIONS.get().get("Q{" + uri + "}" + local + "#" + arity);
             if (f != null) {
-                if ("abstract".equals(f.visibility())) return null;
                 return f;
             }
         }
@@ -374,6 +394,56 @@ public final class BytecodeRuntimeHelper {
             return f;
         }
         return null;
+    }
+
+
+    public static void throwAbstractTemplateError(String name) {
+        throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract template: " + name);
+    }
+
+
+    public static final class ErrorSequence implements Sequence {
+        private final String name;
+        private final XsltDynamicError error;
+
+        public ErrorSequence(String name, XsltDynamicError error) {
+            this.name = name;
+            this.error = error;
+        }
+
+        public String name() { return name; }
+        public XsltDynamicError error() { return error; }
+
+        @Override public int size() { throw error; }
+        @Override public Item head() { throw error; }
+        @Override public Item itemAt(int index) { throw error; }
+        @Override public SequenceIterator iterate() { throw error; }
+    }
+
+    public static final class AbstractVariableSequence implements Sequence {
+        private final String name;
+
+        public AbstractVariableSequence(String name) {
+            this.name = name;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        private XsltDynamicError error() {
+            return new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + name);
+        }
+
+        @Override public int size() { throw error(); }
+        @Override public Item head() { throw error(); }
+        @Override public Item itemAt(int index) { throw error(); }
+        @Override public SequenceIterator iterate() { throw error(); }
+    }
+
+    public static void bindAbstractVariable(String name) {
+        AbstractVariableSequence seq = new AbstractVariableSequence(name);
+        CURRENT_SCOPE.get().set(name, seq);
     }
 
     public static final class VariableScope {
@@ -403,8 +473,7 @@ public final class BytecodeRuntimeHelper {
                 if (val != null) return val;
                 if (name != null) {
                     if (name.startsWith("Q{") && name.contains("}")) {
-                        val = curr.variables.get(name.substring(name.indexOf('}') + 1));
-                        if (val != null) return val;
+                        // explicitly qualified EQName: do not fallback to unqualified local name
                     } else if (name.contains(":")) {
                         val = curr.variables.get(name.substring(name.indexOf(':') + 1));
                         if (val != null) return val;
@@ -1300,10 +1369,16 @@ public final class BytecodeRuntimeHelper {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
-        Sequence val = (select != null && !select.isEmpty())
-                ? evalSequence(store, contextNode, select)
-                : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        Sequence val;
+        try {
+            val = (select != null && !select.isEmpty())
+                    ? evalSequence(store, contextNode, select)
+                    : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        } catch (XsltDynamicError e) {
+            CURRENT_SCOPE.get().set(name, new ErrorSequence(name, e));
+            return;
+        }
         CURRENT_SCOPE.get().set(name, val);
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
             int colon = name.indexOf(':');
@@ -1397,13 +1472,7 @@ public final class BytecodeRuntimeHelper {
 
 
         if (expr == null || expr.isEmpty()) return Sequence.empty();
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, e -> {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
-            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
-                return XPathParser.parse(e, null, sheet.namespaces());
-            }
-            return XPathParser.parse(e);
-        });
+        XPathNode ast = getCompiledXPath(expr);
         return XPathEvaluator.eval(ast, store, contextNode, currentVariables());
     }
 
@@ -1563,6 +1632,9 @@ public final class BytecodeRuntimeHelper {
         }
         if (func == null) {
             throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
+        }
+        if ("abstract".equals(func.visibility())) {
+            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
         }
         FunctionCacheKey cacheKey = null;
         if (func.cached()) {
@@ -2269,7 +2341,7 @@ public final class BytecodeRuntimeHelper {
             if (voi.selectAst() != null) {
                 val = XPathEvaluator.eval(voi.selectAst(), store, contextNode, currentVariables());
             } else if (voi.select() != null) {
-                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(voi.select(), XPathParser::parse);
+                XPathNode ast = getCompiledXPath(voi.select());
                 val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
             } else {
                 val = Sequence.empty();
@@ -2300,7 +2372,7 @@ public final class BytecodeRuntimeHelper {
             if (seq.selectAst() != null) {
                 val = XPathEvaluator.eval(seq.selectAst(), store, contextNode, currentVariables());
             } else if (seq.select() != null) {
-                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(seq.select(), XPathParser::parse);
+                XPathNode ast = getCompiledXPath(seq.select());
                 val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
             } else {
                 val = Sequence.empty();
@@ -2987,7 +3059,7 @@ public final class BytecodeRuntimeHelper {
         if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
             ast = XPathParser.parse(expr, null, sheet.namespaces());
         } else {
-            ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+            ast = getCompiledXPath(expr);
         }
         Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         Item h = res.head();
@@ -3042,7 +3114,11 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Full XPath 3.1 fallback
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        XPathNode ast = getCompiledXPath(expr);
+        if ("$B:v2".equals(expr)) {
+            System.err.println("DEBUG accept-022 expr=" + expr + " ast=" + ast + " vars=" + currentVariables().keySet());
+            System.err.println("DEBUG B:v2 value=" + XPathEvaluator.eval(ast, store, contextNode, currentVariables()));
+        }
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         return XdmCoercion.effectiveBooleanValue(result);
     }
@@ -3122,7 +3198,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fallback to XPathEvaluator
-        XPathNode ast = COMPILED_XPATHS.computeIfAbsent(expr, XPathParser::parse);
+        XPathNode ast = getCompiledXPath(expr);
         Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
         if (result != null && !result.isEmpty()) {
             result = XdmCoercion.atomize(result);
@@ -3166,7 +3242,7 @@ public final class BytecodeRuntimeHelper {
             for (WithParamInstruction wp : inst.withParams()) {
                 Sequence val = Sequence.empty();
                 if (wp.select() != null) {
-                    XPathNode wpAst = COMPILED_XPATHS.computeIfAbsent(wp.select(), XPathParser::parse);
+                    XPathNode wpAst = getCompiledXPath(wp.select());
                     val = XPathEvaluator.eval(wpAst, store, contextNode, currentVariables());
                 } else if (wp.body() != null && !wp.body().isEmpty()) {
                     StringBuilder sb = new StringBuilder();
@@ -3350,7 +3426,7 @@ public final class BytecodeRuntimeHelper {
                 if (exp.ast() == null || exp.expr().isEmpty()) {
                     continue;
                 }
-                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(exp.expr(), XPathParser::parse);
+                XPathNode ast = getCompiledXPath(exp.expr());
                 Sequence res = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
                 res = XdmCoercion.atomize(res);
                 var it = res.iterate();
@@ -3541,7 +3617,7 @@ public final class BytecodeRuntimeHelper {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, n, vars);
             for (int k = 0; k < numKeys; k++) {
                 String select = selects[k];
-                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(select, XPathParser::parse);
+                XPathNode ast = getCompiledXPath(select);
                 Sequence seq = XPathEvaluator.eval(ast, ctx);
                 Item head = seq.head();
                 String rawStr = head != null ? head.stringValue() : "";
@@ -3697,7 +3773,7 @@ public final class BytecodeRuntimeHelper {
 
         if (groupBy != null && !groupBy.isEmpty()) {
             Map<Object, GroupRecord> map = new LinkedHashMap<>();
-            XPathNode ast = COMPILED_XPATHS.computeIfAbsent(groupBy, XPathParser::parse);
+            XPathNode ast = getCompiledXPath(groupBy);
             for (int i = 0; i < nodes.length; i++) {
                 int nodeId = nodes[i];
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
@@ -3715,7 +3791,7 @@ public final class BytecodeRuntimeHelper {
             }
             groupList.addAll(map.values());
         } else if (groupAdjacent != null && !groupAdjacent.isEmpty()) {
-            XPathNode ast = COMPILED_XPATHS.computeIfAbsent(groupAdjacent, XPathParser::parse);
+            XPathNode ast = getCompiledXPath(groupAdjacent);
             GroupRecord currentGroup = null;
             for (int i = 0; i < nodes.length; i++) {
                 int nodeId = nodes[i];
@@ -3772,7 +3848,7 @@ public final class BytecodeRuntimeHelper {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, initNode, i + 1, n, vars);
                 for (int k = 0; k < numKeys; k++) {
                     String sortSelect = sortSelects[k];
-                    XPathNode sortAst = COMPILED_XPATHS.computeIfAbsent(sortSelect, XPathParser::parse);
+                    XPathNode sortAst = getCompiledXPath(sortSelect);
                     Sequence sortSeq = XPathEvaluator.eval(sortAst, ctx);
                     Item head = sortSeq.head();
                     String rawStr = head != null ? head.stringValue() : "";

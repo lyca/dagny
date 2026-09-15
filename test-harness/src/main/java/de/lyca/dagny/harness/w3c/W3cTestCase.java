@@ -2,6 +2,7 @@ package de.lyca.dagny.harness.w3c;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -21,28 +22,33 @@ public record W3cTestCase(
         Map<String, String> staticParams,
         Map<String, String> dynamicParams,
         String stylesheetSystemId,
-        String inputSystemId
+        String inputSystemId,
+        List<SecondaryPackageRef> secondaryPackages
 ) {
+    public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId) {
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, List.of());
+    }
+
     public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId) {
-        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId);
+        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, List.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId) {
-        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, null);
+        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, null, List.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams) {
-        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, null, null);
+        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, null, null, List.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput, ResultAssertion assertion) {
-        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, null, null, Map.of(), Map.of(), null, null);
+        this(id, description, stylesheetXml, null, inputXml, null, expectedOutput, assertion, null, null, Map.of(), Map.of(), null, null, List.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, String inputXml, String expectedOutput) {
         this(id, description, stylesheetXml, null, inputXml, null, expectedOutput,
                 expectedOutput != null && !expectedOutput.isEmpty() ? new XmlAssertion(expectedOutput) : null,
-                null, null, Map.of(), Map.of(), null, null);
+                null, null, Map.of(), Map.of(), null, null, List.of());
     }
 
     @Override

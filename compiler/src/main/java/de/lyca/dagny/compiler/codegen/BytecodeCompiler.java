@@ -196,6 +196,12 @@ public final class BytecodeCompiler {
                 TemplateRule rule = stylesheet.templates().get(i);
                 int ruleRank = originalIndexToRank.getOrDefault(i, -1);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    if ("abstract".equals(rule.visibility())) {
+                        cob.loadConstant(rule.name() != null ? rule.name() : "");
+                        cob.invokestatic(cdHelper, "throwAbstractTemplateError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.return_();
+                        return;
+                    }
                     cob.loadConstant(rule.importPrecedence());
                     cob.loadConstant(rule.minImportPrecedence());
                     cob.loadConstant(ruleRank);
@@ -1353,6 +1359,11 @@ public final class BytecodeCompiler {
                 // Bind global variables
                 for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
                     VariableInstruction gv = stylesheet.globalVariables().get(i);
+                    if ("abstract".equals(gv.visibility())) {
+                        cob.loadConstant(gv.name());
+                        cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        continue;
+                    }
                     if (gv.select() != null) {
                         cob.aload(1); // store
                         cob.iload(7); // contextNode
@@ -1434,6 +1445,17 @@ public final class BytecodeCompiler {
                     cob.goto_(modeValidated);
                     cob.labelBinding(nextMode);
                 }
+                for (de.lyca.dagny.compiler.xslt.model.TemplateRule tr : stylesheet.templates()) {
+                    if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode())) {
+                        Label nextTm = cob.newLabel();
+                        cob.aload(6);
+                        cob.loadConstant(tr.mode());
+                        cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                        cob.ifeq(nextTm);
+                        cob.goto_(modeValidated);
+                        cob.labelBinding(nextTm);
+                    }
+                }
                 if (stylesheet.isPackage()) {
                     cob.aload(2);
                     cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -1452,7 +1474,7 @@ public final class BytecodeCompiler {
                     cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                     cob.ifeq(nextTmpl);
                     de.lyca.dagny.compiler.xslt.model.TemplateRule targetTmpl = stylesheet.findTemplateByName(entry.getKey());
-                    if (stylesheet.isPackage() && targetTmpl != null && "private".equals(targetTmpl.visibility())) {
+                    if (stylesheet.isPackage() && targetTmpl != null && (!"public".equals(targetTmpl.visibility()) && !"final".equals(targetTmpl.visibility()))) {
                         cob.aload(3);
                         cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         cob.return_();
@@ -1474,7 +1496,7 @@ public final class BytecodeCompiler {
                 cob.labelBinding(tryDefaultTemplate);
                 String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
                 de.lyca.dagny.compiler.xslt.model.TemplateRule defRule = stylesheet.findTemplateByName("xsl:initial-template");
-                if (defInitial != null && stylesheet.isPackage() && defRule != null && "private".equals(defRule.visibility())) {
+                if (defInitial != null && stylesheet.isPackage() && defRule != null && (!"public".equals(defRule.visibility()) && !"final".equals(defRule.visibility()))) {
                     cob.loadConstant("xsl:initial-template");
                     cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     cob.return_();

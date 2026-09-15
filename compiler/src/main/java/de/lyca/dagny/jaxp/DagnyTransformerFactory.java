@@ -32,6 +32,14 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     public DagnyTransformerFactory() {
     }
 
+    public void registerPackage(String uri, String version, File file) {
+        xsltLoader.registerPackage(uri, version, file, file != null ? file.toURI().toASCIIString() : null);
+    }
+
+    public void registerPackage(String uri, String version, String xmlContent, String systemId) {
+        xsltLoader.registerPackage(uri, version, xmlContent, systemId);
+    }
+
     public void setStaticParameters(Map<String, Sequence> params) {
         this.staticParameters.clear();
         if (params != null) {

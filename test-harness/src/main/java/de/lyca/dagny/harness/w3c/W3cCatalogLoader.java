@@ -58,6 +58,7 @@ public final class W3cCatalogLoader {
         // Map environments
         Map<String, SourceRef> envSources = new HashMap<>();
         Map<String, StylesheetRef> envStylesheets = new HashMap<>();
+        Map<String, List<SecondaryPackageRef>> envPackages = new HashMap<>();
         NodeList envNodes = doc.getElementsByTagName("environment");
         for (int i = 0; i < envNodes.getLength(); i++) {
             Element envElem = (Element) envNodes.item(i);
@@ -70,6 +71,10 @@ public final class W3cCatalogLoader {
                 StylesheetRef sheetRef = extractStylesheetRef(envElem, Map.of(), baseDir);
                 if (sheetRef != null) {
                     envStylesheets.put(name, sheetRef);
+                }
+                List<SecondaryPackageRef> pList = extractSecondaryPackages(envElem, baseDir);
+                if (!pList.isEmpty()) {
+                    envPackages.put(name, pList);
                 }
             }
         }
@@ -155,14 +160,38 @@ public final class W3cCatalogLoader {
                     }
                 } catch (Exception ignored) {}
             }
-            if (inputFile == null && (inputXml == null || inputXml.isBlank()) && initialTemplate == null) {
-                inputXml = "<dummy/>";
+
+            List<SecondaryPackageRef> secondaryPkgs = new ArrayList<>();
+            NodeList envRefs = tcElem.getElementsByTagName("environment");
+            for (int e = 0; e < envRefs.getLength(); e++) {
+                String ref = ((Element) envRefs.item(e)).getAttribute("ref");
+                if (!ref.isEmpty() && envPackages.containsKey(ref)) {
+                    secondaryPkgs.addAll(envPackages.get(ref));
+                }
             }
+            secondaryPkgs.addAll(extractSecondaryPackages(tcElem, baseDir));
+
             String initialMode = null;
+            String initialModeSelect = null;
             NodeList initModes = tcElem.getElementsByTagName("initial-mode");
             if (initModes.getLength() > 0) {
-                initialMode = ((Element) initModes.item(0)).getAttribute("name");
+                Element imElem = (Element) initModes.item(0);
+                initialMode = imElem.getAttribute("name");
                 if (initialMode.isEmpty()) initialMode = null;
+                if (imElem.hasAttribute("select")) {
+                    initialModeSelect = imElem.getAttribute("select").trim();
+                }
+            }
+            if (inputFile == null && (inputXml == null || inputXml.isBlank()) && initialTemplate == null) {
+                if (initialModeSelect != null && !initialModeSelect.isEmpty()) {
+                    String raw = initialModeSelect;
+                    if ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith("\"") && raw.endsWith("\""))) {
+                        raw = raw.substring(1, raw.length() - 1);
+                    }
+                    inputXml = "<dummy>" + raw + "</dummy>";
+                } else {
+                    inputXml = "<dummy/>";
+                }
             }
             Map<String, String> staticParams = new HashMap<>();
             Map<String, String> dynamicParams = new HashMap<>();
@@ -182,11 +211,30 @@ public final class W3cCatalogLoader {
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs));
             }
         }
 
         return cases;
+    }
+
+    private List<SecondaryPackageRef> extractSecondaryPackages(Element parent, File baseDir) {
+        List<SecondaryPackageRef> list = new ArrayList<>();
+        NodeList pkgNodes = parent.getElementsByTagName("package");
+        for (int i = 0; i < pkgNodes.getLength(); i++) {
+            Element pElem = (Element) pkgNodes.item(i);
+            String role = pElem.getAttribute("role");
+            if ("secondary".equals(role)) {
+                String uri = pElem.getAttribute("uri");
+                String pVer = pElem.getAttribute("package-version");
+                String fileAttr = pElem.getAttribute("file");
+                File f = !fileAttr.isEmpty() && baseDir != null ? new File(baseDir, fileAttr) : null;
+                String content = pElem.getTextContent().trim();
+                String sysId = f != null ? f.toURI().toASCIIString() : null;
+                list.add(new SecondaryPackageRef(uri, pVer, f, content.isEmpty() ? null : content, sysId));
+            }
+        }
+        return list;
     }
 
     private SourceRef extractSourceRef(Element parent, File baseDir) {

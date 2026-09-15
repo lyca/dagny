@@ -3,6 +3,8 @@ package de.lyca.dagny.compiler.codegen;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import de.lyca.dagny.compiler.xslt.loader.PackageVersion;
+import de.lyca.dagny.compiler.xslt.loader.VersionRanges;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -98,5 +100,36 @@ class PackageVersionTest {
         assertThatThrownBy(() -> new DagnyTransformerFactory().newTransformer(new StreamSource(new StringReader(xsl))))
                 .isInstanceOf(Exception.class)
                 .hasMessageContaining("XTSE0090");
+    }
+
+    @Test
+    void testPackageVersionComparisonAndRanges() {
+        PackageVersion v1 = PackageVersion.parse("1.0");
+        PackageVersion v1_0_0 = PackageVersion.parse("1.0.0");
+        PackageVersion v1_0_1 = PackageVersion.parse("1.0.1");
+        PackageVersion v1_0_1_alpha = PackageVersion.parse("1.0.1-alpha");
+        PackageVersion v2_0 = PackageVersion.parse("2.0");
+
+        assertThat(v1.compareTo(v1_0_0)).isEqualTo(0);
+        assertThat(v1_0_1.compareTo(v1_0_0)).isGreaterThan(0);
+        assertThat(v1_0_1_alpha.compareTo(v1_0_1)).isLessThan(0);
+        assertThat(v2_0.compareTo(v1_0_1)).isGreaterThan(0);
+
+        VersionRanges rAny = VersionRanges.parse("*");
+        assertThat(rAny.matches(v1)).isTrue();
+        assertThat(rAny.matches(null)).isTrue();
+
+        VersionRanges rPrefix = VersionRanges.parse("1.*");
+        assertThat(rPrefix.matches(v1_0_1)).isTrue();
+        assertThat(rPrefix.matches(v2_0)).isFalse();
+
+        VersionRanges rPlus = VersionRanges.parse("1.0.1+");
+        assertThat(rPlus.matches(v1_0_0)).isFalse();
+        assertThat(rPlus.matches(v1_0_1)).isTrue();
+        assertThat(rPlus.matches(v2_0)).isTrue();
+
+        VersionRanges rInterval = VersionRanges.parse("1.0 to 1.5");
+        assertThat(rInterval.matches(v1_0_1)).isTrue();
+        assertThat(rInterval.matches(v2_0)).isFalse();
     }
 }

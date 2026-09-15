@@ -90,6 +90,16 @@ public final class W3cTestSuiteRunner {
                         : new StreamSource(new StringReader(tc.stylesheetXml()));
             }
 
+            if (tc.secondaryPackages() != null) {
+                for (var sp : tc.secondaryPackages()) {
+                    if (sp.file() != null && sp.file().exists()) {
+                        factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
+                    } else if (sp.content() != null && !sp.content().isEmpty()) {
+                        factory.registerPackage(sp.uri(), sp.packageVersion(), sp.content(), sp.systemId());
+                    }
+                }
+            }
+
             transformer = factory.newTransformer(stylesheetSource);
 
             if (tc.initialTemplate() != null) {

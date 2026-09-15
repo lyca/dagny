@@ -175,29 +175,38 @@ public final class XPathEvaluator {
         if (node instanceof VariableRefExpr var) {
             String eqName = var.eqName();
             String clark = var.prefix() != null ? "Q{" + var.prefix() + "}" + var.localName() : null;
-            Sequence val = ctx.vars().get(var.name());
-            if (val == null && eqName != null) {
+            Sequence val = null;
+            if (eqName != null) {
                 val = ctx.vars().get(eqName);
+            }
+            if (val == null) {
+                val = ctx.vars().get(var.name());
             }
             if (val == null && clark != null) {
                 val = ctx.vars().get(clark);
             }
-            if (val == null) {
+            if (val == null && var.namespaceUri() == null) {
                 val = ctx.vars().get(var.localName());
-            }
-            if (val == null) {
-                val = ctx.vars().get("$" + var.name());
             }
             if (val == null && eqName != null) {
                 val = ctx.vars().get("$" + eqName);
             }
+            if (val == null) {
+                val = ctx.vars().get("$" + var.name());
+            }
             if (val == null && clark != null) {
                 val = ctx.vars().get("$" + clark);
             }
-            if (val == null) {
+            if (val == null && var.namespaceUri() == null) {
                 val = ctx.vars().get("$" + var.localName());
             }
             if (val != null) {
+                if (val instanceof BytecodeRuntimeHelper.ErrorSequence es) {
+                    throw es.error();
+                }
+                if (val instanceof BytecodeRuntimeHelper.AbstractVariableSequence avs) {
+                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+                }
                 return val;
             }
             if (ctx.vars().containsKey(var.name()) || (eqName != null && ctx.vars().containsKey(eqName))
@@ -2164,6 +2173,9 @@ public final class XPathEvaluator {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
+                    if ("abstract".equals(fDef.visibility())) {
+                        throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + fName + "#" + finalArity);
+                    }
                     return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fName, args);
                 }
                 @Override

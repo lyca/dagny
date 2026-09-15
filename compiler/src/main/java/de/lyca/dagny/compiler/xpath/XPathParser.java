@@ -622,7 +622,9 @@ public final class XPathParser {
             if (ctx.varRef() != null) {
                 String qName = ctx.varRef().varName().eqName().getText();
                 String[] parts = splitQName(qName);
-                return new VariableRefExpr(parts[0], parts[1]);
+                String pfx = parts[0];
+                String uri = (pfx != null && namespaces != null) ? namespaces.get(pfx) : null;
+                return new VariableRefExpr(pfx, uri, parts[1]);
             }
             if (ctx.contextItemExpr() != null) {
                 return ContextItemExpr.INSTANCE;
