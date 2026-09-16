@@ -113,6 +113,10 @@ public final class FunctionRegistry {
         register(MAP_URI, "find", 2, args -> BuiltInFunctions.mapFind(args[0], args[1]));
         register(MAP_URI, "for-each", 2, args -> BuiltInFunctions.mapForEach(args[0], args[1]));
 
+        // Node / Identifier functions
+        register(FN_URI, "generate-id", 0, args -> BuiltInFunctions.generateId(null));
+        register(FN_URI, "generate-id", 1, args -> BuiltInFunctions.generateId(args[0]));
+
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
         register(FN_URI, "string", 1, args -> BuiltInFunctions.string(args[0]));
@@ -171,6 +175,7 @@ public final class FunctionRegistry {
         register(FN_URI, "empty", 1, args -> BuiltInFunctions.empty(args[0]));
         register(FN_URI, "exists", 1, args -> BuiltInFunctions.exists(args[0]));
         register(FN_URI, "head", 1, args -> BuiltInFunctions.head(args[0]));
+        register(FN_URI, "reverse", 1, args -> BuiltInFunctions.reverse(args[0]));
         register(FN_URI, "tail", 1, args -> BuiltInFunctions.tail(args[0]));
         register(FN_URI, "subsequence", 2, args -> BuiltInFunctions.subsequence(args[0], args[1]));
         register(FN_URI, "subsequence", 3, args -> BuiltInFunctions.subsequence(args[0], args[1], args[2]));

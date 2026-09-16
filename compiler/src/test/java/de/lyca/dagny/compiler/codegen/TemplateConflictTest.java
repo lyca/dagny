@@ -25,6 +25,7 @@ class TemplateConflictTest {
         // Two rules matching item with equal priority (default priority for "item" is 0.0)
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
                     <xsl:template match="/">
                         <out><xsl:apply-templates select="root/item"/></out>
                     </xsl:template>
@@ -83,6 +84,7 @@ class TemplateConflictTest {
 
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
                     <xsl:template match="/">
                         <out><xsl:apply-templates select="root/item"/></out>
                     </xsl:template>

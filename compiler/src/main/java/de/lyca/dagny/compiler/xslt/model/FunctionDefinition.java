@@ -26,8 +26,12 @@ public record FunctionDefinition(
         List<XsltInstruction> body,
         SequenceType asSequenceType,
         String declaredVisibility,
-        boolean cached
+        boolean cached,
+        String newEachTime
 ) {
+    public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached) {
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe");
+    }
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, false);
     }

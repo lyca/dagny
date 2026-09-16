@@ -47,11 +47,11 @@ public final class TemplateDispatcher {
         if (stylesheet != null && stylesheet.modes() != null) {
             for (ModeDeclaration md : stylesheet.modes()) {
                 if (md.name().equals(effMode) || ("#default".equals(effMode) && "#unnamed".equals(md.name()))) {
-                    return md.onMultipleMatch() != null ? md.onMultipleMatch() : "fail";
+                    return md.onMultipleMatch() != null ? md.onMultipleMatch() : "use-last";
                 }
             }
         }
-        return "fail";
+        return "use-last";
     }
 
     private String getOnNoMatch(String mode) {

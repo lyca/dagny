@@ -231,7 +231,14 @@ public final class XsltTransformer {
                 }
             }
         } else if (inst instanceof ValueOfInstruction valueOf) {
-            Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
+            if (valueOf.body() != null && !valueOf.body().isEmpty()) {
+                de.lyca.dagny.runtime.serializer.RecordingXmlSerializer recorder = new de.lyca.dagny.runtime.serializer.RecordingXmlSerializer();
+                executeInstructions(valueOf.body(), store, contextNode, mode, dispatcher, recorder, variables, currentImportPrecedence, stylesheet);
+                String text = recorder.recordedText();
+                BytecodeRuntimeHelper.recordTemplateText(text);
+                serializer.characters(text, valueOf.disableOutputEscaping());
+            } else {
+                Sequence seq = XPathEvaluator.eval(valueOf.selectAst(), store, contextNode, variables);
             if (seq != null && !seq.isEmpty()) {
                 BytecodeRuntimeHelper.recordTemplateItems(seq);
                 if (seq.size() == 1) {
@@ -252,6 +259,7 @@ public final class XsltTransformer {
                     }
                     serializer.characters(sb.toString(), valueOf.disableOutputEscaping());
                 }
+            }
             }
         } else if (inst instanceof ApplyTemplatesInstruction apply) {
             String targetMode;

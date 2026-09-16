@@ -27,6 +27,18 @@ public final class BuiltInFunctions {
 
     private BuiltInFunctions() {}
 
+    // --- Node / Identifier Functions ---
+    public static Sequence generateId(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        Item item = seq.head();
+        if (item instanceof NodeItem ni) {
+            return StringValue.of("d" + ni.nodeId());
+        }
+        return StringValue.of("id" + System.identityHashCode(item));
+    }
+
     // --- String Functions ---
     public static Sequence string(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
@@ -316,6 +328,18 @@ public final class BuiltInFunctions {
             if (p >= start) {
                 builder.add(seq.itemAt(p - 1));
             }
+        }
+        return builder.build();
+    }
+
+    public static Sequence reverse(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return Sequence.empty();
+        }
+        int size = seq.size();
+        Sequence.Builder builder = Sequence.builder();
+        for (int i = size - 1; i >= 0; i--) {
+            builder.add(seq.itemAt(i));
         }
         return builder.build();
     }

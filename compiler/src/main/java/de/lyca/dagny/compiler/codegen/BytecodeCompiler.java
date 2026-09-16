@@ -1357,8 +1357,9 @@ public final class BytecodeCompiler {
                 cob.labelBinding(doneInitNode);
 
                 // Bind global variables
-                for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
-                    VariableInstruction gv = stylesheet.globalVariables().get(i);
+                List<VariableInstruction> sortedGlobals = sortGlobalVariables(stylesheet.globalVariables());
+                for (int i = 0; i < sortedGlobals.size(); i++) {
+                    VariableInstruction gv = sortedGlobals.get(i);
                     if ("abstract".equals(gv.visibility())) {
                         cob.loadConstant(gv.name());
                         cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -2365,6 +2366,18 @@ public final class BytecodeCompiler {
                         cob.loadConstant(param.name());
                         cob.invokestatic(cdHelper, "checkRequiredTunnelParam",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.loadConstant(param.name());
+                        cob.aconst_null();
+                        if (param.asType() != null) {
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindTunnelParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "bindTunnelParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else
                     if (param.select() != null) {
                         cob.aload(1); // store
@@ -2853,18 +2866,65 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                cob.loadConstant(val.select() != null ? val.select() : ".");
-                if (val.disableOutputEscaping()) {
-                    cob.iconst_1();
+                if (val.body() != null && !val.body().isEmpty()) {
+                    int savedSlot = NEXT_LOCAL_SLOT.get();
+                    int recorderSlot = savedSlot + 1;
+                    NEXT_LOCAL_SLOT.set(savedSlot + 2);
+                    try {
+                        // Save real serializer to savedSlot
+                        cob.aload(3);
+                        cob.astore(savedSlot);
+
+                        // Create RecordingXmlSerializer in slot 3 and recorderSlot
+                        ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
+                        cob.new_(cdRecorder);
+                        cob.dup();
+                        cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.dup();
+                        cob.astore(recorderSlot);
+                        cob.astore(3);
+
+                        cob.invokestatic(cdHelper, "pushCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        // Emit val.body() into slot 3 (recorder)
+                        emitInstructions(cob, thisClass, val.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, namedTemplateMethodMap, defaultMode);
+                        cob.invokestatic(cdHelper, "popCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+                        // Restore real serializer
+                        cob.aload(savedSlot);
+                        cob.astore(3);
+
+                        // Call serializer.characters(recorder.recordedText(), val.disableOutputEscaping())
+                        cob.aload(3);
+                        cob.aload(recorderSlot);
+                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        if (val.disableOutputEscaping()) {
+                            cob.iconst_1();
+                        } else {
+                            cob.iconst_0();
+                        }
+                        cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+
+                        // Also call recordTemplateText(recorder.recordedText())
+                        cob.aload(recorderSlot);
+                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "recordTemplateText", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+                    } finally {
+                        NEXT_LOCAL_SLOT.set(savedSlot);
+                    }
                 } else {
-                    cob.iconst_0();
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.loadConstant(val.select() != null ? val.select() : ".");
+                    if (val.disableOutputEscaping()) {
+                        cob.iconst_1();
+                    } else {
+                        cob.iconst_0();
+                    }
+                    cob.loadConstant(val.separator() != null ? val.separator() : " ");
+                    cob.aload(3); // serializer
+                    cob.invokestatic(cdHelper, "valueOf",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
                 }
-                cob.loadConstant(val.separator() != null ? val.separator() : " ");
-                cob.aload(3); // serializer
-                cob.invokestatic(cdHelper, "valueOf",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 cob.aload(1); // store
@@ -3614,6 +3674,57 @@ public final class BytecodeCompiler {
             return true;
         }
         return false;
+    }
+
+    private static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars) {
+        if (vars == null || vars.size() <= 1) return vars;
+
+        Map<String, VariableInstruction> byName = new java.util.LinkedHashMap<>();
+        Map<String, java.util.Set<String>> deps = new HashMap<>();
+
+        for (VariableInstruction v : vars) {
+            byName.put(v.name(), v);
+            deps.put(v.name(), new java.util.HashSet<>());
+        }
+
+        java.util.regex.Pattern varRefPat = java.util.regex.Pattern.compile("\\$([a-zA-Z_][a-zA-Z0-9_.-]*)");
+        for (VariableInstruction v : vars) {
+            java.util.Set<String> d = deps.get(v.name());
+            if (v.select() != null) {
+                java.util.regex.Matcher m = varRefPat.matcher(v.select());
+                while (m.find()) {
+                    String ref = m.group(1);
+                    if (byName.containsKey(ref) && !ref.equals(v.name())) {
+                        d.add(ref);
+                    }
+                }
+            }
+        }
+
+        List<VariableInstruction> result = new ArrayList<>();
+        java.util.Set<String> resolved = new java.util.HashSet<>();
+
+        boolean progress = true;
+        while (result.size() < vars.size() && progress) {
+            progress = false;
+            for (VariableInstruction v : vars) {
+                if (resolved.contains(v.name())) continue;
+                java.util.Set<String> d = deps.get(v.name());
+                if (resolved.containsAll(d)) {
+                    result.add(v);
+                    resolved.add(v.name());
+                    progress = true;
+                }
+            }
+        }
+
+        for (VariableInstruction v : vars) {
+            if (!resolved.contains(v.name())) {
+                result.add(v);
+            }
+        }
+
+        return result;
     }
 
     public static final class ByteArrayClassLoader extends ClassLoader {

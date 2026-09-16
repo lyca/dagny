@@ -683,7 +683,11 @@ public final class BytecodeRuntimeHelper {
         ACTIVE_FUNCTIONS.get().clear();
     }
 
-    private record TemplateFrame(SequenceType asType, List<Item> outputItems) {}
+    private record TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
+        TemplateFrame(SequenceType asType, List<Item> outputItems) {
+            this(asType, outputItems, false);
+        }
+    }
 
     private static final ThreadLocal<Deque<TemplateFrame>> TEMPLATE_FRAME_STACK =
             ThreadLocal.withInitial(ArrayDeque::new);
@@ -813,13 +817,18 @@ public final class BytecodeRuntimeHelper {
         TemplateFrame frame = !frameStack.isEmpty() ? frameStack.pop() : null;
 
         if (frame != null && frame.asType() != null && frame.outputItems() != null) {
-            Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
+                        Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
             validateAndCoerceTemplateReturn(null, result, frame.asType());
             if (!frameStack.isEmpty()) {
                 for (TemplateFrame parentFrame : frameStack) {
-                    if (parentFrame != null && parentFrame.outputItems() != null) {
-                        parentFrame.outputItems().addAll(frame.outputItems());
-                        break;
+                    if (parentFrame != null) {
+                        if (parentFrame.barrier()) {
+                            break;
+                        }
+                        if (parentFrame.outputItems() != null) {
+                            parentFrame.outputItems().addAll(frame.outputItems());
+                            break;
+                        }
                     }
                 }
             }
@@ -848,13 +857,29 @@ public final class BytecodeRuntimeHelper {
                 " result does not match required type " + expectedType);
     }
 
+    public static void pushCaptureFrame() {
+        TEMPLATE_FRAME_STACK.get().push(new TemplateFrame(null, null, true));
+    }
+
+    public static void popCaptureFrame() {
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
     public static void recordTemplateText(CharSequence text) {
         if (text == null) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
         for (TemplateFrame frame : stack) {
-            if (frame != null && frame.outputItems() != null) {
-                frame.outputItems().add(StringValue.of(text.toString()));
-                break;
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
+                }
+                if (frame.outputItems() != null) {
+                    frame.outputItems().add(StringValue.of(text.toString()));
+                    break;
+                }
             }
         }
     }
@@ -863,9 +888,14 @@ public final class BytecodeRuntimeHelper {
         if (item == null) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
         for (TemplateFrame frame : stack) {
-            if (frame != null && frame.outputItems() != null) {
-                frame.outputItems().add(item);
-                break;
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
+                }
+                if (frame.outputItems() != null) {
+                    frame.outputItems().add(item);
+                    break;
+                }
             }
         }
     }
@@ -874,11 +904,16 @@ public final class BytecodeRuntimeHelper {
         if (seq == null || seq.isEmpty()) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
         for (TemplateFrame frame : stack) {
-            if (frame != null && frame.outputItems() != null) {
-                for (int i = 0; i < seq.size(); i++) {
-                    frame.outputItems().add(seq.itemAt(i));
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
                 }
-                break;
+                if (frame.outputItems() != null) {
+                    for (int i = 0; i < seq.size(); i++) {
+                        frame.outputItems().add(seq.itemAt(i));
+                    }
+                    break;
+                }
             }
         }
     }
@@ -3967,7 +4002,7 @@ public final class BytecodeRuntimeHelper {
                 if (val != null) return val;
             }
         }
-        return "fail";
+        return "use-last";
     }
 
     public static void raiseMultipleMatchError(String mode, int contextNode) {

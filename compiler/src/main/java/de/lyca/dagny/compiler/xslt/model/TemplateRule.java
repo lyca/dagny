@@ -18,8 +18,13 @@ public record TemplateRule(
         SequenceType asType,
         String xpathDefaultNamespace,
         String visibility,
-        boolean contextItemAbsent
+        boolean contextItemAbsent,
+        String contextItemUse,
+        String contextItemAs
 ) {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, null, null);
+    }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent) {
         this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, 0, asType, xpathDefaultNamespace, visibility, contextItemAbsent);
     }

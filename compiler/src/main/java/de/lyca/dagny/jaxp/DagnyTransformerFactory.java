@@ -82,7 +82,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     errorListener.fatalError(new TransformerException(e));
                 } catch (TransformerException ignored) {}
             }
-            throw new TransformerConfigurationException("Failed to compile stylesheet: " + e.getMessage(), e);
+            e.printStackTrace(); throw new TransformerConfigurationException("Failed to compile stylesheet: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getName()), e);
         }
     }
 
