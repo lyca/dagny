@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 
 /**
  * Loads test cases from an XML-based test catalog or official W3C test-set files.
@@ -59,11 +61,23 @@ public final class W3cCatalogLoader {
         Map<String, SourceRef> envSources = new HashMap<>();
         Map<String, StylesheetRef> envStylesheets = new HashMap<>();
         Map<String, List<SecondaryPackageRef>> envPackages = new HashMap<>();
+        Set<String> schemaEnvironments = new HashSet<>();
         NodeList envNodes = doc.getElementsByTagName("environment");
         for (int i = 0; i < envNodes.getLength(); i++) {
             Element envElem = (Element) envNodes.item(i);
             String name = envElem.getAttribute("name");
             if (!name.isEmpty()) {
+                if (envElem.getElementsByTagName("schema").getLength() > 0) {
+                    schemaEnvironments.add(name);
+                }
+                NodeList envFeats = envElem.getElementsByTagName("feature");
+                for (int f = 0; f < envFeats.getLength(); f++) {
+                    Element fe = (Element) envFeats.item(f);
+                    if ("schema_aware".equals(fe.getAttribute("value").trim()) && !"false".equals(fe.getAttribute("satisfied"))) {
+                        schemaEnvironments.add(name);
+                        break;
+                    }
+                }
                 SourceRef srcRef = extractSourceRef(envElem, baseDir);
                 if (srcRef != null) {
                     envSources.put(name, srcRef);
@@ -106,13 +120,26 @@ public final class W3cCatalogLoader {
                 String sat = fe.getAttribute("satisfied");
                 boolean satisfied = !"false".equals(sat);
                 if (satisfied) {
-                    if ("schema_aware".equals(featVal) || "streaming".equals(featVal) || "streaming-fallback".equals(featVal)) {
+                    if ("schema_aware".equals(featVal)) {
                         featSupported = false;
                         break;
                     }
                 }
             }
             if (!featSupported) continue;
+
+            boolean hasSchema = tcElem.getElementsByTagName("schema").getLength() > 0;
+            if (!hasSchema) {
+                NodeList envRefs = tcElem.getElementsByTagName("environment");
+                for (int e = 0; e < envRefs.getLength(); e++) {
+                    String ref = ((Element) envRefs.item(e)).getAttribute("ref");
+                    if (schemaEnvironments.contains(ref)) {
+                        hasSchema = true;
+                        break;
+                    }
+                }
+            }
+            if (hasSchema) continue;
 
             String desc = getChildText(tcElem, "description");
 

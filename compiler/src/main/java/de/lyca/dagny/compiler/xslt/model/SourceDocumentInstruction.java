@@ -3,7 +3,8 @@ package de.lyca.dagny.compiler.xslt.model;
 import java.util.List;
 
 public record SourceDocumentInstruction(
-        String href,
+        String hrefAvt,
+        String baseUri,
         String streamable,
         String useAccumulators,
         String validation,

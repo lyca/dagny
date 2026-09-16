@@ -126,8 +126,10 @@ public final class BytecodeRuntimeHelper {
             return Sequence.empty();
         }
 
+        NodeStore targetStore = store;
         int rootNode = store.getDocumentNode();
         if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
+            targetStore = ni.nodeStore();
             rootNode = ni.nodeId();
         }
 
@@ -138,10 +140,10 @@ public final class BytecodeRuntimeHelper {
         }
 
         List<Integer> matchedNodes = new ArrayList<>();
-        collectKeyMatches(store, rootNode, matchingDefs, searchValues, matchedNodes);
+        collectKeyMatches(targetStore, rootNode, matchingDefs, searchValues, matchedNodes);
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(store, nodeArray, nodeArray.length);
+        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
     }
 
     private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs, Set<String> searchValues, List<Integer> matchedNodes) {
@@ -4900,6 +4902,84 @@ public final class BytecodeRuntimeHelper {
     }
 
 
+    public static NodeStore loadSourceDocument(NodeStore currentStore, int currentContextNode, String hrefAvt, String baseUri) {
+        String href = evaluateAvt(currentStore, currentContextNode, hrefAvt);
+        if (href == null || href.isEmpty()) {
+            throw new XsltDynamicError("FODC0002", "Empty href for xsl:source-document");
+        }
+        if (href.contains("\\")) {
+            throw new XsltDynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
+        }
+        if (href.contains("#")) {
+            throw new XsltDynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
+        }
+        java.net.URI uri;
+        try {
+            java.net.URI rawUri = new java.net.URI(href);
+            if (!rawUri.isAbsolute()) {
+                if (baseUri != null && !baseUri.isEmpty()) {
+                    java.net.URI base = new java.net.URI(baseUri);
+                    uri = base.resolve(rawUri);
+                } else {
+                    Stylesheet sheet = CURRENT_STYLESHEET.get();
+                    if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
+                        uri = new java.net.URI(sheet.baseUri()).resolve(rawUri);
+                    } else {
+                        uri = rawUri;
+                    }
+                }
+            } else {
+                uri = rawUri;
+            }
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODC0005", "Invalid URI: " + href, e);
+        }
+
+        java.nio.file.Path filePath = null;
+        java.io.InputStream in = null;
+        String systemId = uri.toString();
+        try {
+            if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
+                java.io.File file;
+                if ("file".equalsIgnoreCase(uri.getScheme())) {
+                    file = new java.io.File(uri);
+                } else {
+                    file = new java.io.File(uri.getPath() != null ? uri.getPath() : uri.toString());
+                }
+                if (!file.exists() || !file.canRead() || file.isDirectory()) {
+                    throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
+                }
+                filePath = file.toPath();
+                systemId = file.toURI().toASCIIString();
+            } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
+                in = uri.toURL().openStream();
+            } else {
+                throw new XsltDynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
+            }
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
+        }
+
+        Stylesheet sheet = CURRENT_STYLESHEET.get();
+        de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
+        XmlTreeLoader loader = new XmlTreeLoader();
+        try {
+            if (filePath != null) {
+                return loader.load(filePath, filter);
+            } else {
+                try (java.io.InputStream stream = in) {
+                    return loader.load(stream, filter, systemId);
+                }
+            }
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODC0002", "Failed to parse document: " + href, e);
+        }
+    }
+
     private static final ThreadLocal<FlatNodeStore> CURRENT_STYLESHEET_STORE = new ThreadLocal<>();
 
     public static void setCurrentStylesheetStore(FlatNodeStore store) {
@@ -4923,7 +5003,22 @@ public final class BytecodeRuntimeHelper {
             return Sequence.empty();
         }
         try {
-            FlatNodeStore loaded = new XmlTreeLoader().load(java.nio.file.Path.of(uri));
+            java.net.URI baseUri = null;
+            Stylesheet sheet = CURRENT_STYLESHEET.get();
+            if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
+                baseUri = new java.net.URI(sheet.baseUri());
+            }
+            java.net.URI targetUri = baseUri != null ? baseUri.resolve(uri) : new java.net.URI(uri);
+            java.nio.file.Path path;
+            if ("file".equalsIgnoreCase(targetUri.getScheme())) {
+                path = java.nio.file.Path.of(targetUri);
+            } else if (targetUri.getScheme() == null) {
+                path = java.nio.file.Path.of(targetUri.getPath());
+            } else {
+                FlatNodeStore loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), null, targetUri.toString());
+                return NodeItem.of(loaded, loaded.getDocumentNode());
+            }
+            FlatNodeStore loaded = new XmlTreeLoader().load(path);
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
             return Sequence.empty();

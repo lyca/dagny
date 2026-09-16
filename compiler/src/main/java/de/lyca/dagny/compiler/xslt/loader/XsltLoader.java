@@ -119,6 +119,12 @@ public final class XsltLoader {
     private final ThreadLocal<Deque<Boolean>> isPackageStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Deque<Map<String, String>>> namespaceStack = ThreadLocal.withInitial(ArrayDeque::new);
     private final ThreadLocal<Boolean> isSecondaryPackage = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Deque<String>> baseUriStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private String currentBaseUri() {
+        Deque<String> stack = baseUriStack.get();
+        return stack.isEmpty() ? null : stack.peek();
+    }
 
     private Map<String, String> currentNamespaces() {
         Deque<Map<String, String>> stack = namespaceStack.get();
@@ -492,6 +498,7 @@ public final class XsltLoader {
                 throw new IllegalArgumentException("XTSE0210: Circular xsl:import or xsl:include detected: " + canonicalUri);
             }
         }
+        baseUriStack.get().push(canonicalUri);
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
@@ -1128,6 +1135,7 @@ public final class XsltLoader {
         String pkgVer = isPackage && root.hasAttribute("package-version") ? root.getAttribute("package-version") : null;
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired);
         } finally {
+            if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
             if (!usedPackagePrivateFunctions.get().isEmpty()) usedPackagePrivateFunctions.get().pop();
             if (!usedPackagePrivateTemplates.get().isEmpty()) usedPackagePrivateTemplates.get().pop();
             if (!usedPackagePrivateVariables.get().isEmpty()) usedPackagePrivateVariables.get().pop();
@@ -1153,6 +1161,7 @@ public final class XsltLoader {
                 throw new IllegalArgumentException("XTSE0180: Circular xsl:include detected: " + canonicalUri);
             }
         }
+        baseUriStack.get().push(canonicalUri);
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
@@ -1396,6 +1405,7 @@ public final class XsltLoader {
         validatePatternVariables(templates, keys, globalVariables);
         return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode);
         } finally {
+            if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
             popExtensionPrefixes();
             popVersion();
             popXpathDefaultNamespace();
@@ -1978,11 +1988,12 @@ public final class XsltLoader {
         }
     }
 
-    private void validateValidationAttribute(String val, String elemName) {
-        if ("strict".equals(val) || "lax".equals(val)) {
-            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (validation=\"" + val + "\" on " + elemName + ")");
-        } else if (!"preserve".equals(val) && !"strip".equals(val)) {
-            throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": " + val);
+    private void validateValidationAttribute(String rawVal, String elemName) {
+        String val = rawVal != null ? rawVal.trim() : null;
+        if ("strict".equals(val)) {
+            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (validation=\"" + rawVal + "\" on " + elemName + ")");
+        } else if (!"preserve".equals(val) && !"strip".equals(val) && !"lax".equals(val)) {
+            throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": " + rawVal);
         }
     }
 
@@ -2299,10 +2310,14 @@ public final class XsltLoader {
         }
 
         String useAccumulators = elem.hasAttribute("use-accumulators") ? elem.getAttribute("use-accumulators").trim() : null;
+        String baseUri = elem.getBaseURI();
+        if (baseUri == null || baseUri.isEmpty()) {
+            baseUri = currentBaseUri();
+        }
         List<XsltInstruction> fallbacks = extractFallbacks(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
 
-        return new SourceDocumentInstruction(href, streamable, useAccumulators, validation, type, children, fallbacks);
+        return new SourceDocumentInstruction(href, baseUri, streamable, useAccumulators, validation, type, children, fallbacks);
     }
 
     private ForkInstruction parseFork(Element elem) {
@@ -3293,19 +3308,28 @@ public final class XsltLoader {
             if (attr.getNodeName().startsWith("xmlns")) {
                 continue;
             }
-            if ("xsl:use-attribute-sets".equals(attr.getNodeName()) ||
-                    (XSLT_NS.equals(attr.getNamespaceURI()) && "use-attribute-sets".equals(attr.getLocalName()))) {
-                useAttributeSets = parseUseAttributeSets(attr.getNodeValue());
-                continue;
-            }
-            if ("xsl:expand-text".equals(attr.getNodeName()) ||
-                    (XSLT_NS.equals(attr.getNamespaceURI()) && "expand-text".equals(attr.getLocalName()))) {
-                continue;
-            }
-            if ("xsl:xpath-default-namespace".equals(attr.getNodeName()) ||
-                    (XSLT_NS.equals(attr.getNamespaceURI()) && "xpath-default-namespace".equals(attr.getLocalName())) ||
-                    "xpath-default-namespace".equals(attr.getNodeName())) {
-                continue;
+            if (XSLT_NS.equals(attr.getNamespaceURI()) || attr.getNodeName().startsWith("xsl:")) {
+                String local = attr.getLocalName() != null ? attr.getLocalName() :
+                        (attr.getNodeName().startsWith("xsl:") ? attr.getNodeName().substring(4) : attr.getNodeName());
+                if ("use-attribute-sets".equals(local)) {
+                    useAttributeSets = parseUseAttributeSets(attr.getNodeValue());
+                    continue;
+                }
+                if ("default-validation".equals(local) || "validation".equals(local)) {
+                    validateValidationAttribute(attr.getNodeValue(), "xsl:" + local);
+                    continue;
+                }
+                if ("type".equals(local)) {
+                    throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (xsl:type on literal result element)");
+                }
+                if ("expand-text".equals(local) || "xpath-default-namespace".equals(local) ||
+                        "default-mode".equals(local) || "default-collation".equals(local) ||
+                        "version".equals(local) || "exclude-result-prefixes".equals(local) ||
+                        "extension-element-prefixes".equals(local) || "use-when".equals(local) ||
+                        "on-empty".equals(local)) {
+                    continue;
+                }
+                throw new XsltStaticError("XTSE0805", "Unknown XSLT attribute on literal result element: " + attr.getNodeName());
             }
             String attrName = attr.getNodeName();
             String attrPrefix = attr.getPrefix();
