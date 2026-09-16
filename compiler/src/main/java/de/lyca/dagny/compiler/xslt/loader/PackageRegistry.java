@@ -41,7 +41,7 @@ public final class PackageRegistry {
 
     public void register(String uri, String versionStr, Object source, String systemId) {
         if (uri == null || uri.isBlank()) return;
-        PackageVersion pv = PackageVersion.parseOrNull(versionStr);
+        PackageVersion pv = PackageVersion.parseOrNull(versionStr != null && !versionStr.isBlank() ? versionStr : "1");
         packages.computeIfAbsent(uri, k -> new ArrayList<>())
                 .add(new Entry(uri, pv, source, systemId));
     }

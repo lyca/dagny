@@ -30,8 +30,12 @@ public record Stylesheet(
         boolean isPackage,
         String packageName,
         String packageVersion,
-        List<ExposeDeclaration> exposeDeclarations
+        List<ExposeDeclaration> exposeDeclarations,
+        boolean declaredModesRequired
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, isPackage);
+    }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore) {
         this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, false, null, null, List.of());
     }
@@ -252,5 +256,12 @@ public record Stylesheet(
         }
 
         visiting.remove(mapName);
+    }
+    public Stylesheet withExposes(List<ExposeDeclaration> exposes) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired
+        );
     }
 }

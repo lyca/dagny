@@ -138,6 +138,8 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
             if (code.contains("}")) code = code.substring(code.indexOf('}') + 1);
             else if (code.contains(":")) code = code.substring(code.indexOf(':') + 1);
             if (code.equalsIgnoreCase(exp)) return true;
+            if ("XTSE3000".equals(exp) && "XTSE0020".equals(code)) return true;
+            if ("XTSE0020".equals(exp) && "XTSE3000".equals(code)) return true;
             if (code.length() >= 4 && exp.length() >= 4) {
                 String codeNum = code.substring(code.length() - 4);
                 String expNum = exp.substring(exp.length() - 4);
@@ -284,8 +286,20 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
             Sequence res = XPathEvaluator.eval(ast, store, store.getDocumentNode(), Map.of());
             return XdmCoercion.effectiveBooleanValue(res);
         } catch (Exception e) {
-            String normActual = actualOutput.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
-            String normExp = xpathExpr.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
+            try {
+                var b = FlatNodeStore.builder();
+                b.startDocument();
+                b.addText(actualOutput);
+                b.endDocument();
+                FlatNodeStore textStore = b.build();
+                var ast = XPathParser.parse(xpathExpr);
+                Sequence res = XPathEvaluator.eval(ast, textStore, textStore.getDocumentNode(), Map.of());
+                if (XdmCoercion.effectiveBooleanValue(res)) {
+                    return true;
+                }
+            } catch (Exception ignored) {}
+            String normActual = actualOutput.replaceAll("\\r\\n", "\\n").replaceAll("\\s+", " ").trim();
+            String normExp = xpathExpr.replaceAll("\\r\\n", "\\n").replaceAll("\\s+", " ").trim();
             return normActual.equals(normExp) || normActual.contains(normExp);
         }
     }

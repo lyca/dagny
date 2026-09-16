@@ -149,6 +149,9 @@ public final class W3cTestSuiteRunner {
                 return TestResult.success(tc.id(), actual, "", duration);
             }
         } catch (Throwable e) {
+            if (e.getMessage() != null && e.getMessage().contains("NullPointerException") || e.getCause() instanceof NullPointerException) {
+                e.printStackTrace(System.err);
+            }
             long duration = System.nanoTime() - start;
             String errorCode = extractErrorCode(e);
             ResultAssertion assertion = tc.assertion();

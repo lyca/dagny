@@ -59,6 +59,10 @@ public final class DagnyTransformer extends Transformer {
                 initialMode = (String) parameters.get("initial-mode");
             }
 
+            if (xmlSource == null && initialTemplate == null) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
+            }
+
             compiledStylesheet.transform(store, initialMode, initialTemplate, serializer);
             writer.flush();
         } catch (Exception e) {

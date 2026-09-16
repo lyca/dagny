@@ -378,6 +378,10 @@ public final class BytecodeRuntimeHelper {
         return ACTIVE_FUNCTIONS.get().get(name + "#" + arity);
     }
 
+    public static de.lyca.dagny.compiler.xslt.model.Stylesheet getCurrentStylesheet() {
+        return CURRENT_STYLESHEET.get();
+    }
+
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
         if (uri != null && !uri.isEmpty()) {
             FunctionDefinition f = ACTIVE_FUNCTIONS.get().get("Q{" + uri + "}" + local + "#" + arity);
@@ -2019,7 +2023,32 @@ public final class BytecodeRuntimeHelper {
                 }
             } else if (inst instanceof ApplyTemplatesInstruction apply) {
                 de.lyca.dagny.compiler.xslt.model.Stylesheet ss = CURRENT_STYLESHEET.get();
-                int[] nodes = selectNodes(store, contextNode, apply.select());
+                int[] nodes;
+                if (apply.select() != null) {
+                    nodes = selectNodes(store, contextNode, apply.select());
+                } else {
+                    List<Integer> chList = new ArrayList<>();
+                    int ch = store != null ? store.getFirstChild(contextNode) : -1;
+                    while (ch != -1) {
+                        chList.add(ch);
+                        ch = store.getNextSibling(ch);
+                    }
+                    nodes = chList.stream().mapToInt(Integer::intValue).toArray();
+                }
+
+                String targetMode;
+                if ("#current".equals(apply.mode())) {
+                    targetMode = getCurrentMode();
+                } else if ("#unnamed".equals(apply.mode())) {
+                    targetMode = "#default";
+                } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
+                    targetMode = apply.mode();
+                } else {
+                    targetMode = ss != null && ss.defaultMode() != null ? ss.defaultMode() : "#default";
+                }
+
+                pushMode(targetMode);
+
                 List<WithParamInstruction> nonTunnel = apply.withParams() != null
                         ? apply.withParams().stream().filter(wp -> !wp.tunnel()).toList()
                         : List.of();
@@ -2055,40 +2084,10 @@ public final class BytecodeRuntimeHelper {
 
                 try {
                     for (int node : nodes) {
-                        TemplateRule target = null;
-                        if (ss != null) {
-                            for (TemplateRule tr : ss.templates()) {
-                                if (tr.matchPattern() != null && matchesPattern(store, node, tr.matchPattern())) {
-                                    if (target == null || tr.importPrecedence() > target.importPrecedence() ||
-                                            (tr.importPrecedence() == target.importPrecedence() && tr.priority() > target.priority())) {
-                                        target = tr;
-                                    }
-                                }
-                            }
-                        }
-
-                        if (target != null) {
-                            enterTemplate(target.importPrecedence(), target.asType() != null ? target.asType().toString() : null);
-                            try {
-                                evaluateFunctionInstructions(store, node, target.body(), resultItems);
-                            } finally {
-                                exitTemplate();
-                            }
-                        } else {
-                            if (node >= 1_000_000_000) {
-                                Item itm = SYNTHETIC_ITEMS.get(node);
-                                if (itm != null) {
-                                    resultItems.add(itm);
-                                }
-                            } else {
-                                byte kind = store.getNodeKind(node);
-                                if (kind == 3 /* TEXT */ || kind == 2 /* ATTRIBUTE */) {
-                                    resultItems.add(NodeItem.of(store, node));
-                                }
-                            }
-                        }
+                        evaluateFunctionApplyNode(store, node, targetMode, ss, resultItems);
                     }
                 } finally {
+                    popMode();
                     if (!tunnel.isEmpty()) {
                         popTunnelParams();
                     }
@@ -2253,6 +2252,24 @@ public final class BytecodeRuntimeHelper {
                         }
                     }
                 }
+            } else if (inst instanceof VariableInstruction var) {
+                if (var.select() != null) {
+                    bindVariable(store, contextNode, var.name(), var.select(), var.asType() != null ? var.asType().toString() : null);
+                } else if (var.body() != null && !var.body().isEmpty()) {
+                    List<Item> vItems = new ArrayList<>();
+                    evaluateFunctionInstructions(store, contextNode, var.body(), vItems);
+                    Sequence vSeq = Sequence.of(vItems.toArray(Item[]::new));
+                    if (var.asType() != null) {
+                        vSeq = validateAndCoerce(var.name(), vSeq, var.asType().toString());
+                    }
+                    CURRENT_SCOPE.get().set(var.name(), vSeq);
+                    int colon = var.name().indexOf(':');
+                    if (colon > 0) {
+                        CURRENT_SCOPE.get().set(var.name().substring(colon + 1), vSeq);
+                    }
+                } else {
+                    bindVariableLiteral(var.name(), "", var.asType() != null ? var.asType().toString() : null);
+                }
             } else if (inst instanceof BreakInstruction brk) {
                 if (brk.select() != null) {
                     Sequence s = evalSequence(store, contextNode, brk.select());
@@ -2317,7 +2334,134 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    private static void serializeInstructionToXml(NodeStore store, int contextNode, XsltInstruction inst, XmlSerializer s) {
+    private static boolean modeMatches(String ruleMode, String targetMode) {
+        if ("#all".equals(ruleMode)) {
+            return true;
+        }
+        String effectiveRuleMode = (ruleMode == null || ruleMode.isEmpty() || "#default".equals(ruleMode) || "#unnamed".equals(ruleMode)) ? "#default" : ruleMode;
+        String effectiveTargetMode = (targetMode == null || targetMode.isEmpty() || "#default".equals(targetMode) || "#unnamed".equals(targetMode)) ? "#default" : targetMode;
+        return effectiveRuleMode.equals(effectiveTargetMode);
+    }
+
+    private static void evaluateFunctionApplyNode(
+            NodeStore store,
+            int node,
+            String targetMode,
+            de.lyca.dagny.compiler.xslt.model.Stylesheet ss,
+            List<Item> resultItems
+    ) {
+        TemplateRule target = null;
+        if (ss != null) {
+            for (TemplateRule tr : ss.templates()) {
+                if (!modeMatches(tr.mode(), targetMode)) {
+                    continue;
+                }
+                if (tr.matchPattern() != null && matchesPattern(store, node, tr.matchPattern())) {
+                    if (target == null || tr.importPrecedence() > target.importPrecedence() ||
+                            (tr.importPrecedence() == target.importPrecedence() && tr.priority() > target.priority())) {
+                        target = tr;
+                    }
+                }
+            }
+        }
+
+        if (target != null) {
+            enterTemplate(target.importPrecedence(), target.asType() != null ? target.asType().toString() : null);
+            try {
+                evaluateFunctionInstructions(store, node, target.body(), resultItems);
+            } finally {
+                exitTemplate();
+            }
+        } else {
+            String onNoMatch = "text-only-copy";
+            if (ss != null && ss.modes() != null) {
+                for (de.lyca.dagny.compiler.xslt.model.ModeDeclaration md : ss.modes()) {
+                    if (modeMatches(md.name(), targetMode)) {
+                        if (md.onNoMatch() != null) {
+                            onNoMatch = md.onNoMatch();
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if ("shallow-copy".equals(onNoMatch)) {
+                if (node >= 1_000_000_000) {
+                    Item itm = SYNTHETIC_ITEMS.get(node);
+                    if (itm != null) {
+                        resultItems.add(itm);
+                    }
+                } else if (store != null) {
+                    byte kind = store.getNodeKind(node);
+                    if (kind == NodeKind.DOCUMENT) {
+                        int ch = store.getFirstChild(node);
+                        while (ch != -1) {
+                            evaluateFunctionApplyNode(store, ch, targetMode, ss, resultItems);
+                            ch = store.getNextSibling(ch);
+                        }
+                    } else if (kind == NodeKind.ELEMENT) {
+                        java.io.StringWriter sw = new java.io.StringWriter();
+                        XmlSerializer s = new XmlSerializer(sw);
+                        String pfx = store.getPrefix(node);
+                        String loc = store.getLocalName(node);
+                        s.startElement(pfx != null ? pfx : "", loc);
+                        int attr = store.getFirstAttribute(node);
+                        while (attr != -1) {
+                            s.attribute(store.getLocalName(attr), store.getStringValue(attr));
+                            attr = store.getNextAttribute(attr);
+                        }
+                        List<Item> chItems = new ArrayList<>();
+                        int ch = store.getFirstChild(node);
+                        while (ch != -1) {
+                            evaluateFunctionApplyNode(store, ch, targetMode, ss, chItems);
+                            ch = store.getNextSibling(ch);
+                        }
+                        for (Item it : chItems) {
+                            if (it instanceof NodeItem ni) {
+                                serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), s);
+                            } else {
+                                s.characters(it.stringValue(), false);
+                            }
+                        }
+                        s.endElement();
+                        NodeStore ns;
+                        try {
+                            ns = loadXmlFragment(sw.toString());
+                        } catch (Exception e) {
+                            throw new XsltDynamicError("XTDE0000", "Failed to construct XML fragment: " + e.getMessage(), e);
+                        }
+                        int elem = ns.getFirstChild(ns.getDocumentNode());
+                        while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
+                            elem = ns.getNextSibling(elem);
+                        }
+                        resultItems.add(NodeItem.of(ns, elem != -1 ? elem : ns.getDocumentNode()));
+                    } else {
+                        resultItems.add(NodeItem.of(store, node));
+                    }
+                }
+            } else {
+                if (node >= 1_000_000_000) {
+                    Item itm = SYNTHETIC_ITEMS.get(node);
+                    if (itm != null) {
+                        resultItems.add(itm);
+                    }
+                } else if (store != null) {
+                    byte kind = store.getNodeKind(node);
+                    if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
+                        int ch = store.getFirstChild(node);
+                        while (ch != -1) {
+                            evaluateFunctionApplyNode(store, ch, targetMode, ss, resultItems);
+                            ch = store.getNextSibling(ch);
+                        }
+                    } else if (kind == 3 /* TEXT */ || kind == 2 /* ATTRIBUTE */) {
+                        resultItems.add(NodeItem.of(store, node));
+                    }
+                }
+            }
+        }
+    }
+
+        private static void serializeInstructionToXml(NodeStore store, int contextNode, XsltInstruction inst, XmlSerializer s) {
         if (inst instanceof LiteralResultElement lre) {
             s.startElement(lre.prefix(), lre.localName());
             if (lre.uri() != null && !lre.uri().isEmpty()) {

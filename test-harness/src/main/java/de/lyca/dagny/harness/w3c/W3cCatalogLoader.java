@@ -189,8 +189,6 @@ public final class W3cCatalogLoader {
                         raw = raw.substring(1, raw.length() - 1);
                     }
                     inputXml = "<dummy>" + raw + "</dummy>";
-                } else {
-                    inputXml = "<dummy/>";
                 }
             }
             Map<String, String> staticParams = new HashMap<>();
@@ -279,27 +277,58 @@ public final class W3cCatalogLoader {
     }
 
     private StylesheetRef extractStylesheetRef(Element elem, Map<String, StylesheetRef> envSheets, File baseDir) {
-        NodeList stylesheets = elem.getElementsByTagName("stylesheet");
-        if (stylesheets.getLength() == 0) {
-            stylesheets = elem.getElementsByTagName("package");
+        Element targetElem = null;
+
+        // 1. Look for package or stylesheet with role="principal"
+        NodeList packages = elem.getElementsByTagName("package");
+        for (int i = 0; i < packages.getLength(); i++) {
+            Element el = (Element) packages.item(i);
+            if ("principal".equals(el.getAttribute("role"))) {
+                targetElem = el;
+                break;
+            }
+        }
+        if (targetElem == null) {
+            NodeList stylesheets = elem.getElementsByTagName("stylesheet");
             for (int i = 0; i < stylesheets.getLength(); i++) {
                 Element el = (Element) stylesheets.item(i);
                 if ("principal".equals(el.getAttribute("role"))) {
-                    stylesheets = createSingleNodeList(el);
+                    targetElem = el;
                     break;
                 }
             }
         }
-        if (stylesheets.getLength() > 0) {
-            Element sheetElem = (Element) stylesheets.item(0);
-            String fileAttr = sheetElem.getAttribute("file");
+
+        // 2. If no role="principal", look for stylesheet or package that is NOT role="secondary"
+        if (targetElem == null) {
+            NodeList stylesheets = elem.getElementsByTagName("stylesheet");
+            for (int i = 0; i < stylesheets.getLength(); i++) {
+                Element el = (Element) stylesheets.item(i);
+                if (!"secondary".equals(el.getAttribute("role"))) {
+                    targetElem = el;
+                    break;
+                }
+            }
+        }
+        if (targetElem == null) {
+            for (int i = 0; i < packages.getLength(); i++) {
+                Element el = (Element) packages.item(i);
+                if (!"secondary".equals(el.getAttribute("role"))) {
+                    targetElem = el;
+                    break;
+                }
+            }
+        }
+
+        if (targetElem != null) {
+            String fileAttr = targetElem.getAttribute("file");
             if (!fileAttr.isEmpty() && baseDir != null) {
                 File f = new File(baseDir, fileAttr);
                 if (f.exists()) {
                     return new StylesheetRef(f, null, f.toURI().toASCIIString());
                 }
             }
-            String content = sheetElem.getTextContent().trim();
+            String content = targetElem.getTextContent().trim();
             if (!content.isEmpty()) {
                 return new StylesheetRef(null, content, null);
             }

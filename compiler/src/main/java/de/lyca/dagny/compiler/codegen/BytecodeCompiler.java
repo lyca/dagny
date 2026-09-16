@@ -21,6 +21,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Bytecode compiler synthesizing native JVM classes for XSLT stylesheets using the Java 25 Class-File API (JEP 484).
@@ -1367,7 +1368,11 @@ public final class BytecodeCompiler {
                     }
                     if (gv.select() != null) {
                         cob.aload(1); // store
-                        cob.iload(7); // contextNode
+                        if (gv.contextItemAbsent()) {
+                            cob.iconst_m1();
+                        } else {
+                            cob.iload(7); // contextNode
+                        }
                         cob.loadConstant(gv.name());
                         cob.loadConstant(gv.select());
                         if (gv.asType() != null) {
@@ -1414,6 +1419,22 @@ public final class BytecodeCompiler {
                 cob.goto_(modeReady);
                 cob.labelBinding(hasMode);
                 cob.aload(2); // initialMode
+                cob.loadConstant("#default");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                Label notDefKeyword = cob.newLabel();
+                cob.ifeq(notDefKeyword);
+                cob.loadConstant(stylesheet.defaultMode());
+                cob.goto_(modeReady);
+                cob.labelBinding(notDefKeyword);
+                cob.aload(2); // initialMode
+                cob.loadConstant("#unnamed");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                Label notUnnKeyword = cob.newLabel();
+                cob.ifeq(notUnnKeyword);
+                cob.loadConstant("#default");
+                cob.goto_(modeReady);
+                cob.labelBinding(notUnnKeyword);
+                cob.aload(2); // initialMode
                 cob.labelBinding(modeReady);
                 cob.astore(5); // effective mode in slot 5
 
@@ -1439,7 +1460,7 @@ public final class BytecodeCompiler {
                     cob.loadConstant(normM);
                     cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                     cob.ifeq(nextMode);
-                    if ("private".equals(m.visibility())) {
+                    if (stylesheet.declaredModesRequired() && "private".equals(m.visibility())) {
                         cob.aload(2);
                         cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
@@ -1457,10 +1478,8 @@ public final class BytecodeCompiler {
                         cob.labelBinding(nextTm);
                     }
                 }
-                if (stylesheet.isPackage()) {
-                    cob.aload(2);
-                    cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                }
+                cob.aload(2);
+                cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.labelBinding(modeValidated);
 
                 Label tryDefaultTemplate = cob.newLabel();
@@ -1642,344 +1661,139 @@ public final class BytecodeCompiler {
         }
     }
 
-    private void collectIterate(List<XsltInstruction> instructions, List<IterateInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof FallbackInstruction fb) {
-                collectIterate(fb.instructions(), result);
+    private static void visitChildren(XsltInstruction inst, Consumer<List<XsltInstruction>> visitor) {
+        if (inst == null) return;
+        if (inst instanceof FallbackInstruction fb) {
+            visitor.accept(fb.instructions());
+        } else if (inst instanceof LiteralResultElement elem) {
+            visitor.accept(elem.children());
+        } else if (inst instanceof ElementInstruction dynElem) {
+            visitor.accept(dynElem.children());
+        } else if (inst instanceof NamespaceInstruction ns) {
+            visitor.accept(ns.children());
+        } else if (inst instanceof ResultDocumentInstruction rd) {
+            visitor.accept(rd.children());
+        } else if (inst instanceof WherePopulatedInstruction wp) {
+            visitor.accept(wp.children());
+        } else if (inst instanceof ForkInstruction fork) {
+            visitor.accept(fork.children());
+        } else if (inst instanceof AssertInstruction ai) {
+            visitor.accept(ai.children());
+        } else if (inst instanceof ConditionalSequenceInstruction cs) {
+            visitor.accept(cs.instructions());
+        } else if (inst instanceof CommentInstruction comm) {
+            visitor.accept(comm.children());
+        } else if (inst instanceof ProcessingInstructionInstruction pi) {
+            visitor.accept(pi.children());
+        } else if (inst instanceof AttributeInstruction attr) {
+            visitor.accept(attr.children());
+        } else if (inst instanceof CopyInstruction copyInst) {
+            visitor.accept(copyInst.children());
+        } else if (inst instanceof IfInstruction ifInst) {
+            visitor.accept(ifInst.body());
+        } else if (inst instanceof ChooseInstruction chooseInst) {
+            for (var whenClause : chooseInst.whenClauses()) {
+                visitor.accept(whenClause.body());
             }
-            if (inst instanceof IterateInstruction iter) {
-                result.add(iter);
-                collectIterate(iter.body(), result);
-                if (iter.onCompletion() != null) {
-                    collectIterate(iter.onCompletion().body(), result);
-                }
-            } else if (inst instanceof ForEachInstruction fe) {
-                collectIterate(fe.body(), result);
-            } else if (inst instanceof ForEachGroupInstruction feg) {
-                collectIterate(feg.body(), result);
-            } else if (inst instanceof LiteralResultElement elem) {
-                collectIterate(elem.children(), result);
-            } else if (inst instanceof ElementInstruction dynElem) {
-                collectIterate(dynElem.children(), result);
-            } else if (inst instanceof NamespaceInstruction nsInst) {
-                collectIterate(nsInst.children(), result);
-            } else if (inst instanceof ResultDocumentInstruction rd) {
-                collectIterate(rd.children(), result);
-            } else if (inst instanceof WherePopulatedInstruction wp) {
-                collectIterate(wp.children(), result);
-            } else if (inst instanceof ForkInstruction fork) {
-                collectIterate(fork.children(), result);
-            } else if (inst instanceof AssertInstruction ai) {
-                collectIterate(ai.children(), result);
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-                collectIterate(cs.instructions(), result);
-            } else if (inst instanceof CommentInstruction comm) {
-                collectIterate(comm.children(), result);
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-                collectIterate(pi.children(), result);
-
-            } else if (inst instanceof AttributeInstruction attr) {
-                collectIterate(attr.children(), result);
-            } else if (inst instanceof CopyInstruction copyInst) {
-                collectIterate(copyInst.children(), result);
-            } else if (inst instanceof IfInstruction ifInst) {
-                collectIterate(ifInst.body(), result);
-            } else if (inst instanceof ChooseInstruction chooseInst) {
-                for (var whenClause : chooseInst.whenClauses()) {
-                    collectIterate(whenClause.body(), result);
-                }
-                if (chooseInst.otherwise() != null) {
-                    collectIterate(chooseInst.otherwise(), result);
-                }
-            } else if (inst instanceof TryCatchInstruction tc) {
-                collectIterate(tc.tryBody(), result);
-                for (var cc : tc.catchClauses()) {
-                    collectIterate(cc.body(), result);
-                }
-            } else if (inst instanceof BreakInstruction brk) {
-                collectIterate(brk.body(), result);
-            } else if (inst instanceof VariableInstruction var) {
-                collectIterate(var.body(), result);
-            } else if (inst instanceof ParamInstruction param) {
-                collectIterate(param.body(), result);
-            } else if (inst instanceof WithParamInstruction withParam) {
-                collectIterate(withParam.body(), result);
-            } else if (inst instanceof CallTemplateInstruction call) {
-                for (WithParamInstruction wp : call.withParams()) {
-                    collectIterate(wp.body(), result);
-                }
-
-            } else if (inst instanceof SequenceInstruction seq) {
-                collectIterate(seq.children(), result);
-            } else if (inst instanceof DocumentInstruction docInst) {
-                collectIterate(docInst.children(), result);
-            } else if (inst instanceof MapInstruction mapInst) {
-                collectIterate(mapInst.children(), result);
-            } else if (inst instanceof MapEntryInstruction mapEntry) {
-                collectIterate(mapEntry.children(), result);
-            } else if (inst instanceof AnalyzeStringInstruction asi) {
-                collectIterate(asi.matchingSubstring(), result);
-                collectIterate(asi.nonMatchingSubstring(), result);
-                collectIterate(asi.fallbacks(), result);
-            } else if (inst instanceof MergeInstruction mi) {
-                collectIterate(mi.actionChildren(), result);
-                collectIterate(mi.fallbacks(), result);
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                collectIterate(sdi.children(), result);
-                collectIterate(sdi.fallbacks(), result);
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                collectIterate(sdi.children(), result);
-                collectIterate(sdi.fallbacks(), result);
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                collectIterate(sdi.children(), result);
-                collectIterate(sdi.fallbacks(), result);
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                collectIterate(sdi.children(), result);
-                collectIterate(sdi.fallbacks(), result);
-            } else if (inst instanceof MergeInstruction mi) {
-                collectIterate(mi.actionChildren(), result);
-                collectIterate(mi.fallbacks(), result);
-            } else if (inst instanceof MergeInstruction mi) {
-                collectIterate(mi.actionChildren(), result);
-                collectIterate(mi.fallbacks(), result);
-            } else if (inst instanceof MergeInstruction mi) {
-                collectIterate(mi.actionChildren(), result);
-                collectIterate(mi.fallbacks(), result);
-            } else if (inst instanceof EvaluateInstruction evalInst) {
-                for (WithParamInstruction wp : evalInst.withParams()) { collectIterate(wp.body(), result); }
+            if (chooseInst.otherwise() != null) {
+                visitor.accept(chooseInst.otherwise());
+            }
+        } else if (inst instanceof TryCatchInstruction tc) {
+            visitor.accept(tc.tryBody());
+            for (var cc : tc.catchClauses()) {
+                visitor.accept(cc.body());
+            }
+        } else if (inst instanceof VariableInstruction var) {
+            visitor.accept(var.body());
+        } else if (inst instanceof ParamInstruction param) {
+            visitor.accept(param.body());
+        } else if (inst instanceof WithParamInstruction withParam) {
+            visitor.accept(withParam.body());
+        } else if (inst instanceof CallTemplateInstruction call) {
+            for (WithParamInstruction wp : call.withParams()) {
+                visitor.accept(wp.body());
+            }
+        } else if (inst instanceof SequenceInstruction seq) {
+            visitor.accept(seq.children());
+        } else if (inst instanceof DocumentInstruction docInst) {
+            visitor.accept(docInst.children());
+        } else if (inst instanceof MapInstruction mapInst) {
+            visitor.accept(mapInst.children());
+        } else if (inst instanceof MapEntryInstruction mapEntry) {
+            visitor.accept(mapEntry.children());
+        } else if (inst instanceof AnalyzeStringInstruction asi) {
+            visitor.accept(asi.matchingSubstring());
+            visitor.accept(asi.nonMatchingSubstring());
+            visitor.accept(asi.fallbacks());
+        } else if (inst instanceof EvaluateInstruction evalInst) {
+            for (WithParamInstruction wp : evalInst.withParams()) {
+                visitor.accept(wp.body());
+            }
+        } else if (inst instanceof ValueOfInstruction val) {
+            visitor.accept(val.body());
+        } else if (inst instanceof MessageInstruction msg) {
+            visitor.accept(msg.body());
+        } else if (inst instanceof OnEmptyInstruction oe) {
+            visitor.accept(oe.children());
+        } else if (inst instanceof OnNonEmptyInstruction one) {
+            visitor.accept(one.children());
+        } else if (inst instanceof BreakInstruction brk) {
+            visitor.accept(brk.body());
+        } else if (inst instanceof SourceDocumentInstruction sdi) {
+            visitor.accept(sdi.children());
+            visitor.accept(sdi.fallbacks());
+        } else if (inst instanceof MergeInstruction mi) {
+            visitor.accept(mi.actionChildren());
+            visitor.accept(mi.fallbacks());
+        } else if (inst instanceof ForEachInstruction fe) {
+            visitor.accept(fe.body());
+        } else if (inst instanceof ForEachGroupInstruction feg) {
+            visitor.accept(feg.body());
+        } else if (inst instanceof IterateInstruction iter) {
+            visitor.accept(iter.body());
+            if (iter.onCompletion() != null) {
+                visitor.accept(iter.onCompletion().body());
             }
         }
     }
 
     private void collectForEach(List<XsltInstruction> instructions, List<ForEachInstruction> result) {
+        if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
-            if (inst instanceof FallbackInstruction fb) {
-                collectForEach(fb.instructions(), result);
-            }
             if (inst instanceof ForEachInstruction fe) {
                 result.add(fe);
-                collectForEach(fe.body(), result);
-            } else if (inst instanceof ForEachGroupInstruction feg) {
-                collectForEach(feg.body(), result);
-            } else if (inst instanceof LiteralResultElement elem) {
-                collectForEach(elem.children(), result);
-            } else if (inst instanceof ElementInstruction dynElem) {
-                collectForEach(dynElem.children(), result);
-            } else if (inst instanceof NamespaceInstruction ns) {
-                collectForEach(ns.children(), result);
-            } else if (inst instanceof ResultDocumentInstruction rd) {
-                collectForEach(rd.children(), result);
-            } else if (inst instanceof WherePopulatedInstruction wp) {
-                collectForEach(wp.children(), result);
-            } else if (inst instanceof ForkInstruction fork) {
-                collectForEach(fork.children(), result);
-            } else if (inst instanceof AssertInstruction ai) {
-                collectForEach(ai.children(), result);
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-                collectForEach(cs.instructions(), result);
-            } else if (inst instanceof CommentInstruction comm) {
-                collectForEach(comm.children(), result);
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-                collectForEach(pi.children(), result);
-            } else if (inst instanceof AttributeInstruction attr) {
-                collectForEach(attr.children(), result);
-            } else if (inst instanceof CopyInstruction copyInst) {
-                collectForEach(copyInst.children(), result);
-            } else if (inst instanceof IfInstruction ifInst) {
-                collectForEach(ifInst.body(), result);
-            } else if (inst instanceof ChooseInstruction chooseInst) {
-                for (var whenClause : chooseInst.whenClauses()) {
-                    collectForEach(whenClause.body(), result);
-                }
-                if (chooseInst.otherwise() != null) {
-                    collectForEach(chooseInst.otherwise(), result);
-                }
-            } else if (inst instanceof TryCatchInstruction tc) {
-                collectForEach(tc.tryBody(), result);
-                for (var cc : tc.catchClauses()) {
-                    collectForEach(cc.body(), result);
-                }
-            } else if (inst instanceof VariableInstruction var) {
-                collectForEach(var.body(), result);
-            } else if (inst instanceof ParamInstruction param) {
-                collectForEach(param.body(), result);
-            } else if (inst instanceof WithParamInstruction withParam) {
-                collectForEach(withParam.body(), result);
-            } else if (inst instanceof CallTemplateInstruction call) {
-                for (WithParamInstruction wp : call.withParams()) {
-                    collectForEach(wp.body(), result);
-                }
-            } else if (inst instanceof SequenceInstruction seq) {
-                collectForEach(seq.children(), result);
-            } else if (inst instanceof DocumentInstruction docInst) {
-                collectForEach(docInst.children(), result);
-            } else if (inst instanceof MapInstruction mapInst) {
-                collectForEach(mapInst.children(), result);
-            } else if (inst instanceof MapEntryInstruction mapEntry) {
-                collectForEach(mapEntry.children(), result);
-            } else if (inst instanceof AnalyzeStringInstruction asi) {
-                collectForEach(asi.matchingSubstring(), result);
-                collectForEach(asi.nonMatchingSubstring(), result);
-                collectForEach(asi.fallbacks(), result);
-            } else if (inst instanceof EvaluateInstruction evalInst) {
-                for (WithParamInstruction wp : evalInst.withParams()) { collectForEach(wp.body(), result); }
             }
+            visitChildren(inst, children -> collectForEach(children, result));
         }
     }
 
     private void collectForEachGroup(List<XsltInstruction> instructions, List<ForEachGroupInstruction> result) {
+        if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
-            if (inst instanceof FallbackInstruction fb) {
-                collectForEachGroup(fb.instructions(), result);
-            }
             if (inst instanceof ForEachGroupInstruction feg) {
                 result.add(feg);
-                collectForEachGroup(feg.body(), result);
-            } else if (inst instanceof ForEachInstruction fe) {
-                collectForEachGroup(fe.body(), result);
-            } else if (inst instanceof LiteralResultElement elem) {
-                collectForEachGroup(elem.children(), result);
-            } else if (inst instanceof ElementInstruction dynElem) {
-                collectForEachGroup(dynElem.children(), result);
-            } else if (inst instanceof NamespaceInstruction ns) {
-                collectForEachGroup(ns.children(), result);
-            } else if (inst instanceof ResultDocumentInstruction rd) {
-                collectForEachGroup(rd.children(), result);
-            } else if (inst instanceof WherePopulatedInstruction wp) {
-                collectForEachGroup(wp.children(), result);
-            } else if (inst instanceof ForkInstruction fork) {
-                collectForEachGroup(fork.children(), result);
-            } else if (inst instanceof AssertInstruction ai) {
-                collectForEachGroup(ai.children(), result);
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-                collectForEachGroup(cs.instructions(), result);
-            } else if (inst instanceof CommentInstruction comm) {
-                collectForEachGroup(comm.children(), result);
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-                collectForEachGroup(pi.children(), result);
-            } else if (inst instanceof AttributeInstruction attr) {
-                collectForEachGroup(attr.children(), result);
-            } else if (inst instanceof CopyInstruction copyInst) {
-                collectForEachGroup(copyInst.children(), result);
-            } else if (inst instanceof IfInstruction ifInst) {
-                collectForEachGroup(ifInst.body(), result);
-            } else if (inst instanceof ChooseInstruction chooseInst) {
-                for (var whenClause : chooseInst.whenClauses()) {
-                    collectForEachGroup(whenClause.body(), result);
-                }
-                if (chooseInst.otherwise() != null) {
-                    collectForEachGroup(chooseInst.otherwise(), result);
-                }
-            } else if (inst instanceof TryCatchInstruction tc) {
-                collectForEachGroup(tc.tryBody(), result);
-                for (var cc : tc.catchClauses()) {
-                    collectForEachGroup(cc.body(), result);
-                }
-            } else if (inst instanceof VariableInstruction var) {
-                collectForEachGroup(var.body(), result);
-            } else if (inst instanceof ParamInstruction param) {
-                collectForEachGroup(param.body(), result);
-            } else if (inst instanceof WithParamInstruction withParam) {
-                collectForEachGroup(withParam.body(), result);
-            } else if (inst instanceof CallTemplateInstruction call) {
-                for (WithParamInstruction wp : call.withParams()) {
-                    collectForEachGroup(wp.body(), result);
-                }
-            } else if (inst instanceof SequenceInstruction seq) {
-                collectForEachGroup(seq.children(), result);
-            } else if (inst instanceof DocumentInstruction docInst) {
-                collectForEachGroup(docInst.children(), result);
-            } else if (inst instanceof MapInstruction mapInst) {
-                collectForEachGroup(mapInst.children(), result);
-            } else if (inst instanceof MapEntryInstruction mapEntry) {
-                collectForEachGroup(mapEntry.children(), result);
-            } else if (inst instanceof AnalyzeStringInstruction asi) {
-                collectForEachGroup(asi.matchingSubstring(), result);
-                collectForEachGroup(asi.nonMatchingSubstring(), result);
-                collectForEachGroup(asi.fallbacks(), result);
-            } else if (inst instanceof EvaluateInstruction evalInst) {
-                for (WithParamInstruction wp : evalInst.withParams()) { collectForEachGroup(wp.body(), result); }
             }
+            visitChildren(inst, children -> collectForEachGroup(children, result));
+        }
+    }
+
+    private void collectIterate(List<XsltInstruction> instructions, List<IterateInstruction> result) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof IterateInstruction iter) {
+                result.add(iter);
+            }
+            visitChildren(inst, children -> collectIterate(children, result));
         }
     }
 
     private void collectAnalyzeString(List<XsltInstruction> instructions, List<AnalyzeStringInstruction> result) {
+        if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
-            if (inst instanceof FallbackInstruction fb) {
-                collectAnalyzeString(fb.instructions(), result);
-            }
             if (inst instanceof AnalyzeStringInstruction asi) {
                 result.add(asi);
-                collectAnalyzeString(asi.matchingSubstring(), result);
-                collectAnalyzeString(asi.nonMatchingSubstring(), result);
-                collectAnalyzeString(asi.fallbacks(), result);
-            } else if (inst instanceof ForEachInstruction fe) {
-                collectAnalyzeString(fe.body(), result);
-            } else if (inst instanceof ForEachGroupInstruction feg) {
-                collectAnalyzeString(feg.body(), result);
-            } else if (inst instanceof IterateInstruction it) {
-                collectAnalyzeString(it.body(), result);
-                if (it.onCompletion() != null) collectAnalyzeString(it.onCompletion().body(), result);
-            } else if (inst instanceof LiteralResultElement elem) {
-                collectAnalyzeString(elem.children(), result);
-            } else if (inst instanceof ElementInstruction dynElem) {
-                collectAnalyzeString(dynElem.children(), result);
-            } else if (inst instanceof NamespaceInstruction ns) {
-                collectAnalyzeString(ns.children(), result);
-            } else if (inst instanceof ResultDocumentInstruction rd) {
-                collectAnalyzeString(rd.children(), result);
-            } else if (inst instanceof WherePopulatedInstruction wp) {
-                collectAnalyzeString(wp.children(), result);
-            } else if (inst instanceof ForkInstruction fork) {
-                collectAnalyzeString(fork.children(), result);
-            } else if (inst instanceof AssertInstruction ai) {
-                collectAnalyzeString(ai.children(), result);
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-                collectAnalyzeString(cs.instructions(), result);
-            } else if (inst instanceof CommentInstruction comm) {
-                collectAnalyzeString(comm.children(), result);
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-                collectAnalyzeString(pi.children(), result);
-            } else if (inst instanceof AttributeInstruction attr) {
-                collectAnalyzeString(attr.children(), result);
-            } else if (inst instanceof CopyInstruction copyInst) {
-                collectAnalyzeString(copyInst.children(), result);
-            } else if (inst instanceof IfInstruction ifInst) {
-                collectAnalyzeString(ifInst.body(), result);
-            } else if (inst instanceof ChooseInstruction chooseInst) {
-                for (var whenClause : chooseInst.whenClauses()) {
-                    collectAnalyzeString(whenClause.body(), result);
-                }
-                if (chooseInst.otherwise() != null) {
-                    collectAnalyzeString(chooseInst.otherwise(), result);
-                }
-            } else if (inst instanceof TryCatchInstruction tc) {
-                collectAnalyzeString(tc.tryBody(), result);
-                for (var cc : tc.catchClauses()) {
-                    collectAnalyzeString(cc.body(), result);
-                }
-            } else if (inst instanceof VariableInstruction var) {
-                collectAnalyzeString(var.body(), result);
-            } else if (inst instanceof ParamInstruction param) {
-                collectAnalyzeString(param.body(), result);
-            } else if (inst instanceof WithParamInstruction withParam) {
-                collectAnalyzeString(withParam.body(), result);
-            } else if (inst instanceof CallTemplateInstruction call) {
-                for (WithParamInstruction wp : call.withParams()) {
-                    collectAnalyzeString(wp.body(), result);
-                }
-            } else if (inst instanceof SequenceInstruction seq) {
-                collectAnalyzeString(seq.children(), result);
-            } else if (inst instanceof DocumentInstruction docInst) {
-                collectAnalyzeString(docInst.children(), result);
-            } else if (inst instanceof MapInstruction mapInst) {
-                collectAnalyzeString(mapInst.children(), result);
-            } else if (inst instanceof MapEntryInstruction mapEntry) {
-                collectAnalyzeString(mapEntry.children(), result);
-            } else if (inst instanceof EvaluateInstruction evalInst) {
-                for (WithParamInstruction wp : evalInst.withParams()) { collectAnalyzeString(wp.body(), result); }
             }
+            visitChildren(inst, children -> collectAnalyzeString(children, result));
         }
     }
 

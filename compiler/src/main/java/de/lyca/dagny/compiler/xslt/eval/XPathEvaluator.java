@@ -161,6 +161,10 @@ public final class XPathEvaluator {
             if (ctx.contextNode() < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
+            if (ctx.contextNode() >= 1_000_000_000) {
+                Item synth = BytecodeRuntimeHelper.getSyntheticItem(ctx.contextNode());
+                if (synth != null) return synth;
+            }
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
 
@@ -1571,6 +1575,15 @@ public final class XPathEvaluator {
                 : fn.localName();
         if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
+        }
+
+        if (fn.prefix() != null && !fn.prefix().isEmpty()) {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+            String uri = sheet != null && sheet.namespaces() != null ? sheet.namespaces().get(fn.prefix()) : null;
+            FunctionDefinition fDef = BytecodeRuntimeHelper.getFunctionByQName(uri, fn.localName(), argValues.size());
+            if (fDef != null) {
+                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), argValues);
+            }
         }
 
         throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());

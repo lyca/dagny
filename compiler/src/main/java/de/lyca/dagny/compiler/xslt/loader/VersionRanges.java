@@ -92,8 +92,7 @@ public final class VersionRanges {
 
     public boolean matches(PackageVersion version) {
         if (version == null) {
-            // Unversioned package only matches AnyRange
-            return ranges.stream().anyMatch(r -> r instanceof AnyRange);
+            version = PackageVersion.parse("1");
         }
         for (Range r : ranges) {
             if (r instanceof AnyRange) {
