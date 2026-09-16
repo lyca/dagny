@@ -1572,9 +1572,7 @@ public final class XPathEvaluator {
         if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
             return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
         }
-        if ((fn.prefix() != null && !fn.prefix().isEmpty()) && BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
-            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
-        }
+
         throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());
     }
 
