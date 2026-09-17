@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.serializer;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.Collections;
@@ -16,7 +18,7 @@ public class InMemoryResultDocumentHandler implements ResultDocumentHandler {
     @Override
     public synchronized XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException {
         if (!openedHrefs.add(href)) {
-            throw new IllegalArgumentException("XTDE1490: Cannot write more than one result document to the same URI: " + href);
+            throw new XsltDynamicError("XTDE1490", "Cannot write more than one result document to the same URI: " + href);
         }
         StringWriter writer = new StringWriter();
         writers.put(href, writer);
@@ -25,7 +27,9 @@ public class InMemoryResultDocumentHandler implements ResultDocumentHandler {
 
     @Override
     public synchronized void closeResultDocument(String href, XmlSerializer serializer) throws IOException {
-        // Closed
+        if (serializer != null) {
+            serializer.ensureDocumentEnded();
+        }
     }
 
     public synchronized Map<String, String> getResults() {

@@ -75,7 +75,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             xsltLoader.setStaticParameters(staticParameters);
             Stylesheet stylesheet = xsltLoader.load(reader, systemId);
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
-            return new DagnyTemplates(compiled, new Properties(), staticParameters);
+            de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
+            Properties jaxpProps = toProperties(defaultProps);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParameters);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -160,5 +162,22 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public ErrorListener getErrorListener() {
         return errorListener;
+    }
+    private Properties toProperties(de.lyca.dagny.runtime.serializer.OutputProperties props) {
+        Properties p = new Properties();
+        if (props == null) return p;
+        if (props.method() != null) p.setProperty(OutputKeys.METHOD, props.method());
+        if (props.encoding() != null) p.setProperty(OutputKeys.ENCODING, props.encoding());
+        p.setProperty(OutputKeys.INDENT, props.indent() ? "yes" : "no");
+        p.setProperty(OutputKeys.OMIT_XML_DECLARATION, props.omitXmlDeclaration() ? "yes" : "no");
+        if (props.standalone() != null) p.setProperty(OutputKeys.STANDALONE, props.standalone());
+        if (props.version() != null) p.setProperty(OutputKeys.VERSION, props.version());
+        if (props.doctypePublic() != null) p.setProperty(OutputKeys.DOCTYPE_PUBLIC, props.doctypePublic());
+        if (props.doctypeSystem() != null) p.setProperty(OutputKeys.DOCTYPE_SYSTEM, props.doctypeSystem());
+        if (props.mediaType() != null) p.setProperty(OutputKeys.MEDIA_TYPE, props.mediaType());
+        if (props.cdataSectionElements() != null && !props.cdataSectionElements().isEmpty()) {
+            p.setProperty(OutputKeys.CDATA_SECTION_ELEMENTS, String.join(" ", props.cdataSectionElements()));
+        }
+        return p;
     }
 }

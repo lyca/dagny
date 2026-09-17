@@ -9,9 +9,14 @@ public record KeyDefinition(
         String use,
         XPathNode useAst,
         boolean composite,
-        String collation
+        String collation,
+        boolean hasSequenceConstructor
 ) {
+    public KeyDefinition(String name, String match, XPathNode matchAst, String use, XPathNode useAst, boolean composite, String collation) {
+        this(name, match, matchAst, use, useAst, composite, collation, false);
+    }
+
     public KeyDefinition(String name, String match, XPathNode matchAst, String use, XPathNode useAst) {
-        this(name, match, matchAst, use, useAst, false, null);
+        this(name, match, matchAst, use, useAst, false, null, false);
     }
 }

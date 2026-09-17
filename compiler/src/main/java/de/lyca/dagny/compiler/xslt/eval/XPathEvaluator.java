@@ -1471,6 +1471,10 @@ public final class XPathEvaluator {
             };
         }
 
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("current-output-uri".equals(name) || "current-result-document".equals(name)) && fn.arguments().isEmpty()) {
+            return BytecodeRuntimeHelper.currentResultDocument();
+        }
+
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "serialize".equals(name) && !fn.arguments().isEmpty()) {
             Sequence arg = eval(fn.arguments().get(0), ctx);
             if (arg == null || arg.isEmpty()) return StringValue.EMPTY;

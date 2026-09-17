@@ -420,7 +420,7 @@ public final class W3cCatalogLoader {
                             children.add(new XmlAssertion(elem.getTextContent().trim()));
                         }
                     }
-                    case "error", "assert-error" -> {
+                    case "error", "assert-error", "assert-serialization-error" -> {
                         String code = elem.getAttribute("code");
                         children.add(new ErrorAssertion(code.isEmpty() ? "*" : code));
                     }
@@ -460,6 +460,11 @@ public final class W3cCatalogLoader {
                     }
                     case "assert" -> {
                         children.add(new XPathAssertAssertion(elem.getTextContent().trim()));
+                    }
+                    case "assert-result-document" -> {
+                        String uri = elem.getAttribute("uri");
+                        ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);
+                        children.add(new ResultDocumentAssertion(uri, sub));
                     }
                     default -> {}
                 }

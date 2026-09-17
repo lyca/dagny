@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import java.io.IOException;
 import java.io.Writer;
+import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
 import java.util.HashMap;
 import java.util.Map;
 import de.lyca.dagny.runtime.error.XsltException;
@@ -129,14 +130,18 @@ public final class W3cTestSuiteRunner {
                         ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
                         : new StreamSource(new StringReader(tc.inputXml()));
             }
+            InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
+            BytecodeRuntimeHelper.setCurrentResultDocumentHandler(resultDocHandler);
+
             transformer.transform(src, new StreamResult(writer));
 
             long duration = System.nanoTime() - start;
             String actual = writer.toString();
+            Map<String, String> secondaryDocs = resultDocHandler.getResults();
 
             ResultAssertion assertion = tc.assertion();
             if (assertion != null) {
-                if (assertion.matchesSuccess(actual)) {
+                if (assertion.matchesSuccess(actual, secondaryDocs)) {
                     return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
                 } else {
                     String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;

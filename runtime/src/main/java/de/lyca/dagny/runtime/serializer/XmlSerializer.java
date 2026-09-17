@@ -21,9 +21,10 @@ public class XmlSerializer {
     );
 
     private final Appendable out;
-    private final OutputProperties properties;
+    private OutputProperties properties;
     private boolean insideTag = false;
     private boolean documentStarted = false;
+    private boolean hasWrittenContent = false;
     private final Map<String, String> pendingAttributes = new LinkedHashMap<>();
     private final Deque<String> elementStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
@@ -46,23 +47,44 @@ public class XmlSerializer {
         return properties;
     }
 
+    public void setProperties(OutputProperties properties) {
+        if (!documentStarted) {
+            this.properties = properties != null ? properties : OutputProperties.DEFAULT;
+        }
+    }
+
+    public boolean hasWrittenContent() {
+        return hasWrittenContent;
+    }
+
+    public void ensureDocumentEnded() {
+        try {
+            closeStartTagIfNeeded();
+            if (!documentStarted) {
+                ensureDocumentStarted(null, null);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private void ensureDocumentStarted(String rootPrefix, String rootLocal) throws IOException {
         if (!documentStarted) {
             documentStarted = true;
             if ("xml".equalsIgnoreCase(properties.method())) {
                 if (!properties.omitXmlDeclaration()) {
                     out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
-                    if (properties.standalone() != null) {
+                    if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
                         out.append(" standalone=\"").append(properties.standalone()).append("\"");
                     }
                     out.append("?>\n");
                 }
-                if (properties.doctypeSystem() != null || properties.doctypePublic() != null) {
+                                if (properties.doctypeSystem() != null) {
                     String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
                     out.append("<!DOCTYPE ").append(rootName);
                     if (properties.doctypePublic() != null) {
-                        out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem() != null ? properties.doctypeSystem() : "").append("\"");
-                    } else if (properties.doctypeSystem() != null) {
+                        out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem()).append("\"");
+                    } else {
                         out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
                     }
                     out.append(">\n");
@@ -85,6 +107,7 @@ public class XmlSerializer {
     }
 
     public void startElement(String prefix, String localName) {
+        hasWrittenContent = true;
         try {
             ensureDocumentStarted(prefix, localName);
             closeStartTagIfNeeded();
@@ -159,6 +182,9 @@ public class XmlSerializer {
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null || text.length() == 0) return;
+        if (!text.toString().isBlank()) {
+            hasWrittenContent = true;
+        }
         try {
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
@@ -191,6 +217,7 @@ public class XmlSerializer {
     }
 
     public void comment(CharSequence text) {
+        hasWrittenContent = true;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -215,6 +242,7 @@ public class XmlSerializer {
     }
 
     public void processingInstruction(String target, CharSequence data) {
+        hasWrittenContent = true;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -291,6 +319,9 @@ public class XmlSerializer {
     }
 
     public void atomicValue(String val) {
+        if (val != null && !val.isBlank()) {
+            hasWrittenContent = true;
+        }
         if (lastWasAtomic) {
             characters(" ", false);
         }

@@ -1894,6 +1894,7 @@ public final class XsltLoader {
                 case "merge" -> parseMerge(elem);
                 case "source-document" -> parseSourceDocument(elem);
                 case "fork" -> parseFork(elem);
+                case "perform-sort" -> parsePerformSort(elem);
                 default -> handleUnknownXsltInstruction(elem);
             };
         } else if (elem.getNamespaceURI() != null && currentExtensionNamespaces().contains(elem.getNamespaceURI())) {
@@ -1938,15 +1939,49 @@ public final class XsltLoader {
     }
 
 
+    private static final Set<String> ALLOWED_RESULT_DOC_ATTRS = Set.of(
+            "href", "format", "validation", "type", "method", "byte-order-mark",
+            "cdata-section-elements", "doctype-public", "doctype-system", "encoding",
+            "escape-uri-attributes", "html-version", "include-content-type", "indent",
+            "item-separator", "media-type", "normalization-form", "omit-xml-declaration",
+            "standalone", "suppress-indentation", "undeclare-prefixes", "use-character-maps",
+            "output-version", "build-tree", "json-node-output-method", "allow-duplicate-names", "parameter-document",
+            // Standard XSLT attributes
+            "default-collation", "default-mode", "default-validation", "error-code",
+            "exclude-result-prefixes", "expand-text", "extension-element-prefixes",
+            "use-when", "version", "xpath-default-namespace"
+    );
+
     private ResultDocumentInstruction parseResultDocument(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String name = attr.getLocalName() != null ? attr.getLocalName() : attr.getNodeName();
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                if (!ALLOWED_RESULT_DOC_ATTRS.contains(name)) {
+                    throw new XsltStaticError("XTSE0020", "xsl:result-document must not have a '" + name + "' attribute");
+                }
+            }
+        }
+
         String href = elem.hasAttribute("href") ? elem.getAttribute("href").trim() : null;
         String format = elem.hasAttribute("format") ? elem.getAttribute("format").trim() : null;
         String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
         String indent = elem.hasAttribute("indent") ? elem.getAttribute("indent").trim() : null;
         String omitXmlDecl = elem.hasAttribute("omit-xml-declaration") ? elem.getAttribute("omit-xml-declaration").trim() : null;
         String encoding = elem.hasAttribute("encoding") ? elem.getAttribute("encoding").trim() : null;
+        String byteOrderMark = elem.hasAttribute("byte-order-mark") ? elem.getAttribute("byte-order-mark").trim() : null;
+        String cdataSectionElements = elem.hasAttribute("cdata-section-elements") ? elem.getAttribute("cdata-section-elements").trim() : null;
+        String doctypePublic = elem.hasAttribute("doctype-public") ? elem.getAttribute("doctype-public").trim() : null;
+        String doctypeSystem = elem.hasAttribute("doctype-system") ? elem.getAttribute("doctype-system").trim() : null;
+        String mediaType = elem.hasAttribute("media-type") ? elem.getAttribute("media-type").trim() : null;
+        String standalone = elem.hasAttribute("standalone") ? elem.getAttribute("standalone").trim() : null;
+        String outputVersion = elem.hasAttribute("output-version") ? elem.getAttribute("output-version").trim() : null;
+        String useCharacterMaps = elem.hasAttribute("use-character-maps") ? elem.getAttribute("use-character-maps").trim() : null;
+        Map<String, String> inScopeNamespaces = getInScopeNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, children);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, children);
     }
 
     private SequenceInstruction parseSequence(Element elem) {
@@ -2968,6 +3003,31 @@ public final class XsltLoader {
         return new ValueOfInstruction(select, selectAst, doe, separator, body);
     }
 
+        private ForEachInstruction parsePerformSort(Element elem) {
+        String select = elem.getAttribute("select").trim();
+        XPathNode selectAst = select.isEmpty() ? null : parseXPath(select);
+        List<SortInstruction> sorts = new ArrayList<>();
+        List<XsltInstruction> body = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    sorts.add(parseSort(childElem));
+                    continue;
+                }
+                body.add(parseInstruction(childElem));
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                addTextNode(child, body);
+            }
+        }
+        if (body.isEmpty()) {
+            body.add(new SequenceInstruction(".", parseXPath("."), List.of()));
+        }
+        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace());
+    }
+
     private ForEachInstruction parseForEach(Element elem) {
         String select = elem.getAttribute("select").trim();
         XPathNode selectAst = parseXPath(select);
@@ -3751,6 +3811,16 @@ public final class XsltLoader {
 
 private OutputDefinition parseOutput(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        if (name != null && !name.isEmpty()) {
+            if (name.contains(":") && !name.startsWith("Q{")) {
+                String pfx = name.substring(0, name.indexOf(":"));
+                String loc = name.substring(name.indexOf(":") + 1);
+                String uri = elem.lookupNamespaceURI(pfx);
+                if (uri != null) {
+                    name = "Q{" + uri + "}" + loc;
+                }
+            }
+        }
         String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
         String byteOrderMark = elem.hasAttribute("byte-order-mark") ? elem.getAttribute("byte-order-mark").trim() : null;
         Set<String> cdata = new HashSet<>();
@@ -3789,11 +3859,22 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
         }
         String use = elem.getAttribute("use").trim();
-        if (use.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Missing use attribute on xsl:key");
+        List<XsltInstruction> body = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                body.add(parseInstruction((Element) child));
+            }
+        }
+        if (use.isEmpty() && body.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "Missing use attribute or content on xsl:key");
+        }
+        if (!use.isEmpty() && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "xsl:key cannot have both use attribute and content");
         }
         XPathNode matchAst = parseXPath(match);
-        XPathNode useAst = parseXPath(use);
+        XPathNode useAst = !use.isEmpty() ? parseXPath(use) : null;
         boolean composite = false;
         if (elem.hasAttribute("composite")) {
             String compVal = elem.getAttribute("composite").trim();
@@ -3803,7 +3884,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             composite = "yes".equals(compVal);
         }
         String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
-        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation);
+        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty());
     }
 
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {

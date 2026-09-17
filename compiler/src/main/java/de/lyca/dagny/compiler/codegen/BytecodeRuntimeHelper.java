@@ -200,6 +200,9 @@ public final class BytecodeRuntimeHelper {
     private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs, Set<String> searchValues, List<Integer> matchedNodes) {
         for (KeyDefinition def : keyDefs) {
             if (matchesPattern(store, currentNode, def.matchAst())) {
+                if (def.hasSequenceConstructor()) {
+                    throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state within xsl:key");
+                }
                 Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, currentNode, currentVariables());
                 if (useSeq != null && !useSeq.isEmpty()) {
                     SequenceIterator it = useSeq.iterate();
@@ -1780,7 +1783,12 @@ public final class BytecodeRuntimeHelper {
             }
 
             List<Item> resultItems = new ArrayList<>();
-            evaluateFunctionInstructions(store, -1, func.body(), resultItems);
+            enterTemporaryOutputState();
+            try {
+                evaluateFunctionInstructions(store, -1, func.body(), resultItems);
+            } finally {
+                exitTemporaryOutputState();
+            }
 
             Sequence result = Sequence.of(resultItems.toArray(Item[]::new));
             SequenceType returnType = func.asSequenceType();
@@ -1811,7 +1819,12 @@ public final class BytecodeRuntimeHelper {
         Sequence val = Sequence.empty();
         if (body != null) {
             List<Item> items = new ArrayList<>();
-            evaluateFunctionInstructions(store, contextNode, body, items);
+            enterTemporaryOutputState();
+            try {
+                evaluateFunctionInstructions(store, contextNode, body, items);
+            } finally {
+                exitTemporaryOutputState();
+            }
             val = Sequence.of(items.toArray(Item[]::new));
         }
         if (asTypeStr != null) {
@@ -1825,7 +1838,12 @@ public final class BytecodeRuntimeHelper {
         Sequence val = Sequence.empty();
         if (body != null) {
             List<Item> items = new ArrayList<>();
-            evaluateFunctionInstructions(store, contextNode, body, items);
+            enterTemporaryOutputState();
+            try {
+                evaluateFunctionInstructions(store, contextNode, body, items);
+            } finally {
+                exitTemporaryOutputState();
+            }
             val = Sequence.of(items.toArray(Item[]::new));
         }
         if (asTypeStr != null) {
@@ -1848,6 +1866,94 @@ public final class BytecodeRuntimeHelper {
         return new MapItem(entries);
     }
 
+        public static String serializeJson(Item item) {
+        if (item instanceof MapItem map) {
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            for (var entry : map.asMap().entrySet()) {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append('"').append(escapeJson(entry.getKey().stringValue())).append('"').append(":");
+                Sequence val = entry.getValue();
+                if (val == null || val.isEmpty()) {
+                    sb.append("null");
+                } else if (val.size() == 1) {
+                    sb.append(serializeJsonItem(val.head()));
+                } else {
+                    sb.append("[");
+                    SequenceIterator itSeq = val.iterate();
+                    boolean firstItem = true;
+                    while (itSeq.hasNext()) {
+                        if (!firstItem) sb.append(",");
+                        firstItem = false;
+                        sb.append(serializeJsonItem(itSeq.next()));
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("}");
+            return sb.toString();
+        } else if (item instanceof ArrayItem arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 1; i <= arr.arrayLength(); i++) {
+                if (i > 1) sb.append(",");
+                Sequence val = arr.get(i);
+                if (val == null || val.isEmpty()) {
+                    sb.append("null");
+                } else if (val.size() == 1) {
+                    sb.append(serializeJsonItem(val.head()));
+                } else {
+                    sb.append("[");
+                    SequenceIterator itSeq = val.iterate();
+                    boolean firstItem = true;
+                    while (itSeq.hasNext()) {
+                        if (!firstItem) sb.append(",");
+                        firstItem = false;
+                        sb.append(serializeJsonItem(itSeq.next()));
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("]");
+            return sb.toString();
+        } else {
+            return serializeJsonItem(item);
+        }
+    }
+
+    private static String serializeJsonItem(Item it) {
+        if (it == null) return "null";
+        if (it instanceof MapItem m) return serializeJson(m);
+        if (it instanceof ArrayItem a) return serializeJson(a);
+        if (it instanceof BooleanValue bv) return bv.asBoolean() ? "true" : "false";
+        if (it instanceof IntegerValue iv) return iv.stringValue();
+        if (it instanceof DoubleValue dv) return dv.stringValue();
+        if (it instanceof DecimalValue dec) return dec.stringValue();
+        if (it instanceof FloatValue fv) return fv.stringValue();
+        return '"' + escapeJson(it.stringValue()) + '"';
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"') sb.append("\\\"");
+            else if (c == '\\') sb.append("\\\\");
+            else if (c == '\b') sb.append("\\b");
+            else if (c == '\f') sb.append("\\f");
+            else if (c == '\n') sb.append("\\n");
+            else if (c == '\r') sb.append("\\r");
+            else if (c == '\t') sb.append("\\t");
+            else if (c < 0x20) {
+                sb.append(String.format("\\u%04x", (int) c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     public static void emitMapEntry(NodeStore store, int contextNode, int id, XmlSerializer serializer) {
         MapEntryInstruction entry = MAP_ENTRY_INSTRUCTIONS.get(id);
         if (entry == null) return;
@@ -1855,6 +1961,9 @@ public final class BytecodeRuntimeHelper {
         recordTemplateItem(mapItem);
         if (serializer instanceof CaptureSerializer cs) {
             cs.recordItem(mapItem);
+        } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                   "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+            serializer.characters(serializeJson(mapItem), false);
         } else {
             throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
         }
@@ -1871,6 +1980,9 @@ public final class BytecodeRuntimeHelper {
         recordTemplateItem(mapItem);
         if (serializer instanceof CaptureSerializer cs) {
             cs.recordItem(mapItem);
+        } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                   "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+            serializer.characters(serializeJson(mapItem), false);
         } else {
             throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
         }
@@ -2956,10 +3068,22 @@ public final class BytecodeRuntimeHelper {
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
             serializer.resetAtomicState();
         } else if (item instanceof ArrayItem arr) {
-            Sequence flat = arr.flatten();
-            SequenceIterator it = flat.iterate();
-            while (it.hasNext()) {
-                emitSequenceItem(it.next(), serializer);
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(arr), false);
+            } else {
+                Sequence flat = arr.flatten();
+                SequenceIterator it = flat.iterate();
+                while (it.hasNext()) {
+                    emitSequenceItem(it.next(), serializer);
+                }
+            }
+        } else if (item instanceof MapItem mapItem) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(mapItem), false);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
             }
         } else if (item instanceof FunctionItem) {
             throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
@@ -3896,6 +4020,16 @@ public final class BytecodeRuntimeHelper {
         if (nodes == null || nodes.length <= 1 || selects == null || selects.length == 0) {
             return nodes;
         }
+        enterTemporaryOutputState();
+        try {
+            return doSortNodes(store, contextNode, nodes, selects, orders, dataTypes);
+        } finally {
+            exitTemporaryOutputState();
+        }
+    }
+
+    private static int[] doSortNodes(NodeStore store, int contextNode, int[] nodes,
+                                     String[] selects, String[] orders, String[] dataTypes) {
 
         int numKeys = selects.length;
         int n = nodes.length;
@@ -4681,6 +4815,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static final ThreadLocal<de.lyca.dagny.compiler.xslt.model.Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
+    private static final ThreadLocal<XmlSerializer> PRIMARY_SERIALIZER = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> PRIMARY_WRITTEN_BY_RESULT_DOC = ThreadLocal.withInitial(() -> false);
+    private static final ThreadLocal<Deque<String>> CURRENT_RESULT_DOC_URI = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Deque<XmlSerializer>> SERIALIZER_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final ThreadLocal<Integer> TEMPORARY_OUTPUT_DEPTH = ThreadLocal.withInitial(() -> 0);
 
     public static void setCurrentResultDocumentHandler(de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler) {
         CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
@@ -4688,6 +4827,212 @@ public final class BytecodeRuntimeHelper {
 
     public static void setCurrentStylesheet(de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         CURRENT_STYLESHEET.set(stylesheet);
+    }
+
+    public static void setPrimarySerializer(XmlSerializer serializer) {
+        PRIMARY_SERIALIZER.set(serializer);
+        PRIMARY_WRITTEN_BY_RESULT_DOC.set(false);
+    }
+
+    public static XmlSerializer getPrimarySerializer() {
+        return PRIMARY_SERIALIZER.get();
+    }
+
+    public static void setPrimaryWrittenByResultDoc(boolean b) {
+        PRIMARY_WRITTEN_BY_RESULT_DOC.set(b);
+    }
+
+    public static void enterTemporaryOutputState() {
+        TEMPORARY_OUTPUT_DEPTH.set(TEMPORARY_OUTPUT_DEPTH.get() + 1);
+    }
+
+    public static void exitTemporaryOutputState() {
+        TEMPORARY_OUTPUT_DEPTH.set(Math.max(0, TEMPORARY_OUTPUT_DEPTH.get() - 1));
+    }
+
+    public static boolean isTemporaryOutputState() {
+        return TEMPORARY_OUTPUT_DEPTH.get() > 0;
+    }
+
+    public static Sequence currentResultDocument() {
+        if (CURRENT_RESULT_DOC_URI.get().isEmpty()) {
+            return Sequence.empty();
+        }
+        String uri = CURRENT_RESULT_DOC_URI.get().peek();
+        if (uri == null || uri.isEmpty()) {
+            return Sequence.empty();
+        }
+        return StringValue.of(uri);
+    }
+
+        private static String evalAvtOpt(NodeStore store, int contextNode, String avtPattern) {
+        if (avtPattern == null) return null;
+        return evaluateAvt(store, contextNode, avtPattern);
+    }
+
+    private static Map<String, String> resolveMergedCharMaps(Map<String, String> baseMaps, String useCharacterMaps, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
+        if (useCharacterMaps == null || useCharacterMaps.isBlank() || stylesheet == null) {
+            return baseMaps;
+        }
+        Map<String, String> extra = stylesheet.resolveCharacterMaps(Arrays.asList(useCharacterMaps.trim().split("\s+")));
+        if (extra == null || extra.isEmpty()) {
+            return baseMaps;
+        }
+        Map<String, String> merged = new HashMap<>(baseMaps != null ? baseMaps : Map.of());
+        merged.putAll(extra);
+        return merged;
+    }
+
+    private static String normalizeStandalone(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if ("yes".equals(t) || "true".equals(t) || "1".equals(t)) return "yes";
+        if ("no".equals(t) || "false".equals(t) || "0".equals(t)) return "no";
+        if ("omit".equals(t)) return "omit";
+        throw new XsltDynamicError("SEPM0016", "Invalid standalone value: " + s);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr
+    ) {
+        if (currentSerializer instanceof CaptureSerializer || isTemporaryOutputState()) {
+            throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
+        }
+
+        String href = evalAvtOpt(store, contextNode, hrefAvt);
+        if (href != null) href = href.trim();
+
+        String format = evalAvtOpt(store, contextNode, formatAvt);
+        if (format != null) format = format.trim();
+
+        Map<String, String> inScopeNs = new HashMap<>();
+        if (inScopeNsStr != null && !inScopeNsStr.isBlank()) {
+            for (String pair : inScopeNsStr.split(" ")) {
+                int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    inScopeNs.put(pair.substring(0, eq), pair.substring(eq + 1));
+                }
+            }
+        }
+
+        de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet = CURRENT_STYLESHEET.get();
+        if (format != null && !format.isEmpty() && stylesheet != null) {
+            String resolvedFormat = stylesheet.resolveNamedOutputFormat(format, inScopeNs);
+            if (resolvedFormat == null) {
+                throw new XsltDynamicError("XTSE1460", "Unknown output format: " + format);
+            }
+            format = resolvedFormat;
+        }
+
+        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+
+        String method = evalAvtOpt(store, contextNode, methodAvt);
+        String indent = evalAvtOpt(store, contextNode, indentAvt);
+        String omitXmlDecl = evalAvtOpt(store, contextNode, omitXmlDeclAvt);
+        String encoding = evalAvtOpt(store, contextNode, encodingAvt);
+        String byteOrderMark = evalAvtOpt(store, contextNode, byteOrderMarkAvt);
+        String cdataElementsStr = evalAvtOpt(store, contextNode, cdataSectionElementsAvt);
+        String doctypePublic = evalAvtOpt(store, contextNode, doctypePublicAvt);
+        String doctypeSystem = evalAvtOpt(store, contextNode, doctypeSystemAvt);
+        String mediaType = evalAvtOpt(store, contextNode, mediaTypeAvt);
+        String standalone = evalAvtOpt(store, contextNode, standaloneAvt);
+        String outputVersion = evalAvtOpt(store, contextNode, outputVersionAvt);
+
+        Set<String> cdataElements = baseProps.cdataSectionElements();
+        if (cdataElementsStr != null && !cdataElementsStr.isBlank()) {
+            cdataElements = new HashSet<>(cdataElements);
+            for (String qn : cdataElementsStr.trim().split("\s+")) {
+                if (!qn.isEmpty()) cdataElements.add(qn);
+            }
+        }
+
+        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = new de.lyca.dagny.runtime.serializer.OutputProperties(
+                method != null && !method.isBlank() ? method.trim() : baseProps.method(),
+                byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
+                cdataElements,
+                doctypePublic != null ? doctypePublic : baseProps.doctypePublic(),
+                doctypeSystem != null ? doctypeSystem : baseProps.doctypeSystem(),
+                encoding != null && !encoding.isBlank() ? encoding.trim() : baseProps.encoding(),
+                indent != null ? isTruthy(indent) : baseProps.indent(),
+                mediaType != null ? mediaType.trim() : baseProps.mediaType(),
+                omitXmlDecl != null ? isTruthy(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
+                standalone != null ? normalizeStandalone(standalone.trim()) : baseProps.standalone(),
+                outputVersion != null ? outputVersion.trim() : baseProps.version(),
+                resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet)
+        );
+
+        SERIALIZER_STACK.get().push(currentSerializer);
+
+        if (href == null || href.isEmpty()) {
+            XmlSerializer primary = PRIMARY_SERIALIZER.get();
+            if (primary == null) {
+                primary = currentSerializer;
+            }
+            if (Boolean.TRUE.equals(PRIMARY_WRITTEN_BY_RESULT_DOC.get()) || (primary != null && primary.hasWrittenContent())) {
+                throw new XsltDynamicError("XTDE1490", "Primary result destination has already received output or an xsl:result-document instruction has already written to it");
+            }
+            PRIMARY_WRITTEN_BY_RESULT_DOC.set(true);
+            if (primary != null) {
+                primary.setProperties(effectiveProps);
+            }
+            CURRENT_RESULT_DOC_URI.get().push("");
+            return primary;
+        } else {
+            de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = CURRENT_RESULT_DOCUMENT_HANDLER.get();
+            if (handler == null) {
+                handler = new de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler();
+                CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
+            }
+            try {
+                XmlSerializer secondary = handler.openResultDocument(href, effectiveProps);
+                CURRENT_RESULT_DOC_URI.get().push(href);
+                return secondary;
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+    }
+
+    private static boolean isTruthy(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        return "yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t);
+    }
+
+    public static XmlSerializer popResultDocument(XmlSerializer currentSerializer, NodeStore store, int contextNode, String hrefAvt) {
+        String uri = !CURRENT_RESULT_DOC_URI.get().isEmpty() ? CURRENT_RESULT_DOC_URI.get().pop() : "";
+        if (uri != null && !uri.isEmpty()) {
+            de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = CURRENT_RESULT_DOCUMENT_HANDLER.get();
+            if (handler != null) {
+                try {
+                    handler.closeResultDocument(uri, currentSerializer);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        } else {
+            if (currentSerializer != null) {
+                currentSerializer.ensureDocumentEnded();
+            }
+        }
+        return !SERIALIZER_STACK.get().isEmpty() ? SERIALIZER_STACK.get().pop() : currentSerializer;
     }
 
     public static XmlSerializer openResultDocument(NodeStore store, int contextNode, String hrefAvt, String format, String method, String indent, String omitXmlDecl, String encoding) {
@@ -4704,7 +5049,7 @@ public final class BytecodeRuntimeHelper {
                 encoding != null ? encoding : baseProps.encoding(),
                 indent != null ? "yes".equalsIgnoreCase(indent) : baseProps.indent(),
                 baseProps.mediaType(),
-                omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : baseProps.omitXmlDeclaration(),
+                omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
                 baseProps.standalone(),
                 baseProps.version(),
                 baseProps.characterMaps()
@@ -5243,6 +5588,11 @@ public final class BytecodeRuntimeHelper {
         TEMPLATE_FRAME_STACK.remove();
         CURRENT_KEYS.remove();
         DYNAMIC_EVALUATION.remove();
+        PRIMARY_SERIALIZER.remove();
+        PRIMARY_WRITTEN_BY_RESULT_DOC.remove();
+        CURRENT_RESULT_DOC_URI.remove();
+        SERIALIZER_STACK.remove();
+        TEMPORARY_OUTPUT_DEPTH.remove();
     }
 
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {

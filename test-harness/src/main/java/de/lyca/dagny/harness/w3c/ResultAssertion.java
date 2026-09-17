@@ -20,9 +20,13 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion {
 
     boolean matchesSuccess(String actualOutput);
+
+    default boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        return matchesSuccess(actualOutput);
+    }
 
     boolean matchesError(String errorCode, Throwable exception);
 
@@ -52,55 +56,93 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
             docActual.normalizeDocument();
             docExpected.normalizeDocument();
 
-            return isXmlEqual(docActual.getDocumentElement(), docExpected.getDocumentElement());
+            return nodesEqual(docActual.getDocumentElement(), docExpected.getDocumentElement());
         } catch (Exception e) {
-            if (normActual.isEmpty() || normExpected.isEmpty()) return false;
-            return normActual.contains(normExpected) || normExpected.contains(normActual);
+            return false;
         }
     }
 
-    private static boolean isXmlEqual(Node n1, Node n2) {
+    private boolean nodesEqual(Node n1, Node n2) {
         if (n1 == null && n2 == null) return true;
         if (n1 == null || n2 == null) return false;
         if (n1.getNodeType() != n2.getNodeType()) return false;
 
-        if (n1.getNodeType() == Node.ELEMENT_NODE) {
-            String name1 = n1.getLocalName() != null ? n1.getLocalName() : n1.getNodeName();
-            String name2 = n2.getLocalName() != null ? n2.getLocalName() : n2.getNodeName();
-            if (!name1.equals(name2)) return false;
+        String name1 = n1.getLocalName() != null ? n1.getLocalName() : n1.getNodeName();
+        String name2 = n2.getLocalName() != null ? n2.getLocalName() : n2.getNodeName();
+        if (!name1.equals(name2)) return false;
 
-            NodeList c1 = n1.getChildNodes();
-            NodeList c2 = n2.getChildNodes();
-            int i1 = 0, i2 = 0;
-            while (i1 < c1.getLength() || i2 < c2.getLength()) {
-                while (i1 < c1.getLength() && isIgnorable(c1.item(i1))) i1++;
-                while (i2 < c2.getLength() && isIgnorable(c2.item(i2))) i2++;
-                if (i1 >= c1.getLength() && i2 >= c2.getLength()) break;
-                if (i1 >= c1.getLength() || i2 >= c2.getLength()) return false;
-                if (!isXmlEqual(c1.item(i1), c2.item(i2))) return false;
-                i1++;
-                i2++;
-            }
-            return true;
-        } else if (n1.getNodeType() == Node.TEXT_NODE || n1.getNodeType() == Node.CDATA_SECTION_NODE) {
+        String ns1 = n1.getNamespaceURI() != null ? n1.getNamespaceURI() : "";
+        String ns2 = n2.getNamespaceURI() != null ? n2.getNamespaceURI() : "";
+        if (!ns1.equals(ns2)) return false;
+
+        if (n1.getNodeType() == Node.TEXT_NODE || n1.getNodeType() == Node.CDATA_SECTION_NODE) {
             String t1 = n1.getNodeValue().replaceAll("\\s+", " ").trim();
             String t2 = n2.getNodeValue().replaceAll("\\s+", " ").trim();
-            if (t1.equals(t2)) return true;
-            try {
-                return Double.parseDouble(t1) == Double.parseDouble(t2);
-            } catch (NumberFormatException e) {
-                return false;
-            }
+            return t1.equals(t2);
         }
+
+        if (n1.hasAttributes() || n2.hasAttributes()) {
+            var attrs1 = n1.getAttributes();
+            var attrs2 = n2.getAttributes();
+            int count1 = 0;
+            if (attrs1 != null) {
+                for (int i = 0; i < attrs1.getLength(); i++) {
+                    Node a1 = attrs1.item(i);
+                    if ("xmlns".equals(a1.getPrefix()) || "xmlns".equals(a1.getNodeName())) continue;
+                    count1++;
+                    Node a2 = a1.getNamespaceURI() != null
+                            ? attrs2.getNamedItemNS(a1.getNamespaceURI(), a1.getLocalName())
+                            : attrs2.getNamedItem(a1.getNodeName());
+                    if (a2 == null) {
+                        a2 = attrs2.getNamedItem(a1.getNodeName());
+                    }
+                    if (a2 == null) return false;
+                    String val1 = a1.getNodeValue().trim();
+                    String val2 = a2.getNodeValue().trim();
+                    if (!val1.equals(val2)) return false;
+                }
+            }
+            int count2 = 0;
+            if (attrs2 != null) {
+                for (int i = 0; i < attrs2.getLength(); i++) {
+                    Node a2 = attrs2.item(i);
+                    if ("xmlns".equals(a2.getPrefix()) || "xmlns".equals(a2.getNodeName())) continue;
+                    count2++;
+                }
+            }
+            if (count1 != count2) return false;
+        }
+
+        NodeList c1 = n1.getChildNodes();
+        NodeList c2 = n2.getChildNodes();
+
+        List<Node> l1 = clean(c1);
+        List<Node> l2 = clean(c2);
+
+        if (l1.size() != l2.size()) return false;
+        for (int i = 0; i < l1.size(); i++) {
+            if (!nodesEqual(l1.get(i), l2.get(i))) return false;
+        }
+
         return true;
     }
 
-    private static boolean isIgnorable(Node node) {
-        if (node.getNodeType() == Node.COMMENT_NODE) return true;
-        if (node.getNodeType() == Node.TEXT_NODE) {
-            return node.getNodeValue().trim().isEmpty();
+    private List<Node> clean(NodeList nl) {
+        List<Node> res = new java.util.ArrayList<>();
+        if (nl == null) return res;
+        for (int i = 0; i < nl.getLength(); i++) {
+            Node item = nl.item(i);
+            if (item.getNodeType() == Node.TEXT_NODE) {
+                if (item.getNodeValue().trim().isEmpty()) {
+                    continue;
+                }
+            }
+            if (item.getNodeType() == Node.COMMENT_NODE) {
+                continue;
+            }
+            res.add(item);
         }
-        return false;
+        return res;
     }
 
     @Override
@@ -110,7 +152,7 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
 
     @Override
     public String expectedDescription() {
-        return "XML: " + expectedXml;
+        return "XML match: " + (expectedXml.length() > 60 ? expectedXml.substring(0, 57) + "..." : expectedXml);
     }
 }
 
@@ -123,53 +165,42 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
 
     @Override
     public boolean matchesError(String errorCode, Throwable exception) {
-        if ("*".equals(expectedErrorCode) || expectedErrorCode == null || expectedErrorCode.isBlank()) {
-            return true;
-        }
-        String exp = expectedErrorCode.trim();
-        if (exp.contains("}")) {
-            exp = exp.substring(exp.indexOf('}') + 1);
-        } else if (exp.contains(":")) {
-            exp = exp.substring(exp.indexOf(':') + 1);
-        }
-
+        if (expectedErrorCode == null || "*".equals(expectedErrorCode)) return true;
         if (errorCode != null) {
-            String code = errorCode;
-            if (code.contains("}")) code = code.substring(code.indexOf('}') + 1);
-            else if (code.contains(":")) code = code.substring(code.indexOf(':') + 1);
-            if (code.equalsIgnoreCase(exp)) return true;
-            if ("XTSE3000".equals(exp) && "XTSE0020".equals(code)) return true;
-            if ("XTSE0020".equals(exp) && "XTSE3000".equals(code)) return true;
-            if (code.length() >= 4 && exp.length() >= 4) {
-                String codeNum = code.substring(code.length() - 4);
-                String expNum = exp.substring(exp.length() - 4);
-                if (codeNum.equals(expNum) && (code.startsWith("XT") || code.startsWith("XP")) && (exp.startsWith("XT") || exp.startsWith("XP"))) {
-                    return true;
-                }
-            }
+            String normActual = errorCode.startsWith("Q{") ? errorCode.substring(errorCode.indexOf('}') + 1) : (errorCode.contains(":") ? errorCode.substring(errorCode.indexOf(':') + 1) : errorCode);
+            String normExp = expectedErrorCode.startsWith("Q{") ? expectedErrorCode.substring(expectedErrorCode.indexOf('}') + 1) : (expectedErrorCode.contains(":") ? expectedErrorCode.substring(expectedErrorCode.indexOf(':') + 1) : expectedErrorCode);
+            if (normActual.equals(normExp)) return true;
         }
-
-        if (exception != null && exception.getMessage() != null) {
+        if (exception != null) {
             String msg = exception.getMessage();
-            if (msg.contains(exp)) return true;
+            if (msg != null && msg.contains(expectedErrorCode)) return true;
+            if (exception.getCause() != null && exception.getCause().getMessage() != null
+                    && exception.getCause().getMessage().contains(expectedErrorCode)) return true;
         }
         return false;
     }
 
     @Override
     public String expectedDescription() {
-        return "Error[" + expectedErrorCode + "]";
+        return "Error code: " + expectedErrorCode;
     }
 }
 
-record StringValueAssertion(String expectedString) implements ResultAssertion {
+record StringValueAssertion(String expected, boolean normalizeSpace) implements ResultAssertion {
+    public StringValueAssertion(String expected) {
+        this(expected, false);
+    }
 
     @Override
     public boolean matchesSuccess(String actualOutput) {
         if (actualOutput == null) return false;
-        String normActual = actualOutput.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
-        String normExp = expectedString.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
-        return normActual.equals(normExp) || normActual.contains(normExp);
+        String a = actualOutput.replaceAll("\\r\\n", "\n");
+        String e = expected.replaceAll("\\r\\n", "\n");
+        if (normalizeSpace) {
+            a = a.replaceAll("\\s+", " ").trim();
+            e = e.replaceAll("\\s+", " ").trim();
+        }
+        return a.equals(e);
     }
 
     @Override
@@ -179,20 +210,26 @@ record StringValueAssertion(String expectedString) implements ResultAssertion {
 
     @Override
     public String expectedDescription() {
-        return "StringValue: " + expectedString;
+        return "String: \"" + (expected.length() > 40 ? expected.substring(0, 37) + "..." : expected) + "\"";
     }
 }
 
-record SerializationMatchesAssertion(String regexPattern) implements ResultAssertion {
+record SerializationMatchesAssertion(String regex, String flags) implements ResultAssertion {
+    public SerializationMatchesAssertion(String regex) {
+        this(regex, null);
+    }
 
     @Override
     public boolean matchesSuccess(String actualOutput) {
         if (actualOutput == null) return false;
-        try {
-            return Pattern.compile(regexPattern, Pattern.DOTALL).matcher(actualOutput).find();
-        } catch (Exception e) {
-            return actualOutput.contains(regexPattern);
+        int pFlags = 0;
+        if (flags != null) {
+            if (flags.contains("s")) pFlags |= Pattern.DOTALL;
+            if (flags.contains("m")) pFlags |= Pattern.MULTILINE;
+            if (flags.contains("i")) pFlags |= Pattern.CASE_INSENSITIVE;
+            if (flags.contains("x")) pFlags |= Pattern.COMMENTS;
         }
+        return Pattern.compile(regex, pFlags).matcher(actualOutput).find();
     }
 
     @Override
@@ -202,7 +239,7 @@ record SerializationMatchesAssertion(String regexPattern) implements ResultAsser
 
     @Override
     public String expectedDescription() {
-        return "MatchesRegex: " + regexPattern;
+        return "MatchesRegex: " + regex;
     }
 }
 
@@ -212,6 +249,14 @@ record AnyOfAssertion(List<ResultAssertion> alternatives) implements ResultAsser
     public boolean matchesSuccess(String actualOutput) {
         for (ResultAssertion alt : alternatives) {
             if (alt.matchesSuccess(actualOutput)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        for (ResultAssertion alt : alternatives) {
+            if (alt.matchesSuccess(actualOutput, secondaryDocuments)) return true;
         }
         return false;
     }
@@ -241,6 +286,14 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        for (ResultAssertion a : all) {
+            if (!a.matchesSuccess(actualOutput, secondaryDocuments)) return false;
+        }
+        return true;
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         for (ResultAssertion a : all) {
             if (!a.matchesError(errorCode, exception)) return false;
@@ -251,6 +304,46 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
     @Override
     public String expectedDescription() {
         return "AllOf(" + all.size() + " assertions)";
+    }
+}
+
+record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) implements ResultAssertion {
+
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        if (secondaryDocuments == null || secondaryDocuments.isEmpty()) {
+            return false;
+        }
+        String doc = secondaryDocuments.get(uri);
+        if (doc == null) {
+            for (var entry : secondaryDocuments.entrySet()) {
+                String key = entry.getKey();
+                if (key.equals(uri) || key.endsWith("/" + uri) || uri.endsWith("/" + key)
+                        || (key.startsWith("file:") && key.endsWith(uri))) {
+                    doc = entry.getValue();
+                    break;
+                }
+            }
+        }
+        if (doc == null) {
+            return false;
+        }
+        return subAssertion != null && subAssertion.matchesSuccess(doc, secondaryDocuments);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return subAssertion != null && subAssertion.matchesError(errorCode, exception);
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "ResultDocument[" + uri + "]: " + (subAssertion != null ? subAssertion.expectedDescription() : "any");
     }
 }
 
@@ -298,8 +391,8 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                     return true;
                 }
             } catch (Exception ignored) {}
-            String normActual = actualOutput.replaceAll("\\r\\n", "\\n").replaceAll("\\s+", " ").trim();
-            String normExp = xpathExpr.replaceAll("\\r\\n", "\\n").replaceAll("\\s+", " ").trim();
+            String normActual = actualOutput.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
+            String normExp = xpathExpr.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
             return normActual.equals(normExp) || normActual.contains(normExp);
         }
     }

@@ -22,15 +22,21 @@ import java.util.Properties;
 public final class DagnyTransformer extends Transformer {
 
     private final CompiledStylesheet compiledStylesheet;
+    private final de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet;
     private Properties outputProperties;
     private final Map<String, Object> parameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
     private final XmlTreeLoader xmlLoader = new XmlTreeLoader();
 
-    public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
         this.compiledStylesheet = compiledStylesheet;
+        this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
+    }
+
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
+        this(compiledStylesheet, null, outputProperties);
     }
 
     public CompiledStylesheet compiledStylesheet() {
@@ -42,7 +48,13 @@ public final class DagnyTransformer extends Transformer {
         try {
             FlatNodeStore store = loadSourceToStore(xmlSource);
             Writer writer = getResultWriter(xmlResult);
-            XmlSerializer serializer = new XmlSerializer(writer);
+            de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+            de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
+            XmlSerializer serializer = new XmlSerializer(writer, effectiveProps);
+            BytecodeRuntimeHelper.setPrimarySerializer(serializer);
+            if (stylesheet != null) {
+                BytecodeRuntimeHelper.setCurrentStylesheet(stylesheet);
+            }
 
             Map<String, Sequence> convertedParams = new HashMap<>();
             for (Map.Entry<String, Object> e : parameters.entrySet()) {
@@ -60,10 +72,17 @@ public final class DagnyTransformer extends Transformer {
             }
 
             if (xmlSource == null && initialTemplate == null) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
+                if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
+                                           stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
+                                           stylesheet.findTemplateByName("initial-template") != null)) {
+                    initialTemplate = "xsl:initial-template";
+                } else {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
+                }
             }
 
             compiledStylesheet.transform(store, initialMode, initialTemplate, serializer);
+            serializer.ensureDocumentEnded();
             writer.flush();
         } catch (Exception e) {
             if (errorListener != null) {
@@ -177,5 +196,34 @@ public final class DagnyTransformer extends Transformer {
     @Override
     public ErrorListener getErrorListener() {
         return errorListener;
+    }
+    private de.lyca.dagny.runtime.serializer.OutputProperties resolveOutputProperties(de.lyca.dagny.runtime.serializer.OutputProperties base, Properties p) {
+        if (p == null || p.isEmpty()) return base != null ? base : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        if (base == null) base = de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        String method = p.getProperty(OutputKeys.METHOD, base.method());
+        String encoding = p.getProperty(OutputKeys.ENCODING, base.encoding());
+        String indent = p.getProperty(OutputKeys.INDENT);
+        boolean isIndent = indent != null ? "yes".equalsIgnoreCase(indent) : base.indent();
+        String omit = p.getProperty(OutputKeys.OMIT_XML_DECLARATION);
+        boolean isOmit = omit != null ? "yes".equalsIgnoreCase(omit) : base.omitXmlDeclaration();
+        String standalone = p.getProperty(OutputKeys.STANDALONE, base.standalone());
+        String version = p.getProperty(OutputKeys.VERSION, base.version());
+        String doctypePublic = p.getProperty(OutputKeys.DOCTYPE_PUBLIC, base.doctypePublic());
+        String doctypeSystem = p.getProperty(OutputKeys.DOCTYPE_SYSTEM, base.doctypeSystem());
+        String mediaType = p.getProperty(OutputKeys.MEDIA_TYPE, base.mediaType());
+        return new de.lyca.dagny.runtime.serializer.OutputProperties(
+                method,
+                base.byteOrderMark(),
+                base.cdataSectionElements(),
+                doctypePublic,
+                doctypeSystem,
+                encoding,
+                isIndent,
+                mediaType,
+                isOmit,
+                standalone,
+                version,
+                base.characterMaps()
+        );
     }
 }

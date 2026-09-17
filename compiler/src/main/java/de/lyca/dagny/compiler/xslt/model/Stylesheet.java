@@ -152,6 +152,37 @@ public record Stylesheet(
         };
     }
 
+    public String resolveNamedOutputFormat(String formatName, Map<String, String> inScopeNs) {
+        if (outputs == null || formatName == null) return null;
+        for (OutputDefinition out : outputs) {
+            if (formatName.equals(out.name())) return out.name();
+        }
+        // If formatName is Q{uri}local
+        if (formatName.startsWith("Q{") && formatName.contains("}")) {
+            for (OutputDefinition out : outputs) {
+                if (formatName.equals(out.name())) return out.name();
+            }
+            return null;
+        }
+        // If formatName is prefix:local
+        if (formatName.contains(":")) {
+            String pfx = formatName.substring(0, formatName.indexOf(":"));
+            String loc = formatName.substring(formatName.indexOf(":") + 1);
+            String uri = (inScopeNs != null) ? inScopeNs.get(pfx) : null;
+            if (uri != null) {
+                String eqName = "Q{" + uri + "}" + loc;
+                for (OutputDefinition out : outputs) {
+                    if (eqName.equals(out.name())) return out.name();
+                }
+            }
+        }
+        return null;
+    }
+
+    public boolean hasNamedOutput(String formatName) {
+        return resolveNamedOutputFormat(formatName, Map.of()) != null;
+    }
+
     public OutputProperties effectiveOutputProperties() {
         return effectiveOutputProperties(null);
     }
@@ -225,7 +256,7 @@ public record Stylesheet(
         );
     }
 
-    private Map<String, String> resolveCharacterMaps(List<String> mapNames) {
+    public Map<String, String> resolveCharacterMaps(List<String> mapNames) {
         if (mapNames == null || mapNames.isEmpty() || characterMaps == null || characterMaps.isEmpty()) {
             return Map.of();
         }

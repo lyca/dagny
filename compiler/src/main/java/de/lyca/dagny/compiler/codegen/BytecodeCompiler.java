@@ -2228,8 +2228,10 @@ public final class BytecodeCompiler {
                         cob.astore(oldSer);
                         cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
                         cob.astore(3);
+                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                         emitInstructions(cob, thisClass, var.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                         cob.loadConstant(var.name());
                         cob.aload(3);
                         if (var.asType() != null) {
@@ -2610,10 +2612,7 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
 
             } else if (inst instanceof ResultDocumentInstruction rd) {
-                // Save original serializer in slot 15
-                cob.aload(3);
-                cob.astore(15);
-
+                cob.aload(3); // current serializer
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.loadConstant(rd.hrefAvt() != null ? rd.hrefAvt() : "");
@@ -2622,25 +2621,48 @@ public final class BytecodeCompiler {
                 if (rd.indent() != null) cob.loadConstant(rd.indent()); else cob.aconst_null();
                 if (rd.omitXmlDeclaration() != null) cob.loadConstant(rd.omitXmlDeclaration()); else cob.aconst_null();
                 if (rd.encoding() != null) cob.loadConstant(rd.encoding()); else cob.aconst_null();
-                cob.invokestatic(cdHelper, "openResultDocument",
-                        MethodTypeDesc.of(cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                cob.astore(3); // replace slot 3 with secondary serializer
+                if (rd.byteOrderMark() != null) cob.loadConstant(rd.byteOrderMark()); else cob.aconst_null();
+                if (rd.cdataSectionElements() != null) cob.loadConstant(rd.cdataSectionElements()); else cob.aconst_null();
+                if (rd.doctypePublic() != null) cob.loadConstant(rd.doctypePublic()); else cob.aconst_null();
+                if (rd.doctypeSystem() != null) cob.loadConstant(rd.doctypeSystem()); else cob.aconst_null();
+                if (rd.mediaType() != null) cob.loadConstant(rd.mediaType()); else cob.aconst_null();
+                if (rd.standalone() != null) cob.loadConstant(rd.standalone()); else cob.aconst_null();
+                if (rd.outputVersion() != null) cob.loadConstant(rd.outputVersion()); else cob.aconst_null();
+                if (rd.useCharacterMaps() != null) cob.loadConstant(rd.useCharacterMaps()); else cob.aconst_null();
+
+                // Serialize in-scope namespaces into prefix=uri pairs separated by space
+                if (rd.inScopeNamespaces() != null && !rd.inScopeNamespaces().isEmpty()) {
+                    StringBuilder nsSb = new StringBuilder();
+                    for (var entry : rd.inScopeNamespaces().entrySet()) {
+                        if (!nsSb.isEmpty()) nsSb.append(' ');
+                        nsSb.append(entry.getKey()).append('=').append(entry.getValue());
+                    }
+                    cob.loadConstant(nsSb.toString());
+                } else {
+                    cob.aconst_null();
+                }
+
+                cob.invokestatic(cdHelper, "pushResultDocument",
+                        MethodTypeDesc.of(cdXmlSerializer, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.astore(3); // replace slot 3 with target serializer
 
                 if (rd.children() != null && !rd.children().isEmpty()) {
                     emitInstructions(cob, thisClass, rd.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
                 }
 
-                // Close result document
+                // Close result document and restore previous serializer
+                cob.aload(3); // target serializer to close
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.loadConstant(rd.hrefAvt() != null ? rd.hrefAvt() : "");
-                cob.aload(3); // secondary serializer
-                cob.invokestatic(cdHelper, "closeResultDocument",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer));
-
-                // Restore original serializer in slot 3
-                cob.aload(15);
-                cob.astore(3);
+                cob.invokestatic(cdHelper, "popResultDocument",
+                        MethodTypeDesc.of(cdXmlSerializer, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                cob.astore(3); // restore previous serializer in slot 3
 
             } else if (inst instanceof AttributeInstruction attr) {
                 cob.aload(3); // serializer
@@ -3545,6 +3567,32 @@ public final class BytecodeCompiler {
                 if (mi.fallbacks() != null && !mi.fallbacks().isEmpty()) {
                     emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
                 } else {
+                    boolean hasMergeKeyBody = false;
+                    if (mi.sources() != null) {
+                        for (var src : mi.sources()) {
+                            if (src.mergeKeys() != null) {
+                                for (var mk : src.mergeKeys()) {
+                                    if (mk.children() != null && !mk.children().isEmpty()) {
+                                        hasMergeKeyBody = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (hasMergeKeyBody) {
+                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        for (var src : mi.sources()) {
+                            if (src.mergeKeys() != null) {
+                                for (var mk : src.mergeKeys()) {
+                                    if (mk.children() != null && !mk.children().isEmpty()) {
+                                        emitInstructions(cob, thisClass, mk.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                                    }
+                                }
+                            }
+                        }
+                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     cob.loadConstant("merge");
                     cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 }
