@@ -46,6 +46,7 @@ public final class BytecodeCompiler {
         BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
         BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
         BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
+        BytecodeRuntimeHelper.registerStylesheetAccumulators(className, stylesheet.accumulators());
         BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
         registerDynamicContexts(className, stylesheet);
         try {
@@ -100,10 +101,22 @@ public final class BytecodeCompiler {
         );
         ClassDesc cdSegment = cdHelper.nested("AnalyzeStringSegment");
 
+        // Collect all instruction bodies
+        List<List<XsltInstruction>> allInstructionBodies = new ArrayList<>();
+        for (TemplateRule rule : stylesheet.templates()) {
+            if (rule.body() != null) allInstructionBodies.add(rule.body());
+        }
+        for (VariableInstruction gv : stylesheet.globalVariables()) {
+            if (gv.body() != null) allInstructionBodies.add(gv.body());
+        }
+        for (FunctionDefinition fn : stylesheet.functions()) {
+            if (fn.body() != null) allInstructionBodies.add(fn.body());
+        }
+
         // Collect all for-each instructions
         List<ForEachInstruction> forEachList = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            collectForEach(rule.body(), forEachList);
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectForEach(body, forEachList);
         }
         Map<ForEachInstruction, Integer> forEachIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < forEachList.size(); i++) {
@@ -112,8 +125,8 @@ public final class BytecodeCompiler {
 
         // Collect all for-each-group instructions
         List<ForEachGroupInstruction> forEachGroupList = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            collectForEachGroup(rule.body(), forEachGroupList);
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectForEachGroup(body, forEachGroupList);
         }
         Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < forEachGroupList.size(); i++) {
@@ -122,8 +135,8 @@ public final class BytecodeCompiler {
 
         // Collect all iterate instructions
         List<IterateInstruction> iterateList = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            collectIterate(rule.body(), iterateList);
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectIterate(body, iterateList);
         }
         Map<IterateInstruction, Integer> iterateIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < iterateList.size(); i++) {
@@ -131,8 +144,8 @@ public final class BytecodeCompiler {
         }
         // Collect all analyze-string instructions
         List<AnalyzeStringInstruction> analyzeStringList = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            collectAnalyzeString(rule.body(), analyzeStringList);
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectAnalyzeString(body, analyzeStringList);
         }
         Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < analyzeStringList.size(); i++) {
@@ -141,13 +154,8 @@ public final class BytecodeCompiler {
 
         // Collect all source-document instructions
         List<SourceDocumentInstruction> sourceDocumentList = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            collectSourceDocument(rule.body(), sourceDocumentList);
-        }
-        for (VariableInstruction gv : stylesheet.globalVariables()) {
-            if (gv.body() != null) {
-                collectSourceDocument(gv.body(), sourceDocumentList);
-            }
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectSourceDocument(body, sourceDocumentList);
         }
         Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < sourceDocumentList.size(); i++) {
@@ -1387,6 +1395,8 @@ public final class BytecodeCompiler {
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.loadConstant(className);
+                cob.invokestatic(cdHelper, "initStylesheetAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -1465,7 +1475,10 @@ public final class BytecodeCompiler {
                             cob.aload(1); // store
                             cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int)); // contextNode
                             cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer)); // serializer
-                            cob.invokevirtual(thisClass, "init_global_var_" + i, templateType);
+                            int origGvIdx = stylesheet.globalVariables().indexOf(gv);
+                            cob.loadConstant(gv.name());
+                            cob.invokestatic(cdHelper, "startEvaluatingVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                            cob.invokevirtual(thisClass, "init_global_var_" + origGvIdx, templateType);
                         }
                     }
                 }
@@ -1552,19 +1565,12 @@ public final class BytecodeCompiler {
                     cob.loadConstant(entry.getKey());
                     cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                     cob.ifeq(nextTmpl);
-                    de.lyca.dagny.compiler.xslt.model.TemplateRule targetTmpl = stylesheet.findTemplateByName(entry.getKey());
-                    if (stylesheet.isPackage() && targetTmpl != null && (!"public".equals(targetTmpl.visibility()) && !"final".equals(targetTmpl.visibility()))) {
-                        cob.aload(3);
-                        cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        cob.return_();
-                    } else {
-                        cob.aload(0); cob.aload(1);
-                        cob.aload(1);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        cob.aload(4); // serializer
-                        cob.invokevirtual(thisClass, entry.getValue(), templateType);
-                        cob.return_();
-                    }
+                    cob.aload(0); cob.aload(1);
+                    cob.aload(1);
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, entry.getValue(), templateType);
+                    cob.return_();
                     cob.labelBinding(nextTmpl);
                 }
                 // Initial template not found
@@ -1574,12 +1580,7 @@ public final class BytecodeCompiler {
 
                 cob.labelBinding(tryDefaultTemplate);
                 String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
-                de.lyca.dagny.compiler.xslt.model.TemplateRule defRule = stylesheet.findTemplateByName("xsl:initial-template");
-                if (defInitial != null && stylesheet.isPackage() && defRule != null && (!"public".equals(defRule.visibility()) && !"final".equals(defRule.visibility()))) {
-                    cob.loadConstant("xsl:initial-template");
-                    cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    cob.return_();
-                } else if (defInitial != null) {
+                if (defInitial != null) {
                     cob.aload(0); cob.aload(1); cob.aload(1);
                     cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(4); // serializer

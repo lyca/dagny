@@ -24,6 +24,7 @@ import java.util.*;
  * Primitive AST evaluator for XPath 3.1 expressions over {@link NodeStore}.
  */
 public final class XPathEvaluator {
+    private static final ThreadLocal<DynamicContext> CURRENT_DYNAMIC_CONTEXT = new ThreadLocal<>();
 
     private static final FunctionRegistry FUNCTIONS = FunctionRegistry.standard();
 
@@ -177,6 +178,9 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof VariableRefExpr var) {
+            if (BytecodeRuntimeHelper.isVariableEvaluating(var.name()) || (var.localName() != null && BytecodeRuntimeHelper.isVariableEvaluating(var.localName()))) {
+                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + var.name());
+            }
             String eqName = var.eqName();
             String clark = var.prefix() != null ? "Q{" + var.prefix() + "}" + var.localName() : null;
             Sequence val = null;
@@ -224,6 +228,47 @@ public final class XPathEvaluator {
 
         if (node instanceof BinaryExpr bin) {
             return evalBinary(bin, ctx);
+        }
+
+        if (node instanceof UnaryExpr unary) {
+            Sequence opSeq = eval(unary.operand(), ctx);
+            if (opSeq == null || opSeq.isEmpty()) return Sequence.empty();
+            Sequence atom = XdmCoercion.atomize(opSeq);
+            if (atom.isEmpty()) return Sequence.empty();
+            Item head = atom.head();
+            if (unary.op() == UnaryOp.PLUS) {
+                if (head instanceof UntypedAtomic ua) {
+                    try {
+                        return DoubleValue.of(Double.parseDouble(ua.stringValue()));
+                    } catch (NumberFormatException e) {
+                        throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
+                    }
+                }
+                return atom;
+            } else { // MINUS
+                if (head instanceof IntegerValue iv) {
+                    return IntegerValue.of(-iv.asLong());
+                } else if (head instanceof DecimalValue dv) {
+                    return DecimalValue.of(dv.asBigDecimal().negate());
+                } else if (head instanceof FloatValue fv) {
+                    return FloatValue.of(-fv.asFloat());
+                } else if (head instanceof DoubleValue dv) {
+                    return DoubleValue.of(-dv.asDouble());
+                } else if (head instanceof UntypedAtomic ua) {
+                    try {
+                        return DoubleValue.of(-Double.parseDouble(ua.stringValue()));
+                    } catch (NumberFormatException e) {
+                        throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
+                    }
+                } else {
+                    try {
+                        double d = Double.parseDouble(head.stringValue());
+                        return DoubleValue.of(-d);
+                    } catch (NumberFormatException e) {
+                        throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
+                    }
+                }
+            }
         }
 
         if (node instanceof InstanceOfExpr instOf) {
@@ -829,10 +874,19 @@ public final class XPathEvaluator {
         if (isIdiv) {
             return IntegerValue.of((long) res);
         }
+        if (l instanceof UntypedAtomic || r instanceof UntypedAtomic ||
+                l instanceof DoubleValue || r instanceof DoubleValue ||
+                l instanceof FloatValue || r instanceof FloatValue) {
+            return DoubleValue.of(res);
+        }
         if (!isDiv && isIntegerItem(l) && isIntegerItem(r)) {
             return IntegerValue.of((long) res);
         }
-        return DoubleValue.of(res);
+        try {
+            return DecimalValue.of(java.math.BigDecimal.valueOf(res));
+        } catch (Exception ignored) {
+            return DoubleValue.of(res);
+        }
     }
 
     private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv) {
@@ -901,6 +955,46 @@ public final class XPathEvaluator {
         }
         final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : "fn";
         final String fLocal = local;
+
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && ("accumulator-before".equals(local) || "accumulator-after".equals(local)) && arity == 1) {
+            boolean isAfter = "accumulator-after".equals(local);
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    DynamicContext effCtx = CURRENT_DYNAMIC_CONTEXT.get() != null ? CURRENT_DYNAMIC_CONTEXT.get() : ctx;
+                    if (effCtx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for " + fLocal + "()");
+                    }
+                    NodeStore currStore = effCtx.store();
+                    int currNode = effCtx.contextNode();
+                    if (effCtx.contextItem() instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
+                    } else if (effCtx.currentItem() instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
+                    } else if (currNode < 0 || currStore == null) {
+                        throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + fLocal + "()");
+                    }
+                    Sequence arg0 = (args != null && !args.isEmpty()) ? args.get(0) : null;
+                    if (arg0 == null || arg0.isEmpty()) {
+                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+                    }
+                    String accName = arg0.head().stringValue();
+                    return BytecodeRuntimeHelper.getAccumulatorValue(currStore, currNode, accName, isAfter);
+                }
+
+                @Override
+                public int arity() {
+                    return 1;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", fLocal);
+                }
+            };
+        }
 
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "root".equals(local) && (arity == 0 || arity == 1)) {
             return new FunctionItem() {
@@ -1233,7 +1327,12 @@ public final class XPathEvaluator {
         for (XPathNode argNode : dynCall.arguments()) {
             evalArgs.add(eval(argNode, ctx));
         }
-        return fnItem.invoke(evalArgs);
+        CURRENT_DYNAMIC_CONTEXT.set(ctx);
+        try {
+            return fnItem.invoke(evalArgs);
+        } finally {
+            CURRENT_DYNAMIC_CONTEXT.remove();
+        }
     }
 
     private static Sequence evaluateLookup(Sequence targetSeq, XPathNode keySpec, DynamicContext ctx) {
@@ -1389,6 +1488,33 @@ public final class XPathEvaluator {
             return StringValue.of(item.stringValue());
         }
 
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("accumulator-before".equals(name) || "accumulator-after".equals(name))) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
+            }
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for " + name + "()");
+            }
+            NodeStore currStore = ctx.store();
+            int currNode = ctx.contextNode();
+            if (ctx.contextItem() instanceof NodeItem ni) {
+                currStore = ni.nodeStore();
+                currNode = ni.nodeId();
+            } else if (ctx.currentItem() instanceof NodeItem ni) {
+                currStore = ni.nodeStore();
+                currNode = ni.nodeId();
+            } else if (currNode < 0 || currStore == null) {
+                throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + name + "()");
+            }
+            Sequence nameSeq = eval(fn.arguments().get(0), ctx);
+            if (nameSeq == null || nameSeq.isEmpty()) {
+                throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+            }
+            String accName = nameSeq.head().stringValue();
+            boolean isAfter = "accumulator-after".equals(name);
+            return BytecodeRuntimeHelper.getAccumulatorValue(currStore, currNode, accName, isAfter);
+        }
+
         // Context-aware functions
         if (name.equals("string") && fn.arguments().isEmpty()) {
             if (ctx.isFocusAbsent()) {
@@ -1415,6 +1541,58 @@ public final class XPathEvaluator {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
             }
             return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
+        }
+        if ((name.equals("name") || name.equals("local-name") || name.equals("namespace-uri")) && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+            }
+            int node = ctx.contextNode();
+            NodeStore store = ctx.store();
+            if (ctx.currentItem() instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                node = ni.nodeId();
+            } else if (ctx.contextItem() instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                node = ni.nodeId();
+            }
+            if (node < 0 || store == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+            }
+            if (node >= 1_000_000_000) {
+                store = BytecodeRuntimeHelper.resolveStore(store, node);
+                node = BytecodeRuntimeHelper.resolveNodeId(node);
+            }
+            Sequence nodeSeq = Sequence.of(NodeItem.of(store, node));
+            if ("name".equals(name)) {
+                return BuiltInFunctions.name(nodeSeq);
+            } else if ("local-name".equals(name)) {
+                return BuiltInFunctions.localName(nodeSeq);
+            } else {
+                return BuiltInFunctions.namespaceUri(nodeSeq);
+            }
+        }
+        if (name.equals("root") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
+            }
+            int node = ctx.contextNode();
+            NodeStore store = ctx.store();
+            if (ctx.currentItem() instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                node = ni.nodeId();
+            } else if (ctx.contextItem() instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                node = ni.nodeId();
+            }
+            if (node < 0 || store == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
+            }
+            if (node >= 1_000_000_000) {
+                store = BytecodeRuntimeHelper.resolveStore(store, node);
+                node = BytecodeRuntimeHelper.resolveNodeId(node);
+            }
+            int doc = store.getDocumentNode();
+            return Sequence.of(new NodeItem(store, doc));
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("regex-group")) {
             if (fn.arguments().size() != 1) {

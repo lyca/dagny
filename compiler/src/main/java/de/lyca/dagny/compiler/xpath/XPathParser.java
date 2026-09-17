@@ -391,6 +391,23 @@ public final class XPathParser {
         }
 
         @Override
+        public XPathNode visitUnaryExpr(XPath31Parser.UnaryExprContext ctx) {
+            XPathNode node = visit(ctx.valueExpr());
+            if (ctx.children != null) {
+                for (int i = ctx.children.size() - 2; i >= 0; i--) {
+                    var child = ctx.getChild(i);
+                    String t = child.getText();
+                    if ("-".equals(t)) {
+                        node = new UnaryExpr(UnaryOp.MINUS, node);
+                    } else if ("+".equals(t)) {
+                        node = new UnaryExpr(UnaryOp.PLUS, node);
+                    }
+                }
+            }
+            return node;
+        }
+
+        @Override
         public XPathNode visitSimpleMapExpr(XPath31Parser.SimpleMapExprContext ctx) {
             XPathNode node = visit(ctx.pathExpr(0));
             for (int i = 1; i < ctx.pathExpr().size(); i++) {

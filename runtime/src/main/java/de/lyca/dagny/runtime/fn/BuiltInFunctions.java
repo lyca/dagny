@@ -463,6 +463,70 @@ public final class BuiltInFunctions {
         return sum(seq, IntegerValue.ZERO);
     }
 
+    public static Sequence min(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) return Sequence.empty();
+        Item minItem = atom.head();
+        boolean numeric = isNumeric(minItem);
+        for (int i = 1; i < atom.size(); i++) {
+            Item item = atom.itemAt(i);
+            if (numeric) {
+                double v1 = Double.parseDouble(item.stringValue());
+                double v2 = Double.parseDouble(minItem.stringValue());
+                if (Double.isNaN(v1) || Double.isNaN(v2)) {
+                    return DoubleValue.NaN;
+                }
+                if (v1 < v2) {
+                    minItem = item;
+                }
+            } else {
+                if (item.stringValue().compareTo(minItem.stringValue()) < 0) {
+                    minItem = item;
+                }
+            }
+        }
+        return Sequence.of(minItem);
+    }
+
+    public static Sequence max(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) return Sequence.empty();
+        Item maxItem = atom.head();
+        boolean numeric = isNumeric(maxItem);
+        for (int i = 1; i < atom.size(); i++) {
+            Item item = atom.itemAt(i);
+            if (numeric) {
+                double v1 = Double.parseDouble(item.stringValue());
+                double v2 = Double.parseDouble(maxItem.stringValue());
+                if (Double.isNaN(v1) || Double.isNaN(v2)) {
+                    return DoubleValue.NaN;
+                }
+                if (v1 > v2) {
+                    maxItem = item;
+                }
+            } else {
+                if (item.stringValue().compareTo(maxItem.stringValue()) > 0) {
+                    maxItem = item;
+                }
+            }
+        }
+        return Sequence.of(maxItem);
+    }
+
+    private static boolean isNumeric(Item item) {
+        if (item instanceof IntegerValue || item instanceof DecimalValue || item instanceof DoubleValue || item instanceof FloatValue) {
+            return true;
+        }
+        try {
+            Double.parseDouble(item.stringValue());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static Sequence sum(Sequence seq, Sequence zero) {
         if (seq == null || seq.isEmpty()) {
             return zero != null ? zero : IntegerValue.ZERO;

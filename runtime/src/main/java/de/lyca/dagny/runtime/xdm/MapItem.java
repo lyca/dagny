@@ -148,7 +148,12 @@ public final class MapItem implements FunctionItem {
         private final Item item;
 
         public ItemKey(Item item) {
-            this.item = Objects.requireNonNull(item, "Key item cannot be null");
+            Objects.requireNonNull(item, "Key item cannot be null");
+            if (item instanceof NodeItem ni) {
+                this.item = UntypedAtomic.of(ni.stringValue());
+            } else {
+                this.item = item;
+            }
         }
 
         public Item item() {

@@ -176,7 +176,7 @@ public final class W3cCatalogLoader {
                     }
                 }
             }
-            if (initialTemplate == null && sheetRef != null) {
+            if (initialTemplate == null && inputFile == null && (inputXml == null || inputXml.isBlank()) && sheetRef != null) {
                 try {
                     String sContent = sheetRef.content();
                     if (sContent == null && sheetRef.file() != null && sheetRef.file().exists()) {

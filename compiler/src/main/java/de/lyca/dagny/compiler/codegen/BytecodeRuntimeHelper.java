@@ -58,6 +58,57 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
     private static final ThreadLocal<List<KeyDefinition>> CURRENT_KEYS = ThreadLocal.withInitial(ArrayList::new);
+    private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<List<AccumulatorDefinition>> CURRENT_ACCUMULATORS = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_VARIABLES = ThreadLocal.withInitial(HashSet::new);
+    private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_ACCUMULATORS = ThreadLocal.withInitial(HashSet::new);
+    private static final ThreadLocal<String> CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR = new ThreadLocal<>();
+    private static final Map<NodeStore, Map<String, AccumulatorValues>> ACCUMULATOR_CACHE = new ConcurrentHashMap<>();
+
+    public record AccumulatorValues(Map<Integer, Sequence> before, Map<Integer, Sequence> after) {}
+
+    public static void startEvaluatingVariable(String name) {
+        if (name != null) {
+            CURRENTLY_EVALUATING_VARIABLES.get().add(name);
+            int colon = name.indexOf(':');
+            if (colon > 0) {
+                CURRENTLY_EVALUATING_VARIABLES.get().add(name.substring(colon + 1));
+            }
+        }
+    }
+
+    public static void finishEvaluatingVariable(String name) {
+        if (name != null) {
+            CURRENTLY_EVALUATING_VARIABLES.get().remove(name);
+            int colon = name.indexOf(':');
+            if (colon > 0) {
+                CURRENTLY_EVALUATING_VARIABLES.get().remove(name.substring(colon + 1));
+            }
+        }
+    }
+
+    public static boolean isVariableEvaluating(String name) {
+        if (name == null) return false;
+        Set<String> set = CURRENTLY_EVALUATING_VARIABLES.get();
+        if (set.contains(name)) return true;
+        int colon = name.indexOf(':');
+        if (colon > 0 && set.contains(name.substring(colon + 1))) return true;
+        return false;
+    }
+
+    public static void registerStylesheetAccumulators(String className, List<AccumulatorDefinition> accumulators) {
+        if (accumulators != null) {
+            STYLESHEET_ACCUMULATORS.put(className, accumulators);
+        }
+    }
+
+    public static void initStylesheetAccumulators(String className) {
+        List<AccumulatorDefinition> accs = STYLESHEET_ACCUMULATORS.get(className);
+        if (accs != null) {
+            CURRENT_ACCUMULATORS.get().clear();
+            CURRENT_ACCUMULATORS.get().addAll(accs);
+        }
+    }
     private static final Map<Integer, EvaluateInstruction> EVALUATE_INSTRUCTIONS = new ConcurrentHashMap<>();
     private static final ThreadLocal<Boolean> DYNAMIC_EVALUATION = ThreadLocal.withInitial(() -> false);
 
@@ -687,6 +738,10 @@ public final class BytecodeRuntimeHelper {
         GROUPING_STACK.get().clear();
         REGEX_GROUP_STACK.get().clear();
         ACTIVE_FUNCTIONS.get().clear();
+        CURRENTLY_EVALUATING_VARIABLES.get().clear();
+        CURRENTLY_EVALUATING_ACCUMULATORS.get().clear();
+        CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.remove();
+        ACCUMULATOR_CACHE.clear();
     }
 
     private record TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
@@ -1186,6 +1241,7 @@ public final class BytecodeRuntimeHelper {
         }
         String text = capturedSerializer.toString();
         bindVariableLiteral(name, text, asTypeStr);
+        finishEvaluatingVariable(name);
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
@@ -1410,6 +1466,7 @@ public final class BytecodeRuntimeHelper {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
+        startEvaluatingVariable(name);
         Sequence val;
         try {
             val = (select != null && !select.isEmpty())
@@ -1419,6 +1476,8 @@ public final class BytecodeRuntimeHelper {
         } catch (XsltDynamicError e) {
             CURRENT_SCOPE.get().set(name, new ErrorSequence(name, e));
             return;
+        } finally {
+            finishEvaluatingVariable(name);
         }
         CURRENT_SCOPE.get().set(name, val);
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
@@ -2714,6 +2773,26 @@ public final class BytecodeRuntimeHelper {
                 return StringValue.of(item.stringValue());
             }
             return item;
+        } else if (baseType.equals("xs:date") || baseType.endsWith(":date")) {
+            if (item instanceof DateValue) return item;
+            if (item instanceof UntypedAtomic || item instanceof NodeItem) {
+                try {
+                    return DateValue.of(item.stringValue().trim());
+                } catch (Exception e) {
+                    return item;
+                }
+            }
+            return item;
+        } else if (baseType.equals("xs:dateTime") || baseType.endsWith(":dateTime")) {
+            if (item instanceof DateTimeValue) return item;
+            if (item instanceof UntypedAtomic || item instanceof NodeItem) {
+                try {
+                    return DateTimeValue.of(item.stringValue().trim());
+                } catch (Exception e) {
+                    return item;
+                }
+            }
+            return item;
         }
         return item;
     }
@@ -3684,13 +3763,22 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static int[] selectNodes(NodeStore store, int contextNode, String select, String defaultNamespace) {
+        NodeStore origStore = store;
+        store = resolveStore(store, contextNode);
+        contextNode = resolveNodeId(contextNode);
         if (select == null || select.isEmpty()) {
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
             List<Integer> list = new ArrayList<>();
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
-                list.add(c);
+                if (store != origStore) {
+                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, c));
+                    list.add(synthId);
+                } else {
+                    list.add(c);
+                }
             }
             return toIntArray(list);
         }
@@ -3701,7 +3789,13 @@ public final class BytecodeRuntimeHelper {
             }
             List<Integer> list = new ArrayList<>();
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
-                list.add(a);
+                if (store != origStore) {
+                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, a));
+                    list.add(synthId);
+                } else {
+                    list.add(a);
+                }
             }
             return toIntArray(list);
         }
@@ -3723,6 +3817,15 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
                 currentNodes = nextNodes;
+            }
+            if (store != origStore) {
+                List<Integer> list = new ArrayList<>();
+                for (int nid : currentNodes) {
+                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
+                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, nid));
+                    list.add(synthId);
+                }
+                return toIntArray(list);
             }
             return toIntArray(currentNodes);
         }
@@ -5141,4 +5244,199 @@ public final class BytecodeRuntimeHelper {
         CURRENT_KEYS.remove();
         DYNAMIC_EVALUATION.remove();
     }
+
+    public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {
+        if (store == null) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+        }
+        if (contextNode >= 1_000_000_000) {
+            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            if (synth instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            }
+        }
+        if (contextNode < 0) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+        }
+
+        List<AccumulatorDefinition> accList = CURRENT_ACCUMULATORS.get();
+        if (accList.isEmpty()) {
+            throw new XsltDynamicError("XTDE3340", "No accumulators declared in stylesheet");
+        }
+
+        AccumulatorDefinition matchedDef = null;
+        int maxPrec = -1;
+        for (AccumulatorDefinition def : accList) {
+            boolean matches = def.name().equals(accName) || def.qnameKey().equals(accName);
+            if (!matches) {
+                if (accName.contains(":")) {
+                    String local = accName.substring(accName.indexOf(':') + 1);
+                    if (def.name().equals(local) || def.qnameKey().endsWith("}" + local)) {
+                        matches = true;
+                    }
+                } else if (def.name().contains(":")) {
+                    String local = def.name().substring(def.name().indexOf(':') + 1);
+                    if (local.equals(accName)) {
+                        matches = true;
+                    }
+                }
+            }
+            if (matches) {
+                if (matchedDef == null || def.importPrecedence() > maxPrec) {
+                    matchedDef = def;
+                    maxPrec = def.importPrecedence();
+                }
+            }
+        }
+
+        if (matchedDef == null) {
+            throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
+        }
+
+        String postDescentAcc = CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.get();
+        if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
+            throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
+        }
+
+        if (CURRENTLY_EVALUATING_ACCUMULATORS.get().contains(matchedDef.qnameKey())) {
+            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);
+        }
+
+        Map<String, AccumulatorValues> storeMap = ACCUMULATOR_CACHE.computeIfAbsent(store, k -> new ConcurrentHashMap<>());
+        AccumulatorValues cached = storeMap.get(matchedDef.qnameKey());
+        if (cached != null) {
+            Sequence res = isAfter ? cached.after().get(contextNode) : cached.before().get(contextNode);
+            return res != null ? res : Sequence.empty();
+        }
+
+        CURRENTLY_EVALUATING_ACCUMULATORS.get().add(matchedDef.qnameKey());
+        try {
+            Map<Integer, Sequence> before = new HashMap<>();
+            Map<Integer, Sequence> after = new HashMap<>();
+
+            int docNode = store.getDocumentNode();
+            int root = docNode >= 0 ? docNode : contextNode;
+            while (store.getParent(root) >= 0) {
+                root = store.getParent(root);
+            }
+
+            Sequence initialVal;
+            if (matchedDef.initialValueAst() != null) {
+                XPathEvaluator.DynamicContext initCtx = new XPathEvaluator.DynamicContext(store, root, 1, 1, currentVariables());
+                initialVal = XPathEvaluator.eval(matchedDef.initialValueAst(), initCtx);
+            } else if (matchedDef.initialValue() != null) {
+                initialVal = evalSequence(store, root, matchedDef.initialValue());
+            } else {
+                initialVal = Sequence.empty();
+            }
+            if (matchedDef.asSequenceType() != null) {
+                initialVal = validateAndCoerce(matchedDef.name(), initialVal, matchedDef.asType(), "XPTY0004");
+            }
+
+            List<AccumulatorRule> sortedRules = new ArrayList<>(matchedDef.rules());
+            sortedRules.sort((r1, r2) -> Double.compare(r2.priority(), r1.priority()));
+
+            Sequence[] currentHolder = new Sequence[]{initialVal};
+            traverseAccumulator(store, root, sortedRules, matchedDef, currentHolder, before, after);
+
+            AccumulatorValues av = new AccumulatorValues(before, after);
+            storeMap.put(matchedDef.qnameKey(), av);
+
+            Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
+            return res != null ? res : Sequence.empty();
+        } finally {
+            CURRENTLY_EVALUATING_ACCUMULATORS.get().remove(matchedDef.qnameKey());
+        }
+    }
+
+    private static void traverseAccumulator(NodeStore store, int node, List<AccumulatorRule> sortedRules,
+                                            AccumulatorDefinition def, Sequence[] currentHolder,
+                                            Map<Integer, Sequence> before, Map<Integer, Sequence> after) {
+        if (node < 0) return;
+
+        // 1. Start-tag phase
+        AccumulatorRule startRule = findMatchingAccumulatorRule(store, node, "start-tag", sortedRules);
+        if (startRule != null) {
+            currentHolder[0] = evaluateAccumulatorRule(store, node, startRule, currentHolder[0], def);
+        }
+        before.put(node, currentHolder[0]);
+
+        // Per XSLT 3.0 §19.1: Attribute and namespace nodes are not visited during accumulator traversal.
+
+        // 2. Children
+        int child = store.getFirstChild(node);
+        while (child != -1) {
+            traverseAccumulator(store, child, sortedRules, def, currentHolder, before, after);
+            child = store.getNextSibling(child);
+        }
+
+        // 3. End-tag phase
+        AccumulatorRule endRule = findMatchingAccumulatorRule(store, node, "end-tag", sortedRules);
+        if (endRule != null) {
+            CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.set(def.name());
+            try {
+                currentHolder[0] = evaluateAccumulatorRule(store, node, endRule, currentHolder[0], def);
+            } finally {
+                CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.remove();
+            }
+        }
+        after.put(node, currentHolder[0]);
+    }
+
+    private static AccumulatorRule findMatchingAccumulatorRule(NodeStore store, int nodeId, String phase, List<AccumulatorRule> rules) {
+        AccumulatorRule bestRule = null;
+        double bestPriority = Double.NEGATIVE_INFINITY;
+        for (AccumulatorRule rule : rules) {
+            if (phase.equals(rule.phase())) {
+                if (matchesPattern(store, nodeId, rule.match())) {
+                    if (bestRule == null || rule.priority() >= bestPriority) {
+                        bestRule = rule;
+                        bestPriority = rule.priority();
+                    }
+                }
+            }
+        }
+        return bestRule;
+    }
+
+    private static Sequence evaluateAccumulatorRule(NodeStore store, int nodeId, AccumulatorRule rule, Sequence currentVal, AccumulatorDefinition def) {
+        Map<String, Sequence> vars = new HashMap<>(currentVariables());
+        vars.put("value", currentVal);
+        Sequence res;
+        if (rule.selectAst() != null) {
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, 1, 1, vars);
+            res = XPathEvaluator.eval(rule.selectAst(), ctx);
+        } else if (rule.select() != null) {
+            VariableScope prev = CURRENT_SCOPE.get();
+            VariableScope ruleScope = new VariableScope(prev);
+            ruleScope.set("value", currentVal);
+            CURRENT_SCOPE.set(ruleScope);
+            try {
+                res = evalSequence(store, nodeId, rule.select());
+            } finally {
+                CURRENT_SCOPE.set(prev);
+            }
+        } else if (rule.body() != null && !rule.body().isEmpty()) {
+            List<Item> items = new ArrayList<>();
+            VariableScope prev = CURRENT_SCOPE.get();
+            VariableScope ruleScope = new VariableScope(prev);
+            ruleScope.set("value", currentVal);
+            CURRENT_SCOPE.set(ruleScope);
+            try {
+                evaluateFunctionInstructions(store, nodeId, rule.body(), items);
+                res = Sequence.of(items.toArray(new Item[0]));
+            } finally {
+                CURRENT_SCOPE.set(prev);
+            }
+        } else {
+            res = Sequence.empty();
+        }
+
+        if (def.asSequenceType() != null) {
+            res = validateAndCoerce(def.name(), res, def.asType(), "XPTY0004");
+        }
+        return res;
+    }
+
 }

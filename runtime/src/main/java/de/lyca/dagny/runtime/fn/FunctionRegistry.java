@@ -114,6 +114,14 @@ public final class FunctionRegistry {
         register(MAP_URI, "find", 2, args -> BuiltInFunctions.mapFind(args[0], args[1]));
         register(MAP_URI, "for-each", 2, args -> BuiltInFunctions.mapForEach(args[0], args[1]));
 
+        // Accumulator functions
+        register(FN_URI, "accumulator-before", 1, args -> {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XPDY0002", "Context item is absent for accumulator-before()");
+        });
+        register(FN_URI, "accumulator-after", 1, args -> {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XPDY0002", "Context item is absent for accumulator-after()");
+        });
+
         // Node / Identifier functions
         register(FN_URI, "generate-id", 0, args -> BuiltInFunctions.generateId(null));
         register(FN_URI, "generate-id", 1, args -> BuiltInFunctions.generateId(args[0]));
@@ -197,6 +205,10 @@ public final class FunctionRegistry {
         register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
         register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
         register(FN_URI, "sum", 2, args -> BuiltInFunctions.sum(args[0], args[1]));
+        register(FN_URI, "min", 1, args -> BuiltInFunctions.min(args[0]));
+        register(FN_URI, "min", 2, args -> BuiltInFunctions.min(args[0]));
+        register(FN_URI, "max", 1, args -> BuiltInFunctions.max(args[0]));
+        register(FN_URI, "max", 2, args -> BuiltInFunctions.max(args[0]));
 
         // Formatting functions
         register(FN_URI, "format-number", 2, args -> BuiltInFunctions.formatNumber(args[0], args[1], null));

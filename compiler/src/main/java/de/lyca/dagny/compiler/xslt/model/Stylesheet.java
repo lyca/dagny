@@ -31,8 +31,12 @@ public record Stylesheet(
         String packageName,
         String packageVersion,
         List<ExposeDeclaration> exposeDeclarations,
-        boolean declaredModesRequired
+        boolean declaredModesRequired,
+        List<AccumulatorDefinition> accumulators
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, List.of());
+    }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations) {
         this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, isPackage);
     }
@@ -261,7 +265,15 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired, accumulators
+        );
+    }
+
+    public Stylesheet withAccumulators(List<AccumulatorDefinition> accs) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accs
         );
     }
 }
