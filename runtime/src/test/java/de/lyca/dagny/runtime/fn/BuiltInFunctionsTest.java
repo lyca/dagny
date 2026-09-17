@@ -88,4 +88,41 @@ class BuiltInFunctionsTest {
         assertThat(BuiltInFunctions.floor(DoubleValue.of(2.9))).isEqualTo(DoubleValue.of(2.0));
         assertThat(BuiltInFunctions.ceiling(DoubleValue.of(2.1))).isEqualTo(DoubleValue.of(3.0));
     }
+
+    @Test
+    void testNewXPath31Functions() {
+        // contains-token
+        assertThat(BuiltInFunctions.containsToken(StringValue.of("red green blue"), StringValue.of("green"), null))
+                .isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.containsToken(StringValue.of("red green blue"), StringValue.of("yellow"), null))
+                .isEqualTo(BooleanValue.FALSE);
+
+        // remove and insert-before
+        Sequence seq = Sequence.of(StringValue.of("a"), StringValue.of("b"), StringValue.of("c"));
+        Sequence rem = BuiltInFunctions.remove(seq, IntegerValue.of(2));
+        assertThat(rem.size()).isEqualTo(2);
+        assertThat(rem.itemAt(0).stringValue()).isEqualTo("a");
+        assertThat(rem.itemAt(1).stringValue()).isEqualTo("c");
+
+        Sequence ins = BuiltInFunctions.insertBefore(rem, IntegerValue.of(2), StringValue.of("inserted"));
+        assertThat(ins.size()).isEqualTo(3);
+        assertThat(ins.itemAt(0).stringValue()).isEqualTo("a");
+        assertThat(ins.itemAt(1).stringValue()).isEqualTo("inserted");
+        assertThat(ins.itemAt(2).stringValue()).isEqualTo("c");
+
+        // resolve-uri
+        Sequence resolved = BuiltInFunctions.resolveUri(StringValue.of("child.xml"), StringValue.of("http://example.com/dir/parent.xml"));
+        assertThat(resolved.head().stringValue()).isEqualTo("http://example.com/dir/child.xml");
+
+        // environment variables
+        assertThat(BuiltInFunctions.availableEnvironmentVariables()).isNotNull();
+
+        // random number generator
+        Sequence rng = BuiltInFunctions.randomNumberGenerator(IntegerValue.of(42));
+        assertThat(rng).isInstanceOf(MapItem.class);
+        MapItem rngMap = (MapItem) rng;
+        assertThat(rngMap.contains(StringValue.of("number"))).isTrue();
+        assertThat(rngMap.contains(StringValue.of("next"))).isTrue();
+        assertThat(rngMap.contains(StringValue.of("permute"))).isTrue();
+    }
 }

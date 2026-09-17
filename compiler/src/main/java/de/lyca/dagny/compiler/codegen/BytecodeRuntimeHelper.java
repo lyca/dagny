@@ -1721,7 +1721,7 @@ public final class BytecodeRuntimeHelper {
             }
 
             List<Item> resultItems = new ArrayList<>();
-            evaluateFunctionInstructions(store, contextNode, func.body(), resultItems);
+            evaluateFunctionInstructions(store, -1, func.body(), resultItems);
 
             Sequence result = Sequence.of(resultItems.toArray(Item[]::new));
             SequenceType returnType = func.asSequenceType();
@@ -2943,6 +2943,14 @@ public final class BytecodeRuntimeHelper {
             }
             case NodeKind.TEXT -> {
                 serializer.characters(store.getRawValue(nodeId), false);
+            }
+            case NodeKind.COMMENT -> {
+                serializer.comment(store.getRawValue(nodeId));
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int code = store.getNameCode(nodeId);
+                String target = store.getNamePool().getLocalName(code);
+                serializer.processingInstruction(target, store.getRawValue(nodeId));
             }
             case NodeKind.ATTRIBUTE -> {
                 int aCode = store.getNameCode(nodeId);
@@ -4988,6 +4996,11 @@ public final class BytecodeRuntimeHelper {
 
     public static FlatNodeStore getCurrentStylesheetStore() {
         return CURRENT_STYLESHEET_STORE.get();
+    }
+
+    public static String currentBaseUri() {
+        Stylesheet sheet = CURRENT_STYLESHEET.get();
+        return (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) ? sheet.baseUri() : null;
     }
 
     public static Sequence doc(String uri, NodeStore currentStore) {

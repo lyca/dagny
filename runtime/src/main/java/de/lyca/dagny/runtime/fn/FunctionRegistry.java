@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -179,6 +180,8 @@ public final class FunctionRegistry {
         register(FN_URI, "tail", 1, args -> BuiltInFunctions.tail(args[0]));
         register(FN_URI, "subsequence", 2, args -> BuiltInFunctions.subsequence(args[0], args[1]));
         register(FN_URI, "subsequence", 3, args -> BuiltInFunctions.subsequence(args[0], args[1], args[2]));
+        register(FN_URI, "remove", 2, args -> BuiltInFunctions.remove(args[0], args[1]));
+        register(FN_URI, "insert-before", 3, args -> BuiltInFunctions.insertBefore(args[0], args[1], args[2]));
         register(FN_URI, "distinct-values", 1, args -> BuiltInFunctions.distinctValues(args[0]));
         register(FN_URI, "distinct-values", 2, args -> BuiltInFunctions.distinctValues(args[0], args[1]));
 
@@ -212,6 +215,51 @@ public final class FunctionRegistry {
         register(FN_URI, "format-integer", 3, args -> BuiltInFunctions.formatInteger(args[0], args[1]));
         register(FN_URI, "deep-equal", 2, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
         register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
+
+        // Node / Tree Navigation and Copying
+        register(FN_URI, "copy-of", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "copy-of", 1, args -> BuiltInFunctions.copyOf(args[0]));
+        register(FN_URI, "snapshot", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "snapshot", 1, args -> BuiltInFunctions.snapshot(args[0]));
+        register(FN_URI, "outermost", 1, args -> BuiltInFunctions.outermost(args[0]));
+        register(FN_URI, "innermost", 1, args -> BuiltInFunctions.innermost(args[0]));
+        register(FN_URI, "has-children", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "has-children", 1, args -> BuiltInFunctions.hasChildren(args[0]));
+        register(FN_URI, "path", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "path", 1, args -> BuiltInFunctions.path(args[0]));
+        register(FN_URI, "root", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "root", 1, args -> BuiltInFunctions.root(args[0]));
+        register(FN_URI, "base-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "base-uri", 1, args -> BuiltInFunctions.baseUri(args[0]));
+        register(FN_URI, "resolve-uri", 1, args -> {
+            String base = de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI != null ? de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.get() : null;
+            if (base == null) throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");
+            return BuiltInFunctions.resolveUri(args[0], StringValue.of(base));
+        });
+        register(FN_URI, "resolve-uri", 2, args -> BuiltInFunctions.resolveUri(args[0], args[1]));
+        register(FN_URI, "node-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "node-name", 1, args -> BuiltInFunctions.nodeName(args[0]));
+        register(FN_URI, "name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "name", 1, args -> BuiltInFunctions.name(args[0]));
+        register(FN_URI, "local-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "local-name", 1, args -> BuiltInFunctions.localName(args[0]));
+        register(FN_URI, "namespace-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "namespace-uri", 1, args -> BuiltInFunctions.namespaceUri(args[0]));
+
+        // String / Token / Collation
+        register(FN_URI, "contains-token", 2, args -> BuiltInFunctions.containsToken(args[0], args[1], null));
+        register(FN_URI, "contains-token", 3, args -> BuiltInFunctions.containsToken(args[0], args[1], args[2]));
+        register(FN_URI, "collation-key", 1, args -> BuiltInFunctions.collationKey(args[0], null));
+        register(FN_URI, "collation-key", 2, args -> BuiltInFunctions.collationKey(args[0], args[1]));
+        register(FN_URI, "default-collation", 0, args -> StringValue.of("http://www.w3.org/2005/xpath-functions/collation/codepoint"));
+
+        // Random / Environment / Modules
+        register(FN_URI, "random-number-generator", 0, args -> BuiltInFunctions.randomNumberGenerator(null));
+        register(FN_URI, "random-number-generator", 1, args -> BuiltInFunctions.randomNumberGenerator(args[0]));
+        register(FN_URI, "environment-variable", 1, args -> BuiltInFunctions.environmentVariable(args[0]));
+        register(FN_URI, "available-environment-variables", 0, args -> BuiltInFunctions.availableEnvironmentVariables());
+        register(FN_URI, "load-xquery-module", 1, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
+        register(FN_URI, "load-xquery-module", 2, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
 
         // Introspection / Static context functions
         register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));

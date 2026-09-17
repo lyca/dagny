@@ -136,7 +136,7 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public int getDocumentNode() {
-        return nodeCount > 0 ? 0 : -1;
+        return (nodeCount > 0 && nodeKind[0] == NodeKind.DOCUMENT) ? 0 : -1;
     }
 
     @Override

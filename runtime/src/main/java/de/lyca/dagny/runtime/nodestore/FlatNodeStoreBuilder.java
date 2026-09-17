@@ -94,6 +94,10 @@ public final class FlatNodeStoreBuilder {
         return namePool;
     }
 
+    public int stackDepth() {
+        return stackTop + 1;
+    }
+
     public void setMemorySegment(MemorySegment segment) {
         this.memorySegment = segment;
     }
@@ -171,12 +175,32 @@ public final class FlatNodeStoreBuilder {
     }
 
     public void endDocument() {
-        if (stackTop != 0 || parentStack[0] != 0) {
+        if (stackTop != 0 || nodeKind[parentStack[0]] != NodeKind.DOCUMENT) {
             throw new IllegalStateException("Mismatched endDocument call; current stack depth: " + stackTop);
         }
         int docId = parentStack[0];
         subtreeEnd[docId] = nodeCount - 1;
         popStack();
+    }
+
+    public int startRootElement(String prefix, String uri, String localName) {
+        int code = namePool.allocate(prefix, uri, localName);
+        return startRootElement(code);
+    }
+
+    public int startRootElement(int elemNameCode) {
+        ensureCapacity();
+        int elemId = nodeCount++;
+        nodeKind[elemId] = NodeKind.ELEMENT;
+        nameCode[elemId] = elemNameCode;
+        valueOffset[elemId] = 0;
+        valueLength[elemId] = 0;
+        subtreeEnd[elemId] = elemId;
+        parent[elemId] = NodeStore.NULL_NODE;
+
+        pushStack(elemId);
+        lastAttributeId = NodeStore.NULL_NODE;
+        return elemId;
     }
 
     public int startElement(int elemNameCode) {
@@ -219,7 +243,7 @@ public final class FlatNodeStoreBuilder {
     }
 
     public void endElement() {
-        if (stackTop <= 0) {
+        if (stackTop < 0) {
             throw new IllegalStateException("No open element to close");
         }
         int elemId = parentStack[stackTop];
@@ -276,6 +300,34 @@ public final class FlatNodeStoreBuilder {
         return addAttribute(code, value);
     }
 
+    public int addRootAttribute(String prefix, String uri, String localName, CharSequence value) {
+        int code = namePool.allocate(prefix, uri, localName);
+        return addRootAttribute(code, value);
+    }
+
+    public int addRootAttribute(int attrNameCode, CharSequence value) {
+        ensureCapacity();
+        int attrId = nodeCount++;
+        nodeKind[attrId] = NodeKind.ATTRIBUTE;
+        nameCode[attrId] = attrNameCode;
+        parent[attrId] = NodeStore.NULL_NODE;
+        subtreeEnd[attrId] = attrId;
+
+        int valLen = value != null ? value.length() : 0;
+        if (valLen > 0) {
+            ensureTextCapacity(valLen);
+            valueOffset[attrId] = textLength;
+            valueLength[attrId] = valLen;
+            for (int i = 0; i < valLen; i++) {
+                textBuffer[textLength++] = value.charAt(i);
+            }
+        } else {
+            valueOffset[attrId] = textLength;
+            valueLength[attrId] = 0;
+        }
+        return attrId;
+    }
+
     public int addText(CharSequence text) {
         if (text == null || text.isEmpty()) {
             return NodeStore.NULL_NODE;
@@ -320,6 +372,25 @@ public final class FlatNodeStoreBuilder {
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
+        return textId;
+    }
+
+    public int addRootText(CharSequence text) {
+        if (text == null) text = "";
+        ensureCapacity();
+        int textId = nodeCount++;
+        nodeKind[textId] = NodeKind.TEXT;
+        nameCode[textId] = NamePool.NULL_NAME;
+        parent[textId] = NodeStore.NULL_NODE;
+        subtreeEnd[textId] = textId;
+
+        int len = text.length();
+        ensureTextCapacity(len);
+        valueOffset[textId] = textLength;
+        valueLength[textId] = len;
+        for (int i = 0; i < len; i++) {
+            textBuffer[textLength++] = text.charAt(i);
+        }
         return textId;
     }
 
@@ -402,6 +473,25 @@ public final class FlatNodeStoreBuilder {
         return commentId;
     }
 
+    public int addRootComment(CharSequence text) {
+        if (text == null) text = "";
+        ensureCapacity();
+        int commentId = nodeCount++;
+        nodeKind[commentId] = NodeKind.COMMENT;
+        nameCode[commentId] = NamePool.NULL_NAME;
+        parent[commentId] = NodeStore.NULL_NODE;
+        subtreeEnd[commentId] = commentId;
+
+        int len = text.length();
+        ensureTextCapacity(len);
+        valueOffset[commentId] = textLength;
+        valueLength[commentId] = len;
+        for (int i = 0; i < len; i++) {
+            textBuffer[textLength++] = text.charAt(i);
+        }
+        return commentId;
+    }
+
     public int addProcessingInstruction(int piNameCode, CharSequence data) {
         if (stackTop < 0) {
             startDocument();
@@ -444,8 +534,31 @@ public final class FlatNodeStoreBuilder {
         return addProcessingInstruction(code, data);
     }
 
+    public int addRootProcessingInstruction(String target, CharSequence data) {
+        ensureCapacity();
+        int piId = nodeCount++;
+        nodeKind[piId] = NodeKind.PROCESSING_INSTRUCTION;
+        nameCode[piId] = namePool.allocate(target);
+        parent[piId] = NodeStore.NULL_NODE;
+        subtreeEnd[piId] = piId;
+
+        int len = data != null ? data.length() : 0;
+        if (len > 0) {
+            ensureTextCapacity(len);
+            valueOffset[piId] = textLength;
+            valueLength[piId] = len;
+            for (int i = 0; i < len; i++) {
+                textBuffer[textLength++] = data.charAt(i);
+            }
+        } else {
+            valueOffset[piId] = textLength;
+            valueLength[piId] = 0;
+        }
+        return piId;
+    }
+
     public FlatNodeStore build() {
-        if (stackTop == 0 && parentStack[0] == 0) {
+        if (stackTop == 0 && parentStack[0] == 0 && nodeKind[0] == NodeKind.DOCUMENT) {
             endDocument();
         }
         if (stackTop >= 0) {
@@ -481,7 +594,7 @@ public final class FlatNodeStoreBuilder {
                 memorySegment,
                 namePool,
                 nodeCount,
-                elementNamespaces.isEmpty() ? Map.of() : Map.copyOf(elementNamespaces),
+                elementNamespaces,
                 documentUri
         );
     }

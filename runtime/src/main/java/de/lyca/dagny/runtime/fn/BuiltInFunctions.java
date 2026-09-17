@@ -7,6 +7,14 @@ import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
@@ -24,6 +32,7 @@ import java.util.regex.Pattern;
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
  */
 public final class BuiltInFunctions {
+    public static final ThreadLocal<String> DEFAULT_BASE_URI = new ThreadLocal<>();
 
     private BuiltInFunctions() {}
 
@@ -655,6 +664,10 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
+        return deepEqual(seq1, seq2, null);
+    }
+
+    public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collation) {
         if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
             throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
         }
@@ -672,11 +685,110 @@ public final class BuiltInFunctions {
         while (it1.hasNext() && it2.hasNext()) {
             Item i1 = it1.next();
             Item i2 = it2.next();
-            if (!i1.stringValue().equals(i2.stringValue())) {
-                return BooleanValue.FALSE;
+            if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
+                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId())) {
+                    return BooleanValue.FALSE;
+                }
+            } else if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
+                if (m1.mapSize() != m2.mapSize()) return BooleanValue.FALSE;
+                for (Map.Entry<Item, Sequence> entry : m1.asMap().entrySet()) {
+                    Sequence v2 = m2.get(entry.getKey());
+                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2))) {
+                        return BooleanValue.FALSE;
+                    }
+                }
+            } else if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
+                if (a1.arrayLength() != a2.arrayLength()) return BooleanValue.FALSE;
+                for (int i = 1; i <= a1.arrayLength(); i++) {
+                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i)))) {
+                        return BooleanValue.FALSE;
+                    }
+                }
+            } else {
+                if (!i1.stringValue().equals(i2.stringValue())) {
+                    return BooleanValue.FALSE;
+                }
             }
         }
         return BooleanValue.TRUE;
+    }
+
+    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2) {
+        byte k1 = s1.getNodeKind(n1);
+        byte k2 = s2.getNodeKind(n2);
+        if (k1 != k2) return false;
+        switch (k1) {
+            case NodeKind.DOCUMENT, NodeKind.ELEMENT -> {
+                if (k1 == NodeKind.ELEMENT) {
+                    int code1 = s1.getNameCode(n1);
+                    int code2 = s2.getNameCode(n2);
+                    String local1 = s1.getNamePool().getLocalName(code1);
+                    String local2 = s2.getNamePool().getLocalName(code2);
+                    String uri1 = s1.getNamePool().getUri(code1);
+                    String uri2 = s2.getNamePool().getUri(code2);
+                    if (!local1.equals(local2) || !Objects.equals(uri1, uri2)) return false;
+
+                    Map<String, String> attrs1 = new HashMap<>();
+                    for (int a = s1.getFirstAttribute(n1); a != -1; a = s1.getNextAttribute(a)) {
+                        int ac = s1.getNameCode(a);
+                        String qn = "{" + Objects.toString(s1.getNamePool().getUri(ac), "") + "}" + s1.getNamePool().getLocalName(ac);
+                        attrs1.put(qn, s1.getRawValue(a).toString());
+                    }
+                    Map<String, String> attrs2 = new HashMap<>();
+                    for (int a = s2.getFirstAttribute(n2); a != -1; a = s2.getNextAttribute(a)) {
+                        int ac = s2.getNameCode(a);
+                        String qn = "{" + Objects.toString(s2.getNamePool().getUri(ac), "") + "}" + s2.getNamePool().getLocalName(ac);
+                        attrs2.put(qn, s2.getRawValue(a).toString());
+                    }
+                    if (!attrs1.equals(attrs2)) return false;
+                }
+
+                int c1 = nextSignificantChild(s1, s1.getFirstChild(n1));
+                int c2 = nextSignificantChild(s2, s2.getFirstChild(n2));
+                while (c1 != -1 && c2 != -1) {
+                    if (!nodeDeepEqual(s1, c1, s2, c2)) return false;
+                    c1 = nextSignificantChild(s1, s1.getNextSibling(c1));
+                    c2 = nextSignificantChild(s2, s2.getNextSibling(c2));
+                }
+                return c1 == -1 && c2 == -1;
+            }
+            case NodeKind.TEXT, NodeKind.COMMENT -> {
+                return s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int code1 = s1.getNameCode(n1);
+                int code2 = s2.getNameCode(n2);
+                String local1 = s1.getNamePool().getLocalName(code1);
+                String local2 = s2.getNamePool().getLocalName(code2);
+                String uri1 = s1.getNamePool().getUri(code1);
+                String uri2 = s2.getNamePool().getUri(code2);
+                return local1.equals(local2) && Objects.equals(uri1, uri2) &&
+                        s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                String t1 = s1.getNamePool().getLocalName(s1.getNameCode(n1));
+                String t2 = s2.getNamePool().getLocalName(s2.getNameCode(n2));
+                return t1.equals(t2) && s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+            }
+            default -> {
+                return s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+            }
+        }
+    }
+
+    private static int nextSignificantChild(NodeStore s, int c) {
+        while (c != -1) {
+            byte k = s.getNodeKind(c);
+            if (k == NodeKind.ELEMENT || k == NodeKind.TEXT) {
+                if (k == NodeKind.TEXT && s.getRawValue(c).length() == 0) {
+                    c = s.getNextSibling(c);
+                    continue;
+                }
+                return c;
+            }
+            c = s.getNextSibling(c);
+        }
+        return -1;
     }
 
     private static boolean containsFunctionItem(Sequence seq) {
@@ -1411,6 +1523,691 @@ public final class BuiltInFunctions {
             return StringValue.of(df.format(val));
         } catch (Exception e) {
             return StringValue.of(String.valueOf(val));
+        }
+    }
+
+    // --- XPath 3.1 Standard & Node Functions ---
+
+    public static Sequence name(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:name must be a node");
+        int code = ni.nodeStore().getNameCode(ni.nodeId());
+        if (code == -1) return StringValue.EMPTY;
+        String prefix = ni.nodeStore().getNamePool().getPrefix(code);
+        String local = ni.nodeStore().getNamePool().getLocalName(code);
+        return StringValue.of(prefix.isEmpty() ? local : prefix + ":" + local);
+    }
+
+    public static Sequence localName(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:local-name must be a node");
+        int code = ni.nodeStore().getNameCode(ni.nodeId());
+        return StringValue.of(code != -1 ? ni.nodeStore().getNamePool().getLocalName(code) : "");
+    }
+
+    public static Sequence namespaceUri(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
+        int code = ni.nodeStore().getNameCode(ni.nodeId());
+        if (code == -1) return StringValue.EMPTY;
+        String uri = ni.nodeStore().getNamePool().getUri(code);
+        return StringValue.of(uri != null ? uri : "");
+    }
+
+    public static Sequence nodeName(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:node-name must be a node");
+        int code = ni.nodeStore().getNameCode(ni.nodeId());
+        if (code == -1) return Sequence.empty();
+        String prefix = ni.nodeStore().getNamePool().getPrefix(code);
+        String uri = ni.nodeStore().getNamePool().getUri(code);
+        String local = ni.nodeStore().getNamePool().getLocalName(code);
+        return QNameValue.of(prefix, uri, local);
+    }
+
+    public static Sequence root(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:root must be a node");
+        NodeStore store = ni.nodeStore();
+        int cur = ni.nodeId();
+        while (true) {
+            int p = store.getParent(cur);
+            if (p == -1 || p == NodeStore.NULL_NODE) break;
+            cur = p;
+        }
+        return NodeItem.of(store, cur);
+    }
+
+    public static Sequence baseUri(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
+        String uri = ni.nodeStore().getDocumentUri();
+        return uri != null ? StringValue.of(uri) : Sequence.empty();
+    }
+
+    public static Sequence copyOf(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<Item> result = new ArrayList<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof NodeItem ni) {
+                result.add(deepCopyNode(ni));
+            } else {
+                result.add(item);
+            }
+        }
+        if (result.size() == 1) {
+            return result.get(0);
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static NodeItem deepCopyNode(NodeItem ni) {
+        NodeStore src = ni.nodeStore();
+        int srcId = ni.nodeId();
+        byte kind = src.getNodeKind(srcId);
+
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
+        int rootId;
+        switch (kind) {
+            case NodeKind.DOCUMENT -> {
+                builder.startDocument();
+                copyChildren(src, srcId, builder);
+                builder.endDocument();
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, 0);
+            }
+            case NodeKind.ELEMENT -> {
+                rootId = copyElementSubtree(src, srcId, builder, true);
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, rootId);
+            }
+            case NodeKind.ATTRIBUTE -> {
+                rootId = copyStandaloneAttribute(src, srcId, builder);
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, rootId);
+            }
+            case NodeKind.TEXT -> {
+                rootId = builder.addRootText(src.getRawValue(srcId));
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, rootId);
+            }
+            case NodeKind.COMMENT -> {
+                rootId = builder.addRootComment(src.getRawValue(srcId));
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, rootId);
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int code = src.getNameCode(srcId);
+                String target = src.getNamePool().getLocalName(code);
+                rootId = builder.addRootProcessingInstruction(target, src.getRawValue(srcId));
+                FlatNodeStore store = builder.build();
+                return NodeItem.of(store, rootId);
+            }
+            default -> {
+                return ni;
+            }
+        }
+    }
+
+    public static Sequence snapshot(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<Item> result = new ArrayList<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof NodeItem ni) {
+                result.add(snapshotNode(ni));
+            } else {
+                result.add(item);
+            }
+        }
+        if (result.size() == 1) {
+            return result.get(0);
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static NodeItem snapshotNode(NodeItem ni) {
+        NodeStore src = ni.nodeStore();
+        int srcId = ni.nodeId();
+        byte kind = src.getNodeKind(srcId);
+        if (kind == NodeKind.DOCUMENT) {
+            return deepCopyNode(ni);
+        }
+
+        List<Integer> ancestors = new ArrayList<>();
+        int p = src.getParent(srcId);
+        while (p != -1 && p != NodeStore.NULL_NODE) {
+            ancestors.add(0, p);
+            p = src.getParent(p);
+        }
+
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
+        boolean hasDoc = false;
+        for (int a : ancestors) {
+            byte ak = src.getNodeKind(a);
+            if (ak == NodeKind.DOCUMENT) {
+                builder.startDocument();
+                hasDoc = true;
+            } else if (ak == NodeKind.ELEMENT) {
+                int code = src.getNameCode(a);
+                String prefix = src.getNamePool().getPrefix(code);
+                String uri = src.getNamePool().getUri(code);
+                String local = src.getNamePool().getLocalName(code);
+                int aid;
+                if (builder.stackDepth() == 0 && !hasDoc) {
+                    aid = builder.startRootElement(prefix, uri, local);
+                } else {
+                    aid = builder.startElement(prefix, uri, local);
+                }
+                Map<String, String> ns = src.getInScopeNamespaces(a);
+                builder.setElementNamespaces(aid, ns);
+                for (int at = src.getFirstAttribute(a); at != -1; at = src.getNextAttribute(at)) {
+                    int atc = src.getNameCode(at);
+                    String ap = src.getNamePool().getPrefix(atc);
+                    String au = src.getNamePool().getUri(atc);
+                    String al = src.getNamePool().getLocalName(atc);
+                    builder.addAttribute(ap, au, al, src.getRawValue(at));
+                }
+            }
+        }
+
+        int targetNodeId;
+        byte nk = src.getNodeKind(srcId);
+        if (nk == NodeKind.ELEMENT) {
+            int code = src.getNameCode(srcId);
+            String prefix = src.getNamePool().getPrefix(code);
+            String uri = src.getNamePool().getUri(code);
+            String local = src.getNamePool().getLocalName(code);
+            if (builder.stackDepth() == 0 && !hasDoc) {
+                targetNodeId = builder.startRootElement(prefix, uri, local);
+            } else {
+                targetNodeId = builder.startElement(prefix, uri, local);
+            }
+            Map<String, String> ns = src.getInScopeNamespaces(srcId);
+            builder.setElementNamespaces(targetNodeId, ns);
+            for (int at = src.getFirstAttribute(srcId); at != -1; at = src.getNextAttribute(at)) {
+                int atc = src.getNameCode(at);
+                String ap = src.getNamePool().getPrefix(atc);
+                String au = src.getNamePool().getUri(atc);
+                String al = src.getNamePool().getLocalName(atc);
+                builder.addAttribute(ap, au, al, src.getRawValue(at));
+            }
+            for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
+                copySubtree(src, c, builder);
+            }
+            builder.endElement();
+        } else if (nk == NodeKind.ATTRIBUTE) {
+            int atc = src.getNameCode(srcId);
+            String ap = src.getNamePool().getPrefix(atc);
+            String au = src.getNamePool().getUri(atc);
+            String al = src.getNamePool().getLocalName(atc);
+            if (builder.stackDepth() > 0) {
+                targetNodeId = builder.addAttribute(ap, au, al, src.getRawValue(srcId));
+            } else {
+                targetNodeId = builder.addRootAttribute(ap, au, al, src.getRawValue(srcId));
+            }
+        } else if (nk == NodeKind.TEXT) {
+            targetNodeId = builder.addText(src.getRawValue(srcId));
+        } else if (nk == NodeKind.COMMENT) {
+            targetNodeId = builder.addComment(src.getRawValue(srcId));
+        } else if (nk == NodeKind.PROCESSING_INSTRUCTION) {
+            int code = src.getNameCode(srcId);
+            String target = src.getNamePool().getLocalName(code);
+            targetNodeId = builder.addProcessingInstruction(target, src.getRawValue(srcId));
+        } else {
+            return ni;
+        }
+
+        for (int i = ancestors.size() - 1; i >= 0; i--) {
+            int a = ancestors.get(i);
+            byte ak = src.getNodeKind(a);
+            if (ak == NodeKind.ELEMENT) {
+                builder.endElement();
+            } else if (ak == NodeKind.DOCUMENT) {
+                builder.endDocument();
+            }
+        }
+        FlatNodeStore store = builder.build();
+        return NodeItem.of(store, targetNodeId);
+    }
+
+    private static void copySubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
+        byte kind = src.getNodeKind(srcId);
+        switch (kind) {
+            case NodeKind.ELEMENT -> {
+                int code = src.getNameCode(srcId);
+                String prefix = src.getNamePool().getPrefix(code);
+                String uri = src.getNamePool().getUri(code);
+                String local = src.getNamePool().getLocalName(code);
+                int elemId = builder.startElement(prefix, uri, local);
+                Map<String, String> ns = src.getInScopeNamespaces(srcId);
+                builder.setElementNamespaces(elemId, ns);
+                for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
+                    int ac = src.getNameCode(a);
+                    String ap = src.getNamePool().getPrefix(ac);
+                    String au = src.getNamePool().getUri(ac);
+                    String al = src.getNamePool().getLocalName(ac);
+                    builder.addAttribute(ap, au, al, src.getRawValue(a));
+                }
+                for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
+                    copySubtree(src, c, builder);
+                }
+                builder.endElement();
+            }
+            case NodeKind.TEXT -> builder.addText(src.getRawValue(srcId));
+            case NodeKind.COMMENT -> builder.addComment(src.getRawValue(srcId));
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int code = src.getNameCode(srcId);
+                String target = src.getNamePool().getLocalName(code);
+                builder.addProcessingInstruction(target, src.getRawValue(srcId));
+            }
+            default -> {}
+        }
+    }
+
+    private static void copyChildren(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
+        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
+            copySubtree(src, c, builder);
+        }
+    }
+
+    private static int copyStandaloneAttribute(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
+        int code = src.getNameCode(srcId);
+        String prefix = src.getNamePool().getPrefix(code);
+        String uri = src.getNamePool().getUri(code);
+        String local = src.getNamePool().getLocalName(code);
+        return builder.addRootAttribute(prefix, uri, local, src.getRawValue(srcId));
+    }
+
+    private static int copyElementSubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder, boolean isRoot) {
+        int code = src.getNameCode(srcId);
+        String prefix = src.getNamePool().getPrefix(code);
+        String uri = src.getNamePool().getUri(code);
+        String local = src.getNamePool().getLocalName(code);
+        int elemId;
+        if (isRoot) {
+            elemId = builder.startRootElement(prefix, uri, local);
+        } else {
+            elemId = builder.startElement(prefix, uri, local);
+        }
+        Map<String, String> ns = src.getInScopeNamespaces(srcId);
+        builder.setElementNamespaces(elemId, ns);
+        for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
+            int ac = src.getNameCode(a);
+            String ap = src.getNamePool().getPrefix(ac);
+            String au = src.getNamePool().getUri(ac);
+            String al = src.getNamePool().getLocalName(ac);
+            builder.addAttribute(ap, au, al, src.getRawValue(a));
+        }
+        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
+            copySubtree(src, c, builder);
+        }
+        builder.endElement();
+        return elemId;
+    }
+
+    public static Sequence outermost(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        List<NodeItem> nodes = getDistinctDocumentOrderedNodes(seq);
+        if (nodes.isEmpty()) return Sequence.empty();
+        List<NodeItem> result = new ArrayList<>();
+        Set<NodeItem> allNodes = new HashSet<>(nodes);
+        for (NodeItem ni : nodes) {
+            NodeStore store = ni.nodeStore();
+            int cur = store.getParent(ni.nodeId());
+            boolean hasAncestorInSet = false;
+            while (cur != -1 && cur != NodeStore.NULL_NODE) {
+                if (allNodes.contains(NodeItem.of(store, cur))) {
+                    hasAncestorInSet = true;
+                    break;
+                }
+                cur = store.getParent(cur);
+            }
+            if (!hasAncestorInSet) {
+                result.add(ni);
+            }
+        }
+        return toDocumentOrderedNodeSequence(result);
+    }
+
+    public static Sequence innermost(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        List<NodeItem> nodes = getDistinctDocumentOrderedNodes(seq);
+        if (nodes.isEmpty()) return Sequence.empty();
+        List<NodeItem> result = new ArrayList<>();
+        for (NodeItem ni : nodes) {
+            boolean isAncestorOfAnother = false;
+            for (NodeItem other : nodes) {
+                if (other.equals(ni)) continue;
+                if (other.nodeStore() != ni.nodeStore()) continue;
+                int cur = other.nodeStore().getParent(other.nodeId());
+                while (cur != -1 && cur != NodeStore.NULL_NODE) {
+                    if (cur == ni.nodeId()) {
+                        isAncestorOfAnother = true;
+                        break;
+                    }
+                    cur = other.nodeStore().getParent(cur);
+                }
+                if (isAncestorOfAnother) break;
+            }
+            if (!isAncestorOfAnother) {
+                result.add(ni);
+            }
+        }
+        return toDocumentOrderedNodeSequence(result);
+    }
+
+    private static List<NodeItem> getDistinctDocumentOrderedNodes(Sequence seq) {
+        List<NodeItem> list = new ArrayList<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (!(item instanceof NodeItem ni)) {
+                throw new XsltDynamicError("XPTY0004", "Expected node, but got " + item.getClass().getSimpleName());
+            }
+            list.add(ni);
+        }
+        List<NodeItem> distinct = new ArrayList<>();
+        Set<NodeItem> seen = new HashSet<>();
+        for (NodeItem ni : list) {
+            if (seen.add(ni)) distinct.add(ni);
+        }
+        distinct.sort((a, b) -> {
+            if (a.nodeStore() == b.nodeStore()) {
+                return Integer.compare(a.nodeId(), b.nodeId());
+            }
+            return Integer.compare(System.identityHashCode(a.nodeStore()), System.identityHashCode(b.nodeStore()));
+        });
+        return distinct;
+    }
+
+    public static Sequence toDocumentOrderedNodeSequence(List<NodeItem> nodes) {
+        if (nodes.isEmpty()) {
+            return Sequence.empty();
+        }
+        NodeStore firstStore = nodes.get(0).nodeStore();
+        boolean allSameStore = true;
+        for (NodeItem ni : nodes) {
+            if (ni.nodeStore() != firstStore) {
+                allSameStore = false;
+                break;
+            }
+        }
+        if (allSameStore) {
+            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
+            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+        }
+        return Sequence.of(nodes.toArray(Item[]::new));
+    }
+
+    public static Sequence hasChildren(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return BooleanValue.FALSE;
+        Item head = seq.head();
+        if (!(head instanceof NodeItem ni)) {
+            throw new XsltDynamicError("XPTY0004", "Argument to fn:has-children must be a node");
+        }
+        byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
+        if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
+            return BooleanValue.of(ni.nodeStore().getFirstChild(ni.nodeId()) != -1);
+        }
+        return BooleanValue.FALSE;
+    }
+
+    public static Sequence path(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (!(head instanceof NodeItem ni)) {
+            throw new XsltDynamicError("XPTY0004", "Argument to fn:path must be a node");
+        }
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        byte kind = store.getNodeKind(nodeId);
+        if (kind == NodeKind.DOCUMENT) {
+            return StringValue.of("/");
+        }
+        List<String> steps = new ArrayList<>();
+        int cur = nodeId;
+        boolean hasDocumentRoot = false;
+        while (cur != -1 && cur != NodeStore.NULL_NODE) {
+            byte curKind = store.getNodeKind(cur);
+            if (curKind == NodeKind.DOCUMENT) {
+                hasDocumentRoot = true;
+                break;
+            }
+            int p = store.getParent(cur);
+            if (curKind == NodeKind.ELEMENT) {
+                int code = store.getNameCode(cur);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
+                int pos = 1;
+                if (p != -1 && p != NodeStore.NULL_NODE) {
+                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
+                        if (store.getNodeKind(s) == NodeKind.ELEMENT && store.getNameCode(s) == code) {
+                            pos++;
+                        }
+                    }
+                }
+                steps.add(0, eqName + "[" + pos + "]");
+            } else if (curKind == NodeKind.ATTRIBUTE) {
+                int code = store.getNameCode(cur);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
+                steps.add(0, "@" + eqName);
+            } else if (curKind == NodeKind.TEXT) {
+                int pos = 1;
+                if (p != -1 && p != NodeStore.NULL_NODE) {
+                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
+                        if (store.getNodeKind(s) == NodeKind.TEXT) {
+                            pos++;
+                        }
+                    }
+                }
+                steps.add(0, "text()[" + pos + "]");
+            } else if (curKind == NodeKind.COMMENT) {
+                int pos = 1;
+                if (p != -1 && p != NodeStore.NULL_NODE) {
+                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
+                        if (store.getNodeKind(s) == NodeKind.COMMENT) {
+                            pos++;
+                        }
+                    }
+                }
+                steps.add(0, "comment()[" + pos + "]");
+            } else if (curKind == NodeKind.PROCESSING_INSTRUCTION) {
+                String target = store.getNamePool().getLocalName(store.getNameCode(cur));
+                int pos = 1;
+                if (p != -1 && p != NodeStore.NULL_NODE) {
+                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
+                        if (store.getNodeKind(s) == NodeKind.PROCESSING_INSTRUCTION &&
+                                target.equals(store.getNamePool().getLocalName(store.getNameCode(s)))) {
+                            pos++;
+                        }
+                    }
+                }
+                steps.add(0, "processing-instruction(" + target + ")[" + pos + "]");
+            }
+            cur = p;
+        }
+        if (hasDocumentRoot) {
+            return StringValue.of("/" + String.join("/", steps));
+        } else {
+            return StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()/" + String.join("/", steps));
+        }
+    }
+
+    public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collation) {
+        if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
+        String token = tokenSeq.head().stringValue().trim();
+        if (token.isEmpty() || token.matches(".*\s+.*")) {
+            return BooleanValue.FALSE;
+        }
+        if (input == null || input.isEmpty()) return BooleanValue.FALSE;
+        SequenceIterator it = input.iterate();
+        while (it.hasNext()) {
+            String val = it.next().stringValue();
+            String[] parts = val.trim().split("\s+");
+            for (String part : parts) {
+                if (part.equals(token)) {
+                    return BooleanValue.TRUE;
+                }
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    public static Sequence collationKey(Sequence keySeq, Sequence collation) {
+        if (keySeq == null || keySeq.isEmpty()) return StringValue.of("");
+        String key = keySeq.head().stringValue();
+        byte[] bytes = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return StringValue.of(java.util.Base64.getEncoder().encodeToString(bytes));
+    }
+
+    public static Sequence randomNumberGenerator(Sequence seedSeq) {
+        long seed;
+        if (seedSeq == null || seedSeq.isEmpty()) {
+            seed = System.nanoTime();
+        } else {
+            seed = seedSeq.head().stringValue().hashCode();
+        }
+        return makeRngMap(seed);
+    }
+
+    private static MapItem makeRngMap(long seed) {
+        java.util.Random rnd = new java.util.Random(seed);
+        double d = rnd.nextDouble();
+        long nextSeed = rnd.nextLong();
+
+        Map<Item, Sequence> map = new LinkedHashMap<>();
+        map.put(StringValue.of("number"), DoubleValue.of(d));
+        map.put(StringValue.of("next"), new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                return makeRngMap(nextSeed);
+            }
+            @Override
+            public int arity() {
+                return 0;
+            }
+        });
+        map.put(StringValue.of("permute"), new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                if (args.isEmpty() || args.get(0).isEmpty()) return Sequence.empty();
+                List<Item> items = new ArrayList<>();
+                SequenceIterator it = args.get(0).iterate();
+                while (it.hasNext()) items.add(it.next());
+                java.util.Collections.shuffle(items, new java.util.Random(seed));
+                return Sequence.of(items.toArray(Item[]::new));
+            }
+            @Override
+            public int arity() {
+                return 1;
+            }
+        });
+        return MapItem.of(map);
+    }
+
+    public static Sequence environmentVariable(Sequence nameSeq) {
+        if (nameSeq == null || nameSeq.isEmpty()) return Sequence.empty();
+        String name = nameSeq.head().stringValue();
+        String val = System.getenv(name);
+        return val != null ? StringValue.of(val) : Sequence.empty();
+    }
+
+    public static Sequence availableEnvironmentVariables() {
+        Set<String> keys = System.getenv().keySet();
+        List<Item> items = new ArrayList<>();
+        for (String k : keys) {
+            items.add(StringValue.of(k));
+        }
+        return Sequence.of(items.toArray(Item[]::new));
+    }
+
+    public static Sequence remove(Sequence target, Sequence posSeq) {
+        if (target == null || target.isEmpty()) return Sequence.empty();
+        if (posSeq == null || posSeq.isEmpty()) return target;
+        long pos = (long) toDouble(posSeq);
+        if (pos < 1 || pos > target.size()) return target;
+        List<Item> result = new ArrayList<>();
+        SequenceIterator it = target.iterate();
+        long idx = 1;
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (idx != pos) {
+                result.add(item);
+            }
+            idx++;
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence insertBefore(Sequence target, Sequence posSeq, Sequence inserts) {
+        if (inserts == null || inserts.isEmpty()) return target != null ? target : Sequence.empty();
+        if (target == null || target.isEmpty()) return inserts;
+        long pos = (long) toDouble(posSeq);
+        List<Item> result = new ArrayList<>();
+        if (pos <= 1) {
+            SequenceIterator insIt = inserts.iterate();
+            while (insIt.hasNext()) result.add(insIt.next());
+            SequenceIterator it = target.iterate();
+            while (it.hasNext()) result.add(it.next());
+            return Sequence.of(result.toArray(Item[]::new));
+        }
+        SequenceIterator it = target.iterate();
+        long idx = 1;
+        boolean inserted = false;
+        while (it.hasNext()) {
+            if (idx == pos) {
+                SequenceIterator insIt = inserts.iterate();
+                while (insIt.hasNext()) result.add(insIt.next());
+                inserted = true;
+            }
+            result.add(it.next());
+            idx++;
+        }
+        if (!inserted) {
+            SequenceIterator insIt = inserts.iterate();
+            while (insIt.hasNext()) result.add(insIt.next());
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
+        if (relSeq == null || relSeq.isEmpty()) return Sequence.empty();
+        String rel = relSeq.head().stringValue();
+        try {
+            java.net.URI r = new java.net.URI(rel);
+            if (r.isAbsolute()) {
+                return StringValue.of(r.toString());
+            }
+            if (baseSeq == null || baseSeq.isEmpty()) {
+                throw new XsltDynamicError("FONS0005", "Base URI is not provided");
+            }
+            String base = baseSeq.head().stringValue();
+            java.net.URI b = new java.net.URI(base);
+            if (!b.isAbsolute()) {
+                throw new XsltDynamicError("FORG0002", "Base URI must be absolute: " + base);
+            }
+            return StringValue.of(b.resolve(r).toString());
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
         }
     }
 }

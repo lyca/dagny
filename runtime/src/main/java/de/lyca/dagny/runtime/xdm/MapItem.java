@@ -25,6 +25,16 @@ public final class MapItem implements FunctionItem {
         return EMPTY.put(key, value);
     }
 
+    public static MapItem of(Map<Item, Sequence> map) {
+        if (map == null || map.isEmpty()) return EMPTY;
+        MapItem result = EMPTY;
+        for (Map.Entry<Item, Sequence> entry : map.entrySet()) {
+            result = result.put(entry.getKey(), entry.getValue());
+        }
+        return result;
+    }
+
+
     public Sequence get(Item key) {
         if (key == null) return EmptySequence.INSTANCE;
         Sequence seq = entries.get(new ItemKey(key));
