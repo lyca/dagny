@@ -32,16 +32,20 @@ public record Stylesheet(
         String packageVersion,
         List<ExposeDeclaration> exposeDeclarations,
         boolean declaredModesRequired,
-        List<AccumulatorDefinition> accumulators
+        List<AccumulatorDefinition> accumulators,
+        List<DecimalFormatDefinition> decimalFormats
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, List.of());
+    }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, List.of());
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, List.of(), List.of());
     }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, isPackage);
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, isPackage, List.of(), List.of());
     }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore) {
-        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, false, null, null, List.of());
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, false, null, null, List.of(), false, List.of(), List.of());
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri) {
@@ -76,19 +80,23 @@ public record Stylesheet(
     }
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, String defaultMode) {
-        this(version, namespaces, templates, globalVariables, functions, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), defaultMode);
+        this(version, namespaces, templates, globalVariables, functions, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), defaultMode);
     }
 
-    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions) {
-        this(version, namespaces, templates, globalVariables, functions, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "#default");
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, String defaultMode) {
+        this(version, namespaces, templates, globalVariables, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), defaultMode);
     }
 
-    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables) {
-        this(version, namespaces, templates, globalVariables, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "#default");
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, String defaultMode) {
+        this(version, namespaces, templates, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), defaultMode);
+    }
+
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates) {
+        this(version, namespaces, templates, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "#default");
     }
 
     public TemplateRule findTemplateByName(String name) {
-        if (name == null || templates == null) return null;
+        if (templates == null || name == null) return null;
         TemplateRule best = null;
         for (TemplateRule t : templates) {
             if (name.equals(t.name())) {
@@ -107,6 +115,16 @@ public record Stylesheet(
                 }
             }
             if (best != null) return best;
+        }
+        for (TemplateRule t : templates) {
+            if (t.name() != null && t.name().contains(":")) {
+                String local = t.name().substring(t.name().indexOf(':') + 1);
+                if (name.equals(local)) {
+                    if (best == null || t.importPrecedence() >= best.importPrecedence()) {
+                        best = t;
+                    }
+                }
+            }
         }
         for (TemplateRule t : templates) {
             if (t.name() != null && t.name().startsWith("Q{") && t.name().contains("}")) {
@@ -181,6 +199,102 @@ public record Stylesheet(
 
     public boolean hasNamedOutput(String formatName) {
         return resolveNamedOutputFormat(formatName, Map.of()) != null;
+    }
+
+    public DecimalFormatDefinition findDecimalFormat(String formatName, Map<String, String> inScopeNs) {
+        if (decimalFormats == null || decimalFormats.isEmpty()) {
+            return (formatName == null || formatName.isEmpty()) ? DecimalFormatDefinition.DEFAULT : null;
+        }
+        String resolvedTarget = null;
+        if (formatName != null && !formatName.isEmpty()) {
+            if (formatName.startsWith("Q{") && formatName.contains("}")) {
+                resolvedTarget = formatName;
+            } else if (formatName.contains(":")) {
+                String pfx = formatName.substring(0, formatName.indexOf(':'));
+                String loc = formatName.substring(formatName.indexOf(':') + 1);
+                String uri = (inScopeNs != null) ? inScopeNs.get(pfx) : null;
+                resolvedTarget = uri != null ? "Q{" + uri + "}" + loc : formatName;
+            } else {
+                resolvedTarget = formatName;
+            }
+        }
+
+        // Collect all definitions matching the target name
+        List<DecimalFormatDefinition> matching = new ArrayList<>();
+        for (DecimalFormatDefinition df : decimalFormats) {
+            if (resolvedTarget == null) {
+                if (df.isDefault()) matching.add(df);
+            } else {
+                if (resolvedTarget.equals(df.name())) {
+                    matching.add(df);
+                } else if (df.name() != null && df.name().startsWith("Q{") && resolvedTarget.contains(":")) {
+                    // Match prefix:loc to Q{uri}loc
+                    String pfx = resolvedTarget.substring(0, resolvedTarget.indexOf(':'));
+                    String loc = resolvedTarget.substring(resolvedTarget.indexOf(':') + 1);
+                    String uri = (inScopeNs != null) ? inScopeNs.get(pfx) : null;
+                    if (uri != null && df.name().equals("Q{" + uri + "}" + loc)) {
+                        matching.add(df);
+                    }
+                } else if (df.name() != null && !df.name().startsWith("Q{") && resolvedTarget.startsWith("Q{")) {
+                    String localOnly = resolvedTarget.substring(resolvedTarget.indexOf('}') + 1);
+                    if (df.name().equals(localOnly) || df.name().endsWith(":" + localOnly)) {
+                        matching.add(df);
+                    }
+                }
+            }
+        }
+
+        if (matching.isEmpty()) {
+            return (formatName == null || formatName.isEmpty()) ? DecimalFormatDefinition.DEFAULT : null;
+        }
+
+        // Sort descending by import precedence
+        matching.sort(Comparator.comparingInt(DecimalFormatDefinition::importPrecedence).reversed());
+        int maxPrec = matching.get(0).importPrecedence();
+
+        // Merge properties at highest precedence
+        String decimalSep = null;
+        String groupingSep = null;
+        String infinity = null;
+        String minusSign = null;
+        String nan = null;
+        String percent = null;
+        String perMille = null;
+        String zeroDigit = null;
+        String digit = null;
+        String patternSep = null;
+        String expSep = null;
+
+        for (DecimalFormatDefinition df : matching) {
+            if (df.importPrecedence() < maxPrec) break;
+            if (decimalSep == null && df.decimalSeparator() != null) decimalSep = df.decimalSeparator();
+            if (groupingSep == null && df.groupingSeparator() != null) groupingSep = df.groupingSeparator();
+            if (infinity == null && df.infinity() != null) infinity = df.infinity();
+            if (minusSign == null && df.minusSign() != null) minusSign = df.minusSign();
+            if (nan == null && df.nan() != null) nan = df.nan();
+            if (percent == null && df.percent() != null) percent = df.percent();
+            if (perMille == null && df.perMille() != null) perMille = df.perMille();
+            if (zeroDigit == null && df.zeroDigit() != null) zeroDigit = df.zeroDigit();
+            if (digit == null && df.digit() != null) digit = df.digit();
+            if (patternSep == null && df.patternSeparator() != null) patternSep = df.patternSeparator();
+            if (expSep == null && df.exponentSeparator() != null) expSep = df.exponentSeparator();
+        }
+
+        return new DecimalFormatDefinition(
+                resolvedTarget,
+                decimalSep != null ? decimalSep : ".",
+                groupingSep != null ? groupingSep : ",",
+                infinity != null ? infinity : "Infinity",
+                minusSign != null ? minusSign : "-",
+                nan != null ? nan : "NaN",
+                percent != null ? percent : "%",
+                perMille != null ? perMille : "\u2030",
+                zeroDigit != null ? zeroDigit : "0",
+                digit != null ? digit : "#",
+                patternSep != null ? patternSep : ";",
+                expSep != null ? expSep : "e",
+                maxPrec
+        );
     }
 
     public OutputProperties effectiveOutputProperties() {
@@ -296,7 +410,7 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired, accumulators
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired, accumulators, decimalFormats
         );
     }
 
@@ -304,7 +418,15 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accs
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accs, decimalFormats
+        );
+    }
+
+    public Stylesheet withDecimalFormats(List<DecimalFormatDefinition> dfs) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, dfs
         );
     }
 }

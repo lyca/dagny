@@ -29,6 +29,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 
 import java.io.IOException;
 import java.util.*;
@@ -4809,8 +4810,14 @@ public final class BytecodeRuntimeHelper {
     public static void initStylesheet(String className) {
         Stylesheet sheet = REGISTERED_STYLESHEETS.get(className);
         CURRENT_STYLESHEET.set(sheet);
-        if (sheet != null && sheet.stylesheetStore() != null) {
-            CURRENT_STYLESHEET_STORE.set(sheet.stylesheetStore());
+        if (sheet != null) {
+            if (sheet.stylesheetStore() != null) {
+                CURRENT_STYLESHEET_STORE.set(sheet.stylesheetStore());
+            }
+            BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
+                var df = sheet.findDecimalFormat(name, sheet.namespaces());
+                return df != null ? df.toSymbolsDefinition() : null;
+            });
         }
     }
 
@@ -4827,6 +4834,12 @@ public final class BytecodeRuntimeHelper {
 
     public static void setCurrentStylesheet(de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         CURRENT_STYLESHEET.set(stylesheet);
+        if (stylesheet != null) {
+            BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
+                var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
+                return df != null ? df.toSymbolsDefinition() : null;
+            });
+        }
     }
 
     public static void setPrimarySerializer(XmlSerializer serializer) {
@@ -5566,6 +5579,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void cleanupTransform() {
         CURRENT_STYLESHEET.remove();
+        BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.remove();
         CURRENT_STYLESHEET_STORE.remove();
         CURRENT_RESULT_DOCUMENT_HANDLER.remove();
         GLOBAL_SCOPE.remove();

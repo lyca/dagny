@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
+import de.lyca.dagny.compiler.xslt.model.DecimalFormatDefinition;
 import de.lyca.dagny.compiler.xslt.model.AccumulatorRule;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
@@ -705,6 +706,7 @@ public final class XsltLoader {
         List<CharacterMapDefinition> characterMaps = new ArrayList<>();
         List<WhitespaceRule> whitespaceRules = new ArrayList<>();
         List<AccumulatorDefinition> accumulators = new ArrayList<>();
+        List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
         Map<String, Element> declaredAccumulators = new HashMap<>();
         declaredAccumulatorsStack.get().push(declaredAccumulators);
         List<ExposeDeclaration> exposeDeclarations = new ArrayList<>();
@@ -755,6 +757,7 @@ public final class XsltLoader {
             whitespaceRules.addAll(imported.whitespaceRules());
             currentAliases.get().addAll(imported.namespaceAliases());
             accumulators.addAll(imported.accumulators());
+            decimalFormats.addAll(imported.decimalFormats());
             for (AccumulatorDefinition ad : imported.accumulators()) {
                 declaredAccumulators.put(ad.qnameKey(), null);
                 declaredAccumulators.put(ad.name(), null);
@@ -794,6 +797,7 @@ public final class XsltLoader {
                     characterMaps.addAll(included.characterMaps());
                     whitespaceRules.addAll(included.whitespaceRules());
                     accumulators.addAll(included.accumulators());
+                    decimalFormats.addAll(included.decimalFormats());
                     for (AccumulatorDefinition ad : included.accumulators()) {
                         declaredAccumulators.put(ad.qnameKey(), null);
                         declaredAccumulators.put(ad.name(), null);
@@ -1013,7 +1017,7 @@ public final class XsltLoader {
 
                 
                 } else if ("decimal-format".equals(localName)) {
-                    // decimal-format top-level declaration
+                    decimalFormats.add(parseDecimalFormat(elem, thisPrecedence));
                 } else if ("import-schema".equals(localName)) {
                     // Ignored by basic (non-schema-aware) processor
                 } else {
@@ -1142,7 +1146,10 @@ public final class XsltLoader {
 
         String pkgName = isPackage && root.hasAttribute("name") ? root.getAttribute("name") : null;
         String pkgVer = isPackage && root.hasAttribute("package-version") ? root.getAttribute("package-version") : null;
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators);
+        if (!isImported) {
+            validateDecimalFormats(decimalFormats);
+        }
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats);
         } finally {
             if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
             if (!usedPackagePrivateFunctions.get().isEmpty()) usedPackagePrivateFunctions.get().pop();
@@ -1268,6 +1275,7 @@ public final class XsltLoader {
         Map<String, ModeDeclaration> declaredModes = new HashMap<>();
         Map<String, Element> declaredAccumulators = new HashMap<>();
         List<AccumulatorDefinition> accumulators = new ArrayList<>();
+        List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
         declaredAccumulatorsStack.get().push(declaredAccumulators);
 
         NodeList children = root.getChildNodes();
@@ -1298,6 +1306,7 @@ public final class XsltLoader {
                     whitespaceRules.addAll(incStylesheet.whitespaceRules());
                     currentAliases.get().addAll(incStylesheet.namespaceAliases());
                     accumulators.addAll(incStylesheet.accumulators());
+                    decimalFormats.addAll(incStylesheet.decimalFormats());
                     for (AccumulatorDefinition ad : incStylesheet.accumulators()) {
                         declaredAccumulators.put(ad.qnameKey(), null);
                         declaredAccumulators.put(ad.name(), null);
@@ -1376,6 +1385,8 @@ public final class XsltLoader {
                     RawModeDeclaration rawMode = parseRawMode(elem, precedence);
                     allRawModes.add(rawMode);
                     declaredModeNamesStack.get().peek().add(rawMode.name());
+                } else if ("decimal-format".equals(localName)) {
+                    decimalFormats.add(parseDecimalFormat(elem, precedence));
                 } else if ("import-schema".equals(localName)) {
                     // Ignored by basic (non-schema-aware) processor
                 } else {
@@ -1394,7 +1405,7 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
         validatePatternVariables(templates, keys, globalVariables);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode).withAccumulators(accumulators);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode).withAccumulators(accumulators).withDecimalFormats(decimalFormats);
         } finally {
             if (!declaredAccumulatorsStack.get().isEmpty()) declaredAccumulatorsStack.get().pop();
             if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
@@ -6986,6 +6997,122 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         }
 
         return new AccumulatorDefinition(aName, qnameKey, asType, asSeqType, initialValue, initAst, streamable, rules, importPrecedence);
+    }
+
+
+    private DecimalFormatDefinition parseDecimalFormat(Element elem, int precedence) {
+        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        if (name != null && name.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
+        }
+        if (name != null && name.contains(":")) {
+            String prefix = name.substring(0, name.indexOf(':'));
+            String local = name.substring(name.indexOf(':') + 1);
+            String uri = getInScopeNamespaces(elem).get(prefix);
+            if (uri == null) {
+                throw new XsltStaticError("XTSE0280", "Undeclared prefix in decimal-format name: " + prefix);
+            }
+            name = "Q{" + uri + "}" + local;
+        }
+
+        String decSep = getSingleCharAttr(elem, "decimal-separator");
+        String grpSep = getSingleCharAttr(elem, "grouping-separator");
+        String inf = elem.hasAttribute("infinity") ? elem.getAttribute("infinity") : null;
+        String minus = getSingleCharAttr(elem, "minus-sign");
+        String nan = elem.hasAttribute("NaN") ? elem.getAttribute("NaN") : null;
+        String pct = getSingleCharAttr(elem, "percent");
+        String perMille = getSingleCharAttr(elem, "per-mille");
+        String zeroDigit = getSingleCharAttr(elem, "zero-digit");
+        String digit = getSingleCharAttr(elem, "digit");
+        String patSep = getSingleCharAttr(elem, "pattern-separator");
+        String expSep = elem.hasAttribute("exponent-separator") ? elem.getAttribute("exponent-separator") : null;
+
+        if (zeroDigit != null) {
+            int cp = zeroDigit.codePointAt(0);
+            if (Character.isDigit(cp)) {
+                if (Character.getNumericValue(cp) != 0) {
+                    throw new XsltStaticError("XTSE1295", "zero-digit attribute must have digit value 0");
+                }
+            } else {
+                throw new XsltStaticError("XTSE1295", "zero-digit attribute must be a Unicode digit");
+            }
+        }
+
+        // Check character conflicts (XTSE1300)
+        String dS = decSep != null ? decSep : ".";
+        String gS = grpSep != null ? grpSep : ",";
+        String pctS = pct != null ? pct : "%";
+        String pmS = perMille != null ? perMille : "‰";
+        String zdS = zeroDigit != null ? zeroDigit : "0";
+        String digS = digit != null ? digit : "#";
+        String pS = patSep != null ? patSep : ";";
+        String expS = expSep != null ? expSep : "e";
+
+        String[] chars = {dS, gS, pctS, pmS, zdS, digS, pS, expS};
+        for (int i = 0; i < chars.length; i++) {
+            for (int j = i + 1; j < chars.length; j++) {
+                if (chars[i].equals(chars[j])) {
+                    throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters: '" + chars[i] + "'");
+                }
+            }
+        }
+
+        return new DecimalFormatDefinition(
+                name, decSep, grpSep, inf, minus, nan, pct, perMille, zeroDigit, digit, patSep, expSep, precedence
+        );
+    }
+
+    private String getSingleCharAttr(Element elem, String attrName) {
+        if (!elem.hasAttribute(attrName)) return null;
+        String val = elem.getAttribute(attrName);
+        if (val.length() != 1) {
+            throw new XsltStaticError("XTSE0020", "Attribute '" + attrName + "' on xsl:decimal-format must be a single character");
+        }
+        return val;
+    }
+
+    private static boolean hasConflict(String a, String b, String defaultValue) {
+        String valA = a != null ? a : defaultValue;
+        String valB = b != null ? b : defaultValue;
+        return !valA.equals(valB);
+    }
+
+    private void validateDecimalFormats(List<DecimalFormatDefinition> dfs) {
+        if (dfs == null || dfs.isEmpty()) return;
+        Map<String, List<DecimalFormatDefinition>> byName = new HashMap<>();
+        for (DecimalFormatDefinition df : dfs) {
+            String key = df.name() != null ? df.name() : "#default";
+            byName.computeIfAbsent(key, k -> new ArrayList<>()).add(df);
+        }
+
+        for (List<DecimalFormatDefinition> group : byName.values()) {
+            if (group.size() <= 1) continue;
+            int maxPrec = group.stream().mapToInt(DecimalFormatDefinition::importPrecedence).max().orElse(0);
+            List<DecimalFormatDefinition> atMax = group.stream().filter(df -> df.importPrecedence() == maxPrec).toList();
+            if (atMax.size() > 1) {
+                // Check if any attribute differs
+                DecimalFormatDefinition first = atMax.get(0);
+                for (int i = 0; i < atMax.size(); i++) {
+                    for (int j = i + 1; j < atMax.size(); j++) {
+                        DecimalFormatDefinition a = atMax.get(i);
+                        DecimalFormatDefinition b = atMax.get(j);
+                        if (hasConflict(a.decimalSeparator(), b.decimalSeparator(), ".") ||
+                            hasConflict(a.groupingSeparator(), b.groupingSeparator(), ",") ||
+                            hasConflict(a.infinity(), b.infinity(), "Infinity") ||
+                            hasConflict(a.minusSign(), b.minusSign(), "-") ||
+                            hasConflict(a.nan(), b.nan(), "NaN") ||
+                            hasConflict(a.percent(), b.percent(), "%") ||
+                            hasConflict(a.perMille(), b.perMille(), "‰") ||
+                            hasConflict(a.zeroDigit(), b.zeroDigit(), "0") ||
+                            hasConflict(a.digit(), b.digit(), "#") ||
+                            hasConflict(a.patternSeparator(), b.patternSeparator(), ";") ||
+                            hasConflict(a.exponentSeparator(), b.exponentSeparator(), "e")) {
+                            throw new XsltStaticError("XTSE1290", "Duplicate xsl:decimal-format declaration with conflicting attributes at same precedence: " + a.name());
+                        }
+                    }
+                }
+            }
+        }
     }
 
 }

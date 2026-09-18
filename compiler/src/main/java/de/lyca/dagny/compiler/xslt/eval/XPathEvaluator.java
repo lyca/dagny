@@ -865,6 +865,29 @@ public final class XPathEvaluator {
         if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
         Item l = atomLeft.head();
         Item r = atomRight.head();
+
+        // Duration / Date / Time arithmetic
+        if (l instanceof DurationValue dv && (r instanceof IntegerValue || r instanceof DoubleValue || r instanceof DecimalValue || r instanceof FloatValue)) {
+            double factor = Double.parseDouble(r.stringValue());
+            return dv.multiply(factor);
+        }
+        if (r instanceof DurationValue dv && (l instanceof IntegerValue || l instanceof DoubleValue || l instanceof DecimalValue || l instanceof FloatValue)) {
+            double factor = Double.parseDouble(l.stringValue());
+            return dv.multiply(factor);
+        }
+        if (l instanceof DurationValue dv1 && r instanceof DurationValue dv2) {
+            return dv1.add(dv2);
+        }
+        if (l instanceof DateValue dateVal && r instanceof DurationValue durVal) {
+            return DateValue.of(durVal.addToDate(dateVal.asLocalDate()));
+        }
+        if (l instanceof TimeValue timeVal && r instanceof DurationValue durVal) {
+            return TimeValue.of(durVal.addToTime(timeVal.asLocalTime()));
+        }
+        if (l instanceof DateTimeValue dtVal && r instanceof DurationValue durVal) {
+            return DateTimeValue.of(durVal.addToDateTime(dtVal.asLocalDateTime()));
+        }
+
         double d1 = Double.parseDouble(l.stringValue());
         double d2 = Double.parseDouble(r.stringValue());
         if (d2 == 0.0 && (isIdiv || (isDiv && (l instanceof IntegerValue && r instanceof IntegerValue)))) {

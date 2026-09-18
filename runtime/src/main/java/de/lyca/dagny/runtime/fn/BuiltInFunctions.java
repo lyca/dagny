@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
  */
 public final class BuiltInFunctions {
     public static final ThreadLocal<String> DEFAULT_BASE_URI = new ThreadLocal<>();
+    public static final ThreadLocal<DecimalFormatResolver> DECIMAL_FORMAT_RESOLVER = new ThreadLocal<>();
 
     private BuiltInFunctions() {}
 
@@ -552,19 +553,52 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
+        DecimalFormatSymbolsDefinition symbols = DecimalFormatSymbolsDefinition.DEFAULT;
         if (formatName != null && !formatName.isEmpty()) {
             String name = formatName.head().stringValue().trim();
-            throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
+            DecimalFormatResolver resolver = DECIMAL_FORMAT_RESOLVER.get();
+            symbols = resolver != null ? resolver.resolve(name) : null;
+            if (symbols == null) {
+                throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
+            }
+        } else {
+            DecimalFormatResolver resolver = DECIMAL_FORMAT_RESOLVER.get();
+            if (resolver != null) {
+                DecimalFormatSymbolsDefinition resolved = resolver.resolve(null);
+                if (resolved != null) {
+                    symbols = resolved;
+                }
+            }
         }
-        if (value == null || value.isEmpty()) return StringValue.of("NaN");
-        double d = toDouble(value);
-        String pic = picture != null && !picture.isEmpty() ? picture.head().stringValue() : "#0.###";
-        try {
-            DecimalFormat df = new DecimalFormat(pic);
-            return StringValue.of(df.format(d));
-        } catch (Exception e) {
-            return StringValue.of(String.valueOf(d));
+
+        if (picture == null || picture.isEmpty()) {
+            throw new XsltDynamicError("FODF1310", "Empty decimal format picture");
         }
+        String pic = picture.head().stringValue();
+
+        if (value == null || value.isEmpty()) {
+            return StringValue.of(symbols.nan());
+        }
+
+        Item item = value.head();
+        double d;
+        if (item instanceof DoubleValue dv) {
+            d = dv.value();
+        } else if (item instanceof FloatValue fv) {
+            d = fv.value();
+        } else if (item instanceof IntegerValue iv) {
+            d = iv.asDouble();
+        } else if (item instanceof DecimalValue dec) {
+            d = dec.asDouble();
+        } else {
+            try {
+                d = Double.parseDouble(item.stringValue().trim());
+            } catch (Exception e) {
+                return StringValue.of(symbols.nan());
+            }
+        }
+
+        return StringValue.of(XsltDecimalFormatter.format(d, pic, symbols));
     }
 
     // --- Higher-Order Functions ---
@@ -952,69 +986,302 @@ public final class BuiltInFunctions {
         return TimeValue.of(lt);
     }
 
-    public static Sequence formatDate(Sequence dateSeq, Sequence pictureSeq) {
-        if (dateSeq == null || dateSeq.isEmpty()) return Sequence.empty();
-        String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "[Y0001]-[M01]-[D01]";
-        LocalDate date;
-        Item head = dateSeq.head();
-        if (head instanceof DateValue dv) {
-            date = dv.asLocalDate();
-        } else if (head instanceof DateTimeValue dtv) {
-            date = dtv.asLocalDateTime().toLocalDate();
-        } else {
-            try {
-                date = LocalDate.parse(head.stringValue().trim());
-            } catch (Exception e) {
-                throw new XsltTypeError("XPTY0004", "Invalid xs:date: " + head.stringValue());
-            }
-        }
-        return StringValue.of(formatDatePicture(date, picture));
+    public static Sequence formatDate(Sequence dateSeq, Sequence pictureSeq, Sequence languageSeq, Sequence calendarSeq, Sequence placeSeq) {
+        return formatTemporal(dateSeq, pictureSeq, languageSeq, calendarSeq, placeSeq, TemporalKind.DATE);
     }
 
-    private static String formatDatePicture(LocalDate date, String picture) {
+    public static Sequence formatTime(Sequence timeSeq, Sequence pictureSeq, Sequence languageSeq, Sequence calendarSeq, Sequence placeSeq) {
+        return formatTemporal(timeSeq, pictureSeq, languageSeq, calendarSeq, placeSeq, TemporalKind.TIME);
+    }
+
+    public static Sequence formatDateTime(Sequence dateTimeSeq, Sequence pictureSeq, Sequence languageSeq, Sequence calendarSeq, Sequence placeSeq) {
+        return formatTemporal(dateTimeSeq, pictureSeq, languageSeq, calendarSeq, placeSeq, TemporalKind.DATE_TIME);
+    }
+
+    private enum TemporalKind { DATE, TIME, DATE_TIME }
+
+    private static Sequence formatTemporal(Sequence valueSeq, Sequence pictureSeq, Sequence langSeq, Sequence calSeq, Sequence placeSeq, TemporalKind kind) {
+        if (valueSeq == null || valueSeq.isEmpty()) return Sequence.empty();
+        if (pictureSeq == null || pictureSeq.isEmpty()) {
+            throw new XsltDynamicError("XTDE1340", "Empty picture string");
+        }
+        String picture = pictureSeq.head().stringValue();
+
+        LocalDate date = null;
+        LocalTime time = null;
+        String tzOffsetStr = null;
+
+        Item head = valueSeq.head();
+        if (head instanceof DateValue dv) {
+            date = dv.asLocalDate();
+            if (kind == TemporalKind.TIME) {
+                throw new XsltDynamicError("XTDE1350", "Cannot format xs:date as time");
+            }
+        } else if (head instanceof TimeValue tv) {
+            time = tv.asLocalTime();
+            if (kind == TemporalKind.DATE) {
+                throw new XsltDynamicError("XTDE1350", "Cannot format xs:time as date");
+            }
+        } else if (head instanceof DateTimeValue dtv) {
+            date = dtv.asLocalDateTime().toLocalDate();
+            time = dtv.asLocalDateTime().toLocalTime();
+        } else {
+            String str = head.stringValue().trim();
+            if (kind == TemporalKind.DATE) {
+                try {
+                    date = LocalDate.parse(str.replaceFirst("Z|[+-].*$", ""));
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FORG0001", "Invalid date: " + str);
+                }
+            } else if (kind == TemporalKind.TIME) {
+                try {
+                    time = LocalTime.parse(str.replaceFirst("Z|[+-].*$", ""));
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FORG0001", "Invalid time: " + str);
+                }
+            } else {
+                try {
+                    LocalDateTime ldt = LocalDateTime.parse(str.replaceFirst("Z|[+-].*$", ""));
+                    date = ldt.toLocalDate();
+                    time = ldt.toLocalTime();
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FORG0001", "Invalid dateTime: " + str);
+                }
+            }
+            if (str.endsWith("Z")) {
+                tzOffsetStr = "+00:00";
+            } else if (str.matches(".*[+-]\\d\\d:\\d\\d$")) {
+                tzOffsetStr = str.substring(str.length() - 6);
+            }
+        }
+
+        return StringValue.of(formatPicture(date, time, tzOffsetStr, picture, kind));
+    }
+
+    private static String formatPicture(LocalDate date, LocalTime time, String tzOffsetStr, String picture, TemporalKind kind) {
         StringBuilder sb = new StringBuilder();
         int i = 0;
         int len = picture.length();
         while (i < len) {
             char c = picture.charAt(i);
             if (c == '[') {
-                int close = picture.indexOf(']', i);
-                if (close > i) {
-                    String spec = picture.substring(i + 1, close);
-                    sb.append(evaluateDateSpec(date, spec));
-                    i = close + 1;
+                if (i + 1 < len && picture.charAt(i + 1) == '[') {
+                    sb.append('[');
+                    i += 2;
                     continue;
                 }
+                int close = picture.indexOf(']', i);
+                if (close < 0) {
+                    throw new XsltDynamicError("XTDE1340", "Unclosed variable marker '[' in picture: " + picture);
+                }
+                String marker = picture.substring(i + 1, close).trim();
+                sb.append(evaluateDateComponent(date, time, tzOffsetStr, marker, kind));
+                i = close + 1;
+            } else if (c == ']') {
+                if (i + 1 < len && picture.charAt(i + 1) == ']') {
+                    sb.append(']');
+                    i += 2;
+                    continue;
+                }
+                throw new XsltDynamicError("XTDE1340", "Unescaped ']' in picture: " + picture);
+            } else {
+                sb.append(c);
+                i++;
             }
-            sb.append(c);
-            i++;
         }
         return sb.toString();
     }
 
-    private static String evaluateDateSpec(LocalDate date, String spec) {
-        if (spec.startsWith("D")) {
-            return String.valueOf(date.getDayOfMonth());
+    private static String evaluateDateComponent(LocalDate date, LocalTime time, String tzOffsetStr, String marker, TemporalKind kind) {
+        if (marker.isEmpty()) {
+            throw new XsltDynamicError("XTDE1340", "Empty variable marker '[]'");
         }
-        if (spec.startsWith("Mi")) {
-            return toRomanNumeral(date.getMonthValue()).toLowerCase();
+        char comp = marker.charAt(0);
+        String formatMod = marker.length() > 1 ? marker.substring(1).trim() : "";
+        if (formatMod.startsWith(",")) {
+            formatMod = "";
         }
-        if (spec.startsWith("MI")) {
-            return toRomanNumeral(date.getMonthValue()).toUpperCase();
+
+        switch (comp) {
+            case 'Y' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'Y' not available");
+                int year = date.getYear();
+                return formatNumericComponent(year, formatMod, 4);
+            }
+            case 'M' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'M' not available");
+                int month = date.getMonthValue();
+                if (formatMod.startsWith("Nn") || formatMod.startsWith("N") || formatMod.startsWith("n")) {
+                    String[] names = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+                    String name = names[month - 1];
+                    if (formatMod.startsWith("Nn")) return name;
+                    if (formatMod.startsWith("N")) return name.toUpperCase();
+                    return name.toLowerCase();
+                }
+                if (formatMod.startsWith("I")) {
+                    return toRomanNumeral(month).toUpperCase();
+                }
+                if (formatMod.startsWith("i")) {
+                    return toRomanNumeral(month).toLowerCase();
+                }
+                return formatNumericComponent(month, formatMod, 2);
+            }
+            case 'D' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'D' not available");
+                int day = date.getDayOfMonth();
+                return formatNumericComponent(day, formatMod, 2);
+            }
+            case 'd' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'd' not available");
+                int dayOfYear = date.getDayOfYear();
+                return formatNumericComponent(dayOfYear, formatMod, 1);
+            }
+            case 'F' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'F' not available");
+                java.time.DayOfWeek dow = date.getDayOfWeek();
+                String[] days = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+                String dayName = days[dow.getValue() - 1];
+                if (formatMod.startsWith("Nn")) return dayName;
+                if (formatMod.startsWith("N")) return dayName.toUpperCase();
+                if (formatMod.startsWith("n")) return dayName.toLowerCase();
+                return String.valueOf(dow.getValue());
+            }
+            case 'H' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'H' not available");
+                int hour = time.getHour();
+                return formatNumericComponent(hour, formatMod, 2);
+            }
+            case 'h' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'h' not available");
+                int hour = time.getHour() % 12;
+                if (hour == 0) hour = 12;
+                return formatNumericComponent(hour, formatMod, 2);
+            }
+            case 'P' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'P' not available");
+                boolean pm = time.getHour() >= 12;
+                if (formatMod.startsWith("n")) return pm ? "p.m." : "a.m.";
+                return pm ? "PM" : "AM";
+            }
+            case 'm' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'm' not available");
+                int minute = time.getMinute();
+                return formatNumericComponent(minute, formatMod, 2);
+            }
+            case 's' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 's' not available");
+                int sec = time.getSecond();
+                return formatNumericComponent(sec, formatMod, 2);
+            }
+            case 'f' -> {
+                if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'f' not available");
+                int nano = time.getNano();
+                int minDigits = 1;
+                int maxDigits = 9;
+                if (!formatMod.isEmpty()) {
+                    int zeroes = 0;
+                    for (char ch : formatMod.toCharArray()) {
+                        if (ch == '0' || ch == '1') zeroes++;
+                    }
+                    if (zeroes > 0) minDigits = zeroes;
+                }
+                String formatted = String.format("%09d", nano);
+                formatted = formatted.substring(0, Math.min(maxDigits, Math.max(minDigits, 3)));
+                return formatted;
+            }
+            case 'z', 'Z' -> {
+                if (tzOffsetStr == null) return "";
+                if ("+00:00".equals(tzOffsetStr) && formatMod.contains("t")) {
+                    return "Z";
+                }
+                return tzOffsetStr;
+            }
+            case 'C' -> {
+                return "ISO";
+            }
+            case 'E' -> {
+                if (date == null) throw new XsltDynamicError("XTDE1350", "Date component 'E' not available");
+                return date.getYear() > 0 ? "AD" : "BC";
+            }
+            default -> {
+                return marker;
+            }
         }
-        if (spec.startsWith("M01")) {
-            return String.format("%02d", date.getMonthValue());
+    }
+
+    private static String formatNumericComponent(int value, String formatMod, int defaultMinDigits) {
+        int minDigits = (defaultMinDigits == 4) ? 4 : 1;
+        int maxDigits = Integer.MAX_VALUE;
+
+        if (!formatMod.isEmpty()) {
+            if (formatMod.startsWith("W") || formatMod.startsWith("w")) {
+                return toWords(value, formatMod);
+            }
+            if (formatMod.startsWith("I")) {
+                return toRomanNumeral(value).toUpperCase();
+            }
+            if (formatMod.startsWith("i")) {
+                return toRomanNumeral(value).toLowerCase();
+            }
+            // Parse primary format token and optional width modifier (e.g. 01, 1-2, 0001)
+            String token = formatMod;
+            if (token.contains(",")) {
+                token = token.substring(0, token.indexOf(','));
+            }
+            int zeroes = 0;
+            for (char ch : token.toCharArray()) {
+                if (Character.isDigit(ch)) zeroes++;
+            }
+            if (zeroes > 0) {
+                minDigits = zeroes;
+                // Special case for year: [Y01] means 2-digit year!
+                if (defaultMinDigits == 4 && zeroes < 4) {
+                    maxDigits = zeroes;
+                }
+            }
+
+            // Handle width modifier like 1-2, 2-2
+            if (formatMod.contains(",")) {
+                String widthMod = formatMod.substring(formatMod.indexOf(',') + 1).trim();
+                String[] parts = widthMod.split("-");
+                try {
+                    if (parts.length > 0 && !parts[0].isEmpty() && !parts[0].equals("*")) {
+                        minDigits = Integer.parseInt(parts[0]);
+                    }
+                    if (parts.length > 1 && !parts[1].isEmpty() && !parts[1].equals("*")) {
+                        maxDigits = Integer.parseInt(parts[1]);
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
         }
-        if (spec.startsWith("M")) {
-            return String.valueOf(date.getMonthValue());
+        String res = String.valueOf(value);
+        if (res.length() < minDigits) {
+            res = "0".repeat(minDigits - res.length()) + res;
         }
-        if (spec.startsWith("Y0001") || spec.startsWith("Y001") || spec.startsWith("Y01")) {
-            return String.format("%04d", date.getYear());
+        if (res.length() > maxDigits) {
+            res = res.substring(res.length() - maxDigits);
         }
-        if (spec.startsWith("Y")) {
-            return String.valueOf(date.getYear());
+        return res;
+    }
+
+    private static String toWords(int value, String mod) {
+        String[] units = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"};
+        String word = value >= 0 && value < units.length ? units[value] : String.valueOf(value);
+        if (mod.contains("o")) {
+            word = switch (value) {
+                case 1 -> "first";
+                case 2 -> "second";
+                case 3 -> "third";
+                case 4 -> "fourth";
+                case 5 -> "fifth";
+                default -> word + "th";
+            };
         }
-        return spec;
+        if (mod.startsWith("W")) {
+            return Character.toUpperCase(word.charAt(0)) + word.substring(1);
+        }
+        return word;
     }
 
     private static String toRomanNumeral(int n) {

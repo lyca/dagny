@@ -77,6 +77,7 @@ public final class FunctionRegistry {
                     case "date" -> DateValue.of(s);
                     case "time" -> TimeValue.of(s);
                     case "dateTime" -> DateTimeValue.of(s);
+                    case "duration", "yearMonthDuration", "dayTimeDuration" -> DurationValue.parse(s);
                     case "QName" -> QNameValue.of(s);
                     default -> StringValue.of(args[0].head().stringValue());
                 };
@@ -366,12 +367,20 @@ public final class FunctionRegistry {
         register(FN_URI, "adjust-date-to-timezone", 2, args -> BuiltInFunctions.adjustDateToTimezone(args[0], args[1]));
         register(FN_URI, "adjust-time-to-timezone", 1, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], Sequence.empty()));
         register(FN_URI, "adjust-time-to-timezone", 2, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], args[1]));
-        register(FN_URI, "format-date", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
-        register(FN_URI, "format-date", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
-        register(FN_URI, "format-dateTime", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
-        register(FN_URI, "format-dateTime", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
-        register(FN_URI, "format-time", 2, args -> BuiltInFunctions.formatDate(args[0], args[1]));
-        register(FN_URI, "format-time", 3, args -> BuiltInFunctions.formatDate(args[0], args[1]));
+        register(FN_URI, "format-date", 2, args -> BuiltInFunctions.formatDate(args[0], args[1], null, null, null));
+        register(FN_URI, "format-date", 3, args -> BuiltInFunctions.formatDate(args[0], args[1], args[2], null, null));
+        register(FN_URI, "format-date", 4, args -> BuiltInFunctions.formatDate(args[0], args[1], args[2], args[3], null));
+        register(FN_URI, "format-date", 5, args -> BuiltInFunctions.formatDate(args[0], args[1], args[2], args[3], args[4]));
+
+        register(FN_URI, "format-dateTime", 2, args -> BuiltInFunctions.formatDateTime(args[0], args[1], null, null, null));
+        register(FN_URI, "format-dateTime", 3, args -> BuiltInFunctions.formatDateTime(args[0], args[1], args[2], null, null));
+        register(FN_URI, "format-dateTime", 4, args -> BuiltInFunctions.formatDateTime(args[0], args[1], args[2], args[3], null));
+        register(FN_URI, "format-dateTime", 5, args -> BuiltInFunctions.formatDateTime(args[0], args[1], args[2], args[3], args[4]));
+
+        register(FN_URI, "format-time", 2, args -> BuiltInFunctions.formatTime(args[0], args[1], null, null, null));
+        register(FN_URI, "format-time", 3, args -> BuiltInFunctions.formatTime(args[0], args[1], args[2], null, null));
+        register(FN_URI, "format-time", 4, args -> BuiltInFunctions.formatTime(args[0], args[1], args[2], args[3], null));
+        register(FN_URI, "format-time", 5, args -> BuiltInFunctions.formatTime(args[0], args[1], args[2], args[3], args[4]));
 
         // XML Schema atomic constructor functions
         register(XS_URI, "integer", 1, args -> {
