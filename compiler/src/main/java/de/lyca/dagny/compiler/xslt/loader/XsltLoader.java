@@ -2259,7 +2259,7 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0020", "Invalid 'level' attribute on <xsl:number>: " + level);
         }
 
-        String format = elem.hasAttribute("format") ? elem.getAttribute("format").trim() : "1";
+        String format = elem.hasAttribute("format") ? elem.getAttribute("format") : "1";
         String lang = elem.hasAttribute("lang") ? elem.getAttribute("lang").trim() : null;
         String letterValue = elem.hasAttribute("letter-value") ? elem.getAttribute("letter-value").trim() : null;
         String ordinal = elem.hasAttribute("ordinal") ? elem.getAttribute("ordinal").trim() : null;
@@ -3115,8 +3115,7 @@ public final class XsltLoader {
         int colon = name.indexOf(":");
         String prefix = name.substring(0, colon);
         String nsUri = elem.lookupNamespaceURI(prefix);
-        if ("xsl".equals(prefix) || "fn".equals(prefix) || "xs".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix)
-                || XSLT_NS.equals(nsUri)
+        if (XSLT_NS.equals(nsUri)
                 || "http://www.w3.org/2001/XMLSchema".equals(nsUri)
                 || "http://www.w3.org/2005/xpath-functions".equals(nsUri)
                 || "http://www.w3.org/2005/xpath-functions/math".equals(nsUri)
@@ -3860,7 +3859,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     private KeyDefinition parseKey(Element elem) {
         String name = elem.getAttribute("name").trim();
         if (name.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:key");
+            throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:key");
         }
         String match = elem.getAttribute("match").trim();
         if (match.isEmpty()) {
@@ -3889,10 +3888,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         boolean composite = false;
         if (elem.hasAttribute("composite")) {
             String compVal = elem.getAttribute("composite").trim();
-            if (!"yes".equals(compVal) && !"no".equals(compVal)) {
-                throw new XsltStaticError("XTSE0020", "Invalid composite attribute on xsl:key: " + compVal);
-            }
-            composite = "yes".equals(compVal);
+            composite = parseBooleanAttribute(compVal, "composite");
         }
         String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
         return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty());

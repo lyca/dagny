@@ -78,7 +78,9 @@ public final class NumberFormatter {
             if (i > 0) {
                 String sep = ".";
                 if (!separators.isEmpty()) {
-                    sep = (i - 1 < separators.size()) ? separators.get(i - 1) : separators.get(separators.size() - 1);
+                    sep = (i - 1 < separators.size()) ? separators.get(i - 1) : (!trailingSep.isEmpty() ? trailingSep : separators.get(separators.size() - 1));
+                } else if (!trailingSep.isEmpty()) {
+                    sep = trailingSep;
                 }
                 out.append(sep);
             }

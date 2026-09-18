@@ -91,20 +91,29 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private Reader getSourceReader(Source source) throws Exception {
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
-                return streamSource.getReader();
+                return stripBom(streamSource.getReader());
             }
             if (streamSource.getInputStream() != null) {
-                return new InputStreamReader(streamSource.getInputStream(), StandardCharsets.UTF_8);
+                return stripBom(new InputStreamReader(streamSource.getInputStream(), StandardCharsets.UTF_8));
             }
             if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 if (sysId.startsWith("file:")) {
-                    return new InputStreamReader(new FileInputStream(new File(new URI(sysId))), StandardCharsets.UTF_8);
+                    return stripBom(new InputStreamReader(new FileInputStream(new File(new URI(sysId))), StandardCharsets.UTF_8));
                 }
-                return new InputStreamReader(new FileInputStream(new File(sysId)), StandardCharsets.UTF_8);
+                return stripBom(new InputStreamReader(new FileInputStream(new File(sysId)), StandardCharsets.UTF_8));
             }
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
+    }
+
+    private static Reader stripBom(Reader reader) throws java.io.IOException {
+        java.io.PushbackReader pbr = new java.io.PushbackReader(reader, 1);
+        int ch = pbr.read();
+        if (ch != 0xFEFF && ch != -1) {
+            pbr.unread(ch);
+        }
+        return pbr;
     }
 
     @Override

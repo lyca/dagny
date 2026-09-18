@@ -265,7 +265,17 @@ public final class W3cCatalogLoader {
     private SourceRef extractSourceRef(Element parent, File baseDir) {
         NodeList sources = parent.getElementsByTagName("source");
         if (sources.getLength() == 0) return null;
-        Element src = (Element) sources.item(0);
+        Element src = null;
+        for (int i = 0; i < sources.getLength(); i++) {
+            Element s = (Element) sources.item(i);
+            if (".".equals(s.getAttribute("role"))) {
+                src = s;
+                break;
+            }
+        }
+        if (src == null) {
+            src = (Element) sources.item(0);
+        }
 
         String fileAttr = src.getAttribute("file");
         if (!fileAttr.isEmpty() && baseDir != null) {
@@ -278,6 +288,17 @@ public final class W3cCatalogLoader {
         NodeList contents = src.getElementsByTagName("content");
         if (contents.getLength() > 0) {
             return new SourceRef(null, contents.item(0).getTextContent().trim(), null);
+        }
+
+        String selectAttr = src.getAttribute("select");
+        if (!selectAttr.isEmpty()) {
+            if (selectAttr.contains("parse-xml(") && selectAttr.contains("'")) {
+                int start = selectAttr.indexOf('\'');
+                int end = selectAttr.lastIndexOf('\'');
+                if (start >= 0 && end > start) {
+                    return new SourceRef(null, selectAttr.substring(start + 1, end), null);
+                }
+            }
         }
         return null;
     }

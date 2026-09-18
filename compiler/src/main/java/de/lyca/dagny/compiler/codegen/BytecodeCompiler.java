@@ -748,6 +748,14 @@ public final class BytecodeCompiler {
             clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+                cob.astore(1); // resolved store
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.istore(2); // resolved contextNode
+
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
                 cob.aload(3); // select
                 cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                 cob.astore(6); // nodes array in slot 6
@@ -795,6 +803,14 @@ public final class BytecodeCompiler {
 
             // Synthesize applyTemplatesWithSelectAndSort
             clb.withMethodBody("applyTemplatesWithSelectAndSort", applyTemplatesSelectAndSortType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+                cob.astore(1); // resolved store
+                cob.iload(2); // contextNode
+                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.istore(2); // resolved contextNode
+
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
                 cob.aload(3); // select
@@ -2665,41 +2681,75 @@ public final class BytecodeCompiler {
                 cob.astore(3); // restore previous serializer in slot 3
 
             } else if (inst instanceof AttributeInstruction attr) {
-                cob.aload(3); // serializer
-                cob.aload(1); // store
-                cob.iload(2); // contextNode
-                cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
-                cob.loadConstant(attr.id());
-                cob.loadConstant(attr.nameAvt());
-                cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
+                if (attr.select() == null && attr.children() != null && !attr.children().isEmpty()) {
+                    int savedSlot = NEXT_LOCAL_SLOT.get();
+                    int recorderSlot = savedSlot + 1;
+                    NEXT_LOCAL_SLOT.set(savedSlot + 2);
+                    try {
+                        // Save real serializer to savedSlot
+                        cob.aload(3);
+                        cob.astore(savedSlot);
 
-                String staticVal = "";
-                String selectVal = attr.select();
-                if (selectVal == null && attr.children() != null) {
-                    for (XsltInstruction c : attr.children()) {
-                        if (c instanceof ValueOfInstruction voi) {
-                            selectVal = voi.select();
-                            break;
-                        } else if (c instanceof LiteralText lt) {
-                            staticVal += lt.text();
-                        } else if (c instanceof TextInstruction ti) {
-                            staticVal += ti.text();
-                        }
+                        // Create RecordingXmlSerializer in slot 3 and recorderSlot
+                        ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
+                        cob.new_(cdRecorder);
+                        cob.dup();
+                        cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.dup();
+                        cob.astore(recorderSlot);
+                        cob.astore(3);
+
+                        cob.invokestatic(cdHelper, "pushCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        emitInstructions(cob, thisClass, attr.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                        cob.invokestatic(cdHelper, "popCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+                        // Restore real serializer
+                        cob.aload(savedSlot);
+                        cob.astore(3);
+
+                        // Pass arguments to attributeDynamic
+                        cob.aload(3); // serializer
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                        cob.loadConstant(attr.id());
+                        cob.loadConstant(attr.nameAvt());
+                        cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
+
+                        // Load recordedText as value
+                        cob.aload(recorderSlot);
+                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+
+                        cob.invokestatic(cdHelper, "attributeDynamic",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                        ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    } finally {
+                        NEXT_LOCAL_SLOT.set(savedSlot);
                     }
-                }
-                if (selectVal != null && !selectVal.isEmpty()) {
+                } else {
+                    cob.aload(3); // serializer
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
-                    cob.loadConstant(selectVal);
-                    cob.invokestatic(cdHelper, "evaluateString",
-                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                } else {
-                    cob.loadConstant(staticVal);
-                }
+                    cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
+                    cob.loadConstant(attr.id());
+                    cob.loadConstant(attr.nameAvt());
+                    cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
 
-                cob.invokestatic(cdHelper, "attributeDynamic",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
-                                ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    String selectVal = attr.select();
+                    if (selectVal != null && !selectVal.isEmpty()) {
+                        cob.aload(1); // store
+                        cob.iload(2); // contextNode
+                        cob.loadConstant(selectVal);
+                        cob.invokestatic(cdHelper, "evaluateString",
+                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    } else {
+                        cob.loadConstant("");
+                    }
+
+                    cob.invokestatic(cdHelper, "attributeDynamic",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
+                                    ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                }
 
             } else if (inst instanceof ElementInstruction dynElem) {
                 cob.aload(3); // serializer

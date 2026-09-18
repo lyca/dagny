@@ -178,50 +178,90 @@ public final class BytecodeRuntimeHelper {
             return Sequence.empty();
         }
 
-        NodeStore targetStore = store;
-        int rootNode = store.getDocumentNode();
+        NodeStore targetStore = resolveStore(store, contextNode);
+        int targetNode = resolveNodeId(contextNode);
+        int rootNode = targetStore.getDocumentNode();
         if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
             targetStore = ni.nodeStore();
             rootNode = ni.nodeId();
         }
 
-        Set<String> searchValues = new LinkedHashSet<>();
-        SequenceIterator valIt = keyValSeq.iterate();
-        while (valIt.hasNext()) {
-            searchValues.add(valIt.next().stringValue());
+        boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
+        Set<MapItem.ItemKey> searchKeys = new LinkedHashSet<>();
+        Set<List<MapItem.ItemKey>> compositeSearchKeys = new LinkedHashSet<>();
+
+        if (isComposite) {
+            List<MapItem.ItemKey> compKey = new ArrayList<>();
+            SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
+            while (valIt.hasNext()) {
+                compKey.add(new MapItem.ItemKey(valIt.next()));
+            }
+            compositeSearchKeys.add(compKey);
+        } else {
+            SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
+            while (valIt.hasNext()) {
+                searchKeys.add(new MapItem.ItemKey(valIt.next()));
+            }
         }
 
         List<Integer> matchedNodes = new ArrayList<>();
-        collectKeyMatches(targetStore, rootNode, matchingDefs, searchValues, matchedNodes);
+        collectKeyMatches(targetStore, rootNode, matchingDefs, searchKeys, compositeSearchKeys, matchedNodes);
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
         return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
     }
 
-    private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs, Set<String> searchValues, List<Integer> matchedNodes) {
+    private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs,
+                                          Set<MapItem.ItemKey> searchKeys, Set<List<MapItem.ItemKey>> compositeSearchKeys,
+                                          List<Integer> matchedNodes) {
+        // Check attributes if current node is an element
+        if (store.getNodeKind(currentNode) == NodeKind.ELEMENT) {
+            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
+                checkKeyMatchOnNode(store, a, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+            }
+        }
+        checkKeyMatchOnNode(store, currentNode, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+
+        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
+            collectKeyMatches(store, child, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+        }
+    }
+
+    private static void checkKeyMatchOnNode(NodeStore store, int node, List<KeyDefinition> keyDefs,
+                                            Set<MapItem.ItemKey> searchKeys, Set<List<MapItem.ItemKey>> compositeSearchKeys,
+                                            List<Integer> matchedNodes) {
         for (KeyDefinition def : keyDefs) {
-            if (matchesPattern(store, currentNode, def.matchAst())) {
+            if (PatternMatcher.matches(def.matchAst(), store, node, currentVariables())) {
                 if (def.hasSequenceConstructor()) {
-                    throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state within xsl:key");
+                    continue;
                 }
-                Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, currentNode, currentVariables());
+                Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, node, currentVariables());
                 if (useSeq != null && !useSeq.isEmpty()) {
-                    SequenceIterator it = useSeq.iterate();
-                    while (it.hasNext()) {
-                        String v = it.next().stringValue();
-                        if (searchValues.contains(v)) {
-                            if (!matchedNodes.contains(currentNode)) {
-                                matchedNodes.add(currentNode);
+                    if (def.composite()) {
+                        List<MapItem.ItemKey> nodeCompKey = new ArrayList<>();
+                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                        while (it.hasNext()) {
+                            nodeCompKey.add(new MapItem.ItemKey(it.next()));
+                        }
+                        if (compositeSearchKeys.contains(nodeCompKey)) {
+                            if (!matchedNodes.contains(node)) {
+                                matchedNodes.add(node);
                             }
-                            break;
+                        }
+                    } else {
+                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                        while (it.hasNext()) {
+                            MapItem.ItemKey k = new MapItem.ItemKey(it.next());
+                            if (searchKeys.contains(k)) {
+                                if (!matchedNodes.contains(node)) {
+                                    matchedNodes.add(node);
+                                }
+                                break;
+                            }
                         }
                     }
                 }
             }
-        }
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectKeyMatches(store, child, keyDefs, searchValues, matchedNodes);
         }
     }
 
@@ -292,16 +332,25 @@ public final class BytecodeRuntimeHelper {
             return Sequence.empty();
         }
 
-        int rootNode = store.getDocumentNode();
+        NodeStore targetStore = resolveStore(store, contextNode);
+        int rootNode;
         if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
+            targetStore = ni.nodeStore();
             rootNode = ni.nodeId();
+        } else {
+            int rawNode = resolveNodeId(contextNode);
+            int curr = rawNode;
+            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
+                curr = targetStore.getParent(curr);
+            }
+            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
         }
 
         List<Integer> matchedNodes = new ArrayList<>();
-        collectIdMatches(store, rootNode, ids, matchedNodes);
+        collectIdMatches(targetStore, rootNode, ids, matchedNodes);
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(store, nodeArray, nodeArray.length);
+        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
     }
 
     private static void collectIdMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
@@ -323,6 +372,74 @@ public final class BytecodeRuntimeHelper {
         for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
             collectIdMatches(store, child, targetIds, matchedNodes);
         }
+    }
+
+    public static Sequence lookupIdref(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
+        if (idRefsSeq == null || idRefsSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        Set<String> ids = new LinkedHashSet<>();
+        SequenceIterator it = idRefsSeq.iterate();
+        while (it.hasNext()) {
+            String tokenStr = it.next().stringValue();
+            String[] tokens = tokenStr.trim().split("\\s+");
+            for (String t : tokens) {
+                if (!t.isEmpty()) {
+                    ids.add(t);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return Sequence.empty();
+        }
+
+        NodeStore targetStore = resolveStore(store, contextNode);
+        int rootNode;
+        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
+            targetStore = ni.nodeStore();
+            rootNode = ni.nodeId();
+        } else {
+            int rawNode = resolveNodeId(contextNode);
+            int curr = rawNode;
+            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
+                curr = targetStore.getParent(curr);
+            }
+            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
+        }
+
+        List<Integer> matchedNodes = new ArrayList<>();
+        collectIdrefMatches(targetStore, rootNode, ids, matchedNodes);
+
+        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
+        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
+    }
+
+    private static void collectIdrefMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
+        byte kind = store.getNodeKind(currentNode);
+        if (kind == NodeKind.ELEMENT) {
+            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
+                int aCode = store.getNameCode(a);
+                String aName = store.getNamePool().getLocalName(aCode);
+                if (!"id".equalsIgnoreCase(aName) && !"xml:id".equalsIgnoreCase(aName)) {
+                    String attrVal = store.getRawValue(a).toString().trim();
+                    for (String token : attrVal.split("\\s+")) {
+                        if (targetIds.contains(token)) {
+                            matchedNodes.add(a);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
+            collectIdrefMatches(store, child, targetIds, matchedNodes);
+        }
+    }
+
+    public static Sequence lookupElementWithId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
+        return lookupId(store, contextNode, idRefsSeq, topSeq);
     }
 
     public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, String select, String defaultText, XmlSerializer serializer) {
@@ -2472,6 +2589,16 @@ public final class BytecodeRuntimeHelper {
                 }
             } else if (inst instanceof ForkInstruction fork) {
                 evaluateFunctionInstructions(store, contextNode, fork.children(), resultItems);
+            } else if (inst instanceof NumberInstruction num) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                XmlSerializer xs = new XmlSerializer(sw);
+                executeNumber(xs, store, contextNode, num.value(), num.select(),
+                        num.level() != null ? num.level() : "single",
+                        num.count(), num.from(),
+                        num.formatAvt() != null ? num.formatAvt() : "1",
+                        num.langAvt(), num.letterValueAvt(), num.ordinalAvt(), num.startAtAvt(),
+                        num.groupingSeparatorAvt(), num.groupingSizeAvt());
+                resultItems.add(StringValue.of(sw.toString()));
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 Map<String, Sequence> localVars = new HashMap<>(currentVariables());
                 for (WithParamInstruction wp : evalInst.withParams()) {
@@ -5118,7 +5245,12 @@ public final class BytecodeRuntimeHelper {
                 if (seq.isEmpty() || !(seq.head() instanceof NodeItem ni)) {
                     return;
                 }
+                store = ni.nodeStore();
                 targetNode = ni.nodeId();
+            } else {
+                NodeStore resStore = resolveStore(store, targetNode);
+                targetNode = resolveNodeId(targetNode);
+                store = resStore;
             }
             if (targetNode == NodeStore.NULL_NODE) {
                 return;
@@ -5218,6 +5350,7 @@ public final class BytecodeRuntimeHelper {
         String formatted = NumberFormatter.formatNumbers(numbers, format, startAt, groupingSep, groupingSize);
         if (!formatted.isEmpty()) {
             serializer.characters(formatted, false);
+            recordTemplateText(formatted);
         }
     }
 
@@ -5225,10 +5358,17 @@ public final class BytecodeRuntimeHelper {
         if (countAst != null) {
             return PatternMatcher.matches(countAst, store, candidateNode, vars);
         }
-        if (store.getNodeKind(candidateNode) != store.getNodeKind(targetNode)) {
+        int refNode = targetNode;
+        if (store.getNodeKind(refNode) == NodeKind.ATTRIBUTE) {
+            int p = store.getParent(refNode);
+            if (p != NodeStore.NULL_NODE) {
+                refNode = p;
+            }
+        }
+        if (store.getNodeKind(candidateNode) != store.getNodeKind(refNode)) {
             return false;
         }
-        return store.getNameCode(targetNode) == store.getNameCode(candidateNode);
+        return store.getNameCode(refNode) == store.getNameCode(candidateNode);
     }
 
     public static Sequence unparsedText(String href, String encoding) {

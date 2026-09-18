@@ -1812,6 +1812,22 @@ public final class XPathEvaluator {
             Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
             return BytecodeRuntimeHelper.lookupId(ctx.store(), ctx.contextNode(), idRefs, top);
         }
+        if (name.equals("idref")) {
+            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "idref() expects 1 or 2 arguments");
+            }
+            Sequence idRefs = eval(fn.arguments().get(0), ctx);
+            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
+            return BytecodeRuntimeHelper.lookupIdref(ctx.store(), ctx.contextNode(), idRefs, top);
+        }
+        if (name.equals("element-with-id")) {
+            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
+                throw new XsltStaticError("XPST0017", "element-with-id() expects 1 or 2 arguments");
+            }
+            Sequence idRefs = eval(fn.arguments().get(0), ctx);
+            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
+            return BytecodeRuntimeHelper.lookupElementWithId(ctx.store(), ctx.contextNode(), idRefs, top);
+        }
         if (name.equals("current-group") && fn.arguments().isEmpty()) {
             return BytecodeRuntimeHelper.getCurrentGroup(ctx.store());
         }

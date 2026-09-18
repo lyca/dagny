@@ -93,6 +93,24 @@ public final class PatternMatcher {
             return false;
         }
 
+        if (patternAst instanceof FunctionCallExpr fn) {
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                    store, nodeId, 1, 1, vars, current, nodeId, current, true
+            );
+            Sequence seq = XPathEvaluator.eval(fn, ctx);
+            if (seq != null) {
+                SequenceIterator it = seq.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item == current || Objects.equals(item, current)) return true;
+                    if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         if (!(current instanceof NodeItem)) {
             return false;
         }

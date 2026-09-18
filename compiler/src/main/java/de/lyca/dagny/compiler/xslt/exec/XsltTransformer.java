@@ -673,12 +673,9 @@ public final class XsltTransformer {
                 Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
                 val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
             } else if (attrInst.children() != null && !attrInst.children().isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (XsltInstruction child : attrInst.children()) {
-                    if (child instanceof LiteralText lt) sb.append(lt.text());
-                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                }
-                val = sb.toString();
+                de.lyca.dagny.runtime.serializer.RecordingXmlSerializer recorder = new de.lyca.dagny.runtime.serializer.RecordingXmlSerializer();
+                executeInstructions(attrInst.children(), store, contextNode, mode, dispatcher, recorder, variables, currentImportPrecedence, stylesheet);
+                val = recorder.recordedText();
             } else {
                 val = "";
             }
