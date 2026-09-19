@@ -28,6 +28,8 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 
@@ -500,11 +502,32 @@ public final class BytecodeRuntimeHelper {
                 } else if (attr.children() != null && !attr.children().isEmpty()) {
                     StringBuilder sb = new StringBuilder();
                     for (XsltInstruction child : attr.children()) {
-                        if (child instanceof LiteralText lt) sb.append(lt.text());
-                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                        else if (child instanceof ValueOfInstruction voi) {
-                            val = evaluateString(store, contextNode, voi.select());
-                            sb.append(val);
+                        if (child instanceof LiteralText lt) {
+                            sb.append(lt.text());
+                        } else if (child instanceof TextInstruction ti) {
+                            sb.append(ti.text());
+                        } else if (child instanceof ValueOfInstruction voi) {
+                            sb.append(evaluateString(store, contextNode, voi.select()));
+                        } else if (child instanceof NextMatchInstruction) {
+                            CompiledStylesheet ss = ACTIVE_COMPILED_STYLESHEET.get();
+                            if (ss != null) {
+                                RecordingXmlSerializer rec = new RecordingXmlSerializer();
+                                ss.nextMatch(store, contextNode, getCurrentMode(), rec);
+                                sb.append(rec.recordedText());
+                            }
+                        } else if (child instanceof ApplyImportsInstruction) {
+                            CompiledStylesheet ss = ACTIVE_COMPILED_STYLESHEET.get();
+                            if (ss != null) {
+                                RecordingXmlSerializer rec = new RecordingXmlSerializer();
+                                ss.applyImports(store, contextNode, getCurrentMode(), rec);
+                                sb.append(rec.recordedText());
+                            }
+                        } else {
+                            List<Item> temp = new ArrayList<>();
+                            evaluateFunctionInstructions(store, contextNode, List.of(child), temp);
+                            for (Item it : temp) {
+                                sb.append(it.stringValue());
+                            }
                         }
                     }
                     val = sb.toString();
@@ -2599,6 +2622,20 @@ public final class BytecodeRuntimeHelper {
                         num.langAvt(), num.letterValueAvt(), num.ordinalAvt(), num.startAtAvt(),
                         num.groupingSeparatorAvt(), num.groupingSizeAvt());
                 resultItems.add(StringValue.of(sw.toString()));
+            } else if (inst instanceof NextMatchInstruction) {
+                CompiledStylesheet ss = ACTIVE_COMPILED_STYLESHEET.get();
+                if (ss != null) {
+                    RecordingXmlSerializer rec = new RecordingXmlSerializer();
+                    ss.nextMatch(store, contextNode, getCurrentMode(), rec);
+                    resultItems.add(StringValue.of(rec.recordedText()));
+                }
+            } else if (inst instanceof ApplyImportsInstruction) {
+                CompiledStylesheet ss = ACTIVE_COMPILED_STYLESHEET.get();
+                if (ss != null) {
+                    RecordingXmlSerializer rec = new RecordingXmlSerializer();
+                    ss.applyImports(store, contextNode, getCurrentMode(), rec);
+                    resultItems.add(StringValue.of(rec.recordedText()));
+                }
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 Map<String, Sequence> localVars = new HashMap<>(currentVariables());
                 for (WithParamInstruction wp : evalInst.withParams()) {
@@ -4948,6 +4985,16 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    private static final ThreadLocal<CompiledStylesheet> ACTIVE_COMPILED_STYLESHEET = new ThreadLocal<>();
+
+    public static void setActiveStylesheet(CompiledStylesheet stylesheet) {
+        ACTIVE_COMPILED_STYLESHEET.set(stylesheet);
+    }
+
+    public static CompiledStylesheet getActiveStylesheet() {
+        return ACTIVE_COMPILED_STYLESHEET.get();
+    }
+
     private static final ThreadLocal<de.lyca.dagny.compiler.xslt.model.Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
     private static final ThreadLocal<XmlSerializer> PRIMARY_SERIALIZER = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> PRIMARY_WRITTEN_BY_RESULT_DOC = ThreadLocal.withInitial(() -> false);
@@ -5718,6 +5765,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void cleanupTransform() {
+        ACTIVE_COMPILED_STYLESHEET.remove();
         CURRENT_STYLESHEET.remove();
         BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.remove();
         CURRENT_STYLESHEET_STORE.remove();

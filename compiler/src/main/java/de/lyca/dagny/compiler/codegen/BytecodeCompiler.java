@@ -1408,6 +1408,8 @@ public final class BytecodeCompiler {
             // Overloaded entry point: transform(NodeStore, String, String, XmlSerializer)V
             clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(0);
+                cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
                 cob.loadConstant(className);
                 cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.loadConstant(className);

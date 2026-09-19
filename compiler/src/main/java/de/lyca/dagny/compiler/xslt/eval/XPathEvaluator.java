@@ -1575,10 +1575,10 @@ public final class XPathEvaluator {
             }
             int node = ctx.contextNode();
             NodeStore store = ctx.store();
-            if (ctx.currentItem() instanceof NodeItem ni) {
+            if (ctx.contextItem() instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 node = ni.nodeId();
-            } else if (ctx.contextItem() instanceof NodeItem ni) {
+            } else if (ctx.currentItem() instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 node = ni.nodeId();
             }
@@ -1604,10 +1604,10 @@ public final class XPathEvaluator {
             }
             int node = ctx.contextNode();
             NodeStore store = ctx.store();
-            if (ctx.currentItem() instanceof NodeItem ni) {
+            if (ctx.contextItem() instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 node = ni.nodeId();
-            } else if (ctx.contextItem() instanceof NodeItem ni) {
+            } else if (ctx.currentItem() instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 node = ni.nodeId();
             }

@@ -31,31 +31,54 @@ public final class PatternMatcher {
     }
 
     public static boolean matches(XPathNode patternAst, NodeStore store, int nodeId, Map<String, Sequence> vars) {
+        Item current = null;
+        if (nodeId >= 1_000_000_000) {
+            Item synth = BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            if (synth instanceof NodeItem ni) {
+                current = ni;
+            } else {
+                current = synth;
+            }
+        } else if (nodeId != NodeStore.NULL_NODE) {
+            current = NodeItem.of(store, nodeId);
+        }
+        return matches(patternAst, store, nodeId, vars, current);
+    }
+
+    public static boolean matches(XPathNode patternAst, NodeStore store, int nodeId, Map<String, Sequence> vars, Item current) {
         if (patternAst == null || nodeId == NodeStore.NULL_NODE) {
             return false;
         }
 
-        Item current = null;
+        if (current == null) {
+            if (nodeId >= 1_000_000_000) {
+                Item synth = BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+                if (synth instanceof NodeItem ni) {
+                    current = ni;
+                } else {
+                    current = synth;
+                }
+            } else {
+                current = NodeItem.of(store, nodeId);
+            }
+        }
+
         if (nodeId >= 1_000_000_000) {
             Item synth = BytecodeRuntimeHelper.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();
-                current = ni;
-            } else {
-                current = synth;
             }
-        } else {
-            current = NodeItem.of(store, nodeId);
         }
 
         if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
-            return matches(bin.left(), store, nodeId, vars) || matches(bin.right(), store, nodeId, vars);
+            return matches(bin.left(), store, nodeId, vars, current) || matches(bin.right(), store, nodeId, vars, current);
         }
 
         if (patternAst instanceof VariableRefExpr varRef) {
+            int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, current, nodeId, current, true
+                    store, nodeId, 1, 1, vars, current, curId, current, true
             );
             Sequence seq = XPathEvaluator.eval(varRef, ctx);
             if (seq != null) {
@@ -76,8 +99,9 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof FilterExpr filter) {
+            int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, current, nodeId, current, true
+                    store, nodeId, 1, 1, vars, current, curId, current, true
             );
             Sequence seq = XPathEvaluator.eval(filter, ctx);
             if (seq != null) {
@@ -94,8 +118,9 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof FunctionCallExpr fn) {
+            int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, current, nodeId, current, true
+                    store, nodeId, 1, 1, vars, current, curId, current, true
             );
             Sequence seq = XPathEvaluator.eval(fn, ctx);
             if (seq != null) {
@@ -122,8 +147,9 @@ public final class PatternMatcher {
             }
 
             if (path.initialExpr() != null) {
+                int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                        store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), nodeId, NodeItem.of(store, nodeId), true
+                        store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), curId, current, true
                 );
                 Sequence seq = XPathEvaluator.eval(path, ctx);
                 if (seq != null) {
@@ -144,7 +170,7 @@ public final class PatternMatcher {
 
             int stepCount = path.steps().size();
             StepExpr lastStep = path.steps().get(stepCount - 1);
-            if (!matchesStep(lastStep, store, nodeId, vars)) {
+            if (!matchesStep(lastStep, store, nodeId, vars, current)) {
                 return false;
             }
 
@@ -155,7 +181,7 @@ public final class PatternMatcher {
             }
 
             // Multi-step pattern, e.g. "chapter/section" or "doc//item"
-            return matchPathSteps(path.steps(), stepCount - 2, store, nodeId, path.isAbsolute(), vars);
+            return matchPathSteps(path.steps(), stepCount - 2, store, nodeId, path.isAbsolute(), vars, current);
         }
 
         if (patternAst instanceof WildcardExpr) {
@@ -163,13 +189,13 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof StepExpr step) {
-            return matchesStep(step, store, nodeId, vars);
+            return matchesStep(step, store, nodeId, vars, current);
         }
 
         return false;
     }
 
-    private static boolean matchPathSteps(java.util.List<StepExpr> steps, int stepIdx, NodeStore store, int currentNode, boolean isAbsolute, Map<String, Sequence> vars) {
+    private static boolean matchPathSteps(java.util.List<StepExpr> steps, int stepIdx, NodeStore store, int currentNode, boolean isAbsolute, Map<String, Sequence> vars, Item current) {
         if (stepIdx < 0) {
             if (isAbsolute) {
                 int parent = store.getParent(currentNode);
@@ -187,8 +213,8 @@ public final class PatternMatcher {
             }
             int ancestor = store.getParent(currentNode);
             while (ancestor != NodeStore.NULL_NODE) {
-                if (matchesStep(steps.get(stepIdx - 1), store, ancestor, vars)) {
-                    if (matchPathSteps(steps, stepIdx - 2, store, ancestor, isAbsolute, vars)) {
+                if (matchesStep(steps.get(stepIdx - 1), store, ancestor, vars, current)) {
+                    if (matchPathSteps(steps, stepIdx - 2, store, ancestor, isAbsolute, vars, current)) {
                         return true;
                     }
                 }
@@ -198,8 +224,8 @@ public final class PatternMatcher {
         } else if (nextStep.axis() == Axis.DESCENDANT) {
             int ancestor = store.getParent(currentNode);
             while (ancestor != NodeStore.NULL_NODE) {
-                if (matchesStep(step, store, ancestor, vars)) {
-                    if (matchPathSteps(steps, stepIdx - 1, store, ancestor, isAbsolute, vars)) {
+                if (matchesStep(step, store, ancestor, vars, current)) {
+                    if (matchPathSteps(steps, stepIdx - 1, store, ancestor, isAbsolute, vars, current)) {
                         return true;
                     }
                 }
@@ -208,14 +234,14 @@ public final class PatternMatcher {
             return false;
         } else {
             int parent = store.getParent(currentNode);
-            if (parent == NodeStore.NULL_NODE || !matchesStep(step, store, parent, vars)) {
+            if (parent == NodeStore.NULL_NODE || !matchesStep(step, store, parent, vars, current)) {
                 return false;
             }
-            return matchPathSteps(steps, stepIdx - 1, store, parent, isAbsolute, vars);
+            return matchPathSteps(steps, stepIdx - 1, store, parent, isAbsolute, vars, current);
         }
     }
 
-    private static boolean matchesStep(StepExpr step, NodeStore store, int nodeId, Map<String, Sequence> vars) {
+    private static boolean matchesStep(StepExpr step, NodeStore store, int nodeId, Map<String, Sequence> vars, Item current) {
         byte kind = store.getNodeKind(nodeId);
 
         if (step.axis() == Axis.ATTRIBUTE) {
@@ -260,6 +286,7 @@ public final class PatternMatcher {
                 candidates.add(nodeId);
             }
 
+            int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
             for (XPathNode pred : step.predicates()) {
                 int total = candidates.size();
                 int currentPos = candidates.indexOf(nodeId) + 1;
@@ -269,7 +296,7 @@ public final class PatternMatcher {
 
                 Item ctxItem = NodeItem.of(store, nodeId);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                        store, nodeId, currentPos, total, vars, ctxItem, nodeId, ctxItem, true
+                        store, nodeId, currentPos, total, vars, ctxItem, curId, current, true
                 );
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res.head();
@@ -289,7 +316,7 @@ public final class PatternMatcher {
                     int pos = i + 1;
                     Item cItem = NodeItem.of(store, candId);
                     XPathEvaluator.DynamicContext cCtx = new XPathEvaluator.DynamicContext(
-                            store, candId, pos, total, vars, cItem, candId, cItem, true
+                            store, candId, pos, total, vars, cItem, curId, current, true
                     );
                     Sequence cRes = XPathEvaluator.eval(pred, cCtx);
                     Item cHead = cRes.head();

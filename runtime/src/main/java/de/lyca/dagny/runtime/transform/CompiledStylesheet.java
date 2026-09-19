@@ -28,4 +28,10 @@ public interface CompiledStylesheet {
     default WhitespaceFilter getWhitespaceFilter() {
         return null;
     }
+
+    default void nextMatch(NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
+    }
+
+    default void applyImports(NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
+    }
 }
