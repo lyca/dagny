@@ -17,6 +17,7 @@ import de.lyca.dagny.runtime.fn.XPathFunction;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.collation.*;
 
 import java.util.*;
 
@@ -45,7 +46,7 @@ public final class XPathEvaluator {
             String defaultCollation
     ) {
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition) {
-            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, null, false, null);
+            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, null, false, CollationContext.getDefaultCollation());
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem) {
@@ -81,12 +82,12 @@ public final class XPathEvaluator {
 
         public static DynamicContext of(NodeStore store, int contextNode) {
             Item item = resolveItem(store, contextNode, null);
-            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), item, contextNode, item, false);
+            return new DynamicContext(store, contextNode, 1, 1, Collections.emptyMap(), item, contextNode, item, false, false, false, null, false, CollationContext.getDefaultCollation());
         }
 
         public static DynamicContext of(NodeStore store, int contextNode, Map<String, Sequence> vars) {
             Item item = resolveItem(store, contextNode, null);
-            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false);
+            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, null, false, CollationContext.getDefaultCollation());
         }
     }
 
@@ -100,6 +101,18 @@ public final class XPathEvaluator {
         if (node == null) {
             return Sequence.empty();
         }
+        String prevCollation = CollationContext.getDefaultCollation();
+        if (ctx != null && ctx.defaultCollation() != null) {
+            CollationContext.setDefaultCollation(ctx.defaultCollation());
+        }
+        try {
+            return doEval(node, ctx);
+        } finally {
+            CollationContext.setDefaultCollation(prevCollation);
+        }
+    }
+
+    private static Sequence doEval(XPathNode node, DynamicContext ctx) {
 
         if (node instanceof de.lyca.dagny.compiler.xpath.ast.FilterExpr filter) {
             Sequence base = eval(filter.expr(), ctx);
@@ -616,6 +629,10 @@ public final class XPathEvaluator {
         return true;
     }
 
+    private static boolean isNumericItem(Item item) {
+        return item instanceof AtomicItem ai && isNumeric(ai.atomicType());
+    }
+
     private static boolean isNumeric(AtomicType type) {
         return type == AtomicType.INTEGER || type == AtomicType.DECIMAL ||
                type == AtomicType.DOUBLE || type == AtomicType.FLOAT;
@@ -629,18 +646,18 @@ public final class XPathEvaluator {
                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
                                        XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
-            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx, false);
-            case EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, String::equals, ctx, true);
-            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx, false);
-            case NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b) -> !a.equals(b), ctx, true);
-            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx, false);
-            case LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b) -> a.compareTo(b) < 0, ctx, true);
-            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx, false);
-            case LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b) -> a.compareTo(b) <= 0, ctx, true);
-            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx, false);
-            case GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b) -> a.compareTo(b) > 0, ctx, true);
-            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx, false);
-            case GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b) -> a.compareTo(b) >= 0, ctx, true);
+            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, false);
+            case EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, true);
+            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, false);
+            case NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, true);
+            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, false);
+            case LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, true);
+            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, false);
+            case LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, true);
+            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, false);
+            case GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, true);
+            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, false);
+            case GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, true);
             case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
             case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
             case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
@@ -831,16 +848,30 @@ public final class XPathEvaluator {
     }
 
     private static boolean compareItems(Item l, Item r, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
-        try {
-            double d1 = Double.parseDouble(l.stringValue());
-            double d2 = Double.parseDouble(r.stringValue());
-            return numOp.test(d1, d2);
-        } catch (NumberFormatException e) {
-            if (ctx != null && ctx.defaultCollation() != null && ctx.defaultCollation().contains("strength=secondary")) {
-                return strOp.test(l.stringValue().toLowerCase(), r.stringValue().toLowerCase());
-            }
-            return strOp.test(l.stringValue(), r.stringValue());
+        boolean lIsNum = isNumericItem(l);
+        boolean rIsNum = isNumericItem(r);
+
+        if (lIsNum && rIsNum) {
+            return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
         }
+        if (lIsNum && r instanceof UntypedAtomic) {
+            try {
+                return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (rIsNum && l instanceof UntypedAtomic) {
+            try {
+                return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+
+        String defColl = (ctx != null && ctx.defaultCollation() != null) ? ctx.defaultCollation() : CollationContext.getDefaultCollation();
+        Collation collation = CollationRegistry.getCollation(defColl);
+        return strOp.test(l.stringValue(), r.stringValue(), collation);
     }
 
     private static boolean isIntegerItem(Item item) {
@@ -2092,7 +2123,7 @@ public final class XPathEvaluator {
     private interface DoublePredicate { boolean test(double a, double b); }
 
     @FunctionalInterface
-    private interface StringPredicate { boolean test(String a, String b); }
+    private interface StringPredicate { boolean test(String a, String b, Collation collation); }
 
     @FunctionalInterface
     private interface DoubleBinaryOp { double apply(double a, double b); }
@@ -2352,7 +2383,7 @@ public final class XPathEvaluator {
             if (colon > 0) {
                 newVars.put(binding.varName().substring(colon + 1), singleSeq);
             }
-            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
             Sequence subResult = evalForExpr(forExpr, bindingIndex + 1, innerCtx);
             if (subResult != null && !subResult.isEmpty()) {
                 SequenceIterator subIt = subResult.iterate();
@@ -2377,7 +2408,7 @@ public final class XPathEvaluator {
         if (colon > 0) {
             newVars.put(binding.varName().substring(colon + 1), bound);
         }
-        DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+        DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
         return evalLetExpr(letExpr, bindingIndex + 1, innerCtx);
     }
 
@@ -2402,7 +2433,7 @@ public final class XPathEvaluator {
             if (colon > 0) {
                 newVars.put(binding.varName().substring(colon + 1), singleSeq);
             }
-            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition());
+            DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
             Sequence subResult = evalQuantifiedExpr(quantExpr, bindingIndex + 1, innerCtx);
             boolean ebv = XdmCoercion.effectiveBooleanValue(subResult);
             if (!quantExpr.isEvery() && ebv) {

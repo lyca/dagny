@@ -141,10 +141,12 @@ public final class FunctionRegistry {
         register(FN_URI, "concat", 4, args -> BuiltInFunctions.concat(args[0], args[1], args[2], args[3]));
         register(FN_URI, "substring", 2, args -> BuiltInFunctions.substring(args[0], args[1]));
         register(FN_URI, "substring", 3, args -> BuiltInFunctions.substring(args[0], args[1], args[2]));
+        register(FN_URI, "compare", 2, args -> BuiltInFunctions.compare(args[0], args[1]));
+        register(FN_URI, "compare", 3, args -> BuiltInFunctions.compare(args[0], args[1], args[2]));
         register(FN_URI, "substring-before", 2, args -> BuiltInFunctions.substringBefore(args[0], args[1]));
-        register(FN_URI, "substring-before", 3, args -> BuiltInFunctions.substringBefore(args[0], args[1]));
+        register(FN_URI, "substring-before", 3, args -> BuiltInFunctions.substringBefore(args[0], args[1], args[2]));
         register(FN_URI, "substring-after", 2, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
-        register(FN_URI, "substring-after", 3, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
+        register(FN_URI, "substring-after", 3, args -> BuiltInFunctions.substringAfter(args[0], args[1], args[2]));
         register(FN_URI, "translate", 3, args -> BuiltInFunctions.translate(args[0], args[1], args[2]));
         register(FN_URI, "QName", 2, args -> {
             String uri = args[0].isEmpty() ? "" : args[0].head().stringValue();
@@ -163,11 +165,11 @@ public final class FunctionRegistry {
         register(FN_URI, "normalize-space", 0, args -> BuiltInFunctions.normalizeSpace(null));
         register(FN_URI, "normalize-space", 1, args -> BuiltInFunctions.normalizeSpace(args[0]));
         register(FN_URI, "contains", 2, args -> BuiltInFunctions.contains(args[0], args[1]));
-        register(FN_URI, "contains", 3, args -> BuiltInFunctions.contains(args[0], args[1]));
+        register(FN_URI, "contains", 3, args -> BuiltInFunctions.contains(args[0], args[1], args[2]));
         register(FN_URI, "starts-with", 2, args -> BuiltInFunctions.startsWith(args[0], args[1]));
-        register(FN_URI, "starts-with", 3, args -> BuiltInFunctions.startsWith(args[0], args[1]));
+        register(FN_URI, "starts-with", 3, args -> BuiltInFunctions.startsWith(args[0], args[1], args[2]));
         register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
-        register(FN_URI, "ends-with", 3, args -> BuiltInFunctions.endsWith(args[0], args[1]));
+        register(FN_URI, "ends-with", 3, args -> BuiltInFunctions.endsWith(args[0], args[1], args[2]));
         register(FN_URI, "matches", 2, args -> BuiltInFunctions.matches(args[0], args[1]));
         register(FN_URI, "replace", 3, args -> BuiltInFunctions.replace(args[0], args[1], args[2]));
         register(FN_URI, "tokenize", 1, args -> BuiltInFunctions.tokenize(args[0]));
@@ -193,6 +195,8 @@ public final class FunctionRegistry {
         register(FN_URI, "subsequence", 3, args -> BuiltInFunctions.subsequence(args[0], args[1], args[2]));
         register(FN_URI, "remove", 2, args -> BuiltInFunctions.remove(args[0], args[1]));
         register(FN_URI, "insert-before", 3, args -> BuiltInFunctions.insertBefore(args[0], args[1], args[2]));
+        register(FN_URI, "index-of", 2, args -> BuiltInFunctions.indexOf(args[0], args[1]));
+        register(FN_URI, "index-of", 3, args -> BuiltInFunctions.indexOf(args[0], args[1], args[2]));
         register(FN_URI, "distinct-values", 1, args -> BuiltInFunctions.distinctValues(args[0]));
         register(FN_URI, "distinct-values", 2, args -> BuiltInFunctions.distinctValues(args[0], args[1]));
 
@@ -210,9 +214,12 @@ public final class FunctionRegistry {
         register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
         register(FN_URI, "sum", 2, args -> BuiltInFunctions.sum(args[0], args[1]));
         register(FN_URI, "min", 1, args -> BuiltInFunctions.min(args[0]));
-        register(FN_URI, "min", 2, args -> BuiltInFunctions.min(args[0]));
+        register(FN_URI, "min", 2, args -> BuiltInFunctions.min(args[0], args[1]));
         register(FN_URI, "max", 1, args -> BuiltInFunctions.max(args[0]));
-        register(FN_URI, "max", 2, args -> BuiltInFunctions.max(args[0]));
+        register(FN_URI, "max", 2, args -> BuiltInFunctions.max(args[0], args[1]));
+        register(FN_URI, "sort", 1, args -> BuiltInFunctions.sort(args[0]));
+        register(FN_URI, "sort", 2, args -> BuiltInFunctions.sort(args[0], args[1]));
+        register(FN_URI, "sort", 3, args -> BuiltInFunctions.sort(args[0], args[1], args[2]));
 
         // Formatting functions
         register(FN_URI, "format-number", 2, args -> BuiltInFunctions.formatNumber(args[0], args[1], null));
@@ -230,7 +237,7 @@ public final class FunctionRegistry {
         register(FN_URI, "format-integer", 2, args -> BuiltInFunctions.formatInteger(args[0], args[1]));
         register(FN_URI, "format-integer", 3, args -> BuiltInFunctions.formatInteger(args[0], args[1]));
         register(FN_URI, "deep-equal", 2, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
-        register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
+        register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1], args[2]));
 
         // Node / Tree Navigation and Copying
         register(FN_URI, "copy-of", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
@@ -267,7 +274,7 @@ public final class FunctionRegistry {
         register(FN_URI, "contains-token", 3, args -> BuiltInFunctions.containsToken(args[0], args[1], args[2]));
         register(FN_URI, "collation-key", 1, args -> BuiltInFunctions.collationKey(args[0], null));
         register(FN_URI, "collation-key", 2, args -> BuiltInFunctions.collationKey(args[0], args[1]));
-        register(FN_URI, "default-collation", 0, args -> StringValue.of("http://www.w3.org/2005/xpath-functions/collation/codepoint"));
+        register(FN_URI, "default-collation", 0, args -> BuiltInFunctions.defaultCollation());
 
         // Random / Environment / Modules
         register(FN_URI, "random-number-generator", 0, args -> BuiltInFunctions.randomNumberGenerator(null));

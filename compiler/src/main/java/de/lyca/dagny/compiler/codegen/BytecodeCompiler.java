@@ -89,6 +89,10 @@ public final class BytecodeCompiler {
                 ConstantDescs.CD_String.arrayType(),
                 ConstantDescs.CD_String.arrayType(),
                 ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String,
                 ConstantDescs.CD_String,
                 cdXmlSerializer
         );
@@ -240,7 +244,14 @@ public final class BytecodeCompiler {
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                    if (rule.defaultCollation() != null) {
+                        cob.loadConstant(rule.defaultCollation());
+                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    if (rule.defaultCollation() != null) {
+                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
@@ -256,6 +267,10 @@ public final class BytecodeCompiler {
 
                 // forEach_i(NodeStore store, int contextNode, String select, XmlSerializer serializer)
                 clb.withMethodBody("forEach_" + feIdx, forEachType, ClassFile.ACC_PUBLIC, cob -> {
+                    if (fe.defaultCollation() != null) {
+                        cob.loadConstant(fe.defaultCollation());
+                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.aload(3); // select
@@ -274,10 +289,16 @@ public final class BytecodeCompiler {
                         emitStringArray(cob, fe.sorts().stream().map(SortInstruction::select).toList());
                         emitStringArray(cob, fe.sorts().stream().map(SortInstruction::order).toList());
                         emitStringArray(cob, fe.sorts().stream().map(SortInstruction::dataType).toList());
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::lang).toList());
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::caseOrder).toList());
+                        emitStringArray(cob, fe.sorts().stream().map(SortInstruction::collation).toList());
+                        if (fe.defaultCollation() != null) cob.ldc(fe.defaultCollation()); else cob.aconst_null();
                         cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
                                 ConstantDescs.CD_int.arrayType(),
                                 cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
-                                ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()
+                                ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+                                ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+                                ConstantDescs.CD_String
                         ));
                         cob.astore(5); // sorted nodes in slot 5
                     }
@@ -321,6 +342,9 @@ public final class BytecodeCompiler {
                     cob.arraylength();
                     cob.if_icmplt(loopBody);
 
+                    if (fe.defaultCollation() != null) {
+                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     cob.return_();
                 });
 
@@ -328,7 +352,14 @@ public final class BytecodeCompiler {
                 clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    if (fe.defaultCollation() != null) {
+                        cob.loadConstant(fe.defaultCollation());
+                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     emitInstructions(cob, thisClass, fe.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    if (fe.defaultCollation() != null) {
+                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     cob.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
@@ -350,6 +381,8 @@ public final class BytecodeCompiler {
                     if (feg.groupAdjacent() != null) cob.ldc(feg.groupAdjacent()); else cob.aconst_null();
                     if (feg.groupStartingWith() != null) cob.ldc(feg.groupStartingWith()); else cob.aconst_null();
                     if (feg.groupEndingWith() != null) cob.ldc(feg.groupEndingWith()); else cob.aconst_null();
+                    if (feg.collation() != null) cob.ldc(feg.collation()); else cob.aconst_null();
+                    if (feg.defaultCollation() != null) cob.ldc(feg.defaultCollation()); else cob.aconst_null();
 
                     if (feg.sorts() != null && !feg.sorts().isEmpty()) {
                         emitStringArray(cob, feg.sorts().stream().map(SortInstruction::select).toList());
@@ -365,6 +398,8 @@ public final class BytecodeCompiler {
                             cdGroupState,
                             cdNodeStore,
                             ConstantDescs.CD_int,
+                            ConstantDescs.CD_String,
+                            ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
@@ -815,24 +850,30 @@ public final class BytecodeCompiler {
                 cob.iload(2); // contextNode
                 cob.aload(3); // select
                 cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                cob.astore(9); // nodes in slot 9
+                cob.astore(13); // nodes in slot 13
 
                 cob.aload(1); // store
                 cob.iload(2); // contextNode
-                cob.aload(9); // nodes
+                cob.aload(13); // nodes
                 cob.aload(4); // sortSelects
                 cob.aload(5); // sortOrders
                 cob.aload(6); // sortDataTypes
+                cob.aload(7); // sortLangs
+                cob.aload(8); // sortCaseOrders
+                cob.aload(9); // sortCollations
+                cob.aload(10); // defaultCollation
                 cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
                         ConstantDescs.CD_int.arrayType(),
                         cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
-                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()
+                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String
                 ));
-                cob.astore(9); // sorted nodes in slot 9
+                cob.astore(13); // sorted nodes in slot 13
 
-                // int i = 0 (slot 10)
+                // int i = 0 (slot 14)
                 cob.iconst_0();
-                cob.istore(10);
+                cob.istore(14);
 
                 Label loopCheck = cob.newLabel();
                 Label loopBody = cob.newLabel();
@@ -840,31 +881,31 @@ public final class BytecodeCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
-                cob.iload(10);
+                cob.iload(14);
                 cob.iconst_1();
                 cob.iadd();
-                cob.aload(9);
+                cob.aload(13);
                 cob.arraylength();
                 cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
                 // this.applyTemplates(store, nodes[i], mode, serializer)
                 cob.aload(0); // this
                 cob.aload(1); // store
-                cob.aload(9); // nodes
-                cob.iload(10); // i
+                cob.aload(13); // nodes
+                cob.iload(14); // i
                 cob.iaload(); // nodes[i]
-                cob.aload(7); // mode
-                cob.aload(8); // serializer
+                cob.aload(11); // mode
+                cob.aload(12); // serializer
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
 
                 cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 // i++
-                cob.iinc(10, 1);
+                cob.iinc(14, 1);
 
                 cob.labelBinding(loopCheck);
-                cob.iload(10); // i
-                cob.aload(9); // nodes
+                cob.iload(14); // i
+                cob.aload(13); // nodes
                 cob.arraylength();
                 cob.if_icmplt(loopBody);
 
@@ -1408,6 +1449,10 @@ public final class BytecodeCompiler {
             // Overloaded entry point: transform(NodeStore, String, String, XmlSerializer)V
             clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(ConstantDescs.CD_void));
+                if (stylesheet.defaultCollation() != null) {
+                    cob.loadConstant(stylesheet.defaultCollation());
+                    cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
                 cob.aload(0);
                 cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
                 cob.loadConstant(className);
@@ -2199,6 +2244,10 @@ public final class BytecodeCompiler {
                 ConstantDescs.CD_String.arrayType(),
                 ConstantDescs.CD_String.arrayType(),
                 ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String,
                 ConstantDescs.CD_String,
                 cdXmlSerializer
         );
@@ -2569,7 +2618,14 @@ public final class BytecodeCompiler {
                     }
                 }
 
+                if (elem.defaultCollation() != null) {
+                    cob.loadConstant(elem.defaultCollation());
+                    cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
                 emitInstructions(cob, thisClass, elem.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                if (elem.defaultCollation() != null) {
+                    cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
 
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
@@ -2868,6 +2924,10 @@ public final class BytecodeCompiler {
                         NEXT_LOCAL_SLOT.set(savedSlot);
                     }
                 } else {
+                    if (val.defaultCollation() != null) {
+                        cob.loadConstant(val.defaultCollation());
+                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.loadConstant(val.select() != null ? val.select() : ".");
@@ -2880,6 +2940,9 @@ public final class BytecodeCompiler {
                     cob.aload(3); // serializer
                     cob.invokestatic(cdHelper, "valueOf",
                             MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
+                    if (val.defaultCollation() != null) {
+                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                 }
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
@@ -2995,6 +3058,10 @@ public final class BytecodeCompiler {
                     emitStringArray(cob, apply.sorts().stream().map(SortInstruction::select).toList());
                     emitStringArray(cob, apply.sorts().stream().map(SortInstruction::order).toList());
                     emitStringArray(cob, apply.sorts().stream().map(SortInstruction::dataType).toList());
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::lang).toList());
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::caseOrder).toList());
+                    emitStringArray(cob, apply.sorts().stream().map(SortInstruction::collation).toList());
+                    if (apply.defaultCollation() != null) cob.ldc(apply.defaultCollation()); else cob.aconst_null();
 
                     if ("#current".equals(apply.mode())) {
                         cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));

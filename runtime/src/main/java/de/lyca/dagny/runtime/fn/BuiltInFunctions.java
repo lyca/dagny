@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.regex.Pattern;
+import de.lyca.dagny.runtime.collation.*;
+import java.util.Arrays;
 
 /**
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
@@ -115,23 +117,92 @@ public final class BuiltInFunctions {
         return StringValue.of(str.substring(start, end));
     }
 
+    public static Collation resolveCollation(Sequence collationSeq) {
+        if (collationSeq == null || collationSeq.isEmpty()) {
+            return CollationRegistry.getCollation(CollationContext.getDefaultCollation());
+        }
+        String uri = collationSeq.head().stringValue();
+        return CollationRegistry.getCollation(uri);
+    }
+
+    public static Sequence defaultCollation() {
+        return StringValue.of(CollationContext.getDefaultCollation());
+    }
+
+    public static Sequence compare(Sequence s1, Sequence s2) {
+        return compare(s1, s2, null);
+    }
+
+    public static Sequence compare(Sequence s1, Sequence s2, Sequence collationSeq) {
+        if (s1 == null || s1.isEmpty() || s2 == null || s2.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        Collation collation = resolveCollation(collationSeq);
+        String str1 = s1.head().stringValue();
+        String str2 = s2.head().stringValue();
+        int cmp = collation.compare(str1, str2);
+        return IntegerValue.of(Integer.signum(cmp));
+    }
+
+    public static Sequence indexOf(Sequence seq, Sequence search) {
+        return indexOf(seq, search, null);
+    }
+
+    public static Sequence indexOf(Sequence seq, Sequence search, Sequence collationSeq) {
+        if (seq == null || seq.isEmpty() || search == null || search.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        Item target = search.head();
+        Collation collation = resolveCollation(collationSeq);
+        boolean isStringTarget = target instanceof StringValue || target instanceof UntypedAtomic || target instanceof AnyUriValue || target instanceof NodeItem;
+        String targetStr = target.stringValue();
+
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        long idx = 1;
+        while (it.hasNext()) {
+            Item item = it.next();
+            boolean match = false;
+            if (isStringTarget && (item instanceof StringValue || item instanceof UntypedAtomic || item instanceof AnyUriValue || item instanceof NodeItem)) {
+                match = collation.equals(item.stringValue(), targetStr);
+            } else if (item.equals(target)) {
+                match = true;
+            } else if (isNumeric(item) && isNumeric(target)) {
+                try {
+                    match = Double.compare(Double.parseDouble(item.stringValue()), Double.parseDouble(targetStr)) == 0;
+                } catch (Exception ignored) {}
+            }
+            if (match) {
+                builder.add(IntegerValue.of(idx));
+            }
+            idx++;
+        }
+        return builder.build();
+    }
+
     public static Sequence substringBefore(Sequence arg1, Sequence arg2) {
+        return substringBefore(arg1, arg2, null);
+    }
+
+    public static Sequence substringBefore(Sequence arg1, Sequence arg2, Sequence collationSeq) {
         String str = requireStringOrUntyped(arg1);
         String find = requireStringOrUntyped(arg2);
         if (str.isEmpty() || find.isEmpty()) return StringValue.EMPTY;
-        int idx = str.indexOf(find);
-        if (idx < 0) return StringValue.EMPTY;
-        return StringValue.of(str.substring(0, idx));
+        Collation collation = resolveCollation(collationSeq);
+        return StringValue.of(collation.substringBefore(str, find));
     }
 
     public static Sequence substringAfter(Sequence arg1, Sequence arg2) {
+        return substringAfter(arg1, arg2, null);
+    }
+
+    public static Sequence substringAfter(Sequence arg1, Sequence arg2, Sequence collationSeq) {
         String str = requireStringOrUntyped(arg1);
         String find = requireStringOrUntyped(arg2);
         if (str.isEmpty()) return StringValue.EMPTY;
         if (find.isEmpty()) return StringValue.of(str);
-        int idx = str.indexOf(find);
-        if (idx < 0) return StringValue.EMPTY;
-        return StringValue.of(str.substring(idx + find.length()));
+        Collation collation = resolveCollation(collationSeq);
+        return StringValue.of(collation.substringAfter(str, find));
     }
 
     public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
@@ -192,21 +263,36 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence contains(Sequence sourceSeq, Sequence subSeq) {
+        return contains(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence contains(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
         String src = toString(sourceSeq);
         String sub = toString(subSeq);
-        return BooleanValue.of(src.contains(sub));
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.contains(src, sub));
     }
 
     public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq) {
+        return startsWith(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
         String src = toString(sourceSeq);
         String sub = toString(subSeq);
-        return BooleanValue.of(src.startsWith(sub));
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.startsWith(src, sub));
     }
 
     public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq) {
+        return endsWith(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
         String src = toString(sourceSeq);
         String sub = toString(subSeq);
-        return BooleanValue.of(src.endsWith(sub));
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.endsWith(src, sub));
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
@@ -516,11 +602,16 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence min(Sequence seq) {
+        return min(seq, null);
+    }
+
+    public static Sequence min(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) return Sequence.empty();
         Item minItem = atom.head();
         boolean numeric = isNumeric(minItem);
+        Collation collation = resolveCollation(collationSeq);
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
             if (numeric) {
@@ -533,7 +624,7 @@ public final class BuiltInFunctions {
                     minItem = item;
                 }
             } else {
-                if (item.stringValue().compareTo(minItem.stringValue()) < 0) {
+                if (collation.compare(item.stringValue(), minItem.stringValue()) < 0) {
                     minItem = item;
                 }
             }
@@ -542,11 +633,16 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence max(Sequence seq) {
+        return max(seq, null);
+    }
+
+    public static Sequence max(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) return Sequence.empty();
         Item maxItem = atom.head();
         boolean numeric = isNumeric(maxItem);
+        Collation collation = resolveCollation(collationSeq);
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
             if (numeric) {
@@ -559,7 +655,7 @@ public final class BuiltInFunctions {
                     maxItem = item;
                 }
             } else {
-                if (item.stringValue().compareTo(maxItem.stringValue()) > 0) {
+                if (collation.compare(item.stringValue(), maxItem.stringValue()) > 0) {
                     maxItem = item;
                 }
             }
@@ -697,6 +793,7 @@ public final class BuiltInFunctions {
 
     public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Collation collation = resolveCollation(collationSeq);
         List<Item> result = new ArrayList<>();
         Set<Object> seen = new HashSet<>();
         SequenceIterator it = seq.iterate();
@@ -712,13 +809,74 @@ public final class BuiltInFunctions {
             } else if (atomic instanceof BooleanValue bv) {
                 key = Boolean.valueOf(bv.asBoolean());
             } else {
-                key = atomic.stringValue();
+                key = CollationKeyWrapper.of(atomic.stringValue(), collation);
             }
             if (seen.add(key)) {
                 result.add(atomic);
             }
         }
         return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence sort(Sequence input) {
+        return sort(input, null, null);
+    }
+
+    public static Sequence sort(Sequence input, Sequence collationSeq) {
+        return sort(input, collationSeq, null);
+    }
+
+    public static Sequence sort(Sequence input, Sequence collationSeq, Sequence keySeq) {
+        if (input == null || input.isEmpty()) return Sequence.empty();
+        Collation collation = resolveCollation(collationSeq);
+        FunctionItem keyFunc = (keySeq != null && keySeq.head() instanceof FunctionItem fi) ? fi : null;
+
+        List<Item> items = new ArrayList<>();
+        SequenceIterator it = input.iterate();
+        while (it.hasNext()) {
+            items.add(it.next());
+        }
+
+        int n = items.size();
+        List<Sequence> keys = new ArrayList<>(n);
+        for (Item item : items) {
+            if (keyFunc != null) {
+                keys.add(keyFunc.invoke(List.of(Sequence.of(item))));
+            } else {
+                keys.add(XdmCoercion.atomize(Sequence.of(item)));
+            }
+        }
+
+        Integer[] indices = new Integer[n];
+        for (int i = 0; i < n; i++) indices[i] = i;
+
+        Arrays.sort(indices, (i1, i2) -> {
+            Sequence k1 = keys.get(i1);
+            Sequence k2 = keys.get(i2);
+            int len1 = k1.size(), len2 = k2.size();
+            int minLen = Math.min(len1, len2);
+            for (int k = 0; k < minLen; k++) {
+                Item it1 = k1.itemAt(k);
+                Item it2 = k2.itemAt(k);
+                int cmp;
+                if (isNumeric(it1) && isNumeric(it2)) {
+                    cmp = Double.compare(Double.parseDouble(it1.stringValue()), Double.parseDouble(it2.stringValue()));
+                } else {
+                    cmp = collation.compare(it1.stringValue(), it2.stringValue());
+                }
+                if (cmp != 0) return cmp;
+            }
+            if (len1 != len2) {
+                return Integer.compare(len1, len2);
+            }
+            return Integer.compare(i1, i2);
+        });
+
+        Item[] sorted = new Item[n];
+        for (int i = 0; i < n; i++) {
+            sorted[i] = items.get(indices[i]);
+        }
+        return Sequence.of(sorted);
     }
 
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
@@ -816,7 +974,7 @@ public final class BuiltInFunctions {
         return deepEqual(seq1, seq2, null);
     }
 
-    public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collation) {
+    public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collationSeq) {
         if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
             throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
         }
@@ -829,32 +987,33 @@ public final class BuiltInFunctions {
         if (seq1.size() != seq2.size()) {
             return BooleanValue.FALSE;
         }
+        Collation collation = resolveCollation(collationSeq);
         SequenceIterator it1 = seq1.iterate();
         SequenceIterator it2 = seq2.iterate();
         while (it1.hasNext() && it2.hasNext()) {
             Item i1 = it1.next();
             Item i2 = it2.next();
             if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
-                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId())) {
+                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation)) {
                     return BooleanValue.FALSE;
                 }
             } else if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
                 if (m1.mapSize() != m2.mapSize()) return BooleanValue.FALSE;
                 for (Map.Entry<Item, Sequence> entry : m1.asMap().entrySet()) {
                     Sequence v2 = m2.get(entry.getKey());
-                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2))) {
+                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2, collationSeq))) {
                         return BooleanValue.FALSE;
                     }
                 }
             } else if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
                 if (a1.arrayLength() != a2.arrayLength()) return BooleanValue.FALSE;
                 for (int i = 1; i <= a1.arrayLength(); i++) {
-                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i)))) {
+                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i), collationSeq))) {
                         return BooleanValue.FALSE;
                     }
                 }
             } else {
-                if (!i1.stringValue().equals(i2.stringValue())) {
+                if (!collation.equals(i1.stringValue(), i2.stringValue())) {
                     return BooleanValue.FALSE;
                 }
             }
@@ -862,7 +1021,7 @@ public final class BuiltInFunctions {
         return BooleanValue.TRUE;
     }
 
-    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2) {
+    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2, Collation collation) {
         byte k1 = s1.getNodeKind(n1);
         byte k2 = s2.getNodeKind(n2);
         if (k1 != k2) return false;
@@ -889,20 +1048,24 @@ public final class BuiltInFunctions {
                         String qn = "{" + Objects.toString(s2.getNamePool().getUri(ac), "") + "}" + s2.getNamePool().getLocalName(ac);
                         attrs2.put(qn, s2.getRawValue(a).toString());
                     }
-                    if (!attrs1.equals(attrs2)) return false;
+                    if (attrs1.size() != attrs2.size()) return false;
+                    for (Map.Entry<String, String> entry : attrs1.entrySet()) {
+                        String v2 = attrs2.get(entry.getKey());
+                        if (v2 == null || !collation.equals(entry.getValue(), v2)) return false;
+                    }
                 }
 
                 int c1 = nextSignificantChild(s1, s1.getFirstChild(n1));
                 int c2 = nextSignificantChild(s2, s2.getFirstChild(n2));
                 while (c1 != -1 && c2 != -1) {
-                    if (!nodeDeepEqual(s1, c1, s2, c2)) return false;
+                    if (!nodeDeepEqual(s1, c1, s2, c2, collation)) return false;
                     c1 = nextSignificantChild(s1, s1.getNextSibling(c1));
                     c2 = nextSignificantChild(s2, s2.getNextSibling(c2));
                 }
                 return c1 == -1 && c2 == -1;
             }
             case NodeKind.TEXT, NodeKind.COMMENT -> {
-                return s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
             }
             case NodeKind.ATTRIBUTE -> {
                 int code1 = s1.getNameCode(n1);
@@ -912,15 +1075,15 @@ public final class BuiltInFunctions {
                 String uri1 = s1.getNamePool().getUri(code1);
                 String uri2 = s2.getNamePool().getUri(code2);
                 return local1.equals(local2) && Objects.equals(uri1, uri2) &&
-                        s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+                        collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
             }
             case NodeKind.PROCESSING_INSTRUCTION -> {
                 String t1 = s1.getNamePool().getLocalName(s1.getNameCode(n1));
                 String t2 = s2.getNamePool().getLocalName(s2.getNameCode(n2));
-                return t1.equals(t2) && s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+                return t1.equals(t2) && collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
             }
             default -> {
-                return s1.getRawValue(n1).toString().equals(s2.getRawValue(n2).toString());
+                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
             }
         }
     }
@@ -2454,19 +2617,20 @@ public final class BuiltInFunctions {
         }
     }
 
-    public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collation) {
+    public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {
         if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
         String token = tokenSeq.head().stringValue().trim();
         if (token.isEmpty() || token.matches(".*\s+.*")) {
             return BooleanValue.FALSE;
         }
         if (input == null || input.isEmpty()) return BooleanValue.FALSE;
+        Collation collation = resolveCollation(collationSeq);
         SequenceIterator it = input.iterate();
         while (it.hasNext()) {
             String val = it.next().stringValue();
             String[] parts = val.trim().split("\s+");
             for (String part : parts) {
-                if (part.equals(token)) {
+                if (collation.equals(part, token)) {
                     return BooleanValue.TRUE;
                 }
             }
@@ -2474,10 +2638,11 @@ public final class BuiltInFunctions {
         return BooleanValue.FALSE;
     }
 
-    public static Sequence collationKey(Sequence keySeq, Sequence collation) {
+    public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {
         if (keySeq == null || keySeq.isEmpty()) return StringValue.of("");
         String key = keySeq.head().stringValue();
-        byte[] bytes = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Collation collation = resolveCollation(collationSeq);
+        byte[] bytes = collation.getCollationKey(key);
         return StringValue.of(java.util.Base64.getEncoder().encodeToString(bytes));
     }
 

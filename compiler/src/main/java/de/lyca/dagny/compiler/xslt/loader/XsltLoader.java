@@ -37,6 +37,7 @@ import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
 
 import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
@@ -569,6 +570,7 @@ public final class XsltLoader {
         expandTextStack.get().push(rootExpand);
         String rootXpathNs = extractXpathDefaultNamespace(root);
         pushXpathDefaultNamespace(rootXpathNs);
+        getInScopeDefaultCollation(root);
         try {
 
         Map<String, String> namespaces = new HashMap<>();
@@ -967,8 +969,15 @@ public final class XsltLoader {
                 } else if ("key".equals(localName)) {
                     KeyDefinition kd = parseKey(elem);
                     for (KeyDefinition existingKd : keys) {
-                        if (existingKd.name().equals(kd.name()) && existingKd.composite() != kd.composite()) {
-                            throw new XsltStaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
+                        if (existingKd.name().equals(kd.name())) {
+                            if (existingKd.composite() != kd.composite()) {
+                                throw new XsltStaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
+                            }
+                            String c1 = existingKd.collation() != null ? existingKd.collation() : CollationRegistry.CODEPOINT_URI;
+                            String c2 = kd.collation() != null ? kd.collation() : CollationRegistry.CODEPOINT_URI;
+                            if (!c1.equals(c2)) {
+                                throw new XsltStaticError("XTSE1220", "All declarations of key '" + kd.name() + "' must have the same collation: " + c1 + " vs " + c2);
+                            }
                         }
                     }
                     keys.add(kd);
@@ -1149,7 +1158,7 @@ public final class XsltLoader {
         if (!isImported) {
             validateDecimalFormats(decimalFormats);
         }
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats);
+        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats, getInScopeDefaultCollation(root));
         } finally {
             if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
             if (!usedPackagePrivateFunctions.get().isEmpty()) usedPackagePrivateFunctions.get().pop();
@@ -1698,10 +1707,11 @@ public final class XsltLoader {
             templateDepth.set(templateDepth.get() - 1);
         }
 
+        String defaultCollation = getInScopeDefaultCollation(elem);
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation));
             }
             return rules;
         }
@@ -1719,7 +1729,7 @@ public final class XsltLoader {
             }
             int ruleDeclId = hasExplicitPriority ? declId : TEMPLATE_DECL_COUNTER.incrementAndGet();
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation));
             }
         }
         return rules;
@@ -2904,7 +2914,7 @@ public final class XsltLoader {
                 }
             }
         }
-        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts);
+        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts, getInScopeDefaultCollation(elem));
     }
 
     private ParamInstruction parseParam(Element elem) {
@@ -3011,7 +3021,7 @@ public final class XsltLoader {
             }
         }
 
-        return new ValueOfInstruction(select, selectAst, doe, separator, body);
+        return new ValueOfInstruction(select, selectAst, doe, separator, body, getInScopeDefaultCollation(elem));
     }
 
         private ForEachInstruction parsePerformSort(Element elem) {
@@ -3036,7 +3046,7 @@ public final class XsltLoader {
         if (body.isEmpty()) {
             body.add(new SequenceInstruction(".", parseXPath("."), List.of()));
         }
-        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace());
+        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace(), getInScopeDefaultCollation(elem));
     }
 
     private ForEachInstruction parseForEach(Element elem) {
@@ -3058,7 +3068,7 @@ public final class XsltLoader {
                 addTextNode(child, body);
             }
         }
-        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace());
+        return new ForEachInstruction(select, selectAst, sorts, body, currentXpathDefaultNamespace(), getInScopeDefaultCollation(elem));
     }
 
     private ForEachGroupInstruction parseForEachGroup(Element elem) {
@@ -3098,9 +3108,11 @@ public final class XsltLoader {
                 addTextNode(child, body);
             }
         }
+        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
+        String defaultCollation = getInScopeDefaultCollation(elem);
         return new ForEachGroupInstruction(
                 select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
-                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, sorts, body
+                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, collation, defaultCollation, sorts, body
         );
     }
 
@@ -3432,7 +3444,7 @@ public final class XsltLoader {
 
         Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children);
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, getInScopeDefaultCollation(elem));
     }
 
     private NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence) {
@@ -3890,7 +3902,10 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             String compVal = elem.getAttribute("composite").trim();
             composite = parseBooleanAttribute(compVal, "composite");
         }
-        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
+        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : getInScopeDefaultCollation(elem);
+        if (collation != null && !CollationRegistry.isRecognized(collation)) {
+            throw new XsltStaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
+        }
         return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty());
     }
 
@@ -4309,12 +4324,20 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     private String getInScopeDefaultCollation(Element elem) {
         Node curr = elem;
         while (curr instanceof Element e) {
+            String val = null;
             if (e.hasAttribute("default-collation")) {
-                return e.getAttribute("default-collation").trim();
+                val = e.getAttribute("default-collation").trim();
+            } else if (e.hasAttributeNS(XSLT_NS, "default-collation")) {
+                val = e.getAttributeNS(XSLT_NS, "default-collation").trim();
+            } else if (e.hasAttribute("xsl:default-collation")) {
+                val = e.getAttribute("xsl:default-collation").trim();
+            }
+            if (val != null && !val.isEmpty()) {
+                return CollationRegistry.resolveFirstRecognized(val);
             }
             curr = curr.getParentNode();
         }
-        return null;
+        return CollationRegistry.CODEPOINT_URI;
     }
 
     private Map<String, String> collectInScopeNamespaces(Element elem) {

@@ -33,6 +33,7 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.collation.*;
 
 import java.io.IOException;
 import java.util.*;
@@ -190,20 +191,21 @@ public final class BytecodeRuntimeHelper {
         }
 
         boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
-        Set<MapItem.ItemKey> searchKeys = new LinkedHashSet<>();
-        Set<List<MapItem.ItemKey>> compositeSearchKeys = new LinkedHashSet<>();
+        Set<Object> searchKeys = new LinkedHashSet<>();
+        Set<List<Object>> compositeSearchKeys = new LinkedHashSet<>();
+        Collation collation = CollationRegistry.getCollation(matchingDefs.get(0).collation());
 
         if (isComposite) {
-            List<MapItem.ItemKey> compKey = new ArrayList<>();
+            List<Object> compKey = new ArrayList<>();
             SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
             while (valIt.hasNext()) {
-                compKey.add(new MapItem.ItemKey(valIt.next()));
+                compKey.add(toKeyItem(valIt.next(), collation));
             }
             compositeSearchKeys.add(compKey);
         } else {
             SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
             while (valIt.hasNext()) {
-                searchKeys.add(new MapItem.ItemKey(valIt.next()));
+                searchKeys.add(toKeyItem(valIt.next(), collation));
             }
         }
 
@@ -214,8 +216,15 @@ public final class BytecodeRuntimeHelper {
         return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
     }
 
+    private static Object toKeyItem(Item itm, Collation collation) {
+        if (itm instanceof StringValue || itm instanceof UntypedAtomic || itm instanceof AnyUriValue) {
+            return CollationKeyWrapper.of(itm.stringValue(), collation);
+        }
+        return new MapItem.ItemKey(itm);
+    }
+
     private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs,
-                                          Set<MapItem.ItemKey> searchKeys, Set<List<MapItem.ItemKey>> compositeSearchKeys,
+                                          Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
                                           List<Integer> matchedNodes) {
         // Check attributes if current node is an element
         if (store.getNodeKind(currentNode) == NodeKind.ELEMENT) {
@@ -231,20 +240,21 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static void checkKeyMatchOnNode(NodeStore store, int node, List<KeyDefinition> keyDefs,
-                                            Set<MapItem.ItemKey> searchKeys, Set<List<MapItem.ItemKey>> compositeSearchKeys,
+                                            Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
                                             List<Integer> matchedNodes) {
         for (KeyDefinition def : keyDefs) {
             if (PatternMatcher.matches(def.matchAst(), store, node, currentVariables())) {
                 if (def.hasSequenceConstructor()) {
                     continue;
                 }
+                Collation collation = CollationRegistry.getCollation(def.collation());
                 Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, node, currentVariables());
                 if (useSeq != null && !useSeq.isEmpty()) {
                     if (def.composite()) {
-                        List<MapItem.ItemKey> nodeCompKey = new ArrayList<>();
+                        List<Object> nodeCompKey = new ArrayList<>();
                         SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
                         while (it.hasNext()) {
-                            nodeCompKey.add(new MapItem.ItemKey(it.next()));
+                            nodeCompKey.add(toKeyItem(it.next(), collation));
                         }
                         if (compositeSearchKeys.contains(nodeCompKey)) {
                             if (!matchedNodes.contains(node)) {
@@ -254,7 +264,7 @@ public final class BytecodeRuntimeHelper {
                     } else {
                         SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
                         while (it.hasNext()) {
-                            MapItem.ItemKey k = new MapItem.ItemKey(it.next());
+                            Object k = toKeyItem(it.next(), collation);
                             if (searchKeys.contains(k)) {
                                 if (!matchedNodes.contains(node)) {
                                     matchedNodes.add(node);
@@ -879,6 +889,22 @@ public final class BytecodeRuntimeHelper {
 
     private BytecodeRuntimeHelper() {}
 
+    private static final ThreadLocal<Deque<String>> DEFAULT_COLLATION_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushDefaultCollation(String collationUri) {
+        String eff = collationUri != null ? collationUri : CollationRegistry.CODEPOINT_URI;
+        DEFAULT_COLLATION_STACK.get().push(eff);
+        CollationContext.setDefaultCollation(eff);
+    }
+
+    public static void popDefaultCollation() {
+        Deque<String> stack = DEFAULT_COLLATION_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+        CollationContext.setDefaultCollation(!stack.isEmpty() ? stack.peek() : CollationRegistry.CODEPOINT_URI);
+    }
+
     private static final ThreadLocal<Map<String, Sequence>> SUPPLIED_PARAMS =
             ThreadLocal.withInitial(HashMap::new);
 
@@ -892,6 +918,8 @@ public final class BytecodeRuntimeHelper {
     public static void initTransform() {
         SYNTHETIC_ITEMS.clear();
         FUNCTION_CACHE.get().clear();
+        DEFAULT_COLLATION_STACK.get().clear();
+        CollationContext.setDefaultCollation(CollationRegistry.CODEPOINT_URI);
         VariableScope global = new VariableScope(null);
         GLOBAL_SCOPE.set(global);
         CURRENT_SCOPE.set(global);
@@ -4296,22 +4324,48 @@ public final class BytecodeRuntimeHelper {
 
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
                                   String[] selects, String[] orders, String[] dataTypes) {
+        return sortNodes(store, contextNode, nodes, selects, orders, dataTypes, null, null, null, null);
+    }
+
+    public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
+                                  String[] selects, String[] orders, String[] dataTypes,
+                                  String[] langs, String[] caseOrders, String[] collations,
+                                  String defaultCollation) {
         if (nodes == null || nodes.length <= 1 || selects == null || selects.length == 0) {
-            return nodes;
+            return nodes != null ? nodes : new int[0];
         }
         enterTemporaryOutputState();
         try {
-            return doSortNodes(store, contextNode, nodes, selects, orders, dataTypes);
+            return doSortNodes(store, contextNode, nodes, selects, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
         } finally {
             exitTemporaryOutputState();
         }
     }
 
     private static int[] doSortNodes(NodeStore store, int contextNode, int[] nodes,
-                                     String[] selects, String[] orders, String[] dataTypes) {
+                                     String[] selects, String[] orders, String[] dataTypes,
+                                     String[] langs, String[] caseOrders, String[] collations,
+                                     String defaultCollation) {
 
         int numKeys = selects.length;
         int n = nodes.length;
+
+        Collation[] collators = new Collation[numKeys];
+        for (int k = 0; k < numKeys; k++) {
+            String lang = (langs != null && k < langs.length && langs[k] != null) ? langs[k] : null;
+            if (lang != null && lang.contains("{")) {
+                lang = evaluateAvt(store, contextNode, lang);
+            }
+            String caseOrder = (caseOrders != null && k < caseOrders.length && caseOrders[k] != null) ? caseOrders[k] : null;
+            if (caseOrder != null && caseOrder.contains("{")) {
+                caseOrder = evaluateAvt(store, contextNode, caseOrder);
+            }
+            String collationUri = (collations != null && k < collations.length && collations[k] != null) ? collations[k] : null;
+            if (collationUri != null && collationUri.contains("{")) {
+                collationUri = evaluateAvt(store, contextNode, collationUri);
+            }
+            collators[k] = CollationRegistry.createSortCollation(collationUri, lang, caseOrder, defaultCollation);
+        }
 
         // Precompute sort keys for each node: keys[i][k]
         Object[][] keys = new Object[n][numKeys];
@@ -4372,7 +4426,7 @@ public final class BytecodeRuntimeHelper {
                 } else {
                     String s1 = v1 != null ? v1.toString() : "";
                     String s2 = v2 != null ? v2.toString() : "";
-                    cmp = s1.compareTo(s2);
+                    cmp = collators[k].compare(s1, s2);
                 }
 
                 if (cmp != 0) {
@@ -4468,10 +4522,23 @@ public final class BytecodeRuntimeHelper {
                                                          String groupBy, String groupAdjacent,
                                                          String groupStartingWith, String groupEndingWith,
                                                          String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
+        return prepareForEachGroup(store, contextNode, select, groupBy, groupAdjacent, groupStartingWith, groupEndingWith, null, null, sortSelects, sortOrders, sortDataTypes);
+    }
+
+    public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
+                                                         String groupBy, String groupAdjacent,
+                                                         String groupStartingWith, String groupEndingWith,
+                                                         String collationUri, String defaultCollation,
+                                                         String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
         int[] nodes = selectNodes(store, contextNode, select);
         if (nodes == null || nodes.length == 0) {
             return new GroupExecutionState(store, List.of());
         }
+
+        if (collationUri != null && collationUri.contains("{")) {
+            collationUri = evaluateAvt(store, contextNode, collationUri);
+        }
+        Collation collation = CollationRegistry.getCollation(collationUri != null ? collationUri : defaultCollation);
 
         List<GroupRecord> groupList = new ArrayList<>();
         Map<String, Sequence> vars = currentVariables();
@@ -4489,7 +4556,7 @@ public final class BytecodeRuntimeHelper {
                 SequenceIterator it = keySeq.iterate();
                 while (it.hasNext()) {
                     Item item = it.next();
-                    Object mapKey = toGroupingMapKey(item);
+                    Object mapKey = toGroupingMapKey(item, collation);
                     GroupRecord rec = map.computeIfAbsent(mapKey, k -> new GroupRecord(k, Sequence.of(item), new ArrayList<>()));
                     rec.nodes().add(nodeId);
                 }
@@ -4503,7 +4570,7 @@ public final class BytecodeRuntimeHelper {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
                 Sequence keySeq = XPathEvaluator.eval(ast, ctx);
                 Item item = keySeq.head();
-                Object mapKey = toGroupingMapKey(item);
+                Object mapKey = toGroupingMapKey(item, collation);
                 if (currentGroup == null || !keysMatch(currentGroup.mapKey(), mapKey)) {
                     currentGroup = new GroupRecord(mapKey, keySeq, new ArrayList<>());
                     groupList.add(currentGroup);
@@ -4615,7 +4682,7 @@ public final class BytecodeRuntimeHelper {
         return new GroupExecutionState(store, groupList);
     }
 
-    private static Object toGroupingMapKey(Item item) {
+    private static Object toGroupingMapKey(Item item, Collation collation) {
         if (item == null) return "";
         if (item instanceof DoubleValue dv) {
             return dv.asDouble();
@@ -4623,7 +4690,7 @@ public final class BytecodeRuntimeHelper {
         if (item instanceof IntegerValue iv) {
             return iv.asLong();
         }
-        return item.stringValue();
+        return CollationKeyWrapper.of(item.stringValue(), collation);
     }
 
     private static boolean keysMatch(Object k1, Object k2) {
