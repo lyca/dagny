@@ -3221,6 +3221,16 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            } else if (item instanceof AtomicItem ai) {
+                serializer.characters(ai.stringValue(), false);
+                return;
+            }
+        }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
             int code = store.getNameCode(contextNode);
@@ -3250,10 +3260,29 @@ public final class BytecodeRuntimeHelper {
             String aLocal = store.getNamePool().getLocalName(aCode);
             String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
             serializer.attribute(aName, store.getRawValue(contextNode).toString());
+        } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            int code = store.getNameCode(contextNode);
+            String target = store.getNamePool().getLocalName(code);
+            String data = store.getRawValue(contextNode).toString();
+            serializer.processingInstruction(target, data);
+        } else if (kind == NodeKind.COMMENT) {
+            serializer.comment(store.getRawValue(contextNode));
+        } else if (kind == NodeKind.NAMESPACE) {
+            int code = store.getNameCode(contextNode);
+            String prefix = store.getNamePool().getPrefix(code);
+            String uri = store.getRawValue(contextNode).toString();
+            serializer.namespace(prefix, uri);
         }
     }
 
     public static void copyEnd(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            }
+        }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
             int code = store.getNameCode(contextNode);

@@ -21,6 +21,8 @@ public enum AtomicItemType implements ItemType {
     DATE_TIME("xs:dateTime", AtomicType.DATE_TIME),
     TIME("xs:time", AtomicType.TIME),
     DURATION("xs:duration", AtomicType.DURATION),
+    DAY_TIME_DURATION("xs:dayTimeDuration", AtomicType.DAY_TIME_DURATION),
+    YEAR_MONTH_DURATION("xs:yearMonthDuration", AtomicType.YEAR_MONTH_DURATION),
     ANY_URI("xs:anyURI", AtomicType.ANY_URI),
     QNAME("xs:QName", AtomicType.QNAME);
 
@@ -53,6 +55,17 @@ public enum AtomicItemType implements ItemType {
         }
         if (this == DECIMAL) {
             return itemType == AtomicType.DECIMAL || itemType == AtomicType.INTEGER;
+        }
+        if (this == DURATION) {
+            return itemType == AtomicType.DURATION
+                    || itemType == AtomicType.DAY_TIME_DURATION
+                    || itemType == AtomicType.YEAR_MONTH_DURATION;
+        }
+        if (this == DAY_TIME_DURATION) {
+            return itemType == AtomicType.DAY_TIME_DURATION;
+        }
+        if (this == YEAR_MONTH_DURATION) {
+            return itemType == AtomicType.YEAR_MONTH_DURATION;
         }
         return itemType == targetAtomicType;
     }

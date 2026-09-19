@@ -77,7 +77,9 @@ public final class FunctionRegistry {
                     case "date" -> DateValue.of(s);
                     case "time" -> TimeValue.of(s);
                     case "dateTime" -> DateTimeValue.of(s);
-                    case "duration", "yearMonthDuration", "dayTimeDuration" -> DurationValue.parse(s);
+                    case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
+                    case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
+                    case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
                     case "QName" -> QNameValue.of(s);
                     default -> StringValue.of(args[0].head().stringValue());
                 };

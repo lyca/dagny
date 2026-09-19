@@ -4,23 +4,43 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
+import java.util.Objects;
+
 /**
- * ItemType representing {@code processing-instruction()}.
+ * ItemType representing {@code processing-instruction(target?)}.
  */
 public final class PiTest implements ItemType {
 
-    public static final PiTest INSTANCE = new PiTest();
+    public static final PiTest INSTANCE = new PiTest(null);
 
-    private PiTest() {}
+    private final String target;
+
+    public PiTest() {
+        this(null);
+    }
+
+    public PiTest(String target) {
+        this.target = target;
+    }
+
+    public String target() {
+        return target;
+    }
 
     @Override
     public boolean matches(Item item) {
-        return item instanceof NodeItem node && node.nodeKind() == NodeKind.PROCESSING_INSTRUCTION;
+        if (!(item instanceof NodeItem node) || node.nodeKind() != NodeKind.PROCESSING_INSTRUCTION) {
+            return false;
+        }
+        if (target == null) {
+            return true;
+        }
+        return Objects.equals(target, node.nodeStore().getLocalName(node.nodeId()));
     }
 
     @Override
     public String typeName() {
-        return "processing-instruction()";
+        return target != null ? "processing-instruction('" + target + "')" : "processing-instruction()";
     }
 
     @Override

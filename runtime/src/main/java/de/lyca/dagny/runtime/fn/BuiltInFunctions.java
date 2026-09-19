@@ -1812,9 +1812,15 @@ public final class BuiltInFunctions {
     }
 
     private static final java.util.Set<String> KNOWN_SCHEMA_TYPES = java.util.Set.of(
-            "string", "integer", "int", "long", "short", "byte", "decimal", "float", "double",
-            "boolean", "date", "dateTime", "time", "anyURI", "QName", "untypedAtomic", "untyped",
-            "anyAtomicType", "item", "node", "element", "attribute", "text", "comment", "processing-instruction"
+            "anyType", "anySimpleType", "anyAtomicType", "untyped", "untypedAtomic",
+            "string", "boolean", "decimal", "float", "double", "duration",
+            "dateTime", "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+            "hexBinary", "base64Binary", "anyURI", "QName", "NOTATION",
+            "normalizedString", "token", "language", "NMTOKEN", "NMTOKENS", "Name", "NCName",
+            "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
+            "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+            "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
+            "positiveInteger", "yearMonthDuration", "dayTimeDuration", "dateTimeStamp", "error"
     );
 
     public static Sequence typeAvailable(Sequence nameSeq) {
@@ -1822,13 +1828,29 @@ public final class BuiltInFunctions {
             return BooleanValue.FALSE;
         }
         String name = nameSeq.head().stringValue().trim();
+        String uri = "";
         String local = name;
-        if (local.contains("}")) {
-            local = local.substring(local.indexOf('}') + 1);
-        } else if (local.contains(":")) {
-            local = local.substring(local.indexOf(':') + 1);
+        if (name.startsWith("Q{") && name.contains("}")) {
+            int closeIdx = name.indexOf('}');
+            uri = name.substring(2, closeIdx);
+            local = name.substring(closeIdx + 1);
+        } else if (name.contains(":")) {
+            int colon = name.indexOf(':');
+            String prefix = name.substring(0, colon);
+            local = name.substring(colon + 1);
+            if ("xs".equals(prefix) || "xsd".equals(prefix)) {
+                uri = "http://www.w3.org/2001/XMLSchema";
+            } else {
+                return BooleanValue.FALSE;
+            }
+        } else {
+            return BooleanValue.FALSE;
         }
-        return BooleanValue.of(KNOWN_SCHEMA_TYPES.contains(local));
+
+        if ("http://www.w3.org/2001/XMLSchema".equals(uri)) {
+            return BooleanValue.of(KNOWN_SCHEMA_TYPES.contains(local));
+        }
+        return BooleanValue.FALSE;
     }
 
     public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {

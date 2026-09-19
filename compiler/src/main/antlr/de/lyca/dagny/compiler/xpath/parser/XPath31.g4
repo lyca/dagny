@@ -50,12 +50,7 @@ andExpr
     ;
 
 comparisonExpr
-    : stringConcatExpr ( ((generalComp | valueComp | nodeComp) stringConcatExpr)
-                       | (INSTANCE OF sequenceType)
-                       | (TREAT AS sequenceType)
-                       | (CASTABLE AS singleType)
-                       | (CAST AS singleType)
-                       )?
+    : stringConcatExpr ((generalComp | valueComp | nodeComp) stringConcatExpr)?
     ;
 
 singleType
@@ -95,7 +90,23 @@ unionExpr
     ;
 
 intersectExceptExpr
-    : arrowExpr ((INTERSECT | EXCEPT) arrowExpr)*
+    : instanceOfExpr ((INTERSECT | EXCEPT) instanceOfExpr)*
+    ;
+
+instanceOfExpr
+    : treatExpr (INSTANCE OF sequenceType)?
+    ;
+
+treatExpr
+    : castableExpr (TREAT AS sequenceType)?
+    ;
+
+castableExpr
+    : castExpr (CASTABLE AS singleType)?
+    ;
+
+castExpr
+    : arrowExpr (CAST AS singleType)?
     ;
 
 arrowExpr
@@ -129,8 +140,8 @@ relativePathExpr
     ;
 
 stepExpr
-    : axisStep
-    | postfixExpr
+    : postfixExpr
+    | axisStep
     ;
 
 axisStep
@@ -188,7 +199,10 @@ kindTest
     | anyKindTest
     | elementTest
     | attributeTest
+    | schemaElementTest
+    | schemaAttributeTest
     | documentTest
+    | namespaceNodeTest
     ;
 
 textTest
@@ -215,8 +229,20 @@ attributeTest
     : ATTRIBUTE LPAREN (attribNameOrWildcard (COMMA typeName)?)? RPAREN
     ;
 
+schemaElementTest
+    : SCHEMA_ELEMENT LPAREN eqName RPAREN
+    ;
+
+schemaAttributeTest
+    : SCHEMA_ATTRIBUTE LPAREN eqName RPAREN
+    ;
+
 documentTest
-    : DOCUMENT_NODE LPAREN (elementTest)? RPAREN
+    : DOCUMENT_NODE LPAREN (elementTest | schemaElementTest)? RPAREN
+    ;
+
+namespaceNodeTest
+    : NAMESPACE_NODE LPAREN RPAREN
     ;
 
 elementNameOrWildcard
@@ -335,7 +361,24 @@ contextItemExpr
     ;
 
 functionCall
-    : eqName argumentList
+    : functionEQName argumentList
+    ;
+
+functionEQName
+    : prefixedName
+    | BRACED_URI_LITERAL localPart
+    | unprefixedFunctionName
+    ;
+
+unprefixedFunctionName
+    : NCName
+    | FOR | LET | SOME | EVERY | IN | RETURN | SATISFIES
+    | THEN | ELSE | OR | AND | TO | DIV | IDIV | MOD
+    | UNION | INTERSECT | EXCEPT | INSTANCE | OF | TREAT | AS | CASTABLE | CAST
+    | EQ_V | NE_V | LT_V | LE_V | GT_V | GE_V | IS
+    | CHILD | DESCENDANT | SELF | DESCENDANT_OR_SELF
+    | FOLLOWING_SIBLING | FOLLOWING | NAMESPACE | PARENT | ANCESTOR
+    | PRECEDING_SIBLING | PRECEDING | ANCESTOR_OR_SELF
     ;
 
 argumentList
@@ -413,6 +456,7 @@ localPart
     | FOLLOWING_SIBLING | FOLLOWING | NAMESPACE | PARENT | ANCESTOR
     | PRECEDING_SIBLING | PRECEDING | ANCESTOR_OR_SELF
     | NODE | TEXT | COMMENT | PROCESSING_INSTRUCTION | ELEMENT | DOCUMENT_NODE
+    | NAMESPACE_NODE | SCHEMA_ELEMENT | SCHEMA_ATTRIBUTE | SWITCH | TYPESWITCH
     | EMPTY_SEQUENCE | ITEM
     ;
 
@@ -449,6 +493,11 @@ ARRAY: 'array';
 FUNCTION: 'function';
 EMPTY_SEQUENCE: 'empty-sequence';
 ITEM: 'item';
+NAMESPACE_NODE: 'namespace-node';
+SCHEMA_ELEMENT: 'schema-element';
+SCHEMA_ATTRIBUTE: 'schema-attribute';
+SWITCH: 'switch';
+TYPESWITCH: 'typeswitch';
 
 // Value comparisons
 EQ_V: 'eq';

@@ -64,7 +64,8 @@ public interface ItemType {
                     || this instanceof TextTest
                     || this instanceof CommentTest
                     || this instanceof PiTest
-                    || this instanceof DocumentTest;
+                    || this instanceof DocumentTest
+                    || this instanceof NamespaceNodeTest;
         }
         if (other instanceof ElementTest targetElem && this instanceof ElementTest srcElem) {
             if (targetElem.schemaTypeName() != null) {

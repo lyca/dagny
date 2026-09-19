@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
  * An XDM xs:duration, xs:yearMonthDuration, or xs:dayTimeDuration atomic value.
  */
 public record DurationValue(
+        AtomicType durationType,
         int sign, // +1 or -1
         int years,
         int months,
@@ -27,16 +28,25 @@ public record DurationValue(
 
     public DurationValue {
         if (sign == 0) sign = 1;
+        if (durationType == null) durationType = AtomicType.DURATION;
+    }
+
+    public DurationValue(int sign, int years, int months, int days, int hours, int minutes, double seconds) {
+        this(AtomicType.DURATION, sign, years, months, days, hours, minutes, seconds);
     }
 
     public static DurationValue of(int sign, int years, int months, int days, int hours, int minutes, double seconds) {
         return new DurationValue(sign, years, months, days, hours, minutes, seconds);
     }
 
+    public static DurationValue of(AtomicType type, int sign, int years, int months, int days, int hours, int minutes, double seconds) {
+        return new DurationValue(type, sign, years, months, days, hours, minutes, seconds);
+    }
+
     public static DurationValue ofMonths(int totalMonths) {
         int s = totalMonths < 0 ? -1 : 1;
         int absMonths = Math.abs(totalMonths);
-        return new DurationValue(s, absMonths / 12, absMonths % 12, 0, 0, 0, 0);
+        return new DurationValue(AtomicType.YEAR_MONTH_DURATION, s, absMonths / 12, absMonths % 12, 0, 0, 0, 0);
     }
 
     public static DurationValue ofSeconds(double totalSecs) {
@@ -51,10 +61,14 @@ public record DurationValue(
         rem = rem % 3600;
         int minutes = (int) (rem / 60);
         double seconds = (rem % 60) + frac;
-        return new DurationValue(s, 0, 0, days, hours, minutes, seconds);
+        return new DurationValue(AtomicType.DAY_TIME_DURATION, s, 0, 0, days, hours, minutes, seconds);
     }
 
     public static DurationValue parse(String text) {
+        return parse(text, AtomicType.DURATION);
+    }
+
+    public static DurationValue parse(String text, AtomicType expectedType) {
         if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("Invalid duration string: " + text);
         }
@@ -75,6 +89,16 @@ public record DurationValue(
             throw new IllegalArgumentException("Invalid duration string without components: " + text);
         }
 
+        if (expectedType == AtomicType.YEAR_MONTH_DURATION) {
+            if (dStr != null || hStr != null || miStr != null || sStr != null) {
+                throw new IllegalArgumentException("xs:yearMonthDuration cannot contain day or time components: " + text);
+            }
+        } else if (expectedType == AtomicType.DAY_TIME_DURATION) {
+            if (yStr != null || moStr != null) {
+                throw new IllegalArgumentException("xs:dayTimeDuration cannot contain year or month components: " + text);
+            }
+        }
+
         int years = yStr != null ? Integer.parseInt(yStr) : 0;
         int months = moStr != null ? Integer.parseInt(moStr) : 0;
         int days = dStr != null ? Integer.parseInt(dStr) : 0;
@@ -82,7 +106,7 @@ public record DurationValue(
         int minutes = miStr != null ? Integer.parseInt(miStr) : 0;
         double seconds = sStr != null ? Double.parseDouble(sStr) : 0.0;
 
-        return new DurationValue(sign, years, months, days, hours, minutes, seconds);
+        return new DurationValue(expectedType != null ? expectedType : AtomicType.DURATION, sign, years, months, days, hours, minutes, seconds);
     }
 
     public int totalMonths() {
@@ -160,7 +184,7 @@ public record DurationValue(
 
     @Override
     public AtomicType atomicType() {
-        return AtomicType.DURATION;
+        return durationType != null ? durationType : AtomicType.DURATION;
     }
 
     @Override

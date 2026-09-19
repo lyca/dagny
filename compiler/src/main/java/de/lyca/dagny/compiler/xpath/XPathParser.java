@@ -228,6 +228,12 @@ public final class XPathParser {
                 BinaryOp op = parseCompOp(ctx);
                 return new BinaryExpr(op, node, right);
             }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitInstanceOfExpr(XPath31Parser.InstanceOfExprContext ctx) {
+            XPathNode node = visit(ctx.treatExpr());
             if (ctx.INSTANCE() != null && ctx.sequenceType() != null) {
                 java.util.function.Function<String, String> resolver = prefix -> {
                     if (prefix == null || prefix.isEmpty()) {
@@ -238,6 +244,12 @@ public final class XPathParser {
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
                 return new InstanceOfExpr(node, seqType);
             }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitTreatExpr(XPath31Parser.TreatExprContext ctx) {
+            XPathNode node = visit(ctx.castableExpr());
             if (ctx.TREAT() != null && ctx.sequenceType() != null) {
                 java.util.function.Function<String, String> resolver = prefix -> {
                     if (prefix == null || prefix.isEmpty()) {
@@ -248,13 +260,25 @@ public final class XPathParser {
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
                 return new TreatExpr(node, seqType);
             }
-            if (ctx.CAST() != null && ctx.singleType() != null) {
-                SingleType st = parseSingleType(ctx.singleType());
-                return new CastExpr(node, st);
-            }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitCastableExpr(XPath31Parser.CastableExprContext ctx) {
+            XPathNode node = visit(ctx.castExpr());
             if (ctx.CASTABLE() != null && ctx.singleType() != null) {
                 SingleType st = parseSingleType(ctx.singleType());
                 return new CastableExpr(node, st);
+            }
+            return node;
+        }
+
+        @Override
+        public XPathNode visitCastExpr(XPath31Parser.CastExprContext ctx) {
+            XPathNode node = visit(ctx.arrowExpr());
+            if (ctx.CAST() != null && ctx.singleType() != null) {
+                SingleType st = parseSingleType(ctx.singleType());
+                return new CastExpr(node, st);
             }
             return node;
         }
@@ -363,11 +387,11 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitIntersectExceptExpr(XPath31Parser.IntersectExceptExprContext ctx) {
-            XPathNode node = visit(ctx.arrowExpr(0));
-            for (int i = 1; i < ctx.arrowExpr().size(); i++) {
+            XPathNode node = visit(ctx.instanceOfExpr(0));
+            for (int i = 1; i < ctx.instanceOfExpr().size(); i++) {
                 String opText = ctx.getChild(2 * i - 1).getText();
                 BinaryOp op = "intersect".equals(opText) ? BinaryOp.INTERSECT : BinaryOp.EXCEPT;
-                node = new BinaryExpr(op, node, visit(ctx.arrowExpr(i)));
+                node = new BinaryExpr(op, node, visit(ctx.instanceOfExpr(i)));
             }
             return node;
         }
@@ -611,18 +635,37 @@ public final class XPathParser {
                 var kt = ctx.kindTest();
                 if (kt.textTest() != null) return new KindTest(NodeKind.TEXT);
                 if (kt.commentTest() != null) return new KindTest(NodeKind.COMMENT);
-                if (kt.piTest() != null) return new KindTest(NodeKind.PROCESSING_INSTRUCTION);
+                if (kt.piTest() != null) {
+                    var pit = kt.piTest();
+                    String target = null;
+                    if (pit.NCName() != null) {
+                        target = pit.NCName().getText();
+                    } else if (pit.StringLiteral() != null) {
+                        String s = pit.StringLiteral().getText();
+                        target = s.substring(1, s.length() - 1);
+                    }
+                    return new KindTest(NodeKind.PROCESSING_INSTRUCTION, target, null);
+                }
+                if (kt.namespaceNodeTest() != null) return new KindTest(NodeKind.NAMESPACE);
                 if (kt.elementTest() != null) {
                     var et = kt.elementTest();
                     String name = et.elementNameOrWildcard() != null ? et.elementNameOrWildcard().getText() : null;
                     String typeName = et.typeName() != null ? et.typeName().getText() : null;
                     return new KindTest(NodeKind.ELEMENT, name, typeName);
                 }
+                if (kt.schemaElementTest() != null) {
+                    String name = kt.schemaElementTest().eqName().getText();
+                    return new KindTest(NodeKind.ELEMENT, name, null);
+                }
                 if (kt.attributeTest() != null) {
                     var at = kt.attributeTest();
                     String name = at.attribNameOrWildcard() != null ? at.attribNameOrWildcard().getText() : null;
                     String typeName = at.typeName() != null ? at.typeName().getText() : null;
                     return new KindTest(NodeKind.ATTRIBUTE, name, typeName);
+                }
+                if (kt.schemaAttributeTest() != null) {
+                    String name = kt.schemaAttributeTest().eqName().getText();
+                    return new KindTest(NodeKind.ATTRIBUTE, name, null);
                 }
                 if (kt.documentTest() != null) return new KindTest(NodeKind.DOCUMENT);
                 if (kt.anyKindTest() != null) return new KindTest(NodeKind.ANY);
@@ -650,7 +693,7 @@ public final class XPathParser {
                 return visit(ctx.functionItemExpr());
             }
             if (ctx.functionCall() != null) {
-                String qName = ctx.functionCall().eqName().getText();
+                String qName = ctx.functionCall().functionEQName().getText();
                 String[] parts = splitQName(qName);
                 List<XPathNode> args = new ArrayList<>();
                 if (ctx.functionCall().argumentList() != null && ctx.functionCall().argumentList().argument() != null) {

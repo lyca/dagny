@@ -124,6 +124,11 @@ public final class W3cCatalogLoader {
                         featSupported = false;
                         break;
                     }
+                } else {
+                    if ("XSD_1.1".equals(featVal)) {
+                        featSupported = false;
+                        break;
+                    }
                 }
             }
             if (!featSupported) continue;

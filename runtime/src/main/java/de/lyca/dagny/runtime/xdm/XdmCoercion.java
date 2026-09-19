@@ -160,10 +160,37 @@ public final class XdmCoercion {
                 case DATE_TIME -> DateTimeValue.of(str);
                 case TIME -> TimeValue.of(str);
                 case ANY_URI -> AnyUriValue.of(str);
-                case DURATION, QNAME -> StringValue.of(str);
+                case DURATION -> {
+                    if (item instanceof DurationValue dv) {
+                        yield DurationValue.of(AtomicType.DURATION, dv.sign(), dv.years(), dv.months(), dv.days(), dv.hours(), dv.minutes(), dv.seconds());
+                    }
+                    if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
+                        yield DurationValue.parse(str, AtomicType.DURATION);
+                    }
+                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:duration");
+                }
+                case YEAR_MONTH_DURATION -> {
+                    if (item instanceof DurationValue dv) {
+                        yield DurationValue.of(AtomicType.YEAR_MONTH_DURATION, dv.sign(), dv.years(), dv.months(), 0, 0, 0, 0.0);
+                    }
+                    if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
+                        yield DurationValue.parse(str, AtomicType.YEAR_MONTH_DURATION);
+                    }
+                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:yearMonthDuration");
+                }
+                case DAY_TIME_DURATION -> {
+                    if (item instanceof DurationValue dv) {
+                        yield DurationValue.of(AtomicType.DAY_TIME_DURATION, dv.sign(), 0, 0, dv.days(), dv.hours(), dv.minutes(), dv.seconds());
+                    }
+                    if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
+                        yield DurationValue.parse(str, AtomicType.DAY_TIME_DURATION);
+                    }
+                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:dayTimeDuration");
+                }
+                case QNAME -> StringValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
-        } catch (NumberFormatException | DateTimeParseException e) {
+        } catch (DateTimeParseException | IllegalArgumentException e) {
             throw new XdmException("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
         }
     }

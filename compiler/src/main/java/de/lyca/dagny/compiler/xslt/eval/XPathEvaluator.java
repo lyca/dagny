@@ -2075,6 +2075,14 @@ public final class XPathEvaluator {
         }
         if (test instanceof KindTest kt) {
             if (kt.kind() == NodeKind.ANY) return NodeFilters.anyNode();
+            if (kt.name() != null && !kt.name().equals("*")) {
+                String mn = kt.name();
+                if (mn.contains(":")) {
+                    mn = mn.substring(mn.indexOf(":") + 1);
+                }
+                final String matchName = mn;
+                return (s, id) -> s.getNodeKind(id) == kt.kind() && Objects.equals(matchName, s.getLocalName(id));
+            }
             return NodeFilters.byKind(kt.kind());
         }
         return NodeFilters.anyNode();
@@ -2105,7 +2113,9 @@ public final class XPathEvaluator {
             case "date" -> AtomicType.DATE;
             case "dateTime" -> AtomicType.DATE_TIME;
             case "time" -> AtomicType.TIME;
-            case "duration", "dayTimeDuration", "yearMonthDuration" -> AtomicType.DURATION;
+            case "duration" -> AtomicType.DURATION;
+            case "dayTimeDuration" -> AtomicType.DAY_TIME_DURATION;
+            case "yearMonthDuration" -> AtomicType.YEAR_MONTH_DURATION;
             case "anyURI" -> AtomicType.ANY_URI;
             case "QName" -> AtomicType.QNAME;
             case "untypedAtomic" -> AtomicType.UNTYPED_ATOMIC;

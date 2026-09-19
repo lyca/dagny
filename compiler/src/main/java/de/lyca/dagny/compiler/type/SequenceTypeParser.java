@@ -279,7 +279,17 @@ public final class SequenceTypeParser {
             return CommentTest.INSTANCE;
         }
         if (s.startsWith("processing-instruction(") && s.endsWith(")")) {
-            return PiTest.INSTANCE;
+            String inside = s.substring("processing-instruction(".length(), s.length() - 1).trim();
+            if (inside.isEmpty()) {
+                return PiTest.INSTANCE;
+            }
+            if ((inside.startsWith("'") && inside.endsWith("'")) || (inside.startsWith("\"") && inside.endsWith("\""))) {
+                inside = inside.substring(1, inside.length() - 1).trim();
+            }
+            return new PiTest(inside);
+        }
+        if ("namespace-node()".equals(s) || s.startsWith("namespace-node(")) {
+            return NamespaceNodeTest.INSTANCE;
         }
         if (s.startsWith("document-node(") && s.endsWith(")")) {
             String inside = s.substring("document-node(".length(), s.length() - 1).trim();
@@ -325,7 +335,9 @@ public final class SequenceTypeParser {
             case "date" -> AtomicItemType.DATE;
             case "dateTime" -> AtomicItemType.DATE_TIME;
             case "time" -> AtomicItemType.TIME;
-            case "duration", "dayTimeDuration", "yearMonthDuration" -> AtomicItemType.DURATION;
+            case "duration" -> AtomicItemType.DURATION;
+            case "dayTimeDuration" -> AtomicItemType.DAY_TIME_DURATION;
+            case "yearMonthDuration" -> AtomicItemType.YEAR_MONTH_DURATION;
             case "anyURI" -> AtomicItemType.ANY_URI;
             case "QName" -> AtomicItemType.QNAME;
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;

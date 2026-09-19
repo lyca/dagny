@@ -14,6 +14,8 @@ public enum AtomicType {
     DATE,
     TIME,
     DURATION,
+    DAY_TIME_DURATION,
+    YEAR_MONTH_DURATION,
     ANY_URI,
     QNAME,
     UNTYPED_ATOMIC

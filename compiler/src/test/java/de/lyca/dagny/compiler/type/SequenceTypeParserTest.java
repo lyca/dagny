@@ -57,6 +57,19 @@ class SequenceTypeParserTest {
 
         SequenceType text = SequenceTypeParser.parse("text()");
         assertThat(text.itemType()).isInstanceOf(TextTest.class);
+
+        SequenceType nsNode = SequenceTypeParser.parse("namespace-node()");
+        assertThat(nsNode.itemType()).isInstanceOf(NamespaceNodeTest.class);
+
+        SequenceType pi = SequenceTypeParser.parse("processing-instruction('xml-stylesheet')");
+        assertThat(pi.itemType()).isInstanceOf(PiTest.class);
+        assertThat(((PiTest) pi.itemType()).target()).isEqualTo("xml-stylesheet");
+
+        SequenceType dtDuration = SequenceTypeParser.parse("xs:dayTimeDuration");
+        assertThat(dtDuration.itemType()).isEqualTo(AtomicItemType.DAY_TIME_DURATION);
+
+        SequenceType ymDuration = SequenceTypeParser.parse("xs:yearMonthDuration");
+        assertThat(ymDuration.itemType()).isEqualTo(AtomicItemType.YEAR_MONTH_DURATION);
     }
 
     @Test
