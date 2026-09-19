@@ -132,16 +132,19 @@ public final class W3cTestSuiteRunner {
             }
             InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
             BytecodeRuntimeHelper.setCurrentResultDocumentHandler(resultDocHandler);
+            BytecodeRuntimeHelper.clearRecordedMessages();
+            BytecodeRuntimeHelper.setAssertionsEnabled(tc.assertionsEnabled());
 
             transformer.transform(src, new StreamResult(writer));
 
             long duration = System.nanoTime() - start;
             String actual = writer.toString();
             Map<String, String> secondaryDocs = resultDocHandler.getResults();
+            List<String> messages = BytecodeRuntimeHelper.getRecordedMessages();
 
             ResultAssertion assertion = tc.assertion();
             if (assertion != null) {
-                if (assertion.matchesSuccess(actual, secondaryDocs)) {
+                if (assertion.matchesSuccess(actual, secondaryDocs, messages)) {
                     return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
                 } else {
                     String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;
@@ -159,8 +162,9 @@ public final class W3cTestSuiteRunner {
             }
             long duration = System.nanoTime() - start;
             String errorCode = extractErrorCode(e);
+            List<String> messages = BytecodeRuntimeHelper.getRecordedMessages();
             ResultAssertion assertion = tc.assertion();
-            if (assertion != null && assertion.matchesError(errorCode, e)) {
+            if (assertion != null && assertion.matchesError(errorCode, e, messages)) {
                 return TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration);
             } else {
                 String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();

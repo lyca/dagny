@@ -1494,6 +1494,36 @@ public final class XPathEvaluator {
             };
         }
 
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "doc".equals(name)) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "doc() takes exactly 1 argument");
+            }
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) {
+                return Sequence.empty();
+            }
+            String href = arg.head().stringValue();
+            NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
+            return Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+        }
+
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "doc-available".equals(name)) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "doc-available() takes exactly 1 argument");
+            }
+            Sequence arg = eval(fn.arguments().get(0), ctx);
+            if (arg == null || arg.isEmpty()) {
+                return BooleanValue.FALSE;
+            }
+            String href = arg.head().stringValue();
+            try {
+                NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
+                return BooleanValue.TRUE;
+            } catch (Exception e) {
+                return BooleanValue.FALSE;
+            }
+        }
+
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("current-output-uri".equals(name) || "current-result-document".equals(name)) && fn.arguments().isEmpty()) {
             return BytecodeRuntimeHelper.currentResultDocument();
         }

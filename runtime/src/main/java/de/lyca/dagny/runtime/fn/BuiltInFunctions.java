@@ -460,6 +460,57 @@ public final class BuiltInFunctions {
         return DoubleValue.of(Math.ceil(d));
     }
 
+    public static Sequence avg(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return Sequence.empty();
+        }
+        double sum = 0.0;
+        int count = 0;
+        boolean allInt = true;
+        for (int i = 0; i < atom.size(); i++) {
+            Item item = atom.itemAt(i);
+            if (item instanceof IntegerValue iv) {
+                sum += iv.asLong();
+                count++;
+            } else if (item instanceof DecimalValue dv) {
+                sum += dv.asDouble();
+                allInt = false;
+                count++;
+            } else if (item instanceof DoubleValue dv) {
+                if (Double.isNaN(dv.value())) return DoubleValue.NaN;
+                sum += dv.value();
+                allInt = false;
+                count++;
+            } else if (item instanceof FloatValue fv) {
+                if (Float.isNaN(fv.value())) return FloatValue.NaN;
+                sum += fv.value();
+                allInt = false;
+                count++;
+            } else {
+                try {
+                    double d = Double.parseDouble(item.stringValue().trim());
+                    if (Double.isNaN(d)) return DoubleValue.NaN;
+                    sum += d;
+                    allInt = false;
+                    count++;
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FORG0001", "Cannot convert to numeric in fn:avg: " + item);
+                }
+            }
+        }
+        if (count == 0) return Sequence.empty();
+        if (allInt && sum % count == 0) {
+            return IntegerValue.of((long) (sum / count));
+        } else if (allInt) {
+            return DecimalValue.of(BigDecimal.valueOf(sum).divide(BigDecimal.valueOf(count), java.math.MathContext.DECIMAL128));
+        }
+        return DoubleValue.of(sum / count);
+    }
+
     public static Sequence sum(Sequence seq) {
         return sum(seq, IntegerValue.ZERO);
     }

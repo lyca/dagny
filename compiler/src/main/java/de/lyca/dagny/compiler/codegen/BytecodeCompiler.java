@@ -3376,43 +3376,68 @@ public final class BytecodeCompiler {
                 }
 
             } else if (inst instanceof MessageInstruction msg) {
+                cob.invokestatic(cdHelper, "enterMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
+
                 // Evaluate select string
                 if (msg.select() != null) {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
                     cob.loadConstant(msg.select());
-                    cob.invokestatic(cdHelper, "evaluateString",
+                    cob.invokestatic(cdHelper, "evaluateMessage",
                             MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
                 } else {
                     cob.aconst_null();
                 }
 
-                // Evaluate body string using StringBuilder
+                // Evaluate body string
                 if (msg.body() != null && !msg.body().isEmpty()) {
-                    cob.new_(ClassDesc.of("java.lang.StringBuilder"));
-                    cob.dup();
-                    cob.invokespecial(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
-                    for (XsltInstruction child : msg.body()) {
-                        if (child instanceof LiteralText lt) {
-                            cob.loadConstant(lt.text());
-                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
-                        } else if (child instanceof TextInstruction ti) {
-                            cob.loadConstant(ti.text());
-                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
-                        } else if (child instanceof ValueOfInstruction val) {
-                            cob.aload(1); // store
-                            cob.iload(2); // contextNode
-                            cob.loadConstant(val.select() != null ? val.select() : ".");
-                            cob.invokestatic(cdHelper, "evaluateString",
-                                    MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                            cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                    MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                    boolean simpleText = msg.body().stream().allMatch(child ->
+                            child instanceof LiteralText || child instanceof TextInstruction || child instanceof ValueOfInstruction);
+                    if (simpleText) {
+                        cob.new_(ClassDesc.of("java.lang.StringBuilder"));
+                        cob.dup();
+                        cob.invokespecial(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
+                        for (XsltInstruction child : msg.body()) {
+                            if (child instanceof LiteralText lt) {
+                                cob.loadConstant(lt.text());
+                                cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                        MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                            } else if (child instanceof TextInstruction ti) {
+                                cob.loadConstant(ti.text());
+                                cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                        MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                            } else if (child instanceof ValueOfInstruction val) {
+                                cob.aload(1); // store
+                                cob.iload(2); // contextNode
+                                cob.loadConstant(val.select() != null ? val.select() : ".");
+                                cob.invokestatic(cdHelper, "evaluateMessage",
+                                        MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                                cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                        MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                            }
                         }
+                        cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "toString",
+                                MethodTypeDesc.of(ConstantDescs.CD_String));
+                    } else {
+                        int savedSer = NEXT_LOCAL_SLOT.get();
+                        NEXT_LOCAL_SLOT.set(savedSer + 1);
+                        cob.aload(3);
+                        cob.astore(savedSer);
+                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                        cob.astore(3);
+                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        emitInstructions(cob, thisClass, msg.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                                forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.aload(3);
+                        cob.invokestatic(cdHelper, "finishCaptureSerializer", MethodTypeDesc.of(ConstantDescs.CD_String, cdXmlSerializer));
+                        int bodyValSlot = NEXT_LOCAL_SLOT.get();
+                        NEXT_LOCAL_SLOT.set(bodyValSlot + 1);
+                        cob.astore(bodyValSlot);
+                        cob.aload(savedSer);
+                        cob.astore(3);
+                        cob.aload(bodyValSlot);
                     }
-                    cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "toString",
-                            MethodTypeDesc.of(ConstantDescs.CD_String));
                 } else {
                     cob.aconst_null();
                 }
@@ -3442,6 +3467,8 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "emitMessage",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
+                cob.invokestatic(cdHelper, "exitMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
+
             } else if (inst instanceof AnalyzeStringInstruction asi) {
                 int asiIdx = analyzeStringIndexMap.get(asi);
                 cob.aload(0); // this
@@ -3457,6 +3484,8 @@ public final class BytecodeCompiler {
                 // Save original serializer before try block so it is visible in exception handler frame
                 cob.aload(3);
                 cob.astore(10);
+
+                cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 cob.trying(tryBlock -> {
 
@@ -3496,6 +3525,10 @@ public final class BytecodeCompiler {
                     // Restore original serializer in slot 3
                     tryBlock.aload(10);
                     tryBlock.astore(3);
+
+                    // Pop try scope on normal completion
+                    tryBlock.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+
                 }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
                     // Throwable on stack
                     catchBlock.astore(13); // Throwable in slot 13
@@ -3503,6 +3536,10 @@ public final class BytecodeCompiler {
                     // Restore original serializer in slot 3
                     catchBlock.aload(10);
                     catchBlock.astore(3);
+
+                    // Pop try scope and push catch scope
+                    catchBlock.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    catchBlock.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                     // Bind error variables (:code, :description, etc.)
                     catchBlock.aload(13);
@@ -3539,11 +3576,13 @@ public final class BytecodeCompiler {
                             emitInstructions(catchBlock, thisClass, cc.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
                         }
 
+                        catchBlock.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                         catchBlock.goto_(endCatchBlock);
                         catchBlock.labelBinding(nextCatch);
                     }
 
-                    // If no catch clause matched, rethrow
+                    // If no catch clause matched, pop scope and rethrow
+                    catchBlock.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     catchBlock.aload(13);
                     catchBlock.athrow();
 

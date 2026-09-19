@@ -35,7 +35,7 @@ public final class XdmCoercion {
             return bv.asBoolean();
         }
 
-        if (head instanceof StringValue || head instanceof UntypedAtomic) {
+        if (head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue) {
             return !head.stringValue().isEmpty();
         }
 
@@ -159,7 +159,8 @@ public final class XdmCoercion {
                 case DATE -> DateValue.of(str);
                 case DATE_TIME -> DateTimeValue.of(str);
                 case TIME -> TimeValue.of(str);
-                case DURATION, ANY_URI, QNAME -> StringValue.of(str);
+                case ANY_URI -> AnyUriValue.of(str);
+                case DURATION, QNAME -> StringValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (NumberFormatException | DateTimeParseException e) {

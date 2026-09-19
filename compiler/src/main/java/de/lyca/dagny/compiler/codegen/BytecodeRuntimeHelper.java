@@ -31,6 +31,7 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 
 import java.io.IOException;
@@ -715,6 +716,37 @@ public final class BytecodeRuntimeHelper {
 
     private static final ThreadLocal<VariableScope> GLOBAL_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
     private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
+    private static final ThreadLocal<Boolean> ASSERTIONS_ENABLED = ThreadLocal.withInitial(() -> Boolean.TRUE);
+    private static final ThreadLocal<List<String>> RECORDED_MESSAGES = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<Integer> MESSAGE_DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    public static void enterMessage() {
+        MESSAGE_DEPTH.set(MESSAGE_DEPTH.get() + 1);
+    }
+
+    public static void exitMessage() {
+        MESSAGE_DEPTH.set(Math.max(0, MESSAGE_DEPTH.get() - 1));
+    }
+
+    public static boolean isInMessage() {
+        return MESSAGE_DEPTH.get() > 0;
+    }
+
+    public static void setAssertionsEnabled(boolean enabled) {
+        ASSERTIONS_ENABLED.set(enabled);
+    }
+
+    public static boolean areAssertionsEnabled() {
+        return ASSERTIONS_ENABLED.get();
+    }
+
+    public static void clearRecordedMessages() {
+        RECORDED_MESSAGES.get().clear();
+    }
+
+    public static List<String> getRecordedMessages() {
+        return new ArrayList<>(RECORDED_MESSAGES.get());
+    }
     private static final ThreadLocal<Deque<VariableScope>> PREV_SCOPE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
@@ -1446,7 +1478,16 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         Sequence val;
-        if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
+        if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            b.startDocument();
+            int textId = b.addRootText(text != null ? text : "");
+            b.endDocument();
+            FlatNodeStore ns = b.build();
+            val = Sequence.of(NodeItem.of(ns, textId));
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("anyURI") || asTypeStr.endsWith(":anyURI"))) {
+            val = Sequence.of(AnyUriValue.of(text));
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
                 String trimmed = text.trim();
                 String xml = "<_root_>" + trimmed + "</_root_>";
@@ -1641,7 +1682,16 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         Sequence val;
-        if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
+        if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            b.startDocument();
+            int textId = b.addRootText(text != null ? text : "");
+            b.endDocument();
+            FlatNodeStore ns = b.build();
+            val = Sequence.of(NodeItem.of(ns, textId));
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("anyURI") || asTypeStr.endsWith(":anyURI"))) {
+            val = Sequence.of(AnyUriValue.of(text));
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
                 String trimmed = text.trim();
                 String xml = "<_root_>" + trimmed + "</_root_>";
@@ -3044,6 +3094,9 @@ public final class BytecodeRuntimeHelper {
                 return BooleanValue.of(Boolean.parseBoolean(item.stringValue().trim()));
             }
             return item;
+        } else if (baseType.equals("xs:anyURI") || baseType.endsWith(":anyURI") || baseType.equals("anyURI")) {
+            if (item instanceof AnyUriValue) return item;
+            return AnyUriValue.of(item.stringValue());
         } else if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
             if (item instanceof StringValue) return item;
             if (item instanceof UntypedAtomic) {
@@ -3500,6 +3553,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void executeAssert(NodeStore store, int contextNode, String testExpr, String errorCodeAvt, String staticMsg, String selectExpr) {
+        if (!ASSERTIONS_ENABLED.get()) {
+            return;
+        }
         boolean passed = test(store, contextNode, testExpr);
         if (!passed) {
             String code = "XTMM9001";
@@ -3756,8 +3812,37 @@ public final class BytecodeRuntimeHelper {
 
         // Fallback to XPathEvaluator
         XPathNode ast = getCompiledXPath(expr);
-        Sequence result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+        Sequence result;
+        try {
+            result = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+        } catch (Exception e) {
+            if (isInMessage()) {
+                return;
+            }
+            throw e;
+        }
         if (result != null && !result.isEmpty()) {
+            boolean hasZeroLenText = false;
+            SequenceIterator checkIt = result.iterate();
+            while (checkIt.hasNext()) {
+                Item itm = checkIt.next();
+                if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT && ni.stringValue().isEmpty()) {
+                    hasZeroLenText = true;
+                    break;
+                }
+            }
+            if (hasZeroLenText) {
+                Sequence.Builder filtered = Sequence.builder();
+                SequenceIterator it = result.iterate();
+                while (it.hasNext()) {
+                    Item itm = it.next();
+                    if (!(itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT && ni.stringValue().isEmpty())) {
+                        filtered.add(itm);
+                    }
+                }
+                result = filtered.build();
+            }
+            if (result.isEmpty()) return;
             result = XdmCoercion.atomize(result);
             recordTemplateItems(result);
             if (result.size() == 1) {
@@ -4876,11 +4961,31 @@ public final class BytecodeRuntimeHelper {
                 }
             }
         }
-        bindVariableLiteral("err:code", code);
-        bindVariableLiteral("code", code);
-        bindVariableLiteral("err:description", desc);
-        bindVariableLiteral("description", desc);
-        bindVariableLiteral("err:value", desc);
+        QNameValue qname;
+        if (code.startsWith("Q{") && code.contains("}")) {
+            int closeIdx = code.indexOf('}');
+            String uri = code.substring(2, closeIdx);
+            String local = code.substring(closeIdx + 1);
+            qname = QNameValue.of("", uri, local);
+        } else if (code.contains(":")) {
+            int idx = code.indexOf(':');
+            String pfx = code.substring(0, idx);
+            String local = code.substring(idx + 1);
+            qname = QNameValue.of(pfx, "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "", local);
+        } else {
+            qname = QNameValue.of("", "", code);
+        }
+        Sequence qnameSeq = Sequence.of(qname);
+        Sequence descSeq = Sequence.of(StringValue.of(desc));
+        for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
+            CURRENT_SCOPE.get().set(pfx + "code", qnameSeq);
+            CURRENT_SCOPE.get().set(pfx + "description", descSeq);
+            CURRENT_SCOPE.get().set(pfx + "value", Sequence.empty());
+            CURRENT_SCOPE.get().set(pfx + "module", Sequence.empty());
+            CURRENT_SCOPE.get().set(pfx + "line-number", Sequence.empty());
+            CURRENT_SCOPE.get().set(pfx + "column-number", Sequence.empty());
+            CURRENT_SCOPE.get().set(pfx + "additional", Sequence.empty());
+        }
         return code;
     }
 
@@ -4897,6 +5002,12 @@ public final class BytecodeRuntimeHelper {
                     return true;
                 }
                 if (token.endsWith("}" + errorCode) || token.endsWith(":" + errorCode)) {
+                    return true;
+                }
+                if (token.startsWith("*:") && (errorCode.endsWith("}" + token.substring(2)) || errorCode.endsWith(":" + token.substring(2)) || errorCode.equals(token.substring(2)))) {
+                    return true;
+                }
+                if (token.endsWith(":*")) {
                     return true;
                 }
             }
@@ -4922,7 +5033,64 @@ public final class BytecodeRuntimeHelper {
         throw new XsltDynamicError("XTDE1450", "Unknown instruction executed without fallback: " + name);
     }
 
+    public static String evaluateMessage(NodeStore store, int contextNode, String expr) {
+        Sequence seq = evalSequence(store, contextNode, expr);
+        if (seq == null || seq.isEmpty()) {
+            return "";
+        }
+        return formatSequenceForMessage(seq);
+    }
+
+    public static String formatItemForMessage(Item item) {
+        if (item == null) return "";
+        if (item instanceof MapItem map) {
+            StringBuilder sb = new StringBuilder("map{");
+            boolean first = true;
+            for (var entry : map.asMap().entrySet()) {
+                if (!first) sb.append(", ");
+                first = false;
+                sb.append(formatItemForMessage(entry.getKey())).append(": ");
+                sb.append(formatSequenceForMessage(entry.getValue()));
+            }
+            sb.append("}");
+            return sb.toString();
+        }
+        if (item instanceof ArrayItem arr) {
+            StringBuilder sb = new StringBuilder("[");
+            boolean first = true;
+            for (Sequence mem : arr.members()) {
+                if (!first) sb.append(", ");
+                first = false;
+                sb.append(formatSequenceForMessage(mem));
+            }
+            sb.append("]");
+            return sb.toString();
+        }
+        if (item instanceof FunctionItem fn) {
+            return "(function#" + fn.arity() + ")";
+        }
+        try {
+            return item.stringValue();
+        } catch (XsltTypeError e) {
+            return item.toString();
+        }
+    }
+
+    public static String formatSequenceForMessage(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            if (!first) sb.append(" ");
+            first = false;
+            sb.append(formatItemForMessage(it.next()));
+        }
+        return sb.toString();
+    }
+
     public static void emitMessage(String message, String terminate, String errorCode) {
+        RECORDED_MESSAGES.get().add(message != null ? message : "");
         String t = terminate != null ? terminate.trim() : "no";
         boolean isTerminate;
         if ("yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t)) {
@@ -5558,6 +5726,10 @@ public final class BytecodeRuntimeHelper {
     }
 
 
+    public static NodeStore loadSourceDocument(String href) {
+        return loadSourceDocument(null, -1, href, null);
+    }
+
     public static NodeStore loadSourceDocument(NodeStore currentStore, int currentContextNode, String hrefAvt, String baseUri) {
         String href = evaluateAvt(currentStore, currentContextNode, hrefAvt);
         if (href == null || href.isEmpty()) {
@@ -5795,6 +5967,7 @@ public final class BytecodeRuntimeHelper {
         CURRENT_RESULT_DOC_URI.remove();
         SERIALIZER_STACK.remove();
         TEMPORARY_OUTPUT_DEPTH.remove();
+        MESSAGE_DEPTH.remove();
     }
 
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {

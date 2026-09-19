@@ -204,6 +204,7 @@ public final class FunctionRegistry {
         register(FN_URI, "round-half-to-even", 2, args -> BuiltInFunctions.roundHalfToEven(args[0], args[1]));
         register(FN_URI, "floor", 1, args -> BuiltInFunctions.floor(args[0]));
         register(FN_URI, "ceiling", 1, args -> BuiltInFunctions.ceiling(args[0]));
+        register(FN_URI, "avg", 1, args -> BuiltInFunctions.avg(args[0]));
         register(FN_URI, "sum", 1, args -> BuiltInFunctions.sum(args[0]));
         register(FN_URI, "sum", 2, args -> BuiltInFunctions.sum(args[0], args[1]));
         register(FN_URI, "min", 1, args -> BuiltInFunctions.min(args[0]));
@@ -428,7 +429,24 @@ public final class FunctionRegistry {
         });
         register(XS_URI, "anyURI", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return StringValue.of(args[0].head().stringValue());
+            return AnyUriValue.of(args[0].head().stringValue());
+        });
+        register(FN_URI, "error", 0, args -> {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("Q{http://www.w3.org/2005/xqt-errors}FOER0000", "Evaluation of fn:error()");
+        });
+        register(FN_URI, "error", 1, args -> {
+            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, "Evaluation of fn:error()");
+        });
+        register(FN_URI, "error", 2, args -> {
+            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+            String desc = (args[1] != null && !args[1].isEmpty()) ? args[1].head().stringValue() : "";
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, desc);
+        });
+        register(FN_URI, "error", 3, args -> {
+            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+            String desc = (args[1] != null && !args[1].isEmpty()) ? args[1].head().stringValue() : "";
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, desc);
         });
         register(XS_URI, "untypedAtomic", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();

@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion {
 
     boolean matchesSuccess(String actualOutput);
 
@@ -28,7 +28,15 @@ public sealed interface ResultAssertion
         return matchesSuccess(actualOutput);
     }
 
+    default boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
+        return matchesSuccess(actualOutput, secondaryDocuments);
+    }
+
     boolean matchesError(String errorCode, Throwable exception);
+
+    default boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
+        return matchesError(errorCode, exception);
+    }
 
     String expectedDescription();
 }
@@ -255,16 +263,26 @@ record AnyOfAssertion(List<ResultAssertion> alternatives) implements ResultAsser
 
     @Override
     public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        return matchesSuccess(actualOutput, secondaryDocuments, List.of());
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
         for (ResultAssertion alt : alternatives) {
-            if (alt.matchesSuccess(actualOutput, secondaryDocuments)) return true;
+            if (alt.matchesSuccess(actualOutput, secondaryDocuments, messages)) return true;
         }
         return false;
     }
 
     @Override
     public boolean matchesError(String errorCode, Throwable exception) {
+        return matchesError(errorCode, exception, List.of());
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
         for (ResultAssertion alt : alternatives) {
-            if (alt.matchesError(errorCode, exception)) return true;
+            if (alt.matchesError(errorCode, exception, messages)) return true;
         }
         return false;
     }
@@ -287,16 +305,26 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
 
     @Override
     public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        return matchesSuccess(actualOutput, secondaryDocuments, List.of());
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
         for (ResultAssertion a : all) {
-            if (!a.matchesSuccess(actualOutput, secondaryDocuments)) return false;
+            if (!a.matchesSuccess(actualOutput, secondaryDocuments, messages)) return false;
         }
         return true;
     }
 
     @Override
     public boolean matchesError(String errorCode, Throwable exception) {
+        return matchesError(errorCode, exception, List.of());
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
         for (ResultAssertion a : all) {
-            if (!a.matchesError(errorCode, exception)) return false;
+            if (!a.matchesError(errorCode, exception, messages)) return false;
         }
         return true;
     }
@@ -337,8 +365,35 @@ record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) impleme
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (secondaryDocuments == null || secondaryDocuments.isEmpty()) {
+            return false;
+        }
+        String doc = secondaryDocuments.get(uri);
+        if (doc == null) {
+            for (var entry : secondaryDocuments.entrySet()) {
+                String key = entry.getKey();
+                if (key.equals(uri) || key.endsWith("/" + uri) || uri.endsWith("/" + key)
+                        || (key.startsWith("file:") && key.endsWith(uri))) {
+                    doc = entry.getValue();
+                    break;
+                }
+            }
+        }
+        if (doc == null) {
+            return false;
+        }
+        return subAssertion != null && subAssertion.matchesSuccess(doc, secondaryDocuments, messages);
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         return subAssertion != null && subAssertion.matchesError(errorCode, exception);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
+        return subAssertion != null && subAssertion.matchesError(errorCode, exception, messages);
     }
 
     @Override
@@ -391,6 +446,25 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                     return true;
                 }
             } catch (Exception ignored) {}
+            try {
+                String wrapped = "<_root_>" + actualOutput + "</_root_>";
+                FlatNodeStore wrappedStore = new XmlTreeLoader().load(new StringReader(wrapped));
+                var ast = XPathParser.parse(xpathExpr);
+                int rootElem = wrappedStore.getFirstChild(wrappedStore.getDocumentNode());
+                if (rootElem != FlatNodeStore.NULL_NODE) {
+                    Sequence res2 = XPathEvaluator.eval(ast, wrappedStore, rootElem, Map.of());
+                    if (XdmCoercion.effectiveBooleanValue(res2)) {
+                        return true;
+                    }
+                    if (xpathExpr.startsWith("/")) {
+                        var unwrappedAst = XPathParser.parse(xpathExpr.substring(1));
+                        Sequence res3 = XPathEvaluator.eval(unwrappedAst, wrappedStore, rootElem, Map.of());
+                        if (XdmCoercion.effectiveBooleanValue(res3)) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
             String normActual = actualOutput.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
             String normExp = xpathExpr.replaceAll("\\r\\n", "\n").replaceAll("\\s+", " ").trim();
             return normActual.equals(normExp) || normActual.contains(normExp);
@@ -405,5 +479,63 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
     @Override
     public String expectedDescription() {
         return "XPathAssert: " + xpathExpr;
+    }
+}
+
+record AssertMessageAssertion(ResultAssertion delegate) implements ResultAssertion {
+
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (delegate == null) return true;
+        if (messages != null && !messages.isEmpty()) {
+            for (String msg : messages) {
+                if (delegate.matchesSuccess(msg, secondaryDocuments, messages)) {
+                    return true;
+                }
+            }
+            String combined = String.join("\n", messages);
+            if (delegate.matchesSuccess(combined, secondaryDocuments, messages)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return delegate != null && delegate.matchesError(errorCode, exception);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
+        if (delegate == null) return true;
+        if (delegate.matchesError(errorCode, exception, messages)) {
+            return true;
+        }
+        if (messages != null && !messages.isEmpty()) {
+            for (String msg : messages) {
+                if (delegate.matchesSuccess(msg, Map.of(), messages)) {
+                    return true;
+                }
+            }
+            String combined = String.join("\n", messages);
+            return delegate.matchesSuccess(combined, Map.of(), messages);
+        }
+        return false;
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "Message: " + (delegate != null ? delegate.expectedDescription() : "any");
     }
 }

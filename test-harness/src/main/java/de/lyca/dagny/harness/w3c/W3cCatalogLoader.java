@@ -188,6 +188,15 @@ public final class W3cCatalogLoader {
                 } catch (Exception ignored) {}
             }
 
+            boolean assertionsEnabled = true;
+            NodeList enableAssertNodes = tcElem.getElementsByTagName("enable_assertions");
+            if (enableAssertNodes.getLength() > 0) {
+                Element ea = (Element) enableAssertNodes.item(0);
+                if ("false".equalsIgnoreCase(ea.getAttribute("satisfied"))) {
+                    assertionsEnabled = false;
+                }
+            }
+
             List<SecondaryPackageRef> secondaryPkgs = new ArrayList<>();
             NodeList envRefs = tcElem.getElementsByTagName("environment");
             for (int e = 0; e < envRefs.getLength(); e++) {
@@ -236,7 +245,7 @@ public final class W3cCatalogLoader {
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled));
             }
         }
 
@@ -486,6 +495,15 @@ public final class W3cCatalogLoader {
                         String uri = elem.getAttribute("uri");
                         ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);
                         children.add(new ResultDocumentAssertion(uri, sub));
+                    }
+                    case "assert-message" -> {
+                        ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);
+                        if (sub != null) {
+                            children.add(new AssertMessageAssertion(sub));
+                        }
+                    }
+                    case "assert-eq" -> {
+                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
                     }
                     default -> {}
                 }

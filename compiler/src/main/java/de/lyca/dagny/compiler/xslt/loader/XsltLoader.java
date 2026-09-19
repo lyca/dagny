@@ -4161,6 +4161,8 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                     String catchSelect = childElem.hasAttribute("select") ? childElem.getAttribute("select").trim() : null;
                     List<XsltInstruction> catchBody = parseInstructionList(childElem);
                     catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchBody));
+                } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                    // xsl:fallback is permitted inside xsl:try (XSLT 3.0 §19.3)
                 } else {
                     if (inCatch) {
                         throw new XsltStaticError("XTSE3140", "Non-catch instruction cannot follow xsl:catch in xsl:try");
