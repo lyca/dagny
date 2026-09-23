@@ -39,6 +39,12 @@ public interface Sequence {
         return new ArraySequence(items);
     }
 
+    static Sequence concat(Sequence a, Sequence b) {
+        if (a == null || a.isEmpty()) return b != null ? b : empty();
+        if (b == null || b.isEmpty()) return a;
+        return builder().addSequence(a).addSequence(b).build();
+    }
+
     static Builder builder() {
         return new Builder();
     }

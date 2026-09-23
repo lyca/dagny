@@ -1071,7 +1071,20 @@ public final class BytecodeRuntimeHelper {
         return stack.isEmpty() ? -1 : stack.peek();
     }
 
+    public static boolean isTemplateReturningSequence() {
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        if (!stack.isEmpty()) {
+            TemplateFrame frame = stack.peek();
+            return frame != null && frame.asType() != null;
+        }
+        return false;
+    }
+
     public static void exitTemplate() {
+        exitTemplate(null);
+    }
+
+    public static void exitTemplate(XmlSerializer serializer) {
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
             pendingStack.pop();
@@ -1107,8 +1120,14 @@ public final class BytecodeRuntimeHelper {
         TemplateFrame frame = !frameStack.isEmpty() ? frameStack.pop() : null;
 
         if (frame != null && frame.asType() != null && frame.outputItems() != null) {
-                        Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
-            validateAndCoerceTemplateReturn(null, result, frame.asType());
+            Sequence result = Sequence.of(frame.outputItems().toArray(Item[]::new));
+            Sequence coerced = validateAndCoerceTemplateReturn(null, result, frame.asType());
+            List<Item> itemsToPropagate = new ArrayList<>();
+            SequenceIterator it = coerced.iterate();
+            while (it.hasNext()) {
+                itemsToPropagate.add(it.next());
+            }
+            boolean propagated = false;
             if (!frameStack.isEmpty()) {
                 for (TemplateFrame parentFrame : frameStack) {
                     if (parentFrame != null) {
@@ -1116,8 +1135,28 @@ public final class BytecodeRuntimeHelper {
                             break;
                         }
                         if (parentFrame.outputItems() != null) {
-                            parentFrame.outputItems().addAll(frame.outputItems());
+                            parentFrame.outputItems().addAll(itemsToPropagate);
+                            propagated = true;
                             break;
+                        }
+                    }
+                }
+            }
+            if (!propagated && serializer != null) {
+                if (serializer instanceof CaptureSerializer cs) {
+                    cs.recordSequence(coerced);
+                } else {
+                    boolean first = true;
+                    for (Item itm : itemsToPropagate) {
+                        if (itm instanceof NodeItem ni) {
+                            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
+                            first = true;
+                        } else {
+                            if (!first) {
+                                serializer.characters(" ", false);
+                            }
+                            serializer.characters(itm.stringValue(), false);
+                            first = false;
                         }
                     }
                 }
@@ -1133,14 +1172,12 @@ public final class BytecodeRuntimeHelper {
         if (expectedType.matches(seq)) {
             return seq;
         }
-        if (expectedType.itemType() instanceof AtomicItemType atomicType) {
-            try {
-                Sequence coerced = coerceToType(seq, expectedType.toString());
-                if (expectedType.matches(coerced)) {
-                    return coerced;
-                }
-            } catch (Exception ignored) {
+        try {
+            Sequence coerced = coerceToType(seq, expectedType.toString());
+            if (expectedType.matches(coerced)) {
+                return coerced;
             }
+        } catch (Exception ignored) {
         }
         throw new XsltDynamicError("XTTE0505",
                 "Template " + (templateName != null ? "'" + templateName + "'" : "") +
@@ -1454,23 +1491,26 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
-            Sequence seq = cs.getCapturedSequence();
-            if (asTypeStr != null) {
-                seq = validateAndCoerce(name, seq, asTypeStr);
-            }
-            CURRENT_SCOPE.get().set(name, seq);
-            if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
+        try {
+            if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
+                Sequence seq = cs.getCapturedSequence();
+                if (asTypeStr != null) {
+                    seq = validateAndCoerce(name, seq, asTypeStr);
+                }
+                CURRENT_SCOPE.get().set(name, seq);
+                GLOBAL_SCOPE.get().set(name, seq);
                 int colon = name.indexOf(':');
                 if (colon > 0) {
                     CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
+                    GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
                 }
+                return;
             }
-            return;
+            String text = capturedSerializer.toString();
+            bindVariableLiteral(name, text, asTypeStr);
+        } finally {
+            finishEvaluatingVariable(name);
         }
-        String text = capturedSerializer.toString();
-        bindVariableLiteral(name, text, asTypeStr);
-        finishEvaluatingVariable(name);
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect) {
@@ -1780,11 +1820,16 @@ public final class BytecodeRuntimeHelper {
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
-        } else if (text != null && asTypeStr == null && text.trim().startsWith("<") && text.trim().endsWith(">")) {
+        } else if (text != null && text.trim().startsWith("<") && text.trim().endsWith(">")) {
             try {
                 String trimmed = text.trim();
                 NodeStore ns = loadXmlFragment(trimmed);
-                val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                if (asTypeStr == null) {
+                    val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else {
+                    String strVal = ns.getStringValue(ns.getDocumentNode());
+                    val = StringValue.of(strVal);
+                }
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
@@ -3056,6 +3101,9 @@ public final class BytecodeRuntimeHelper {
         if (baseType.equals("item()") || baseType.equals("node()")) {
             return seq;
         }
+        if (seq instanceof NodeSequence ns) {
+            return ns.atomize(baseType);
+        }
         if (seq.size() == 1) {
             Item coerced = coerceItemToType(seq.head(), baseType);
             return coerced != null ? coerced : seq;
@@ -3083,106 +3131,72 @@ public final class BytecodeRuntimeHelper {
             return item;
         }
         if (item instanceof NodeItem ni) {
-            item = new UntypedAtomic(ni.stringValue());
+            return NodeSequence.castStringToTargetType(ni.stringValue(), baseType);
         }
-        if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
-            if (item instanceof IntegerValue) return item;
-            if (item instanceof DoubleValue dv && !Double.isNaN(dv.value()) && !Double.isInfinite(dv.value()) && dv.value() == (long) dv.value()) {
-                return IntegerValue.of((long) dv.value());
+        if (item instanceof UntypedAtomic ua) {
+            return NodeSequence.castStringToTargetType(ua.stringValue(), baseType);
+        }
+        if (item instanceof StringValue sv) {
+            String cleanType = baseType;
+            if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
+                cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
             }
-            if (item instanceof DecimalValue dv) {
+            if ("untypedAtomic".equals(cleanType)) {
+                return UntypedAtomic.of(sv.value());
+            }
+            if (!"string".equals(cleanType) && !"normalizedString".equals(cleanType) && !"token".equals(cleanType)) {
+                Item casted = NodeSequence.castStringToTargetType(sv.value(), baseType);
+                if (casted != null && !(casted instanceof UntypedAtomic)) {
+                    return casted;
+                }
+            }
+            return item;
+        }
+        if (item instanceof IntegerValue iv) {
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+                return DoubleValue.of(iv.asDouble());
+            }
+            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+                return FloatValue.of((float) iv.asDouble());
+            }
+            if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
+                return DecimalValue.of(iv.asBigDecimal());
+            }
+            return item;
+        }
+        if (item instanceof DoubleValue dv) {
+            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+                if (!Double.isNaN(dv.value()) && !Double.isInfinite(dv.value()) && dv.value() == (long) dv.value()) {
+                    return IntegerValue.of((long) dv.value());
+                }
+            }
+            return item;
+        }
+        if (item instanceof DecimalValue dv) {
+            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
                 try {
                     return IntegerValue.of(dv.asBigDecimal().longValueExact());
                 } catch (ArithmeticException e) {
                     return item;
                 }
             }
-            if (item instanceof UntypedAtomic) {
-                try {
-                    return IntegerValue.of((long) Double.parseDouble(item.stringValue().trim()));
-                } catch (Exception e) {
-                    return item;
-                }
-            }
-            return item;
-        } else if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
-            if (item instanceof FloatValue) return item;
-            if (item instanceof IntegerValue iv) {
-                return FloatValue.of((float) iv.asDouble());
-            }
-            if (item instanceof DecimalValue dv) {
-                return FloatValue.of((float) dv.asDouble());
-            }
-            if (item instanceof UntypedAtomic) {
-                try {
-                    return FloatValue.of(Float.parseFloat(item.stringValue().trim()));
-                } catch (Exception e) {
-                    return item;
-                }
-            }
-            return item;
-        } else if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
-            if (item instanceof DoubleValue) return item;
-            if (item instanceof IntegerValue iv) {
-                return DoubleValue.of(iv.asDouble());
-            }
-            if (item instanceof DecimalValue dv) {
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
                 return DoubleValue.of(dv.asDouble());
             }
-            if (item instanceof UntypedAtomic) {
-                try {
-                    return DoubleValue.of(Double.parseDouble(item.stringValue().trim()));
-                } catch (Exception e) {
-                    return item;
-                }
+            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+                return FloatValue.of((float) dv.asDouble());
             }
             return item;
-        } else if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
-            if (item instanceof DecimalValue) return item;
-            if (item instanceof IntegerValue iv) {
-                return DecimalValue.of(iv.asBigDecimal());
-            }
-            if (item instanceof UntypedAtomic) {
-                try {
-                    return DecimalValue.of(new java.math.BigDecimal(item.stringValue().trim()));
-                } catch (Exception e) {
-                    return item;
-                }
+        }
+        if (item instanceof FloatValue fv) {
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+                return DoubleValue.of((double) fv.value());
             }
             return item;
-        } else if (baseType.equals("xs:boolean") || baseType.endsWith(":boolean")) {
-            if (item instanceof BooleanValue) return item;
-            if (item instanceof UntypedAtomic) {
-                return BooleanValue.of(Boolean.parseBoolean(item.stringValue().trim()));
-            }
-            return item;
-        } else if (baseType.equals("xs:anyURI") || baseType.endsWith(":anyURI") || baseType.equals("anyURI")) {
-            if (item instanceof AnyUriValue) return item;
-            return AnyUriValue.of(item.stringValue());
-        } else if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
-            if (item instanceof StringValue) return item;
-            if (item instanceof UntypedAtomic) {
-                return StringValue.of(item.stringValue());
-            }
-            return item;
-        } else if (baseType.equals("xs:date") || baseType.endsWith(":date")) {
-            if (item instanceof DateValue) return item;
-            if (item instanceof UntypedAtomic || item instanceof NodeItem) {
-                try {
-                    return DateValue.of(item.stringValue().trim());
-                } catch (Exception e) {
-                    return item;
-                }
-            }
-            return item;
-        } else if (baseType.equals("xs:dateTime") || baseType.endsWith(":dateTime")) {
-            if (item instanceof DateTimeValue) return item;
-            if (item instanceof UntypedAtomic || item instanceof NodeItem) {
-                try {
-                    return DateTimeValue.of(item.stringValue().trim());
-                } catch (Exception e) {
-                    return item;
-                }
+        }
+        if (item instanceof AnyUriValue au) {
+            if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
+                return StringValue.of(au.stringValue());
             }
             return item;
         }
@@ -3356,6 +3370,9 @@ public final class BytecodeRuntimeHelper {
         Sequence s = evalSequence(store, contextNode, select);
         if (s == null || s.isEmpty()) return;
         recordTemplateItems(s);
+        if (isTemplateReturningSequence()) {
+            return;
+        }
         if (serializer instanceof CaptureSerializer cs) {
             cs.recordSequence(s);
             return;
@@ -3406,6 +3423,9 @@ public final class BytecodeRuntimeHelper {
         Sequence s = evalSequence(store, contextNode, select);
         if (s == null || s.isEmpty()) return;
         recordTemplateItems(s);
+        if (isTemplateReturningSequence()) {
+            return;
+        }
         if (serializer instanceof CaptureSerializer cs) {
             cs.recordSequence(s);
             return;
@@ -3711,6 +3731,10 @@ public final class BytecodeRuntimeHelper {
             FlatNodeStore commentStore = b.build();
             recordTemplateItem(NodeItem.of(commentStore, cid));
         } catch (Exception ignored) {
+        }
+
+        if (isTemplateReturningSequence()) {
+            return;
         }
 
         serializer.comment(text);
@@ -4426,6 +4450,7 @@ public final class BytecodeRuntimeHelper {
             if (collationUri != null && collationUri.contains("{")) {
                 collationUri = evaluateAvt(store, contextNode, collationUri);
             }
+
             collators[k] = CollationRegistry.createSortCollation(collationUri, lang, caseOrder, defaultCollation);
         }
 
@@ -4442,6 +4467,7 @@ public final class BytecodeRuntimeHelper {
                 Sequence seq = XPathEvaluator.eval(ast, ctx);
                 Item head = seq.head();
                 String rawStr = head != null ? head.stringValue() : "";
+
                 String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : "text";
                 if (dataType.contains("{")) {
                     dataType = evaluateAvt(store, contextNode, dataType);
@@ -6270,9 +6296,13 @@ public final class BytecodeRuntimeHelper {
     private static AccumulatorRule findMatchingAccumulatorRule(NodeStore store, int nodeId, String phase, List<AccumulatorRule> rules) {
         AccumulatorRule bestRule = null;
         double bestPriority = Double.NEGATIVE_INFINITY;
+        Map<String, Sequence> vars = currentVariables();
         for (AccumulatorRule rule : rules) {
             if (phase.equals(rule.phase())) {
-                if (matchesPattern(store, nodeId, rule.match())) {
+                boolean matches = rule.matchAst() != null
+                        ? PatternMatcher.matches(rule.matchAst(), store, nodeId, vars)
+                        : matchesPattern(store, nodeId, rule.match());
+                if (matches) {
                     if (bestRule == null || rule.priority() >= bestPriority) {
                         bestRule = rule;
                         bestPriority = rule.priority();

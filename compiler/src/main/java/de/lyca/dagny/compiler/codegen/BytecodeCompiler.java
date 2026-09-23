@@ -255,7 +255,8 @@ public final class BytecodeCompiler {
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
-                    cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(3);
+                    cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
                     cob.return_();
                 });
             }

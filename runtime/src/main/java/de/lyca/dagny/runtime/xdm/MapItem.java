@@ -81,6 +81,10 @@ public final class MapItem implements FunctionItem {
         return Collections.unmodifiableSet(keyMap.keySet());
     }
 
+    public Map<ItemKey, Sequence> getEntries() {
+        return entries;
+    }
+
     public Map<Item, Sequence> asMap() {
         Map<Item, Sequence> map = new LinkedHashMap<>();
         for (var entry : entries.entrySet()) {

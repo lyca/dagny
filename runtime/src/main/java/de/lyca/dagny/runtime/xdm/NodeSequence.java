@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.function.IntConsumer;
 
@@ -75,5 +76,91 @@ public final class NodeSequence implements Sequence {
                 return itemAt(cursor++);
             }
         };
+    }
+
+    /**
+     * Atomizes this node sequence to a sequence of {@link UntypedAtomic} items.
+     */
+    public Sequence atomize() {
+        if (count == 0) {
+            return Sequence.empty();
+        }
+        if (count == 1) {
+            return UntypedAtomic.of(nodeStore.getStringValue(nodeIds[0]));
+        }
+        Item[] items = new Item[count];
+        for (int i = 0; i < count; i++) {
+            items[i] = UntypedAtomic.of(nodeStore.getStringValue(nodeIds[i]));
+        }
+        return Sequence.of(items);
+    }
+
+    /**
+     * Atomizes this node sequence and casts each item directly to the target atomic type.
+     */
+    public Sequence atomize(String targetType) {
+        if (targetType == null || targetType.isEmpty() || "untypedAtomic".equals(targetType) || "xs:untypedAtomic".equals(targetType)) {
+            return atomize();
+        }
+        if (count == 0) {
+            return Sequence.empty();
+        }
+        if (count == 1) {
+            return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), targetType));
+        }
+        Item[] items = new Item[count];
+        for (int i = 0; i < count; i++) {
+            items[i] = castStringToTargetType(nodeStore.getStringValue(nodeIds[i]), targetType);
+        }
+        return Sequence.of(items);
+    }
+
+    /**
+     * Casts an untyped string token into the designated primitive type using Java 25 Pattern Matching.
+     */
+    public static Item castStringToTargetType(String raw, String targetType) {
+        if (raw == null) return UntypedAtomic.of("");
+        String str = raw.trim();
+        String type = targetType != null ? targetType.trim() : "xs:untypedAtomic";
+        if (type.startsWith("xs:") || type.startsWith("xsd:")) {
+            type = type.substring(type.indexOf(':') + 1);
+        }
+        try {
+            return switch (type) {
+                case "duration" -> DurationValue.parse(str, AtomicType.DURATION);
+                case "dayTimeDuration" -> DurationValue.parse(str, AtomicType.DAY_TIME_DURATION);
+                case "yearMonthDuration" -> DurationValue.parse(str, AtomicType.YEAR_MONTH_DURATION);
+                case "date" -> DateValue.of(str);
+                case "dateTime" -> DateTimeValue.of(str);
+                case "time" -> TimeValue.of(str);
+                case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+                     "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
+                     "positiveInteger" -> IntegerValue.of((long) Double.parseDouble(str));
+                case "decimal" -> DecimalValue.of(new BigDecimal(str));
+                case "float" -> {
+                    if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
+                    if ("-INF".equals(str)) yield FloatValue.of(Float.NEGATIVE_INFINITY);
+                    if ("NaN".equals(str)) yield FloatValue.NaN;
+                    yield FloatValue.of(Float.parseFloat(str));
+                }
+                case "double", "numeric" -> {
+                    if ("INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
+                    if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
+                    if ("NaN".equals(str)) yield DoubleValue.NaN;
+                    yield DoubleValue.of(Double.parseDouble(str));
+                }
+                case "boolean" -> BooleanValue.of("true".equals(str) || "1".equals(str));
+                case "anyURI" -> AnyUriValue.of(str);
+                case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> StringValue.of(raw);
+                case "untypedAtomic" -> UntypedAtomic.of(raw);
+                case "QName" -> {
+                    int colon = str.indexOf(':');
+                    yield colon > 0 ? QNameValue.of(str.substring(0, colon), "", str.substring(colon + 1)) : QNameValue.of("", "", str);
+                }
+                default -> UntypedAtomic.of(raw);
+            };
+        } catch (Exception e) {
+            return UntypedAtomic.of(raw);
+        }
     }
 }

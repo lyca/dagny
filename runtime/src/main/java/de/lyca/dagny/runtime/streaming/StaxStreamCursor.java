@@ -18,12 +18,49 @@ import java.util.Objects;
  */
 public class StaxStreamCursor implements AutoCloseable {
 
+    @FunctionalInterface
+    public interface AccumulatorHook {
+        void onEvent(int eventType, int depth, XMLStreamReader reader);
+    }
+
     private final XMLStreamReader reader;
     private int depth;
+    private final java.util.List<AccumulatorHook> preDescentHooks = new java.util.ArrayList<>();
+    private final java.util.List<AccumulatorHook> postDescentHooks = new java.util.ArrayList<>();
 
     public StaxStreamCursor(XMLStreamReader reader) {
         this.reader = Objects.requireNonNull(reader, "reader must not be null");
         this.depth = 0;
+    }
+
+    public void addPreDescentHook(AccumulatorHook hook) {
+        preDescentHooks.add(Objects.requireNonNull(hook));
+    }
+
+    public void addPostDescentHook(AccumulatorHook hook) {
+        postDescentHooks.add(Objects.requireNonNull(hook));
+    }
+
+    public java.util.concurrent.atomic.AtomicLong registerPreDescentCounter(String targetLocalName) {
+        java.util.concurrent.atomic.AtomicLong counter = new java.util.concurrent.atomic.AtomicLong();
+        addPreDescentHook((event, d, r) -> {
+            if (event == XMLStreamConstants.START_ELEMENT &&
+                    (targetLocalName == null || targetLocalName.equals(r.getLocalName()))) {
+                counter.incrementAndGet();
+            }
+        });
+        return counter;
+    }
+
+    public java.util.concurrent.atomic.AtomicLong registerPostDescentCounter(String targetLocalName) {
+        java.util.concurrent.atomic.AtomicLong counter = new java.util.concurrent.atomic.AtomicLong();
+        addPostDescentHook((event, d, r) -> {
+            if (event == XMLStreamConstants.END_ELEMENT &&
+                    (targetLocalName == null || targetLocalName.equals(r.getLocalName()))) {
+                counter.incrementAndGet();
+            }
+        });
+        return counter;
     }
 
     public XMLStreamReader getReader() {
@@ -46,7 +83,13 @@ public class StaxStreamCursor implements AutoCloseable {
         int event = reader.next();
         if (event == XMLStreamConstants.START_ELEMENT) {
             depth++;
+            for (AccumulatorHook hook : preDescentHooks) {
+                hook.onEvent(event, depth, reader);
+            }
         } else if (event == XMLStreamConstants.END_ELEMENT) {
+            for (AccumulatorHook hook : postDescentHooks) {
+                hook.onEvent(event, depth, reader);
+            }
             depth--;
         }
         return event;

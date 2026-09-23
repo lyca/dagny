@@ -1609,17 +1609,35 @@ public final class BuiltInFunctions {
         if (mapsSeq == null || mapsSeq.isEmpty()) {
             return MapItem.EMPTY;
         }
-        MapItem result = MapItem.EMPTY;
+        String duplicates = "use-first";
+        if (options != null && !options.isEmpty() && options.head() instanceof MapItem optMap) {
+            Sequence dupSeq = optMap.get(StringValue.of("duplicates"));
+            if (dupSeq != null && !dupSeq.isEmpty()) {
+                duplicates = dupSeq.head().stringValue().trim();
+            }
+        }
+        java.util.Map<MapItem.ItemKey, Sequence> merged = new java.util.LinkedHashMap<>();
         SequenceIterator it = mapsSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof MapItem mapItem) {
-                for (var entry : mapItem.asMap().entrySet()) {
-                    result = result.put(entry.getKey(), entry.getValue());
+                for (var entry : mapItem.getEntries().entrySet()) {
+                    if ("use-last".equals(duplicates)) {
+                        merged.put(entry.getKey(), entry.getValue());
+                    } else if ("combine".equals(duplicates)) {
+                        merged.compute(entry.getKey(), (k, v) -> v == null ? entry.getValue() : Sequence.concat(v, entry.getValue()));
+                    } else if ("reject".equals(duplicates)) {
+                        if (merged.containsKey(entry.getKey())) {
+                            throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
+                        }
+                        merged.put(entry.getKey(), entry.getValue());
+                    } else { // "use-first" (default)
+                        merged.putIfAbsent(entry.getKey(), entry.getValue());
+                    }
                 }
             }
         }
-        return result;
+        return new MapItem(merged);
     }
 
     public static Sequence mapForEach(Sequence mapSeq, Sequence actionSeq) {

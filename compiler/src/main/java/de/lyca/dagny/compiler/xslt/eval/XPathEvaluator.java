@@ -236,6 +236,7 @@ public final class XPathEvaluator {
                     || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + var.localName())) {
                 return Sequence.empty();
             }
+
             throw new XsltStaticError("XPST0008", "Variable $" + var.name() + " has not been declared");
         }
 
@@ -2058,7 +2059,17 @@ public final class XPathEvaluator {
         if (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) {
             func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
         } else {
-            func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
+            String nsUri = null;
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+            if (sheet != null && sheet.namespaces() != null) {
+                nsUri = sheet.namespaces().get(fn.prefix());
+            }
+            if (nsUri != null) {
+                func = FUNCTIONS.lookup(nsUri, fn.localName(), argValues.size());
+            }
+            if (func == null) {
+                func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
+            }
         }
         if (func != null) {
             return func.call(argValues.toArray(new Sequence[0]));

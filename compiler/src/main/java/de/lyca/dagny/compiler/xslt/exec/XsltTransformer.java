@@ -129,7 +129,7 @@ public final class XsltTransformer {
                     try {
                         executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
                     } finally {
-                        BytecodeRuntimeHelper.exitTemplate();
+                        BytecodeRuntimeHelper.exitTemplate(serializer);
                     }
                 } else {
                     executeInstructions(rule.body(), store, contextNode, mode, dispatcher, serializer, variables, rule.importPrecedence(), stylesheet);
@@ -319,7 +319,7 @@ public final class XsltTransformer {
                     try {
                         executeInstructions(target.body(), store, contextNode, mode, dispatcher, serializer, callVars, target.importPrecedence(), stylesheet);
                     } finally {
-                        BytecodeRuntimeHelper.exitTemplate();
+                        BytecodeRuntimeHelper.exitTemplate(serializer);
                     }
                 } else {
                     executeInstructions(target.body(), store, contextNode, mode, dispatcher, serializer, callVars, target.importPrecedence(), stylesheet);
@@ -430,6 +430,9 @@ public final class XsltTransformer {
                 Sequence result = XPathEvaluator.eval(seq.selectAst(), store, contextNode, variables);
                 if (result != null && !result.isEmpty()) {
                     BytecodeRuntimeHelper.recordTemplateItems(result);
+                    if (BytecodeRuntimeHelper.isTemplateReturningSequence()) {
+                        return;
+                    }
                     SequenceIterator it = result.iterate();
                     boolean prevWasAtomic = false;
                     while (it.hasNext()) {

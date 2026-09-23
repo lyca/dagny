@@ -50,7 +50,7 @@ public final class FunctionRegistry {
             u = ARRAY_URI;
         } else if ("math".equals(uri)) {
             u = MATH_URI;
-        } else if ("xs".equals(uri)) {
+        } else if ("xs".equals(uri) || "xsd".equals(uri)) {
             u = XS_URI;
         } else if (uri == null || uri.isEmpty() || "fn".equals(uri)) {
             u = FN_URI;
@@ -62,7 +62,7 @@ public final class FunctionRegistry {
         if (fn == null && !u.equals(uri)) {
             fn = functions.get(new FunctionKey(uri, localName, arity));
         }
-        if (fn == null && (XS_URI.equals(u) || "xs".equals(uri)) && arity == 1) {
+        if (fn == null && (XS_URI.equals(u) || "xs".equals(uri) || "xsd".equals(uri)) && arity == 1) {
             return args -> {
                 if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
                 String s = args[0].head().stringValue().trim();

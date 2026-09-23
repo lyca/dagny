@@ -58,6 +58,10 @@ public final class XdmCoercion {
             return Sequence.empty();
         }
 
+        if (sequence instanceof NodeSequence nodeSeq) {
+            return nodeSeq.atomize();
+        }
+
         if (sequence instanceof ArrayItem arrayItem) {
             return atomize(arrayItem.flatten());
         }

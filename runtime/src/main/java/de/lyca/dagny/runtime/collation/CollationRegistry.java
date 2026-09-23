@@ -60,7 +60,7 @@ public final class CollationRegistry {
         if (collationUri != null && !collationUri.isBlank()) {
             return getCollation(collationUri);
         }
-        if (lang != null || caseOrder != null) {
+        if ((lang != null && !lang.isBlank()) || (caseOrder != null && !caseOrder.isBlank())) {
             StringBuilder sb = new StringBuilder("http://www.w3.org/2013/collation/UCA?");
             if (lang != null && !lang.isBlank()) {
                 sb.append("lang=").append(lang).append(";");
