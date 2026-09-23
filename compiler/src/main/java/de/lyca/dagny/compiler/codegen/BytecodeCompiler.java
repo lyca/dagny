@@ -993,7 +993,8 @@ public final class BytecodeCompiler {
                         cob.ifeq(nextRule);
 
                         // If there are other same-priority rules after this one, check on-multiple-match
-                        if (j < group.size() - 1) {
+                        boolean hasFailMode = stylesheet.modes().stream().anyMatch(m -> !"use-last".equals(m.onMultipleMatch()));
+                        if (hasFailMode && j < group.size() - 1) {
                             List<PrioritizedRule> otherRules = new ArrayList<>();
                             for (int k = j + 1; k < group.size(); k++) {
                                 otherRules.add(group.get(k));

@@ -211,6 +211,7 @@ public class XmlSerializer {
             lastWasStartTag = false;
             lastWasEndTag = false;
             lastWasText = true;
+            lastWasAtomic = false;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

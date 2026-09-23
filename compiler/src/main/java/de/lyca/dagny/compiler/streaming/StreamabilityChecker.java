@@ -16,9 +16,6 @@ import java.util.Set;
 public final class StreamabilityChecker {
 
     private static final Set<Axis> MULTI_PASS_AXES = Set.of(
-            Axis.PARENT,
-            Axis.ANCESTOR,
-            Axis.ANCESTOR_OR_SELF,
             Axis.PRECEDING_SIBLING,
             Axis.FOLLOWING_SIBLING,
             Axis.PRECEDING,
@@ -46,12 +43,25 @@ public final class StreamabilityChecker {
                 tm = "#default";
             }
             if (streamableModes.contains(tm) || "#all".equals(tm) && !streamableModes.isEmpty()) {
-                checkTemplateRule(template);
+                checkTemplateRule(template, true);
+            } else if (template.body() != null) {
+                scanForStreamableConstructs(template.body());
+            }
+        }
+
+        // Check global variables for streamable constructs
+        for (VariableInstruction var : stylesheet.globalVariables()) {
+            if (var.body() != null) {
+                scanForStreamableConstructs(var.body());
             }
         }
     }
 
     public static void checkTemplateRule(TemplateRule rule) {
+        checkTemplateRule(rule, false);
+    }
+
+    public static void checkTemplateRule(TemplateRule rule, boolean inStreamableMode) {
         // 1. Check match pattern for non-motionless predicates
         if (rule.patternAst() != null) {
             checkPatternStreamability(rule.patternAst());
@@ -59,27 +69,38 @@ public final class StreamabilityChecker {
 
         // 2. Check template body instructions under Striding context
         if (rule.body() != null && !rule.body().isEmpty()) {
-            checkInstructionList(rule.body(), StreamabilityType.STRIDING_MOTIONLESS, true);
+            checkInstructionList(rule.body(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode);
         }
     }
 
     public static void checkForEach(ForEachInstruction forEach, StreamabilityType contextType, boolean inStreamableContext) {
-        StreamabilityType selectType = analyze(forEach.selectAst(), contextType, inStreamableContext);
-        boolean streamableIteration = inStreamableContext || selectType.isStriding();
+        checkForEach(forEach, contextType, inStreamableContext, false);
+    }
+
+    public static void checkForEach(ForEachInstruction forEach, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode) {
+        StreamabilityType selectType = analyze(forEach.selectAst(), contextType, inStreamableContext, inStreamableMode);
+        boolean streamableIteration = inStreamableContext || selectType.isStriding() || selectType.isCrawling();
 
         if (streamableIteration) {
-            // Context item inside for-each body is Striding
-            StreamabilityType itemType = selectType.isGrounded()
-                    ? StreamabilityType.GROUNDED_MOTIONLESS
-                    : StreamabilityType.STRIDING_MOTIONLESS;
-            checkInstructionList(forEach.body(), itemType, true);
+            StreamabilityType itemType;
+            if (selectType.isGrounded()) {
+                itemType = StreamabilityType.GROUNDED_MOTIONLESS;
+            } else if (selectType.isCrawling()) {
+                itemType = StreamabilityType.CRAWLING;
+            } else {
+                itemType = StreamabilityType.STRIDING_MOTIONLESS;
+            }
+            int bodyConsuming = checkInstructionList(forEach.body(), itemType, true, inStreamableMode);
+            if (selectType.isCrawling() && bodyConsuming > 0) {
+                throw new XsltStaticError("XTSE3430", "Crawling for-each cannot have consuming body on streamed input");
+            }
         }
     }
 
     public static void checkSourceDocument(SourceDocumentInstruction sdi) {
         boolean streamable = "yes".equalsIgnoreCase(sdi.streamable()) || "true".equalsIgnoreCase(sdi.streamable()) || "1".equals(sdi.streamable());
         if (streamable && sdi.children() != null) {
-            checkInstructionList(sdi.children(), StreamabilityType.STRIDING_MOTIONLESS, true);
+            checkInstructionList(sdi.children(), StreamabilityType.STRIDING_MOTIONLESS, true, false);
         }
     }
 
@@ -143,64 +164,166 @@ public final class StreamabilityChecker {
         }
     }
 
-    private static void checkInstructionList(List<XsltInstruction> instructions, StreamabilityType contextType, boolean inStreamableContext) {
+    private static void scanForStreamableConstructs(List<XsltInstruction> instructions) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof SourceDocumentInstruction sdi) {
+                checkSourceDocument(sdi);
+            } else {
+                scanChildInstructions(inst);
+            }
+        }
+    }
+
+    private static void scanChildInstructions(XsltInstruction inst) {
+        if (inst == null) return;
+        switch (inst) {
+            case ChooseInstruction choose -> {
+                for (var w : choose.whenClauses()) scanForStreamableConstructs(w.body());
+                if (choose.otherwise() != null) scanForStreamableConstructs(choose.otherwise());
+            }
+            case IfInstruction ifInst -> scanForStreamableConstructs(ifInst.body());
+            case ForEachInstruction fe -> scanForStreamableConstructs(fe.body());
+            case ForEachGroupInstruction feg -> scanForStreamableConstructs(feg.body());
+            case IterateInstruction iter -> scanForStreamableConstructs(iter.body());
+            case TryCatchInstruction tc -> {
+                scanForStreamableConstructs(tc.tryBody());
+                for (var cc : tc.catchClauses()) scanForStreamableConstructs(cc.body());
+            }
+            case VariableInstruction var -> scanForStreamableConstructs(var.body());
+            case ParamInstruction param -> scanForStreamableConstructs(param.body());
+            case WithParamInstruction wp -> scanForStreamableConstructs(wp.body());
+            case SequenceInstruction seq -> scanForStreamableConstructs(seq.children());
+            case DocumentInstruction doc -> scanForStreamableConstructs(doc.children());
+            case ElementInstruction elem -> scanForStreamableConstructs(elem.children());
+            case LiteralResultElement lre -> scanForStreamableConstructs(lre.children());
+            case ValueOfInstruction val -> scanForStreamableConstructs(val.body());
+            case SourceDocumentInstruction sdi -> checkSourceDocument(sdi);
+            default -> {}
+        }
+    }
+
+    private static int checkInstructionList(List<XsltInstruction> instructions, StreamabilityType contextType, boolean inStreamableContext) {
+        return checkInstructionList(instructions, contextType, inStreamableContext, false);
+    }
+
+    private static int checkInstructionList(List<XsltInstruction> instructions, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode) {
+        if (instructions == null || instructions.isEmpty()) return 0;
         int consumingCount = 0;
 
         for (XsltInstruction inst : instructions) {
-            if (inst instanceof ForEachInstruction fe) {
-                checkForEach(fe, contextType, inStreamableContext);
-                StreamabilityType feSelect = analyze(fe.selectAst(), contextType, inStreamableContext);
-                if (feSelect.isConsuming()) {
-                    consumingCount++;
-                }
-            } else if (inst instanceof ValueOfInstruction val) {
-                if (val.selectAst() != null) {
-                    StreamabilityType valType = analyze(val.selectAst(), contextType, inStreamableContext);
-                    if (valType.isConsuming()) {
+            switch (inst) {
+                case ForEachInstruction fe -> {
+                    StreamabilityType feSelect = analyze(fe.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                    if (feSelect.isConsuming()) {
                         consumingCount++;
                     }
-                } else if (val.body() != null && !val.body().isEmpty()) {
-                    checkInstructionList(val.body(), contextType, inStreamableContext);
+                    checkForEach(fe, contextType, inStreamableContext, inStreamableMode);
                 }
-            } else if (inst instanceof CopyOfInstruction copyOf) {
-                if (copyOf.selectAst() != null) {
-                    StreamabilityType copyType = analyze(copyOf.selectAst(), contextType, inStreamableContext);
-                    if (copyType.isConsuming()) {
-                        consumingCount++;
+                case ValueOfInstruction val -> {
+                    if (val.selectAst() != null) {
+                        StreamabilityType valType = analyze(val.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                        if (valType.isConsuming() || (contextType.isCrawling() && val.selectAst() instanceof ContextItemExpr)) {
+                            consumingCount++;
+                        }
+                    } else if (val.body() != null && !val.body().isEmpty()) {
+                        consumingCount += checkInstructionList(val.body(), contextType, inStreamableContext, inStreamableMode);
                     }
                 }
-            } else if (inst instanceof ApplyTemplatesInstruction at) {
-                if (at.selectAst() != null) {
-                    StreamabilityType atType = analyze(at.selectAst(), contextType, inStreamableContext);
-                    if (atType.isConsuming()) {
-                        consumingCount++;
+                case CopyOfInstruction copyOf -> {
+                    if (copyOf.selectAst() != null) {
+                        StreamabilityType copyType = analyze(copyOf.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                        if (copyType.isConsuming()) {
+                            consumingCount++;
+                        }
                     }
                 }
-            } else if (inst instanceof SequenceInstruction seq) {
-                if (seq.selectAst() != null) {
-                    StreamabilityType seqType = analyze(seq.selectAst(), contextType, inStreamableContext);
-                    if (seqType.isConsuming()) {
-                        consumingCount++;
+                case ApplyTemplatesInstruction at -> {
+                    if (at.selectAst() != null) {
+                        StreamabilityType atType = analyze(at.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                        if (atType.isConsuming()) {
+                            consumingCount++;
+                        }
+                    } else {
+                        if (inStreamableContext && (contextType.isStriding() || contextType.isCrawling())) {
+                            consumingCount++;
+                        }
                     }
                 }
-            } else if (inst instanceof ElementInstruction elem) {
-                if (elem.children() != null) {
-                    checkInstructionList(elem.children(), contextType, inStreamableContext);
+                case SequenceInstruction seq -> {
+                    if (seq.selectAst() != null) {
+                        StreamabilityType seqType = analyze(seq.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                        if (inStreamableContext && !seqType.isGrounded()) {
+                            throw new XsltStaticError("XTSE3430", "xsl:sequence in streamable context cannot return streamed node with posture " + seqType.posture());
+                        }
+                        if (seqType.isConsuming()) {
+                            consumingCount++;
+                        }
+                    } else if (seq.children() != null) {
+                        consumingCount += checkInstructionList(seq.children(), contextType, inStreamableContext, inStreamableMode);
+                    }
                 }
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                checkSourceDocument(sdi);
+                case VariableInstruction var -> {
+                    if (var.selectAst() != null) {
+                        StreamabilityType varType = analyze(var.selectAst(), contextType, inStreamableContext, inStreamableMode);
+                        if (inStreamableContext && !varType.isGrounded()) {
+                            throw new XsltStaticError("XTSE3430", "Cannot bind streamed node to variable with posture " + varType.posture());
+                        }
+                        if (varType.isConsuming()) {
+                            consumingCount++;
+                        }
+                    } else if (var.body() != null) {
+                        consumingCount += checkInstructionList(var.body(), contextType, inStreamableContext, inStreamableMode);
+                    }
+                }
+                case ElementInstruction elem -> {
+                    if (elem.children() != null) {
+                        consumingCount += checkInstructionList(elem.children(), contextType, inStreamableContext, inStreamableMode);
+                    }
+                }
+                case LiteralResultElement lre -> {
+                    if (lre.children() != null) {
+                        consumingCount += checkInstructionList(lre.children(), contextType, inStreamableContext, inStreamableMode);
+                    }
+                }
+                case IfInstruction ifInst -> {
+                    if (ifInst.body() != null) {
+                        consumingCount += checkInstructionList(ifInst.body(), contextType, inStreamableContext, inStreamableMode);
+                    }
+                }
+                case ChooseInstruction choose -> {
+                    int maxBranchConsuming = 0;
+                    for (var w : choose.whenClauses()) {
+                        int c = checkInstructionList(w.body(), contextType, inStreamableContext, inStreamableMode);
+                        if (c > maxBranchConsuming) maxBranchConsuming = c;
+                    }
+                    if (choose.otherwise() != null) {
+                        int c = checkInstructionList(choose.otherwise(), contextType, inStreamableContext, inStreamableMode);
+                        if (c > maxBranchConsuming) maxBranchConsuming = c;
+                    }
+                    consumingCount += maxBranchConsuming;
+                }
+                case SourceDocumentInstruction sdi -> {
+                    checkSourceDocument(sdi);
+                }
+                default -> {}
             }
         }
 
         if (inStreamableContext && contextType.isStriding() && consumingCount > 1) {
             throw new XsltStaticError("XTSE3430", "Streamable template/for-each contains " + consumingCount + " consuming operations on streamed input");
         }
+        return consumingCount;
     }
 
     /**
      * Analyzes an XPath AST expression and determines its streamability type.
      */
     public static StreamabilityType analyze(XPathNode node, StreamabilityType contextType, boolean inStreamableContext) {
+        return analyze(node, contextType, inStreamableContext, false);
+    }
+
+    public static StreamabilityType analyze(XPathNode node, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode) {
         if (node == null) {
             return StreamabilityType.GROUNDED_MOTIONLESS;
         }
@@ -214,33 +337,33 @@ public final class StreamabilityChecker {
         }
 
         if (node instanceof ContextItemExpr) {
-            return new StreamabilityType(contextType.posture(), StreamingSweep.MOTIONLESS);
+            return new StreamabilityType(contextType.posture(), contextType.isCrawling() ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS);
         }
 
         if (node instanceof StepExpr step) {
-            return transitionStep(contextType, step, inStreamableContext);
+            return transitionStep(contextType, step, inStreamableContext, inStreamableMode);
         }
 
         if (node instanceof PathExpr path) {
             StreamabilityType curr = path.isAbsolute()
                     ? StreamabilityType.STRIDING_MOTIONLESS
-                    : (path.initialExpr() != null ? analyze(path.initialExpr(), contextType, inStreamableContext) : contextType);
+                    : (path.initialExpr() != null ? analyze(path.initialExpr(), contextType, inStreamableContext, inStreamableMode) : contextType);
 
             for (StepExpr step : path.steps()) {
-                curr = transitionStep(curr, step, inStreamableContext);
+                curr = transitionStep(curr, step, inStreamableContext, inStreamableMode);
             }
             return curr;
         }
 
         if (node instanceof SimpleMapExpr mapExpr) {
-            StreamabilityType left = analyze(mapExpr.left(), contextType, inStreamableContext);
-            return analyze(mapExpr.right(), left, inStreamableContext);
+            StreamabilityType left = analyze(mapExpr.left(), contextType, inStreamableContext, inStreamableMode);
+            return analyze(mapExpr.right(), left, inStreamableContext, inStreamableMode);
         }
 
         if (node instanceof FilterExpr filter) {
-            StreamabilityType primary = analyze(filter.expr(), contextType, inStreamableContext);
+            StreamabilityType primary = analyze(filter.expr(), contextType, inStreamableContext, inStreamableMode);
             for (XPathNode pred : filter.predicates()) {
-                StreamabilityType pType = analyze(pred, primary, inStreamableContext);
+                StreamabilityType pType = analyze(pred, primary, inStreamableContext, inStreamableMode);
                 if (inStreamableContext && primary.isStriding() && !pType.isMotionless()) {
                     throw new XsltStaticError("XTSE3430", "Predicate on streamed node must be motionless: " + pred);
                 }
@@ -251,7 +374,7 @@ public final class StreamabilityChecker {
         if (node instanceof FunctionCallExpr fn) {
             String name = fn.localName();
             if ("outermost".equals(name) && fn.arguments().size() == 1) {
-                StreamabilityType arg = analyze(fn.arguments().get(0), contextType, false);
+                StreamabilityType arg = analyze(fn.arguments().get(0), contextType, false, inStreamableMode);
                 return StreamabilityType.STRIDING_CONSUMING;
             }
             if (("data".equals(name) || "string".equals(name) || "number".equals(name) || "boolean".equals(name)) && fn.arguments().isEmpty()) {
@@ -259,7 +382,7 @@ public final class StreamabilityChecker {
             }
             int consumingArgs = 0;
             for (XPathNode arg : fn.arguments()) {
-                StreamabilityType aType = analyze(arg, contextType, inStreamableContext);
+                StreamabilityType aType = analyze(arg, contextType, inStreamableContext, inStreamableMode);
                 if (aType.isConsuming()) {
                     consumingArgs++;
                 }
@@ -271,8 +394,8 @@ public final class StreamabilityChecker {
         }
 
         if (node instanceof BinaryExpr bin) {
-            StreamabilityType left = analyze(bin.left(), contextType, inStreamableContext);
-            StreamabilityType right = analyze(bin.right(), contextType, inStreamableContext);
+            StreamabilityType left = analyze(bin.left(), contextType, inStreamableContext, inStreamableMode);
+            StreamabilityType right = analyze(bin.right(), contextType, inStreamableContext, inStreamableMode);
             if (inStreamableContext && left.isConsuming() && right.isConsuming()) {
                 throw new XsltStaticError("XTSE3430", "Binary expression has multiple consuming operands on streamed input");
             }
@@ -285,7 +408,7 @@ public final class StreamabilityChecker {
         if (node instanceof SequenceConstructorExpr seq) {
             int consuming = 0;
             for (XPathNode item : seq.items()) {
-                StreamabilityType itemType = analyze(item, contextType, inStreamableContext);
+                StreamabilityType itemType = analyze(item, contextType, inStreamableContext, inStreamableMode);
                 if (itemType.isConsuming()) {
                     consuming++;
                 }
@@ -299,15 +422,15 @@ public final class StreamabilityChecker {
         return StreamabilityType.GROUNDED_MOTIONLESS;
     }
 
-    private static StreamabilityType transitionStep(StreamabilityType current, StepExpr step, boolean inStreamableContext) {
+    private static StreamabilityType transitionStep(StreamabilityType current, StepExpr step, boolean inStreamableContext, boolean inStreamableMode) {
         Axis axis = step.axis();
 
-        if (inStreamableContext && current.isStriding()) {
+        if (inStreamableContext && (current.isStriding() || current.isCrawling())) {
             if (MULTI_PASS_AXES.contains(axis)) {
                 throw new XsltStaticError("XTSE3430", "Multi-pass axis " + axis + " is not allowed on streamed input");
             }
             if (axis == Axis.DESCENDANT || axis == Axis.DESCENDANT_OR_SELF) {
-                throw new XsltStaticError("XTSE3430", "Descendant axis produces non-streamable crawling posture: " + axis);
+                return StreamabilityType.CRAWLING;
             }
         }
 
@@ -323,10 +446,17 @@ public final class StreamabilityChecker {
             return current;
         }
 
+        if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF) {
+            return StreamabilityType.GROUNDED_MOTIONLESS;
+        }
+
         if (axis == Axis.CHILD) {
+            if (current.isCrawling()) {
+                return StreamabilityType.CRAWLING;
+            }
             StreamabilityType childType = StreamabilityType.STRIDING_CONSUMING;
             for (XPathNode pred : step.predicates()) {
-                StreamabilityType pType = analyze(pred, childType, inStreamableContext);
+                StreamabilityType pType = analyze(pred, childType, inStreamableContext, inStreamableMode);
                 if (inStreamableContext && !pType.isMotionless()) {
                     throw new XsltStaticError("XTSE3430", "Predicate on streamed child node must be motionless: " + pred);
                 }

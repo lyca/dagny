@@ -277,6 +277,8 @@ public final class FunctionRegistry {
         register(FN_URI, "local-name", 1, args -> BuiltInFunctions.localName(args[0]));
         register(FN_URI, "namespace-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "namespace-uri", 1, args -> BuiltInFunctions.namespaceUri(args[0]));
+        register(FN_URI, "in-scope-prefixes", 1, args -> BuiltInFunctions.inScopePrefixes(args[0]));
+        register(FN_URI, "namespace-uri-for-prefix", 2, args -> BuiltInFunctions.namespaceUriForPrefix(args[0], args[1]));
 
         // String / Token / Collation
         register(FN_URI, "contains-token", 2, args -> BuiltInFunctions.containsToken(args[0], args[1], null));

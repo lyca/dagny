@@ -2908,9 +2908,18 @@ public final class BytecodeRuntimeHelper {
             if (lre.uri() != null && !lre.uri().isEmpty()) {
                 s.namespace(lre.prefix(), lre.uri());
             }
-            if (lre.inScopeNamespaces() != null) {
-                for (Map.Entry<String, String> ns : lre.inScopeNamespaces().entrySet()) {
-                    s.namespace(ns.getKey(), ns.getValue());
+            else if (lre.prefix() != null && !lre.prefix().isEmpty() && lre.inScopeNamespaces() != null && lre.inScopeNamespaces().containsKey(lre.prefix())) {
+                s.namespace(lre.prefix(), lre.inScopeNamespaces().get(lre.prefix()));
+            }
+            if (lre.inScopeNamespaces() != null && lre.attributes() != null) {
+                for (String attrKey : lre.attributes().keySet()) {
+                    int colon = attrKey.indexOf(':');
+                    if (colon > 0) {
+                        String p = attrKey.substring(0, colon);
+                        if (!"xml".equals(p) && !"xmlns".equals(p) && lre.inScopeNamespaces().containsKey(p)) {
+                            s.namespace(p, lre.inScopeNamespaces().get(p));
+                        }
+                    }
                 }
             }
             if (lre.attributes() != null) {
@@ -3291,12 +3300,6 @@ public final class BytecodeRuntimeHelper {
             String prefix = store.getNamePool().getPrefix(code);
             serializer.startElement(prefix, local);
 
-            if (copyNamespaces) {
-                String uri = store.getNamePool().getUri(code);
-                if (uri != null && !uri.isEmpty()) {
-                    serializer.namespace(prefix, uri);
-                }
-            }
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 int aCode = store.getNameCode(a);
                 String aLocal = store.getNamePool().getLocalName(aCode);
@@ -3352,13 +3355,19 @@ public final class BytecodeRuntimeHelper {
     public static void copyOf(NodeStore store, int contextNode, String select, boolean copyNamespaces, XmlSerializer serializer) {
         Sequence s = evalSequence(store, contextNode, select);
         if (s == null || s.isEmpty()) return;
+        recordTemplateItems(s);
+        if (serializer instanceof CaptureSerializer cs) {
+            cs.recordSequence(s);
+            return;
+        }
         SequenceIterator it = s.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
                 serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+                serializer.resetAtomicState();
             } else {
-                serializer.characters(item.stringValue(), false);
+                serializer.atomicValue(item.stringValue());
             }
         }
     }
@@ -3425,16 +3434,34 @@ public final class BytecodeRuntimeHelper {
                 String prefix = store.getNamePool().getPrefix(code);
                 serializer.startElement(prefix, local);
 
+                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
                 if (copyNamespaces) {
+                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                        String p = entry.getKey();
+                        if (!"xml".equals(p)) {
+                            serializer.namespace(p, entry.getValue());
+                        }
+                    }
+                } else {
                     String uri = store.getNamePool().getUri(code);
                     if (uri != null && !uri.isEmpty()) {
                         serializer.namespace(prefix, uri);
+                    } else if (prefix != null && inScope.containsKey(prefix)) {
+                        serializer.namespace(prefix, inScope.get(prefix));
                     }
                 }
 
                 for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
                     int aCode = store.getNameCode(a);
-                    String aName = store.getNamePool().getLocalName(aCode);
+                    String aLocal = store.getNamePool().getLocalName(aCode);
+                    String aPrefix = store.getNamePool().getPrefix(aCode);
+                    String aUri = store.getNamePool().getUri(aCode);
+                    if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
+                        if (aUri != null && !aUri.isEmpty()) {
+                            serializer.namespace(aPrefix, aUri);
+                        }
+                    }
+                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
                     serializer.attribute(aName, store.getRawValue(a).toString());
                 }
 
@@ -3443,6 +3470,13 @@ public final class BytecodeRuntimeHelper {
                 }
 
                 serializer.endElement(prefix, local);
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int aCode = store.getNameCode(nodeId);
+                String aLocal = store.getNamePool().getLocalName(aCode);
+                String aPrefix = store.getNamePool().getPrefix(aCode);
+                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+                serializer.attribute(aName, store.getRawValue(nodeId).toString());
             }
             case NodeKind.TEXT -> {
                 serializer.characters(store.getRawValue(nodeId), false);
@@ -3454,11 +3488,6 @@ public final class BytecodeRuntimeHelper {
                 int code = store.getNameCode(nodeId);
                 String target = store.getNamePool().getLocalName(code);
                 serializer.processingInstruction(target, store.getRawValue(nodeId));
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int aCode = store.getNameCode(nodeId);
-                String aName = store.getNamePool().getLocalName(aCode);
-                serializer.attribute(aName, store.getRawValue(nodeId).toString());
             }
             default -> {
             }

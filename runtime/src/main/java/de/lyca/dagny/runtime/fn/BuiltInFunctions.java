@@ -2136,6 +2136,53 @@ public final class BuiltInFunctions {
         return QNameValue.of(prefix, uri, local);
     }
 
+    public static Sequence inScopePrefixes(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be a node");
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+            throw new XsltDynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be an element node");
+        }
+        Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
+        List<Item> prefixes = new ArrayList<>();
+        prefixes.add(StringValue.of("xml"));
+        for (Map.Entry<String, String> entry : inScope.entrySet()) {
+            String p = entry.getKey();
+            String u = entry.getValue();
+            if (p.isEmpty()) {
+                if (u != null && !u.isEmpty()) {
+                    prefixes.add(StringValue.EMPTY);
+                }
+            } else if (!"xml".equals(p)) {
+                prefixes.add(StringValue.of(p));
+            }
+        }
+        return Sequence.of(prefixes.toArray(Item[]::new));
+    }
+
+    public static Sequence namespaceUriForPrefix(Sequence prefixSeq, Sequence elementSeq) {
+        if (elementSeq == null || elementSeq.isEmpty()) return Sequence.empty();
+        Item item = elementSeq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be a node");
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+            throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be an element node");
+        }
+        String prefix = prefixSeq != null && !prefixSeq.isEmpty() ? prefixSeq.head().stringValue() : "";
+        if ("xml".equals(prefix)) {
+            return StringValue.of("http://www.w3.org/XML/1998/namespace");
+        }
+        Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
+        String uri = inScope.get(prefix);
+        if (uri != null && (!prefix.isEmpty() || !uri.isEmpty())) {
+            return StringValue.of(uri);
+        }
+        return Sequence.empty();
+    }
+
     public static Sequence root(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
