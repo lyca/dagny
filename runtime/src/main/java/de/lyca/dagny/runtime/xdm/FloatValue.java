@@ -56,6 +56,13 @@ public record FloatValue(float value) implements AtomicItem {
         if (value == Float.NEGATIVE_INFINITY) {
             return "-INF";
         }
+        if (value == 0.0f) {
+            return (1.0f / value < 0) ? "-0" : "0";
+        }
+        float abs = Math.abs(value);
+        if (value == (long) value && abs >= 0.000001f && abs < 1_000_000f) {
+            return Long.toString((long) value);
+        }
         return Float.toString(value);
     }
 

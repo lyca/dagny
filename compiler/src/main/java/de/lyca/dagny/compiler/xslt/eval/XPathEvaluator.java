@@ -1616,6 +1616,27 @@ public final class XPathEvaluator {
             }
             return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
         }
+        if (name.equals("data") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
+            }
+            if (ctx.contextItem() != null) {
+                return XdmCoercion.atomize(ctx.contextItem());
+            }
+            if (ctx.contextNode() < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
+            }
+            return XdmCoercion.atomize(NodeItem.of(ctx.store(), ctx.contextNode()));
+        }
+        if (name.equals("number") && fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
+            }
+            Sequence target = ctx.contextItem() != null
+                    ? Sequence.of(ctx.contextItem())
+                    : (ctx.contextNode() >= 0 ? Sequence.of(NodeItem.of(ctx.store(), ctx.contextNode())) : Sequence.empty());
+            return BuiltInFunctions.number(target);
+        }
         if (name.equals("position") && fn.arguments().isEmpty()) {
             if (ctx.isFocusAbsent()) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");

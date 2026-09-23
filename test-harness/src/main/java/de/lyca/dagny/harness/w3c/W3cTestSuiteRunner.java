@@ -134,6 +134,9 @@ public final class W3cTestSuiteRunner {
             BytecodeRuntimeHelper.setCurrentResultDocumentHandler(resultDocHandler);
             BytecodeRuntimeHelper.clearRecordedMessages();
             BytecodeRuntimeHelper.setAssertionsEnabled(tc.assertionsEnabled());
+            if (tc.assertion() != null && tc.assertion().requiresXml()) {
+                transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");
+            }
 
             transformer.transform(src, new StreamResult(writer));
 

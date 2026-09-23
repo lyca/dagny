@@ -485,9 +485,9 @@ class BytecodeCompilerTest {
         // Global variable in AVT:
         assertThat(result).contains("<out currency=\"EUR\">");
         // Item 1 with parameter tax=19, discount=10: 100 + 19 - 10 = 109.0
-        assertThat(result).contains("<entry id=\"1\" total=\"109.0\">109.0</entry>");
+        assertThat(result).contains("<entry id=\"1\" total=\"109\">109</entry>");
         // Item 2 with default parameter tax=0, discount=10: 200 + 0 - 10 = 190.0
-        assertThat(result).contains("<entry id=\"2\" total=\"190.0\">190.0</entry>");
+        assertThat(result).contains("<entry id=\"2\" total=\"190\">190</entry>");
     }
 
     @Test

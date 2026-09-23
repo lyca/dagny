@@ -81,6 +81,15 @@ public final class FunctionRegistry {
                     case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
                     case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
                     case "QName" -> QNameValue.of(s);
+                    case "NMTOKENS", "IDREFS", "ENTITIES" -> {
+                        if (s.isEmpty()) yield Sequence.empty();
+                        String[] tokens = s.split("\\s+");
+                        Sequence.Builder b = Sequence.builder();
+                        for (String t : tokens) {
+                            if (!t.isEmpty()) b.add(StringValue.of(t));
+                        }
+                        yield b.build();
+                    }
                     default -> StringValue.of(args[0].head().stringValue());
                 };
             };

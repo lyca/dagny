@@ -2757,10 +2757,10 @@ public final class BytecodeCompiler {
                         cob.astore(recorderSlot);
                         cob.astore(3);
 
-                        cob.invokestatic(cdHelper, "pushCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        ClassDesc cdStringValue = ClassDesc.of("de.lyca.dagny.runtime.xdm.StringValue");
+                        ClassDesc cdItem = ClassDesc.of("de.lyca.dagny.runtime.xdm.Item");
+                        cob.invokestatic(cdHelper, "pushValueOfCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
                         emitInstructions(cob, thisClass, attr.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
-                        cob.invokestatic(cdHelper, "popCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
-
                         // Restore real serializer
                         cob.aload(savedSlot);
                         cob.astore(3);
@@ -2896,19 +2896,24 @@ public final class BytecodeCompiler {
                         cob.astore(recorderSlot);
                         cob.astore(3);
 
-                        cob.invokestatic(cdHelper, "pushCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.invokestatic(cdHelper, "pushValueOfCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
                         // Emit val.body() into slot 3 (recorder)
                         emitInstructions(cob, thisClass, val.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
-                        cob.invokestatic(cdHelper, "popCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                         // Restore real serializer
                         cob.aload(savedSlot);
                         cob.astore(3);
 
-                        // Call serializer.characters(recorder.recordedText(), val.disableOutputEscaping())
-                        cob.aload(3);
+                        cob.loadConstant(val.separator() != null ? val.separator() : (val.select() != null ? " " : ""));
                         cob.aload(recorderSlot);
                         cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "popValueOfCapture", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        int textSlot = NEXT_LOCAL_SLOT.get();
+                        NEXT_LOCAL_SLOT.set(textSlot + 1);
+                        cob.astore(textSlot);
+
+                        cob.aload(3);
+                        cob.aload(textSlot);
                         if (val.disableOutputEscaping()) {
                             cob.iconst_1();
                         } else {
@@ -2916,10 +2921,11 @@ public final class BytecodeCompiler {
                         }
                         cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
 
-                        // Also call recordTemplateText(recorder.recordedText())
-                        cob.aload(recorderSlot);
-                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
-                        cob.invokestatic(cdHelper, "recordTemplateText", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+                        cob.aload(textSlot);
+                        ClassDesc cdStringValue = ClassDesc.of("de.lyca.dagny.runtime.xdm.StringValue");
+                        ClassDesc cdItem = ClassDesc.of("de.lyca.dagny.runtime.xdm.Item");
+                        cob.invokestatic(cdStringValue, "of", MethodTypeDesc.of(cdStringValue, ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "recordTemplateItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdItem));
                     } finally {
                         NEXT_LOCAL_SLOT.set(savedSlot);
                     }

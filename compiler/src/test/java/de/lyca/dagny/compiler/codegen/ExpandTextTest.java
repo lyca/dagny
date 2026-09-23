@@ -77,10 +77,10 @@ class ExpandTextTest {
                 """;
 
         String compiled = transformCompiled(xml, xslt);
-        assertThat(compiled).contains("Result: 14.0!Literal: {number(.) * 2}!");
+        assertThat(compiled).contains("Result: 14!Literal: {number(.) * 2}!");
 
         String interpreted = transformInterpreted(xml, xslt);
-        assertThat(interpreted).contains("Result: 14.0!Literal: {number(.) * 2}!");
+        assertThat(interpreted).contains("Result: 14!Literal: {number(.) * 2}!");
     }
 
     @Test

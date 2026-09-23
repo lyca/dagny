@@ -41,9 +41,9 @@ class IterateTest {
                 """;
 
         String result = transform(xml, xslt);
-        assertThat(result).contains("<item-sum index=\"1\" running=\"10.0\"></item-sum>");
-        assertThat(result).contains("<item-sum index=\"2\" running=\"30.0\"></item-sum>");
-        assertThat(result).contains("<item-sum index=\"3\" running=\"60.0\"></item-sum>");
+        assertThat(result).contains("<item-sum index=\"1\" running=\"10\"></item-sum>");
+        assertThat(result).contains("<item-sum index=\"2\" running=\"30\"></item-sum>");
+        assertThat(result).contains("<item-sum index=\"3\" running=\"60\"></item-sum>");
     }
 
     @Test
@@ -74,7 +74,7 @@ class IterateTest {
                 """;
 
         String result = transform(xml, xslt);
-        assertThat(result).contains("<out><grand-total>45.0</grand-total></out>");
+        assertThat(result).contains("<out><grand-total>45</grand-total></out>");
     }
 
     @Test

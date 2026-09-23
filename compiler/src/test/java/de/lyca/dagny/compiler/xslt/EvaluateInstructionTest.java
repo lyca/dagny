@@ -108,7 +108,7 @@ class EvaluateInstructionTest {
 
         XsltTransformer transformer = new XsltTransformer();
         String result = transformer.transform(stylesheet, xmlStore);
-        assertThat(result).contains("<out>30.0</out>");
+        assertThat(result).contains("<out>30</out>");
     }
 
     private static String transform(String xml, String xslt) throws Exception {

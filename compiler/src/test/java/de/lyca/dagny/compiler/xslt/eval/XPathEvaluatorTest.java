@@ -68,7 +68,7 @@ class XPathEvaluatorTest {
 
         XPathNode numberAst = XPathParser.parse("number(catalog/item[1]/@price) + 5");
         Sequence numberRes = XPathEvaluator.eval(numberAst, store, store.getDocumentNode(), Collections.emptyMap());
-        assertThat(numberRes.head().stringValue()).isEqualTo("15.0");
+        assertThat(numberRes.head().stringValue()).isEqualTo("15");
 
         XPathNode localNameAst = XPathParser.parse("local-name(catalog/item[1])");
         Sequence localNameRes = XPathEvaluator.eval(localNameAst, store, store.getDocumentNode(), Collections.emptyMap());

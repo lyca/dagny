@@ -255,9 +255,9 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         String resCompiled = runCompiled(DUMMY_XML, xslt);
-        assertThat(resCompiled).contains("<out>15.0</out>");
+        assertThat(resCompiled).contains("<out>15</out>");
 
         String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out>15.0</out>");
+        assertThat(resInterpreted).contains("<out>15</out>");
     }
 }

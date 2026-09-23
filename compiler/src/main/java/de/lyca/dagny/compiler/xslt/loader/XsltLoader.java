@@ -1158,7 +1158,11 @@ public final class XsltLoader {
         if (!isImported) {
             validateDecimalFormats(decimalFormats);
         }
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats, getInScopeDefaultCollation(root));
+        Stylesheet stylesheet = new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats, getInScopeDefaultCollation(root));
+        if (!isImported) {
+            de.lyca.dagny.compiler.streaming.StreamabilityChecker.checkStylesheet(stylesheet);
+        }
+        return stylesheet;
         } finally {
             if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();
             if (!usedPackagePrivateFunctions.get().isEmpty()) usedPackagePrivateFunctions.get().pop();
@@ -2995,7 +2999,7 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
             }
         }
-        String separator = elem.hasAttribute("separator") ? elem.getAttribute("separator") : " ";
+        String separator = elem.hasAttribute("separator") ? elem.getAttribute("separator") : (select != null ? " " : "");
 
         List<XsltInstruction> body = new ArrayList<>();
         NodeList children = elem.getChildNodes();

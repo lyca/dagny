@@ -82,6 +82,31 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static void pushValueOfCaptureFrame() {
+        TEMPLATE_FRAME_STACK.get().push(new TemplateFrame(null, new ArrayList<>(), false));
+    }
+
+    public static String popValueOfCapture(String separator, String recordedText) {
+        Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
+        List<Item> items = null;
+        if (!stack.isEmpty()) {
+            TemplateFrame frame = stack.pop();
+            items = frame.outputItems();
+        }
+        if (items == null || items.isEmpty()) {
+            return recordedText != null ? recordedText : "";
+        }
+        String sep = separator != null ? separator : " ";
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (Item item : items) {
+            if (!first) sb.append(sep);
+            sb.append(item.stringValue());
+            first = false;
+        }
+        return sb.toString();
+    }
+
     public static void finishEvaluatingVariable(String name) {
         if (name != null) {
             CURRENTLY_EVALUATING_VARIABLES.get().remove(name);
@@ -3879,39 +3904,47 @@ public final class BytecodeRuntimeHelper {
             throw e;
         }
         if (result != null && !result.isEmpty()) {
-            boolean hasZeroLenText = false;
-            SequenceIterator checkIt = result.iterate();
-            while (checkIt.hasNext()) {
-                Item itm = checkIt.next();
-                if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT && ni.stringValue().isEmpty()) {
-                    hasZeroLenText = true;
-                    break;
-                }
-            }
-            if (hasZeroLenText) {
-                Sequence.Builder filtered = Sequence.builder();
-                SequenceIterator it = result.iterate();
-                while (it.hasNext()) {
-                    Item itm = it.next();
-                    if (!(itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT && ni.stringValue().isEmpty())) {
-                        filtered.add(itm);
+            // XSLT 3.0 §11.4.1: Discard zero-length text nodes and merge adjacent text nodes
+            List<Item> merged = new ArrayList<>();
+            StringBuilder pendingText = null;
+            SequenceIterator it = result.iterate();
+            while (it.hasNext()) {
+                Item itm = it.next();
+                if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                    String str = ni.stringValue();
+                    if (!str.isEmpty()) {
+                        if (pendingText == null) {
+                            pendingText = new StringBuilder(str);
+                        } else {
+                            pendingText.append(str);
+                        }
                     }
+                } else {
+                    if (pendingText != null) {
+                        merged.add(StringValue.of(pendingText.toString()));
+                        pendingText = null;
+                    }
+                    merged.add(itm);
                 }
-                result = filtered.build();
             }
-            if (result.isEmpty()) return;
-            result = XdmCoercion.atomize(result);
+            if (pendingText != null) {
+                merged.add(StringValue.of(pendingText.toString()));
+            }
+            if (merged.isEmpty()) return;
+            Sequence.Builder mb = Sequence.builder();
+            for (Item item : merged) mb.add(item);
+            result = XdmCoercion.atomize(mb.build());
             recordTemplateItems(result);
             if (result.size() == 1) {
                 serializer.characters(result.head().stringValue(), disableOutputEscaping);
             } else {
                 String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
                 StringBuilder sb = new StringBuilder();
-                SequenceIterator it = result.iterate();
+                SequenceIterator iter = result.iterate();
                 boolean first = true;
-                while (it.hasNext()) {
+                while (iter.hasNext()) {
                     if (!first) sb.append(sep);
-                    sb.append(it.next().stringValue());
+                    sb.append(iter.next().stringValue());
                     first = false;
                 }
                 serializer.characters(sb.toString(), disableOutputEscaping);

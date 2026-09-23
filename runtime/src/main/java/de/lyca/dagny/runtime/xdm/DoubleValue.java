@@ -51,31 +51,14 @@ public record DoubleValue(double value) implements AtomicItem {
         if (value == Double.NEGATIVE_INFINITY) {
             return "-INF";
         }
-        if (value == 0.0 && 1.0 / value < 0) {
-            return "-0";
+        if (value == 0.0) {
+            return (1.0 / value < 0) ? "-0" : "0";
+        }
+        double abs = Math.abs(value);
+        if (value == (long) value && abs >= 0.000001 && abs < 1_000_000) {
+            return Long.toString((long) value);
         }
         return Double.toString(value);
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o instanceof DoubleValue dv) {
-            return Double.doubleToLongBits(value) == Double.doubleToLongBits(dv.value);
-        }
-        if (o instanceof IntegerValue iv) {
-            return !Double.isNaN(value) && value == iv.asLong();
-        }
-        if (o instanceof DecimalValue dv) {
-            return !Double.isNaN(value) && !Double.isInfinite(value) && BigDecimal.valueOf(value).compareTo(dv.asBigDecimal()) == 0;
-        }
-        return false;
-    }
-
-    @Override
-    public int hashCode() {
-        long bits = Double.doubleToLongBits(value);
-        return (int) (bits ^ (bits >>> 32));
     }
 
     @Override

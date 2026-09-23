@@ -39,6 +39,10 @@ public sealed interface ResultAssertion
     }
 
     String expectedDescription();
+
+    default boolean requiresXml() {
+        return false;
+    }
 }
 
 record XmlAssertion(String expectedXml) implements ResultAssertion {
@@ -291,6 +295,11 @@ record AnyOfAssertion(List<ResultAssertion> alternatives) implements ResultAsser
     public String expectedDescription() {
         return "AnyOf(" + alternatives.size() + " options)";
     }
+
+    @Override
+    public boolean requiresXml() {
+        return alternatives.stream().anyMatch(ResultAssertion::requiresXml);
+    }
 }
 
 record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
@@ -332,6 +341,11 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
     @Override
     public String expectedDescription() {
         return "AllOf(" + all.size() + " assertions)";
+    }
+
+    @Override
+    public boolean requiresXml() {
+        return all.stream().anyMatch(ResultAssertion::requiresXml);
     }
 }
 
@@ -403,6 +417,11 @@ record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) impleme
 }
 
 record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
+    @Override
+    public boolean requiresXml() {
+        return xpathExpr.startsWith("/") || xpathExpr.startsWith("//") || xpathExpr.contains("/out") || xpathExpr.contains("/*");
+    }
+
     @Override
     public boolean matchesSuccess(String actualOutput) {
         if (actualOutput == null) return false;
