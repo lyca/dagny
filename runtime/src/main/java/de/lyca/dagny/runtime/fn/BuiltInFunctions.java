@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.HashSet;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import de.lyca.dagny.runtime.collation.*;
 import java.util.Arrays;
 
@@ -362,6 +363,34 @@ public final class BuiltInFunctions {
         String regex = toString(patternSeq);
         String replacement = toString(replacementSeq);
         int flags = parseRegexFlags(flagsSeq);
+        boolean isQuote = (flags & Pattern.LITERAL) != 0;
+
+        Pattern pattern;
+        if (isQuote) {
+            pattern = Pattern.compile(regex, flags);
+        } else {
+            pattern = compileXPathRegex(regex, flags);
+        }
+
+        if (isQuote) {
+            StringBuilder repBuf = new StringBuilder(replacement.length());
+            for (int i = 0; i < replacement.length(); i++) {
+                char ch = replacement.charAt(i);
+                if (ch == '\\' && i + 1 < replacement.length()) {
+                    char next = replacement.charAt(i + 1);
+                    if (next == '$' || next == '\\') {
+                        repBuf.append(next);
+                        i++;
+                        continue;
+                    }
+                }
+                repBuf.append(ch);
+            }
+            String literalReplacement = repBuf.toString();
+            Matcher m = pattern.matcher(input);
+            return StringValue.of(m.replaceAll(Matcher.quoteReplacement(literalReplacement)));
+        }
+
         for (int i = 0; i < replacement.length(); i++) {
             char ch = replacement.charAt(i);
             if (ch == '$') {
@@ -377,12 +406,41 @@ public final class BuiltInFunctions {
                 i++;
             }
         }
-        Pattern pattern = compileXPathRegex(regex, flags);
-        try {
-            return StringValue.of(pattern.matcher(input).replaceAll(replacement));
-        } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Error in fn:replace with pattern " + regex, e);
+
+        Matcher m = pattern.matcher(input);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            StringBuilder rep = new StringBuilder();
+            for (int i = 0; i < replacement.length(); i++) {
+                char ch = replacement.charAt(i);
+                if (ch == '$') {
+                    int firstDigit = replacement.charAt(i + 1) - '0';
+                    int twoDigit = -1;
+                    if (i + 2 < replacement.length() && Character.isDigit(replacement.charAt(i + 2))) {
+                        twoDigit = firstDigit * 10 + (replacement.charAt(i + 2) - '0');
+                    }
+                    if (twoDigit != -1 && twoDigit <= m.groupCount()) {
+                        String g = m.group(twoDigit);
+                        if (g != null) rep.append(g);
+                        i += 2;
+                    } else if (firstDigit <= m.groupCount()) {
+                        String g = m.group(firstDigit);
+                        if (g != null) rep.append(g);
+                        i += 1;
+                    } else {
+                        i += 1;
+                    }
+                } else if (ch == '\\') {
+                    i++;
+                    rep.append(replacement.charAt(i));
+                } else {
+                    rep.append(ch);
+                }
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(rep.toString()));
         }
+        m.appendTail(sb);
+        return StringValue.of(sb.toString());
     }
 
     public static Sequence tokenize(Sequence inputSeq) {

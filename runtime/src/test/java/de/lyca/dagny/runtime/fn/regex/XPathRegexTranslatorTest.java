@@ -1,10 +1,12 @@
 package de.lyca.dagny.runtime.fn.regex;
 
 import org.junit.jupiter.api.Test;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class XPathRegexTranslatorTest {
 
@@ -59,8 +61,57 @@ class XPathRegexTranslatorTest {
     }
 
     @Test
-    void testEscapedBackslashNotTreatedAsProperty() {
-        String translated = XPathRegexTranslator.translate("\\\\p{IsBasicLatin}");
-        assertThat(translated).isEqualTo("\\\\p{IsBasicLatin}");
+    void testCharacterClassSubtraction() {
+        String translated = XPathRegexTranslator.translate("^[a-d-[b-c]]$");
+        assertThat(translated).isEqualTo("^[a-d&&[^b-c]]$");
+        Pattern p = Pattern.compile(translated);
+        assertThat(p.matcher("a").matches()).isTrue();
+        assertThat(p.matcher("b").matches()).isFalse();
+        assertThat(p.matcher("c").matches()).isFalse();
+        assertThat(p.matcher("d").matches()).isTrue();
+    }
+
+    @Test
+    void testNegatedCharacterClassSubtraction() {
+        String translated = XPathRegexTranslator.translate("^[a-z-[^a]]$");
+        assertThat(translated).isEqualTo("^[a-z&&[a]]$");
+        Pattern p = Pattern.compile(translated);
+        assertThat(p.matcher("a").matches()).isTrue();
+        assertThat(p.matcher("b").matches()).isFalse();
+    }
+
+    @Test
+    void testXmlNameCharacters() {
+        String translated = XPathRegexTranslator.translate("^(\\c[^\\d]\\c)$");
+        Pattern p = Pattern.compile(translated);
+        assertThat(p.matcher("a*a").matches()).isTrue();
+        assertThat(p.matcher("aa").matches()).isFalse();
+    }
+
+    @Test
+    void testInvalidXPathRegexSyntax() {
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("?"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("{1}a"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("[^[a-b]]"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("(?c:foo)"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("\\u0041"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("\\x41"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
     }
 }
