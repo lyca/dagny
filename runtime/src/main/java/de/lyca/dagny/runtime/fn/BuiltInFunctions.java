@@ -2620,6 +2620,11 @@ public final class BuiltInFunctions {
                 break;
             }
             int p = store.getParent(cur);
+            if (p == -1 || p == NodeStore.NULL_NODE) {
+                // If this node has no parent and is not a document node, it is the root of the tree.
+                // XPath 3.1: if the root of the tree is not a document node, no step is added for the root node itself.
+                break;
+            }
             if (curKind == NodeKind.ELEMENT) {
                 int code = store.getNameCode(cur);
                 String local = store.getNamePool().getLocalName(code);
@@ -2678,7 +2683,9 @@ public final class BuiltInFunctions {
         if (hasDocumentRoot) {
             return StringValue.of("/" + String.join("/", steps));
         } else {
-            return StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()/" + String.join("/", steps));
+            return steps.isEmpty()
+                    ? StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()")
+                    : StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()/" + String.join("/", steps));
         }
     }
 

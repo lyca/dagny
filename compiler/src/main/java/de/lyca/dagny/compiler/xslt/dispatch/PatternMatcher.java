@@ -152,16 +152,19 @@ public final class PatternMatcher {
                         store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), curId, current, true
                 );
                 Sequence seq = XPathEvaluator.eval(path, ctx);
+                boolean matched = false;
                 if (seq != null) {
                     SequenceIterator it = seq.iterate();
                     while (it.hasNext()) {
                         Item item = it.next();
                         if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
-                            return true;
+                            matched = true;
+                            break;
                         }
                     }
                 }
-                return false;
+
+                return matched;
             }
 
             if (path.steps().isEmpty()) {

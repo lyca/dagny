@@ -63,17 +63,22 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
     private static final ThreadLocal<List<KeyDefinition>> CURRENT_KEYS = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_KEYS = ThreadLocal.withInitial(HashSet::new);
     private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
     private static final ThreadLocal<List<AccumulatorDefinition>> CURRENT_ACCUMULATORS = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_VARIABLES = ThreadLocal.withInitial(HashSet::new);
     private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_ACCUMULATORS = ThreadLocal.withInitial(HashSet::new);
     private static final ThreadLocal<String> CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR = new ThreadLocal<>();
     private static final Map<NodeStore, Map<String, AccumulatorValues>> ACCUMULATOR_CACHE = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Map<String, NodeStore>> DOCUMENT_CACHE = ThreadLocal.withInitial(HashMap::new);
 
     public record AccumulatorValues(Map<Integer, Sequence> before, Map<Integer, Sequence> after) {}
 
     public static void startEvaluatingVariable(String name) {
         if (name != null) {
+            if (isVariableEvaluating(name)) {
+                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + name);
+            }
             CURRENTLY_EVALUATING_VARIABLES.get().add(name);
             int colon = name.indexOf(':');
             if (colon > 0) {
@@ -215,7 +220,12 @@ public final class BytecodeRuntimeHelper {
             rootNode = ni.nodeId();
         }
 
-        boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
+        if (CURRENTLY_EVALUATING_KEYS.get().contains(keyName)) {
+            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + keyName);
+        }
+        CURRENTLY_EVALUATING_KEYS.get().add(keyName);
+        try {
+            boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
         Set<Object> searchKeys = new LinkedHashSet<>();
         Set<List<Object>> compositeSearchKeys = new LinkedHashSet<>();
         Collation collation = CollationRegistry.getCollation(matchingDefs.get(0).collation());
@@ -239,6 +249,9 @@ public final class BytecodeRuntimeHelper {
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
         return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
+        } finally {
+            CURRENTLY_EVALUATING_KEYS.get().remove(keyName);
+        }
     }
 
     private static Object toKeyItem(Item itm, Collation collation) {
@@ -969,8 +982,10 @@ public final class BytecodeRuntimeHelper {
         ACTIVE_FUNCTIONS.get().clear();
         CURRENTLY_EVALUATING_VARIABLES.get().clear();
         CURRENTLY_EVALUATING_ACCUMULATORS.get().clear();
+        CURRENTLY_EVALUATING_KEYS.get().clear();
         CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.remove();
         ACCUMULATOR_CACHE.clear();
+        DOCUMENT_CACHE.get().clear();
     }
 
     private record TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
@@ -991,6 +1006,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
+        if (TEMPLATE_STACK.get().size() > 500) {
+            throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
+        }
         PREV_SCOPE_STACK.get().push(CURRENT_SCOPE.get());
         VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
@@ -1306,6 +1324,7 @@ public final class BytecodeRuntimeHelper {
         if (st.matches(val)) {
             return val;
         }
+
         Sequence coerced = coerceToType(val, asTypeStr);
         if (!st.matches(coerced)) {
             throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
@@ -1454,7 +1473,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void passCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
         Sequence seq = null;
-        if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
+        if (asTypeStr != null && capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
             seq = cs.getCapturedSequence();
         } else {
             String text = capturedSerializer.toString();
@@ -1583,26 +1602,37 @@ public final class BytecodeRuntimeHelper {
         } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
                 String trimmed = text.trim();
-                String xml = "<_root_>" + trimmed + "</_root_>";
-                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
-                int root = ns.getDocumentNode();
-                int syntheticElem = ns.getFirstChild(root);
-                java.util.List<NodeItem> items = new java.util.ArrayList<>();
-                for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
-                    byte kind = ns.getNodeKind(child);
-                    if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("node")) {
-                        items.add(NodeItem.of(ns, child));
+                if (trimmed.isEmpty()) {
+                    if (asTypeStr.endsWith("*") || asTypeStr.endsWith("?")) {
+                        val = Sequence.empty();
+                    } else if (asTypeStr.contains("document")) {
+                        NodeStore ns = loadXmlFragment("");
+                        val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                    } else {
+                        val = Sequence.empty();
                     }
-                }
-                if (asTypeStr.contains("document")) {
-                    val = Sequence.of(NodeItem.of(ns, root));
-                } else if (!items.isEmpty()) {
+                } else if (asTypeStr.contains("document")) {
+                    NodeStore ns = loadXmlFragment(trimmed);
+                    val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else {
+                    String xml = "<_root_>" + trimmed + "</_root_>";
+                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                    int root = ns.getDocumentNode();
+                    int syntheticElem = ns.getFirstChild(root);
+                    java.util.List<NodeItem> items = new java.util.ArrayList<>();
+                    for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                        byte kind = ns.getNodeKind(child);
+                        if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                            items.add(NodeItem.of(createRootlessElementStore(ns, child), 0));
+                        } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
+                            items.add(NodeItem.of(ns, child));
+                        } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
+                            items.add(NodeItem.of(ns, child));
+                        } else if (asTypeStr.contains("node")) {
+                            items.add(NodeItem.of(ns, child));
+                        }
+                    }
+                    if (!items.isEmpty()) {
                     if (asTypeStr.endsWith("*") || asTypeStr.endsWith("+") || items.size() > 1) {
                         val = Sequence.of(items.toArray(Item[]::new));
                     } else {
@@ -1612,6 +1642,7 @@ public final class BytecodeRuntimeHelper {
                     val = Sequence.empty();
                 } else {
                     val = Sequence.empty();
+                }
                 }
             } catch (Exception e) {
                 val = StringValue.of(text);
@@ -1625,7 +1656,7 @@ public final class BytecodeRuntimeHelper {
                     while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
                         elem = ns.getNextSibling(elem);
                     }
-                    val = elem != -1 ? Sequence.of(NodeItem.of(ns, elem)) : Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                    val = elem != -1 ? Sequence.of(NodeItem.of(createRootlessElementStore(ns, elem), 0)) : Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 } else {
                     val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 }
@@ -1787,26 +1818,37 @@ public final class BytecodeRuntimeHelper {
         } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
             try {
                 String trimmed = text.trim();
-                String xml = "<_root_>" + trimmed + "</_root_>";
-                NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
-                int root = ns.getDocumentNode();
-                int syntheticElem = ns.getFirstChild(root);
-                java.util.List<NodeItem> items = new java.util.ArrayList<>();
-                for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
-                    byte kind = ns.getNodeKind(child);
-                    if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
-                        items.add(NodeItem.of(ns, child));
-                    } else if (asTypeStr.contains("node")) {
-                        items.add(NodeItem.of(ns, child));
+                if (trimmed.isEmpty()) {
+                    if (asTypeStr.endsWith("*") || asTypeStr.endsWith("?")) {
+                        val = Sequence.empty();
+                    } else if (asTypeStr.contains("document")) {
+                        NodeStore ns = loadXmlFragment("");
+                        val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                    } else {
+                        val = Sequence.empty();
                     }
-                }
-                if (asTypeStr.contains("document")) {
-                    val = Sequence.of(NodeItem.of(ns, root));
-                } else if (!items.isEmpty()) {
+                } else if (asTypeStr.contains("document")) {
+                    NodeStore ns = loadXmlFragment(trimmed);
+                    val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else {
+                    String xml = "<_root_>" + trimmed + "</_root_>";
+                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                    int root = ns.getDocumentNode();
+                    int syntheticElem = ns.getFirstChild(root);
+                    java.util.List<NodeItem> items = new java.util.ArrayList<>();
+                    for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
+                        byte kind = ns.getNodeKind(child);
+                        if (asTypeStr.contains("element") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) {
+                            items.add(NodeItem.of(createRootlessElementStore(ns, child), 0));
+                        } else if (asTypeStr.contains("processing-instruction") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION) {
+                            items.add(NodeItem.of(ns, child));
+                        } else if (asTypeStr.contains("comment") && kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT) {
+                            items.add(NodeItem.of(ns, child));
+                        } else if (asTypeStr.contains("node")) {
+                            items.add(NodeItem.of(ns, child));
+                        }
+                    }
+                    if (!items.isEmpty()) {
                     if (asTypeStr.endsWith("*") || asTypeStr.endsWith("+") || items.size() > 1) {
                         val = Sequence.of(items.toArray(Item[]::new));
                     } else {
@@ -1817,6 +1859,7 @@ public final class BytecodeRuntimeHelper {
                 } else {
                     val = Sequence.empty();
                 }
+                }
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
@@ -1824,8 +1867,23 @@ public final class BytecodeRuntimeHelper {
             try {
                 String trimmed = text.trim();
                 NodeStore ns = loadXmlFragment(trimmed);
-                if (asTypeStr == null) {
+                if (asTypeStr == null || asTypeStr.contains("document") || asTypeStr.contains("node") || asTypeStr.contains("item")) {
                     val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else if (asTypeStr.contains("element")) {
+                    int root = ns.getDocumentNode();
+                    int child = ns.getFirstChild(root);
+                    List<Item> elements = new ArrayList<>();
+                    while (child != NodeStore.NULL_NODE) {
+                        if (ns.getNodeKind(child) == NodeKind.ELEMENT) {
+                            elements.add(NodeItem.of(ns, child));
+                        }
+                        child = ns.getNextSibling(child);
+                    }
+                    if (!elements.isEmpty()) {
+                        val = Sequence.of(elements.toArray(Item[]::new));
+                    } else {
+                        val = Sequence.of(NodeItem.of(ns, root));
+                    }
                 } else {
                     String strVal = ns.getStringValue(ns.getDocumentNode());
                     val = StringValue.of(strVal);
@@ -2557,6 +2615,14 @@ public final class BytecodeRuntimeHelper {
                         popPendingParams();
                     }
                 }
+            } else if (inst instanceof CopyOfInstruction copy) {
+                if (copy.select() != null) {
+                    Sequence val = evalSequence(store, contextNode, copy.select());
+                    SequenceIterator it = val.iterate();
+                    while (it.hasNext()) {
+                        resultItems.add(it.next());
+                    }
+                }
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
                     Sequence val = evalSequence(store, contextNode, seq.select());
@@ -2567,7 +2633,10 @@ public final class BytecodeRuntimeHelper {
                     evaluateFunctionInstructions(store, contextNode, seq.children(), resultItems);
                 }
             } else if (inst instanceof DocumentInstruction docInst) {
-                if (docInst.children() != null && !docInst.children().isEmpty()) {
+                NodeItem docItem = constructDocumentFromInstruction(store, contextNode, docInst);
+                if (docItem != null) {
+                    resultItems.add(docItem);
+                } else if (docInst.children() != null && !docInst.children().isEmpty()) {
                     evaluateFunctionInstructions(store, contextNode, docInst.children(), resultItems);
                 }
             } else if (inst instanceof MapInstruction mapInst) {
@@ -2985,9 +3054,23 @@ public final class BytecodeRuntimeHelper {
             int colon = qname.indexOf(":");
             String prefix = colon > 0 ? qname.substring(0, colon) : "";
             String local = colon > 0 ? qname.substring(colon + 1) : qname;
+            if (nsUri.isEmpty() && !prefix.isEmpty()) {
+                if (elem.inScopeNamespaces() != null && elem.inScopeNamespaces().containsKey(prefix)) {
+                    nsUri = elem.inScopeNamespaces().get(prefix);
+                } else if (getCurrentStylesheet() != null && getCurrentStylesheet().namespaces() != null && getCurrentStylesheet().namespaces().containsKey(prefix)) {
+                    nsUri = getCurrentStylesheet().namespaces().get(prefix);
+                }
+            }
             s.startElement(prefix, local);
             if (!nsUri.isEmpty()) {
                 s.namespace(prefix, nsUri);
+            }
+            if (elem.inScopeNamespaces() != null) {
+                for (Map.Entry<String, String> nse : elem.inScopeNamespaces().entrySet()) {
+                    if (!"xml".equals(nse.getKey()) && !"xmlns".equals(nse.getKey()) && !nse.getKey().equals(prefix)) {
+                        s.namespace(nse.getKey(), nse.getValue());
+                    }
+                }
             }
             if (elem.children() != null) {
                 for (XsltInstruction child : elem.children()) {
@@ -3073,6 +3156,41 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    private static final Map<Integer, DocumentInstruction> REGISTERED_DOCUMENT_INSTRUCTIONS = new ConcurrentHashMap<>();
+
+    public static void registerDocumentInstruction(int id, DocumentInstruction inst) {
+        REGISTERED_DOCUMENT_INSTRUCTIONS.put(id, inst);
+    }
+
+    public static void emitDocument(NodeStore store, int contextNode, int id, XmlSerializer serializer) {
+        DocumentInstruction docInst = REGISTERED_DOCUMENT_INSTRUCTIONS.get(id);
+        if (docInst == null) return;
+        NodeItem docItem = constructDocumentFromInstruction(store, contextNode, docInst);
+        if (docItem != null) {
+            if (serializer instanceof CaptureSerializer cs) {
+                cs.recordItem(docItem);
+            } else {
+                serializeNodeSubtree(docItem.nodeStore(), docItem.nodeId(), serializer);
+            }
+        }
+    }
+
+    private static NodeItem constructDocumentFromInstruction(NodeStore store, int contextNode, DocumentInstruction inst) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            XmlSerializer s = new XmlSerializer(sw);
+            if (inst.children() != null) {
+                for (XsltInstruction child : inst.children()) {
+                    serializeInstructionToXml(store, contextNode, child, s);
+                }
+            }
+            NodeStore ns = loadXmlFragment(sw.toString());
+            return NodeItem.of(ns, ns.getDocumentNode());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static NodeItem constructElementFromInstruction(NodeStore store, int contextNode, XsltInstruction inst) {
         try {
             java.io.StringWriter sw = new java.io.StringWriter();
@@ -3126,8 +3244,8 @@ public final class BytecodeRuntimeHelper {
 
     private static Item coerceItemToType(Item item, String baseType) {
         if (item == null) return null;
-        if (baseType.equals("item()") || baseType.startsWith("node()") || baseType.startsWith("element()")
-                || baseType.startsWith("document-node()") || baseType.startsWith("text()") || baseType.startsWith("comment()")) {
+        if (baseType.equals("item()") || baseType.startsWith("node") || baseType.startsWith("element")
+                || baseType.startsWith("document-node") || baseType.startsWith("attribute") || baseType.startsWith("text") || baseType.startsWith("comment")) {
             return item;
         }
         if (item instanceof NodeItem ni) {
@@ -3374,8 +3492,13 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         if (serializer instanceof CaptureSerializer cs) {
-            cs.recordSequence(s);
-            return;
+            if (s.head() instanceof NodeItem ni) {
+                byte k = ni.nodeStore().getNodeKind(ni.nodeId());
+                if (k == NodeKind.ATTRIBUTE) {
+                    cs.recordSequence(s);
+                    return;
+                }
+            }
         }
         SequenceIterator it = s.iterate();
         while (it.hasNext()) {
@@ -3590,7 +3713,17 @@ public final class BytecodeRuntimeHelper {
         if (classCtxs != null) {
             ctx = classCtxs.get(elementId);
         }
-        Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces : Map.of();
+        Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces : null;
+        if ((inScopeNs == null || !inScopeNs.containsKey(prefix)) && getCurrentStylesheet() != null && getCurrentStylesheet().namespaces() != null) {
+            if (inScopeNs == null) {
+                inScopeNs = getCurrentStylesheet().namespaces();
+            } else {
+                Map<String, String> merged = new HashMap<>(getCurrentStylesheet().namespaces());
+                merged.putAll(inScopeNs);
+                inScopeNs = merged;
+            }
+        }
+        if (inScopeNs == null) inScopeNs = Map.of();
         String defaultNs = ctx != null ? ctx.defaultNamespace : null;
 
         String uri = null;
@@ -3643,6 +3776,15 @@ public final class BytecodeRuntimeHelper {
 
         Map<Integer, Map<String, String>> classCtxs = ATTRIBUTE_CONTEXTS.get(className);
         Map<String, String> inScopeNs = classCtxs != null ? classCtxs.get(attrId) : null;
+        if ((inScopeNs == null || !inScopeNs.containsKey(prefix)) && getCurrentStylesheet() != null && getCurrentStylesheet().namespaces() != null) {
+            if (inScopeNs == null) {
+                inScopeNs = getCurrentStylesheet().namespaces();
+            } else {
+                Map<String, String> merged = new HashMap<>(getCurrentStylesheet().namespaces());
+                merged.putAll(inScopeNs);
+                inScopeNs = merged;
+            }
+        }
         if (inScopeNs == null) inScopeNs = Map.of();
 
         String uri = null;
@@ -3674,6 +3816,17 @@ public final class BytecodeRuntimeHelper {
                 if (uri == null) {
                     throw new XsltDynamicError("XTDE0850", "Undeclared prefix in xsl:attribute name: " + prefix);
                 }
+            }
+        }
+
+        if (serializer instanceof CaptureSerializer cs && !cs.isInsideTag()) {
+            try {
+                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
+                FlatNodeStore attrStore = b.build();
+                cs.recordItem(NodeItem.of(attrStore, aid));
+                return;
+            } catch (Exception ignored) {
             }
         }
 
@@ -5976,17 +6129,26 @@ public final class BytecodeRuntimeHelper {
             throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
         }
 
+        String uriKey = uri.toString();
+        NodeStore cachedDoc = DOCUMENT_CACHE.get().get(uriKey);
+        if (cachedDoc != null) {
+            return cachedDoc;
+        }
+
         Stylesheet sheet = CURRENT_STYLESHEET.get();
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
         XmlTreeLoader loader = new XmlTreeLoader();
         try {
+            NodeStore loadedDoc;
             if (filePath != null) {
-                return loader.load(filePath, filter);
+                loadedDoc = loader.load(filePath, filter);
             } else {
                 try (java.io.InputStream stream = in) {
-                    return loader.load(stream, filter, systemId);
+                    loadedDoc = loader.load(stream, filter, systemId);
                 }
             }
+            DOCUMENT_CACHE.get().put(uriKey, loadedDoc);
+            return loadedDoc;
         } catch (Exception e) {
             throw new XsltDynamicError("FODC0002", "Failed to parse document: " + href, e);
         }
@@ -6063,6 +6225,24 @@ public final class BytecodeRuntimeHelper {
             builder.endDocument();
             return builder.build();
         }
+    }
+
+    public static NodeStore createRootlessElementStore(NodeStore src, int elemNodeId) {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
+        int code = src.getNameCode(elemNodeId);
+        int rootElem = builder.startRootElement(code);
+        Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
+        if (ns != null && !ns.isEmpty()) {
+            builder.setElementNamespaces(rootElem, ns);
+        }
+        for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
+            builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
+        }
+        for (int c = src.getFirstChild(elemNodeId); c != -1; c = src.getNextSibling(c)) {
+            copyNodeToBuilder(src, c, builder);
+        }
+        builder.endElement();
+        return builder.build();
     }
 
     private static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
@@ -6145,6 +6325,7 @@ public final class BytecodeRuntimeHelper {
         SUPPLIED_PARAMS.remove();
         TEMPLATE_FRAME_STACK.remove();
         CURRENT_KEYS.remove();
+        CURRENTLY_EVALUATING_KEYS.remove();
         DYNAMIC_EVALUATION.remove();
         PRIMARY_SERIALIZER.remove();
         PRIMARY_WRITTEN_BY_RESULT_DOC.remove();
@@ -6207,6 +6388,8 @@ public final class BytecodeRuntimeHelper {
         if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
             throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
         }
+
+
 
         if (CURRENTLY_EVALUATING_ACCUMULATORS.get().contains(matchedDef.qnameKey())) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);

@@ -143,6 +143,10 @@ public class XmlSerializer {
         }
     }
 
+    public boolean isInsideTag() {
+        return insideTag;
+    }
+
     public void attribute(String name, String value) {
         if ("text".equalsIgnoreCase(properties.method())) {
             return;

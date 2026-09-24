@@ -63,6 +63,45 @@ public class StaxStreamCursor implements AutoCloseable {
         return counter;
     }
 
+    public java.util.concurrent.atomic.AtomicReference<NodeItem[]> registerNodeAccumulator(String targetLocalName) {
+        java.util.concurrent.atomic.AtomicReference<NodeItem[]> ref = new java.util.concurrent.atomic.AtomicReference<>(new NodeItem[0]);
+        addPreDescentHook((event, d, r) -> {
+            if (event == XMLStreamConstants.START_ELEMENT &&
+                    (targetLocalName == null || targetLocalName.equals(r.getLocalName()))) {
+                try {
+                    NodeItem item = materializeSubtree();
+                    NodeItem[] curr = ref.get();
+                    NodeItem[] next = java.util.Arrays.copyOf(curr, curr.length + 1);
+                    next[curr.length] = item;
+                    ref.set(next);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        });
+        return ref;
+    }
+
+    public java.util.concurrent.atomic.AtomicReference<NodeItem[]> registerPreDescentNodeAccumulator(java.util.function.BiFunction<NodeItem[], XMLStreamReader, NodeItem[]> updater) {
+        java.util.concurrent.atomic.AtomicReference<NodeItem[]> accumulator = new java.util.concurrent.atomic.AtomicReference<>(new NodeItem[0]);
+        addPreDescentHook((event, d, r) -> {
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                accumulator.updateAndGet(curr -> updater.apply(curr, r));
+            }
+        });
+        return accumulator;
+    }
+
+    public java.util.concurrent.atomic.AtomicReference<NodeItem[]> registerPostDescentNodeAccumulator(java.util.function.BiFunction<NodeItem[], XMLStreamReader, NodeItem[]> updater) {
+        java.util.concurrent.atomic.AtomicReference<NodeItem[]> accumulator = new java.util.concurrent.atomic.AtomicReference<>(new NodeItem[0]);
+        addPostDescentHook((event, d, r) -> {
+            if (event == XMLStreamConstants.END_ELEMENT) {
+                accumulator.updateAndGet(curr -> updater.apply(curr, r));
+            }
+        });
+        return accumulator;
+    }
+
     public XMLStreamReader getReader() {
         return reader;
     }

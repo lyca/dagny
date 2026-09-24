@@ -1701,6 +1701,14 @@ public final class BytecodeCompiler {
         for (FunctionDefinition fd : stylesheet.functions()) {
             registerDynamicContextsInInstructions(className, fd.body());
         }
+        for (VariableInstruction gv : stylesheet.globalVariables()) {
+            registerDynamicContextsInInstructions(className, gv.body());
+        }
+        for (AccumulatorDefinition acc : stylesheet.accumulators()) {
+            for (AccumulatorRule rule : acc.rules()) {
+                registerDynamicContextsInInstructions(className, rule.body());
+            }
+        }
         for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
             for (AttributeInstruction attr : asd.attributes()) {
                 BytecodeRuntimeHelper.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
@@ -2511,9 +2519,14 @@ public final class BytecodeCompiler {
                 }
 
             } else if (inst instanceof DocumentInstruction docInst) {
-                if (docInst.children() != null && !docInst.children().isEmpty()) {
-                    emitInstructions(cob, thisClass, docInst.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
-                }
+                int docId = System.identityHashCode(docInst);
+                BytecodeRuntimeHelper.registerDocumentInstruction(docId, docInst);
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(docId);
+                cob.aload(3); // serializer
+                cob.invokestatic(cdHelper, "emitDocument",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof MapInstruction mapInst) {
                 int mapId = System.identityHashCode(mapInst);
                 BytecodeRuntimeHelper.registerMapInstruction(mapId, mapInst);

@@ -393,6 +393,7 @@ public final class XPathEvaluator {
                 return Sequence.empty();
             }
             Sequence.Builder builder = Sequence.builder();
+            List<NodeItem> nodeList = mapExpr.isSlash() ? new ArrayList<>() : null;
             int size = leftSeq.size();
             int pos = 1;
             boolean hasNodes = false;
@@ -412,8 +413,12 @@ public final class XPathEvaluator {
                     while (rit.hasNext()) {
                         Item rItem = rit.next();
                         if (mapExpr.isSlash()) {
-                            if (rItem instanceof NodeItem) hasNodes = true;
-                            else hasNonNodes = true;
+                            if (rItem instanceof NodeItem ni) {
+                                hasNodes = true;
+                                nodeList.add(ni);
+                            } else {
+                                hasNonNodes = true;
+                            }
                             if (hasNodes && hasNonNodes) {
                                 throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
                             }
@@ -421,6 +426,9 @@ public final class XPathEvaluator {
                         builder.add(rItem);
                     }
                 }
+            }
+            if (mapExpr.isSlash() && hasNodes) {
+                return toDocumentOrderedNodeSequence(nodeList);
             }
             return builder.build();
         }
@@ -1036,6 +1044,9 @@ public final class XPathEvaluator {
                         throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
                     }
                     String accName = arg0.head().stringValue();
+                    if (isAfter && effCtx.contextNode() >= 0 && effCtx.currentNode() >= 0 && effCtx.contextNode() != effCtx.currentNode()) {
+                        throw new XsltDynamicError("XTDE3350", "accumulator-after cannot be called dynamically on parent/ancestor node: " + accName);
+                    }
                     return BytecodeRuntimeHelper.getAccumulatorValue(currStore, currNode, accName, isAfter);
                 }
 
