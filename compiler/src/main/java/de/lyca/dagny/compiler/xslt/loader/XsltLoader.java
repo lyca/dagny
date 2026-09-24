@@ -699,17 +699,13 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
-                    boolean isBc = false;
-                    try {
-                        isBc = Double.parseDouble(version) < 3.0;
-                    } catch (Exception ignored) {}
-                    if (seenNonImport && isBc) {
-                        throw new XsltStaticError("XTSE0190", "In XSLT 1.0/2.0, xsl:import must precede all other top-level elements");
+                    if (isPackage) {
+                        throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
+                    }
+                    if (seenNonImport) {
+                        throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                     }
                     importElements.add(elem);
-                } else if (("variable".equals(localName) || "param".equals(localName))
-                        && ("yes".equals(elem.getAttribute("static")) || "true".equals(elem.getAttribute("static")) || "1".equals(elem.getAttribute("static")))) {
-                    otherElements.add(elem);
                 } else {
                     seenNonImport = true;
                     otherElements.add(elem);
@@ -798,9 +794,41 @@ public final class XsltLoader {
             }
         }
 
+        // 1b. Pre-process includes to load all imports from included stylesheets before assigning this module's precedence
+        Map<String, Document> parsedIncludeDocs = new HashMap<>();
+        List<Stylesheet> includedImports = new ArrayList<>();
+        Set<String> visitedIncludes = new HashSet<>();
+        for (Element elem : otherElements) {
+            if (XSLT_NS.equals(elem.getNamespaceURI()) && "include".equals(elem.getLocalName())) {
+                preloadIncludedImports(elem, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedIncludeDocs, includedImports);
+            }
+        }
+        for (Stylesheet imported : includedImports) {
+            namespaces.putAll(imported.namespaces());
+            templates.addAll(imported.templates());
+            globalVariables.addAll(imported.globalVariables());
+            functions.addAll(imported.functions());
+            attributeSets.addAll(imported.attributeSets());
+            keys.addAll(imported.keys());
+            namespaceAliases.addAll(imported.namespaceAliases());
+            outputs.addAll(imported.outputs());
+            characterMaps.addAll(imported.characterMaps());
+            whitespaceRules.addAll(imported.whitespaceRules());
+            currentAliases.get().addAll(imported.namespaceAliases());
+            accumulators.addAll(imported.accumulators());
+            decimalFormats.addAll(imported.decimalFormats());
+            for (AccumulatorDefinition ad : imported.accumulators()) {
+                declaredAccumulators.put(ad.qnameKey(), null);
+                declaredAccumulators.put(ad.name(), null);
+            }
+            for (RawModeDeclaration rmd : allRawModes) {
+                declaredModeNamesStack.get().peek().add(rmd.name());
+            }
+        }
+
         // 2. Precedence for this stylesheet level
         int thisPrecedence = precedenceCounter.incrementAndGet();
-        if (importElements.isEmpty()) {
+        if (importElements.isEmpty() && includedImports.isEmpty()) {
             minImportPrecedence = thisPrecedence;
         }
 
@@ -816,7 +844,7 @@ public final class XsltLoader {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeDocs);
                     namespaces.putAll(included.namespaces());
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
@@ -1211,21 +1239,116 @@ public final class XsltLoader {
         }
     }
 
+    private void preloadIncludedImports(
+            Element includeElem,
+            String baseUri,
+            Set<String> visitedIncludes,
+            Set<String> visitedUris,
+            AtomicInteger precedenceCounter,
+            List<RawModeDeclaration> allRawModes,
+            Map<String, Document> parsedDocs,
+            List<Stylesheet> collectedImports
+    ) throws Exception {
+        String href = includeElem.getAttribute("href").trim();
+        if (href.isEmpty()) {
+            throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
+        }
+        InputSource incSource = resolveSource(href, baseUri);
+        String canonicalUri = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
+        if (!canonicalUri.isEmpty()) {
+            if (!visitedIncludes.add(canonicalUri)) {
+                throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + canonicalUri);
+            }
+        }
+        try {
+            Document doc;
+            if (parsedDocs.containsKey(canonicalUri)) {
+                doc = parsedDocs.get(canonicalUri);
+            } else {
+                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                factory.setNamespaceAware(true);
+                DocumentBuilder builder = factory.newDocumentBuilder();
+                doc = builder.parse(incSource);
+                parsedDocs.put(canonicalUri, doc);
+            }
+
+            Element root = doc.getDocumentElement();
+            if ("package".equals(root.getLocalName())) {
+                throw new XsltStaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
+            }
+            if (!XSLT_NS.equals(root.getNamespaceURI()) ||
+                    (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
+                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+            }
+
+            NodeList children = root.getChildNodes();
+            boolean seenNonImport = false;
+            List<Element> importElems = new ArrayList<>();
+            List<Element> nestedIncludeElems = new ArrayList<>();
+
+            for (int i = 0; i < children.getLength(); i++) {
+                Node child = children.item(i);
+                if (child.getNodeType() != Node.ELEMENT_NODE) continue;
+                Element elem = (Element) child;
+                if (XSLT_NS.equals(elem.getNamespaceURI())) {
+                    String local = elem.getLocalName();
+                    if ("import".equals(local)) {
+                        if (seenNonImport) {
+                            throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
+                        }
+                        importElems.add(elem);
+                    } else {
+                        seenNonImport = true;
+                        if ("include".equals(local)) {
+                            nestedIncludeElems.add(elem);
+                        }
+                    }
+                } else {
+                    seenNonImport = true;
+                }
+            }
+
+            for (Element impElem : importElems) {
+                String impHref = impElem.getAttribute("href").trim();
+                if (impHref.isEmpty()) {
+                    throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
+                }
+                InputSource impSource = resolveSource(impHref, canonicalUri);
+                Stylesheet imported = loadInternal(impSource, impSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, true);
+                collectedImports.add(imported);
+            }
+
+            for (Element nestedInc : nestedIncludeElems) {
+                preloadIncludedImports(nestedInc, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedDocs, collectedImports);
+            }
+        } finally {
+            if (!canonicalUri.isEmpty()) {
+                visitedIncludes.remove(canonicalUri);
+            }
+        }
+    }
+
     private Stylesheet loadIncluded(InputSource source, String systemId, Set<String> visitedUris, int precedence, int minImportPrecedence, List<RawModeDeclaration> allRawModes,
                                     Set<String> declaredFunctions, Set<String> declaredTemplates, Set<String> declaredVariables, Set<String> declaredAttributeSets,
-                                    Set<String> acceptedFunctions, Set<String> acceptedTemplates, Set<String> acceptedVariables, Set<String> acceptedAttributeSets, Set<String> acceptedModeNames) throws Exception {
+                                    Set<String> acceptedFunctions, Set<String> acceptedTemplates, Set<String> acceptedVariables, Set<String> acceptedAttributeSets, Set<String> acceptedModeNames,
+                                    Map<String, Document> parsedDocs) throws Exception {
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
             if (!visitedUris.add(canonicalUri)) {
-                throw new IllegalArgumentException("XTSE0180: Circular xsl:include detected: " + canonicalUri);
+                throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + canonicalUri);
             }
         }
         baseUriStack.get().push(canonicalUri);
 
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document doc = builder.parse(source);
+        Document doc;
+        if (parsedDocs != null && parsedDocs.containsKey(canonicalUri)) {
+            doc = parsedDocs.get(canonicalUri);
+        } else {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            doc = builder.parse(source);
+        }
 
         Element root = doc.getDocumentElement();
         if ("package".equals(root.getLocalName())) {
@@ -1320,6 +1443,7 @@ public final class XsltLoader {
         List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
         declaredAccumulatorsStack.get().push(declaredAccumulators);
 
+        boolean seenNonImport = false;
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
@@ -1327,6 +1451,17 @@ public final class XsltLoader {
             Element elem = (Element) child;
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
+                if ("import".equals(localName)) {
+                    if (isPackage) {
+                        throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
+                    }
+                    if (seenNonImport) {
+                        throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
+                    }
+                    // Valid xsl:import in included stylesheet was preloaded by preloadIncludedImports
+                    continue;
+                }
+                seenNonImport = true;
                 if ("include".equals(localName)) {
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
@@ -1335,7 +1470,7 @@ public final class XsltLoader {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedDocs);
                     namespaces.putAll(incStylesheet.namespaces());
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
@@ -1431,11 +1566,40 @@ public final class XsltLoader {
                     decimalFormats.add(parseDecimalFormat(elem, precedence));
                 } else if ("import-schema".equals(localName)) {
                     // Ignored by basic (non-schema-aware) processor
+                } else if ("attribute-set".equals(localName)) {
+                    String asName = resolveQName(elem, elem.getAttribute("name").trim());
+                    if (acceptedAttributeSets.contains(asName)) {
+                        throw new XsltStaticError("XTSE3050", "Declared attribute-set collides with accepted attribute-set from used package: " + asName);
+                    }
+                    declaredAttributeSets.add(asName);
+                    AttributeSetDefinition parsedAsd = parseAttributeSet(elem, precedence);
+                    attributeSets.add(parsedAsd);
+                } else if ("key".equals(localName)) {
+                    KeyDefinition kd = parseKey(elem);
+                    for (KeyDefinition existingKd : keys) {
+                        if (existingKd.name().equals(kd.name())) {
+                            if (existingKd.composite() != kd.composite()) {
+                                throw new XsltStaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
+                            }
+                            String c1 = existingKd.collation() != null ? existingKd.collation() : CollationRegistry.CODEPOINT_URI;
+                            String c2 = kd.collation() != null ? kd.collation() : CollationRegistry.CODEPOINT_URI;
+                            if (!c1.equals(c2)) {
+                                throw new XsltStaticError("XTSE1220", "All declarations of key '" + kd.name() + "' must have the same collation: " + c1 + " vs " + c2);
+                            }
+                        }
+                    }
+                    keys.add(kd);
+                } else if ("strip-space".equals(localName)) {
+                    parseStripOrPreserveSpace(elem, true, whitespaceRules, precedence, declarationOrder++);
+                } else if ("preserve-space".equals(localName)) {
+                    parseStripOrPreserveSpace(elem, false, whitespaceRules, precedence, declarationOrder++);
                 } else {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                     }
                 }
+            } else {
+                seenNonImport = true;
             }
         }
 

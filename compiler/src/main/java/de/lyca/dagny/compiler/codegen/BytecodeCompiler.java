@@ -3811,10 +3811,13 @@ public final class BytecodeCompiler {
         if (vars == null || vars.size() <= 1) return vars;
 
         Map<String, VariableInstruction> byName = new java.util.LinkedHashMap<>();
-        Map<String, java.util.Set<String>> deps = new HashMap<>();
-
         for (VariableInstruction v : vars) {
             byName.put(v.name(), v);
+        }
+        vars = new ArrayList<>(byName.values());
+
+        Map<String, java.util.Set<String>> deps = new HashMap<>();
+        for (VariableInstruction v : vars) {
             deps.put(v.name(), new java.util.HashSet<>());
         }
 

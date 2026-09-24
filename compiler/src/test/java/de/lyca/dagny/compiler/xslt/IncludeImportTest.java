@@ -384,4 +384,118 @@ public class IncludeImportTest {
         XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0010", err.getErrorCode());
     }
+
+    @Test
+    void testImportAfterVariableThrowsXTSE0210() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:variable name="x" select="1"/>
+                    <xsl:import href="sub.xsl"/>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0210", err.getErrorCode());
+    }
+
+    @Test
+    void testImportAfterIncludeThrowsXTSE0210() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:include href="sub.xsl"/>
+                    <xsl:import href="sub2.xsl"/>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        loader.setURIResolver((href, base) -> new javax.xml.transform.stream.StreamSource(
+                new java.io.StringReader("<xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"/>"), href));
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0210", err.getErrorCode());
+    }
+
+    @Test
+    void testImportAfterTemplateThrowsXTSE0210() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"/>
+                    <xsl:import href="sub.xsl"/>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0210", err.getErrorCode());
+    }
+
+    @Test
+    void testImportAfterDeclarationInIncludedFileThrowsXTSE0210() {
+        Map<String, String> moduleMap = new HashMap<>();
+        moduleMap.put("inc.xsl", """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:variable name="y" select="2"/>
+                    <xsl:import href="sub.xsl"/>
+                </xsl:stylesheet>
+                """);
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:include href="inc.xsl"/>
+                </xsl:stylesheet>
+                """;
+        XsltLoader loader = new XsltLoader();
+        loader.setURIResolver((href, base) -> {
+            String c = moduleMap.get(href);
+            return c != null ? new javax.xml.transform.stream.StreamSource(new java.io.StringReader(c), href) : null;
+        });
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        assertEquals("XTSE0210", err.getErrorCode());
+    }
+
+    @Test
+    void testIncludedModuleWithValidImportRetainsTemplatesAndPrecedence() throws Exception {
+        Map<String, String> moduleMap = new HashMap<>();
+        moduleMap.put("imported.xsl", """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <imported>[<xsl:value-of select="."/>]</imported>
+                    </xsl:template>
+                    <xsl:template match="extra">
+                        <extra-imported><xsl:value-of select="."/></extra-imported>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+        moduleMap.put("included.xsl", """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:import href="imported.xsl"/>
+                    <xsl:template match="item">
+                        <included>[<xsl:value-of select="."/>]</included>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+        String mainXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:include href="included.xsl"/>
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="root/item"/>
+                            <xsl:apply-templates select="root/extra"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root><item>A</item><extra>B</extra></root>";
+        XsltLoader loader = new XsltLoader();
+        loader.setURIResolver((href, base) -> {
+            String c = moduleMap.get(href);
+            return c != null ? new javax.xml.transform.stream.StreamSource(new java.io.StringReader(c), href) : null;
+        });
+        Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
+
+        String expected = "<out><included>[A]</included><extra-imported>B</extra-imported></out>";
+
+        String bytecodeRes = runTransform(stylesheet, xml);
+        String interpretedRes = runInterpreted(stylesheet, xml);
+
+        assertEquals(expected, bytecodeRes);
+        assertEquals(expected, interpretedRes);
+    }
 }
