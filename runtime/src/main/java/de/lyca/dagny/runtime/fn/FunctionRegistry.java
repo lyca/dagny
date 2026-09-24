@@ -180,7 +180,9 @@ public final class FunctionRegistry {
         register(FN_URI, "ends-with", 2, args -> BuiltInFunctions.endsWith(args[0], args[1]));
         register(FN_URI, "ends-with", 3, args -> BuiltInFunctions.endsWith(args[0], args[1], args[2]));
         register(FN_URI, "matches", 2, args -> BuiltInFunctions.matches(args[0], args[1]));
+        register(FN_URI, "matches", 3, args -> BuiltInFunctions.matches(args[0], args[1], args[2]));
         register(FN_URI, "replace", 3, args -> BuiltInFunctions.replace(args[0], args[1], args[2]));
+        register(FN_URI, "replace", 4, args -> BuiltInFunctions.replace(args[0], args[1], args[2], args[3]));
         register(FN_URI, "tokenize", 1, args -> BuiltInFunctions.tokenize(args[0]));
         register(FN_URI, "tokenize", 2, args -> BuiltInFunctions.tokenize(args[0], args[1]));
         register(FN_URI, "tokenize", 3, args -> BuiltInFunctions.tokenize(args[0], args[1], args[2]));

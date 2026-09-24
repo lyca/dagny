@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import java.util.regex.Pattern;
 import de.lyca.dagny.runtime.collation.*;
 import java.util.Arrays;
@@ -297,17 +298,91 @@ public final class BuiltInFunctions {
         return BooleanValue.of(collation.endsWith(src, sub));
     }
 
+    public static int parseRegexFlags(Sequence flagsSeq) {
+        if (flagsSeq == null || flagsSeq.isEmpty()) {
+            return 0;
+        }
+        String f = toString(flagsSeq);
+        int flags = 0;
+        boolean[] seen = new boolean[128];
+        for (int i = 0; i < f.length(); i++) {
+            char ch = f.charAt(i);
+            if (ch >= 128 || seen[ch]) {
+                throw new XsltDynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
+            }
+            seen[ch] = true;
+            switch (ch) {
+                case 's' -> flags |= Pattern.DOTALL;
+                case 'm' -> flags |= Pattern.MULTILINE;
+                case 'i' -> {
+                    flags |= Pattern.CASE_INSENSITIVE;
+                    flags |= Pattern.UNICODE_CASE;
+                }
+                case 'x' -> flags |= Pattern.COMMENTS;
+                case 'q' -> flags |= Pattern.LITERAL;
+                default -> throw new XsltDynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
+            }
+        }
+        return flags;
+    }
+
+    private static Pattern compileXPathRegex(String regex, int flags) {
+        try {
+            String translated = XPathRegexTranslator.translate(regex);
+            return Pattern.compile(translated, flags);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
+        }
+    }
+
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
+        return matches(inputSeq, patternSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence matches(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
         String input = toString(inputSeq);
         String regex = toString(patternSeq);
-        return BooleanValue.of(Pattern.compile(regex).matcher(input).find());
+        int flags = parseRegexFlags(flagsSeq);
+        Pattern pattern = compileXPathRegex(regex, flags);
+        return BooleanValue.of(pattern.matcher(input).find());
     }
 
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq) {
+        return replace(inputSeq, patternSeq, replacementSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, Sequence flagsSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
         String input = toString(inputSeq);
         String regex = toString(patternSeq);
         String replacement = toString(replacementSeq);
-        return StringValue.of(Pattern.compile(regex).matcher(input).replaceAll(replacement));
+        int flags = parseRegexFlags(flagsSeq);
+        for (int i = 0; i < replacement.length(); i++) {
+            char ch = replacement.charAt(i);
+            if (ch == '$') {
+                if (i == 0 || replacement.charAt(i - 1) != '\\') {
+                    if (i + 1 >= replacement.length() || !Character.isDigit(replacement.charAt(i + 1))) {
+                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
+                    }
+                }
+            } else if (ch == '\\') {
+                if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
+                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
+                }
+                i++;
+            }
+        }
+        Pattern pattern = compileXPathRegex(regex, flags);
+        try {
+            return StringValue.of(pattern.matcher(input).replaceAll(replacement));
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORX0002", "Error in fn:replace with pattern " + regex, e);
+        }
     }
 
     public static Sequence tokenize(Sequence inputSeq) {
@@ -339,15 +414,8 @@ public final class BuiltInFunctions {
             return EmptySequence.INSTANCE;
         }
         String pattern = toString(patternSeq);
-        int flags = 0;
-        if (flagsSeq != null && !flagsSeq.isEmpty()) {
-            String f = toString(flagsSeq);
-            if (f.contains("s")) flags |= Pattern.DOTALL;
-            if (f.contains("m")) flags |= Pattern.MULTILINE;
-            if (f.contains("i")) flags |= Pattern.CASE_INSENSITIVE;
-            if (f.contains("x")) flags |= Pattern.COMMENTS;
-        }
-        Pattern p = Pattern.compile(pattern, flags);
+        int flags = parseRegexFlags(flagsSeq);
+        Pattern p = compileXPathRegex(pattern, flags);
         if (p.matcher("").matches()) {
             throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
         }

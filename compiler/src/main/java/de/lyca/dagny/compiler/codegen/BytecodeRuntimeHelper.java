@@ -5117,10 +5117,11 @@ public final class BytecodeRuntimeHelper {
 
         Pattern pattern;
         try {
+            String translated = de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator.translate(regexStr);
             if (quote) {
-                pattern = Pattern.compile(Pattern.quote(regexStr), patternFlags);
+                pattern = Pattern.compile(Pattern.quote(translated), patternFlags);
             } else {
-                pattern = Pattern.compile(regexStr, patternFlags);
+                pattern = Pattern.compile(translated, patternFlags);
             }
         } catch (Exception e) {
             throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regexStr, e);
