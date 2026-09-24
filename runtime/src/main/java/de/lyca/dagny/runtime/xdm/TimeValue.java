@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
@@ -22,8 +24,15 @@ public record TimeValue(LocalTime asLocalTime, String rawString) implements Atom
     }
 
     public static TimeValue of(String isoTime) {
-        LocalTime time = DateTimeFormatter.ISO_TIME.parse(isoTime, LocalTime::from);
-        return new TimeValue(time, isoTime);
+        if (isoTime == null || isoTime.isBlank()) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:time: '" + isoTime + "'");
+        }
+        try {
+            LocalTime time = DateTimeFormatter.ISO_TIME.parse(isoTime.trim(), LocalTime::from);
+            return new TimeValue(time, isoTime);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:time: '" + isoTime + "'", e);
+        }
     }
 
     @Override

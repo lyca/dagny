@@ -1,6 +1,8 @@
 package de.lyca.dagny.runtime.xdm;
 
 import org.junit.jupiter.api.Test;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -88,5 +90,33 @@ class AtomicItemTest {
         assertThat(dtVal.asLocalDateTime()).isEqualTo(dateTime);
         assertThat(dtVal.stringValue()).isEqualTo("2026-09-04T23:20:00");
         assertThat(dtVal.atomicType()).isEqualTo(AtomicType.DATE_TIME);
+    }
+
+    @Test
+    void testInvalidDateThrowsFODT0001() {
+        assertThatThrownBy(() -> DateValue.of("invalid-date"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+    }
+
+    @Test
+    void testInvalidDateTimeThrowsFODT0001() {
+        assertThatThrownBy(() -> DateTimeValue.of("invalid-dateTime"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+    }
+
+    @Test
+    void testInvalidTimeThrowsFODT0001() {
+        assertThatThrownBy(() -> TimeValue.of("invalid-time"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+    }
+
+    @Test
+    void testInvalidDurationThrowsFODT0001() {
+        assertThatThrownBy(() -> DurationValue.parse("invalid-duration"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
     }
 }

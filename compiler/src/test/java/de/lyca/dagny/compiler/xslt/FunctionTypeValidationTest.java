@@ -260,4 +260,25 @@ class FunctionTypeValidationTest {
         String resInterpreted = runInterpreted(DUMMY_XML, xslt);
         assertThat(resInterpreted).contains("<out>15</out>");
     }
+
+    @Test
+    void testFunctionAcceptsEmptySequenceForOptionalOrZeroOrMore() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    xmlns:f="http://example.com/fn">
+                    <xsl:variable name="v" as="xs:integer*" select="()"/>
+                    <xsl:function name="f:emptyOk" as="xs:integer?">
+                        <xsl:param name="x" as="xs:string*"/>
+                        <xsl:sequence select="()"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="count(f:emptyOk($v))"/>-<xsl:value-of select="count($v)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String res = runCompiled(DUMMY_XML, xslt);
+        assertThat(res).contains("<out>0-0</out>");
+    }
 }

@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
@@ -22,8 +24,15 @@ public record DateTimeValue(LocalDateTime asLocalDateTime, String rawString) imp
     }
 
     public static DateTimeValue of(String isoDateTime) {
-        LocalDateTime dateTime = DateTimeFormatter.ISO_DATE_TIME.parse(isoDateTime, LocalDateTime::from);
-        return new DateTimeValue(dateTime, isoDateTime);
+        if (isoDateTime == null || isoDateTime.isBlank()) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:dateTime: '" + isoDateTime + "'");
+        }
+        try {
+            LocalDateTime dateTime = DateTimeFormatter.ISO_DATE_TIME.parse(isoDateTime.trim(), LocalDateTime::from);
+            return new DateTimeValue(dateTime, isoDateTime);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:dateTime: '" + isoDateTime + "'", e);
+        }
     }
 
     @Override

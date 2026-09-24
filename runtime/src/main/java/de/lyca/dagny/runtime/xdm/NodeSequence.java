@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
@@ -46,6 +47,11 @@ public final class NodeSequence implements Sequence {
     @Override
     public int size() {
         return count;
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return count == 0;
     }
 
     @Override
@@ -99,11 +105,11 @@ public final class NodeSequence implements Sequence {
      * Atomizes this node sequence and casts each item directly to the target atomic type.
      */
     public Sequence atomize(String targetType) {
-        if (targetType == null || targetType.isEmpty() || "untypedAtomic".equals(targetType) || "xs:untypedAtomic".equals(targetType)) {
-            return atomize();
-        }
         if (count == 0) {
             return Sequence.empty();
+        }
+        if (targetType == null || targetType.isEmpty() || "untypedAtomic".equals(targetType) || "xs:untypedAtomic".equals(targetType)) {
+            return atomize();
         }
         if (count == 1) {
             return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), targetType));
@@ -159,6 +165,8 @@ public final class NodeSequence implements Sequence {
                 }
                 default -> UntypedAtomic.of(raw);
             };
+        } catch (XsltDynamicError de) {
+            throw de;
         } catch (Exception e) {
             return UntypedAtomic.of(raw);
         }

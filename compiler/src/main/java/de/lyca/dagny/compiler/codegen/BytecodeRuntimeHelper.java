@@ -1319,6 +1319,19 @@ public final class BytecodeRuntimeHelper {
         if (asTypeStr == null || asTypeStr.isBlank()) {
             return val;
         }
+        String trimmed = asTypeStr.trim();
+        boolean allowsEmpty = trimmed.endsWith("*") || trimmed.endsWith("?") || "empty-sequence()".equals(trimmed);
+        if (val == null || val.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr, SequenceTypeParser::parse);
+            if (st.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+                    "Value for $" + name + " () does not match declared type " + asTypeStr);
+        }
         SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr, SequenceTypeParser::parse);
 
         if (st.matches(val)) {
@@ -2029,6 +2042,14 @@ public final class BytecodeRuntimeHelper {
         if (asType == null) {
             return val;
         }
+        if (val == null || val.isEmpty()) {
+            if (asType.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("with-param") ? "XTTE0570" : "XTTE0790";
+            throw new XsltTypeError(code,
+                    "Argument for " + desc + " () does not match declared type " + asType);
+        }
         if (asType.itemType() instanceof TypedFunctionTest) {
             return coerceFunctionSequence(val, asType, desc, false);
         }
@@ -2051,6 +2072,14 @@ public final class BytecodeRuntimeHelper {
     public static Sequence validateAndCoerceFunctionReturn(String desc, Sequence val, SequenceType asType) {
         if (asType == null) {
             return val;
+        }
+        if (val == null || val.isEmpty()) {
+            if (asType.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code,
+                    "Result of " + desc + " () does not match declared return type " + asType);
         }
         if (asType.itemType() instanceof TypedFunctionTest) {
             return coerceFunctionSequence(val, asType, desc, true);
@@ -3208,8 +3237,8 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static Sequence coerceToType(Sequence seq, String asType) {
-        if (asType == null || asType.isEmpty() || seq.isEmpty()) {
-            return seq;
+        if (asType == null || asType.isEmpty() || seq == null || seq.isEmpty()) {
+            return seq != null ? seq : Sequence.empty();
         }
         String type = asType.trim();
         String baseType = type;

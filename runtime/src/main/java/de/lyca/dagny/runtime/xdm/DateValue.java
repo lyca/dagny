@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
@@ -22,8 +24,15 @@ public record DateValue(LocalDate asLocalDate, String rawString) implements Atom
     }
 
     public static DateValue of(String isoDate) {
-        LocalDate date = DateTimeFormatter.ISO_DATE.parse(isoDate, LocalDate::from);
-        return new DateValue(date, isoDate);
+        if (isoDate == null || isoDate.isBlank()) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:date: '" + isoDate + "'");
+        }
+        try {
+            LocalDate date = DateTimeFormatter.ISO_DATE.parse(isoDate.trim(), LocalDate::from);
+            return new DateValue(date, isoDate);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODT0001", "Invalid xs:date: '" + isoDate + "'", e);
+        }
     }
 
     @Override

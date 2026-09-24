@@ -379,6 +379,10 @@ public final class FunctionRegistry {
         register(FN_URI, "prefix-from-QName", 1, args -> BuiltInFunctions.prefixFromQName(args[0]));
 
         // Date/Time functions
+        register(FN_URI, "year-from-date", 1, args -> BuiltInFunctions.yearFromDate(args[0]));
+        register(FN_URI, "parse-xml", 1, args -> BuiltInFunctions.parseXml(args[0]));
+        register(FN_URI, "trace", 1, args -> BuiltInFunctions.trace(args[0], Sequence.empty()));
+        register(FN_URI, "trace", 2, args -> BuiltInFunctions.trace(args[0], args[1]));
         register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(java.time.OffsetDateTime.now().toString()));
         register(FN_URI, "current-date", 0, args -> DateValue.of(java.time.OffsetDateTime.now().toLocalDate().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
         register(FN_URI, "current-time", 0, args -> TimeValue.of(java.time.OffsetDateTime.now().toLocalTime().toString() + java.time.OffsetDateTime.now().getOffset().toString()));

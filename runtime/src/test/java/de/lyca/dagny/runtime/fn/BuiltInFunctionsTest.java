@@ -125,4 +125,25 @@ class BuiltInFunctionsTest {
         assertThat(rngMap.contains(StringValue.of("next"))).isTrue();
         assertThat(rngMap.contains(StringValue.of("permute"))).isTrue();
     }
+
+    @Test
+    void testYearFromDate() {
+        Sequence res = BuiltInFunctions.yearFromDate(DateValue.of("2026-09-24"));
+        assertThat(res).isEqualTo(IntegerValue.of(2026));
+        assertThat(BuiltInFunctions.yearFromDate(Sequence.empty())).isEqualTo(Sequence.empty());
+    }
+
+    @Test
+    void testParseXml() {
+        Sequence res = BuiltInFunctions.parseXml(StringValue.of("<root attr=\"test\">hello</root>"));
+        assertThat(res.head()).isInstanceOf(NodeItem.class);
+        assertThat(BuiltInFunctions.parseXml(Sequence.empty())).isEqualTo(Sequence.empty());
+    }
+
+    @Test
+    void testTrace() {
+        Sequence val = IntegerValue.of(123);
+        Sequence res = BuiltInFunctions.trace(val, StringValue.of("myLabel"));
+        assertThat(res).isEqualTo(val);
+    }
 }

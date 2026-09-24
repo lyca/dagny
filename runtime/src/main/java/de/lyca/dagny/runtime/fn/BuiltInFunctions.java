@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.json.JsonParser;
@@ -2850,5 +2852,41 @@ public final class BuiltInFunctions {
         } catch (Exception e) {
             throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
         }
+    }
+
+    public static Sequence yearFromDate(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item head = arg.head();
+        if (head instanceof DateValue dv) {
+            return IntegerValue.of(dv.asLocalDate().getYear());
+        }
+        if (head instanceof DateTimeValue dtv) {
+            return IntegerValue.of(dtv.asLocalDateTime().getYear());
+        }
+        String str = head.stringValue().trim();
+        DateValue dv = DateValue.of(str);
+        return IntegerValue.of(dv.asLocalDate().getYear());
+    }
+
+    public static Sequence parseXml(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return Sequence.empty();
+        }
+        String xml = arg.head().stringValue();
+        try {
+            XmlTreeLoader loader = new XmlTreeLoader();
+            FlatNodeStore store = loader.load(new java.io.StringReader(xml));
+            return new NodeItem(store, 0);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODC0002", "Error parsing XML in parse-xml(): " + e.getMessage(), e);
+        }
+    }
+
+    public static Sequence trace(Sequence value, Sequence label) {
+        String lbl = label != null && !label.isEmpty() ? label.head().stringValue() : "";
+        System.err.println("trace [" + lbl + "]: " + (value != null ? value.toString() : "()"));
+        return value != null ? value : Sequence.empty();
     }
 }

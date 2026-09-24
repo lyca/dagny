@@ -290,6 +290,18 @@ public final class XsltLoader {
         return SequenceTypeParser.parse(asStr, resolver);
     }
 
+    private static boolean isAbsentExpression(String expr) {
+        if (expr == null || expr.isBlank()) return true;
+        String s = expr.trim();
+        while (s.contains("(:" ) && s.contains(":)")) {
+            int start = s.indexOf("(:" );
+            int end = s.indexOf(":)", start + 2);
+            if (end == -1) break;
+            s = s.substring(0, start) + s.substring(end + 2);
+        }
+        return s.trim().isEmpty();
+    }
+
     private boolean parseExpandTextValue(String val) {
         if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
             return true;
@@ -376,7 +388,7 @@ public final class XsltLoader {
                     }
 
                     String expr = raw.substring(i + 1, close).trim();
-                    if (expr.isEmpty()) {
+                    if (expr.isEmpty() || isAbsentExpression(expr)) {
                         throw new XsltStaticError("XTSE0020", "Empty expression in text value template");
                     }
                     XPathNode ast;
@@ -446,6 +458,12 @@ public final class XsltLoader {
         boolean expandText = Boolean.TRUE.equals(expandTextStack.get().peek());
         if (elem.hasAttribute("expand-text")) {
             String val = elem.getAttribute("expand-text").trim();
+            expandText = parseExpandTextValue(val);
+        } else if (elem.hasAttributeNS(XSLT_NS, "expand-text")) {
+            String val = elem.getAttributeNS(XSLT_NS, "expand-text").trim();
+            expandText = parseExpandTextValue(val);
+        } else if (elem.hasAttribute("xsl:expand-text")) {
+            String val = elem.getAttribute("xsl:expand-text").trim();
             expandText = parseExpandTextValue(val);
         }
 
@@ -523,6 +541,13 @@ public final class XsltLoader {
                 Document newDoc = builder.newDocument();
                 Element newRoot = newDoc.createElementNS(XSLT_NS, "xsl:stylesheet");
                 newRoot.setAttribute("version", xslVersion);
+                if (root.hasAttributeNS(XSLT_NS, "expand-text")) {
+                    newRoot.setAttribute("expand-text", root.getAttributeNS(XSLT_NS, "expand-text"));
+                } else if (root.hasAttribute("xsl:expand-text")) {
+                    newRoot.setAttribute("expand-text", root.getAttribute("xsl:expand-text"));
+                } else if (root.hasAttribute("expand-text")) {
+                    newRoot.setAttribute("expand-text", root.getAttribute("expand-text"));
+                }
                 Element tmpl = newDoc.createElementNS(XSLT_NS, "xsl:template");
                 tmpl.setAttribute("match", "/");
                 Node importedRoot = newDoc.importNode(root, true);
@@ -566,6 +591,10 @@ public final class XsltLoader {
         boolean rootExpand = false;
         if (root.hasAttribute("expand-text")) {
             rootExpand = parseExpandTextValue(root.getAttribute("expand-text").trim());
+        } else if (root.hasAttributeNS(XSLT_NS, "expand-text")) {
+            rootExpand = parseExpandTextValue(root.getAttributeNS(XSLT_NS, "expand-text").trim());
+        } else if (root.hasAttribute("xsl:expand-text")) {
+            rootExpand = parseExpandTextValue(root.getAttribute("xsl:expand-text").trim());
         }
         expandTextStack.get().push(rootExpand);
         String rootXpathNs = extractXpathDefaultNamespace(root);
@@ -1772,6 +1801,10 @@ public final class XsltLoader {
         if (XSLT_NS.equals(parent.getNamespaceURI())) {
             if (parent.hasAttribute("expand-text")) {
                 currentExpand = parseExpandTextValue(parent.getAttribute("expand-text").trim());
+            } else if (parent.hasAttributeNS(XSLT_NS, "expand-text")) {
+                currentExpand = parseExpandTextValue(parent.getAttributeNS(XSLT_NS, "expand-text").trim());
+            } else if (parent.hasAttribute("xsl:expand-text")) {
+                currentExpand = parseExpandTextValue(parent.getAttribute("xsl:expand-text").trim());
             }
         } else {
             if (parent.hasAttributeNS(XSLT_NS, "expand-text")) {

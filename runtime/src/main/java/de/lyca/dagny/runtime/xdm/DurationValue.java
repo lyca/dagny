@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -70,12 +72,12 @@ public record DurationValue(
 
     public static DurationValue parse(String text, AtomicType expectedType) {
         if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException("Invalid duration string: " + text);
+            throw new XsltDynamicError("FODT0001", "Invalid duration string: " + text);
         }
         String s = text.trim();
         Matcher m = DURATION_PATTERN.matcher(s);
         if (!m.matches()) {
-            throw new IllegalArgumentException("Invalid duration string: " + text);
+            throw new XsltDynamicError("FODT0001", "Invalid duration string: " + text);
         }
         int sign = "-".equals(m.group(1)) ? -1 : 1;
         String yStr = m.group(2);
@@ -86,16 +88,16 @@ public record DurationValue(
         String sStr = m.group(7);
 
         if (yStr == null && moStr == null && dStr == null && hStr == null && miStr == null && sStr == null) {
-            throw new IllegalArgumentException("Invalid duration string without components: " + text);
+            throw new XsltDynamicError("FODT0001", "Invalid duration string without components: " + text);
         }
 
         if (expectedType == AtomicType.YEAR_MONTH_DURATION) {
             if (dStr != null || hStr != null || miStr != null || sStr != null) {
-                throw new IllegalArgumentException("xs:yearMonthDuration cannot contain day or time components: " + text);
+                throw new XsltDynamicError("FODT0001", "xs:yearMonthDuration cannot contain day or time components: " + text);
             }
         } else if (expectedType == AtomicType.DAY_TIME_DURATION) {
             if (yStr != null || moStr != null) {
-                throw new IllegalArgumentException("xs:dayTimeDuration cannot contain year or month components: " + text);
+                throw new XsltDynamicError("FODT0001", "xs:dayTimeDuration cannot contain year or month components: " + text);
             }
         }
 

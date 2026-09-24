@@ -208,4 +208,33 @@ class ExpandTextTest {
 
         return writer.toString();
     }
+
+    @Test
+    void testCommentOnlyTvtRaisesXTSE0020() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" expand-text="yes">
+                    <xsl:template match="/">
+                        <out>{ (: comment only :) }</out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XTSE0020");
+    }
+
+    @Test
+    void testSimplifiedStylesheetWithExpandText() throws Exception {
+        String xml = "<root><item id=\"77\">Simplified</item></root>";
+        String xslt = """
+                <root xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xsl:version="3.0" xsl:expand-text="yes">
+                    <res>{/root/item/@id} - {{escaped}}</res>
+                </root>
+                """;
+
+        String expected = "<res>77 - {escaped}</res>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+    }
 }
