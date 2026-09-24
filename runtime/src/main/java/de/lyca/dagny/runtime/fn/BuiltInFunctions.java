@@ -329,8 +329,8 @@ public final class BuiltInFunctions {
 
     private static Pattern compileXPathRegex(String regex, int flags) {
         try {
-            String translated = XPathRegexTranslator.translate(regex);
-            return Pattern.compile(translated, flags);
+            String translated = XPathRegexTranslator.translate(regex, flags);
+            return Pattern.compile(translated, flags | Pattern.UNIX_LINES);
         } catch (Exception e) {
             throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
         }
@@ -341,10 +341,7 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String input = toString(inputSeq);
+        String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : toString(inputSeq);
         String regex = toString(patternSeq);
         int flags = parseRegexFlags(flagsSeq);
         Pattern pattern = compileXPathRegex(regex, flags);
@@ -357,7 +354,7 @@ public final class BuiltInFunctions {
 
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, Sequence flagsSeq) {
         if (inputSeq == null || inputSeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
+            return StringValue.of("");
         }
         String input = toString(inputSeq);
         String regex = toString(patternSeq);
@@ -367,7 +364,7 @@ public final class BuiltInFunctions {
 
         Pattern pattern;
         if (isQuote) {
-            pattern = Pattern.compile(regex, flags);
+            pattern = Pattern.compile(regex, flags | Pattern.UNIX_LINES);
         } else {
             pattern = compileXPathRegex(regex, flags);
         }

@@ -2285,8 +2285,14 @@ public final class BytecodeCompiler {
                     if (allText) {
                         StringBuilder sb = new StringBuilder();
                         if (var.body() != null) {
+                            boolean allPureText = var.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
                             for (XsltInstruction child : var.body()) {
-                                serializeStaticContent(child, sb);
+                                if (allPureText) {
+                                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                } else {
+                                    serializeStaticContent(child, sb);
+                                }
                             }
                         }
                         cob.loadConstant(var.name());
@@ -2360,8 +2366,14 @@ public final class BytecodeCompiler {
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {
+                                boolean allPureText = param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
                                 for (XsltInstruction child : param.body()) {
-                                    serializeStaticContent(child, sb);
+                                    if (allPureText) {
+                                        if (child instanceof LiteralText lt) sb.append(lt.text());
+                                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                    } else {
+                                        serializeStaticContent(child, sb);
+                                    }
                                 }
                             }
                             cob.loadConstant(param.name());
@@ -2431,8 +2443,14 @@ public final class BytecodeCompiler {
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {
+                                boolean allPureText = param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
                                 for (XsltInstruction child : param.body()) {
-                                    serializeStaticContent(child, sb);
+                                    if (allPureText) {
+                                        if (child instanceof LiteralText lt) sb.append(lt.text());
+                                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                    } else {
+                                        serializeStaticContent(child, sb);
+                                    }
                                 }
                             }
                             cob.loadConstant(param.name());

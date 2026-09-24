@@ -5117,29 +5117,22 @@ public final class BytecodeRuntimeHelper {
 
         Pattern pattern;
         try {
-            String translated = de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator.translate(regexStr);
+            String translated = de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator.translate(regexStr, patternFlags);
             if (quote) {
-                pattern = Pattern.compile(Pattern.quote(translated), patternFlags);
+                pattern = Pattern.compile(Pattern.quote(translated), patternFlags | Pattern.UNIX_LINES);
             } else {
-                pattern = Pattern.compile(translated, patternFlags);
+                pattern = Pattern.compile(translated, patternFlags | Pattern.UNIX_LINES);
             }
         } catch (Exception e) {
             throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regexStr, e);
         }
 
         Matcher m = pattern.matcher(inputStr);
-        if (m.find() && m.end() == m.start()) {
-            throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex matches zero-length string");
-        }
-        m.reset();
 
         List<AnalyzeStringSegment> segments = new ArrayList<>();
         int lastEnd = 0;
 
         while (m.find()) {
-            if (m.end() == m.start()) {
-                throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex matches zero-length string");
-            }
             if (m.start() > lastEnd) {
                 String nonMatchText = inputStr.substring(lastEnd, m.start());
                 int synthId = SYNTHETIC_COUNTER.incrementAndGet();
