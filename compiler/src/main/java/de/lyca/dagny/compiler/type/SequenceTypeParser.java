@@ -39,18 +39,16 @@ public final class SequenceTypeParser {
                 // Entirely parenthesized: unwrap
                 return parse(str.substring(1, matching).trim(), namespaceResolver);
             }
-            if (matching == str.length() - 2) {
-                char occChar = str.charAt(str.length() - 1);
-                Occurrence occ = switch (occChar) {
-                    case '?' -> Occurrence.ZERO_OR_ONE;
-                    case '*' -> Occurrence.ZERO_OR_MORE;
-                    case '+' -> Occurrence.ONE_OR_MORE;
-                    default -> null;
-                };
-                if (occ != null) {
-                    ItemType inner = parseItemType(str.substring(1, matching).trim(), namespaceResolver);
-                    return new SequenceType(inner, occ);
-                }
+            String after = str.substring(matching + 1).trim();
+            Occurrence occ = switch (after) {
+                case "?" -> Occurrence.ZERO_OR_ONE;
+                case "*" -> Occurrence.ZERO_OR_MORE;
+                case "+" -> Occurrence.ONE_OR_MORE;
+                default -> null;
+            };
+            if (occ != null) {
+                ItemType inner = parseItemType(str.substring(1, matching).trim(), namespaceResolver);
+                return new SequenceType(inner, occ);
             }
         }
 
@@ -107,19 +105,17 @@ public final class SequenceTypeParser {
             if (closeIdx != -1) {
                 Occurrence occurrence = Occurrence.EXACTLY_ONE;
                 String itemTypeStr;
-                if (closeIdx == str.length() - 1) {
-                    itemTypeStr = str;
-                } else if (closeIdx == str.length() - 2) {
-                    char c = str.charAt(str.length() - 1);
-                    occurrence = switch (c) {
-                        case '?' -> Occurrence.ZERO_OR_ONE;
-                        case '*' -> Occurrence.ZERO_OR_MORE;
-                        case '+' -> Occurrence.ONE_OR_MORE;
-                        default -> throw new XsltStaticError("XPST0003", "Invalid occurrence indicator: " + c);
-                    };
+                String after = str.substring(closeIdx + 1).trim();
+                if (after.isEmpty()) {
                     itemTypeStr = str.substring(0, closeIdx + 1).trim();
                 } else {
-                    throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + str);
+                    occurrence = switch (after) {
+                        case "?" -> Occurrence.ZERO_OR_ONE;
+                        case "*" -> Occurrence.ZERO_OR_MORE;
+                        case "+" -> Occurrence.ONE_OR_MORE;
+                        default -> throw new XsltStaticError("XPST0003", "Invalid occurrence indicator: " + after);
+                    };
+                    itemTypeStr = str.substring(0, closeIdx + 1).trim();
                 }
                 ItemType itemType = parseItemType(itemTypeStr, namespaceResolver);
                 return new SequenceType(itemType, occurrence);
@@ -185,7 +181,7 @@ public final class SequenceTypeParser {
     }
 
     private static String stripComments(String s) {
-        if (s == null || !s.contains("(:")) {
+        if (!s.contains("(:")) {
             return s;
         }
         StringBuilder sb = new StringBuilder(s.length());

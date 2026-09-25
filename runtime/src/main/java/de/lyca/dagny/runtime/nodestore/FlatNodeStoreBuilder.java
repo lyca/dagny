@@ -328,6 +328,30 @@ public final class FlatNodeStoreBuilder {
         return attrId;
     }
 
+    public int addRootNamespace(String prefix, String uri) {
+        int code = namePool.allocate(prefix != null ? prefix : "", "", prefix != null ? prefix : "");
+        ensureCapacity();
+        int nsId = nodeCount++;
+        nodeKind[nsId] = NodeKind.NAMESPACE;
+        nameCode[nsId] = code;
+        parent[nsId] = NodeStore.NULL_NODE;
+        subtreeEnd[nsId] = nsId;
+
+        int valLen = uri != null ? uri.length() : 0;
+        if (valLen > 0) {
+            ensureTextCapacity(valLen);
+            valueOffset[nsId] = textLength;
+            valueLength[nsId] = valLen;
+            for (int i = 0; i < valLen; i++) {
+                textBuffer[textLength++] = uri.charAt(i);
+            }
+        } else {
+            valueOffset[nsId] = textLength;
+            valueLength[nsId] = 0;
+        }
+        return nsId;
+    }
+
     public int addText(CharSequence text) {
         if (text == null || text.isEmpty()) {
             return NodeStore.NULL_NODE;

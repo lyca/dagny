@@ -16,6 +16,8 @@ import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.collation.*;
 
@@ -582,6 +584,52 @@ public final class XPathEvaluator {
     }
 
     private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
+        if (step.axis() == Axis.NAMESPACE) {
+            List<NodeItem> result = new ArrayList<>();
+            for (NodeItem c : contextNodes) {
+                NodeStore store = c.nodeStore();
+                if (store.getNodeKind(c.nodeId()) == NodeKind.ELEMENT) {
+                    Map<String, String> inScope = new LinkedHashMap<>(store.getInScopeNamespaces(c.nodeId()));
+                    inScope.putIfAbsent("xml", "http://www.w3.org/XML/1998/namespace");
+                    NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
+                    List<NodeItem> currentCandidates = new ArrayList<>();
+                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                        String prefix = entry.getKey();
+                        String uri = entry.getValue();
+                        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                        b.startDocument();
+                        int nsId = b.addRootNamespace(prefix, uri);
+                        b.endDocument();
+                        FlatNodeStore nsStore = b.build();
+                        if (filter.test(nsStore, nsId)) {
+                            currentCandidates.add(NodeItem.of(nsStore, nsId));
+                        }
+                    }
+                    for (XPathNode pred : step.predicates()) {
+                        List<NodeItem> nextCandidates = new ArrayList<>();
+                        int count = currentCandidates.size();
+                        for (int i = 0; i < count; i++) {
+                            NodeItem ni = currentCandidates.get(i);
+                            DynamicContext stepCtx = new DynamicContext(ni.nodeStore(), ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+                            Sequence res = eval(pred, stepCtx);
+                            Item head = res.head();
+                            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                                long pos = Math.round(ai.asDouble());
+                                if (pos == i + 1) {
+                                    nextCandidates.add(ni);
+                                }
+                            } else if (XdmCoercion.effectiveBooleanValue(res)) {
+                                nextCandidates.add(ni);
+                            }
+                        }
+                        currentCandidates = nextCandidates;
+                    }
+                    result.addAll(currentCandidates);
+                }
+            }
+            return result;
+        }
+
         AxisKind axis = toRuntimeAxis(step.axis());
         NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
 
@@ -2126,13 +2174,16 @@ public final class XPathEvaluator {
 
     private static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {
         if (test instanceof NameTest nt) {
+            if (axis == Axis.NAMESPACE) {
+                return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(nt.localName(), s.getLocalName(id));
+            }
             if (nt.uri() != null) {
                 return NodeFilters.byUriAndLocalName(nt.uri(), nt.localName());
             }
             return NodeFilters.byLocalName(nt.localName());
         }
         if (test instanceof WildcardTest wt) {
-            byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
+            byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : (axis == Axis.NAMESPACE ? NodeKind.NAMESPACE : NodeKind.ELEMENT);
             if (wt.localName() != null) {
                 return (s, id) -> s.getNodeKind(id) == expectedKind &&
                         Objects.equals(wt.localName(), s.getNamePool().getLocalName(s.getNameCode(id)));
@@ -2145,7 +2196,7 @@ public final class XPathEvaluator {
                 return (s, id) -> s.getNodeKind(id) == expectedKind &&
                         Objects.equals(wt.prefix(), s.getNamePool().getPrefix(s.getNameCode(id)));
             }
-            return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : NodeFilters.elements();
+            return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : (axis == Axis.NAMESPACE ? NodeFilters.byKind(NodeKind.NAMESPACE) : NodeFilters.elements());
         }
         if (test instanceof KindTest kt) {
             if (kt.kind() == NodeKind.ANY) return NodeFilters.anyNode();

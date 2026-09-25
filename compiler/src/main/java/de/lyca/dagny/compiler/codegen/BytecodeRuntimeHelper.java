@@ -1187,12 +1187,25 @@ public final class BytecodeRuntimeHelper {
             return result != null ? result : Sequence.empty();
         }
         Sequence seq = result != null ? result : Sequence.empty();
+        boolean allowsEmpty = expectedType.allowsEmpty() || isAllowsEmpty(expectedType.toString(), expectedType);
+        if (seq.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            throw new XsltDynamicError("XTTE0505",
+                    "Template " + (templateName != null ? "'" + templateName + "'" : "") +
+                    " result does not match required type " + expectedType);
+        }
         if (expectedType.matches(seq)) {
             return seq;
         }
         try {
             Sequence coerced = coerceToType(seq, expectedType.toString());
-            if (expectedType.matches(coerced)) {
+            if (coerced.isEmpty()) {
+                if (allowsEmpty) {
+                    return Sequence.empty();
+                }
+            } else if (expectedType.matches(coerced)) {
                 return coerced;
             }
         } catch (Exception ignored) {
@@ -1311,6 +1324,46 @@ public final class BytecodeRuntimeHelper {
 
     private static final ConcurrentHashMap<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
+    public static boolean isAllowsEmpty(String asTypeStr, SequenceType st) {
+        if (asTypeStr == null || asTypeStr.isBlank()) {
+            return true;
+        }
+        String t = asTypeStr.trim();
+        while (t.startsWith("(") && t.endsWith(")")) {
+            int matching = SequenceTypeParser.findMatchingParen(t, 0);
+            if (matching == t.length() - 1) {
+                t = t.substring(1, t.length() - 1).trim();
+            } else {
+                break;
+            }
+        }
+        if (t.endsWith("?") || t.endsWith("*")) {
+            return true;
+        }
+        if (t.equals("empty-sequence()") || t.contains("empty-sequence") || t.equals("()")) {
+            return true;
+        }
+        if (t.contains("|")) {
+            for (String part : t.split("\\|")) {
+                String p = part.trim();
+                if (isAllowsEmpty(p, null)) {
+                    return true;
+                }
+            }
+        }
+        if (st != null && st.allowsEmpty()) {
+            return true;
+        }
+        try {
+            SequenceType parsed = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr, SequenceTypeParser::parse);
+            if (parsed != null && parsed.allowsEmpty()) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
         return validateAndCoerce(name, val, asTypeStr, "XTTE0570");
     }
@@ -1319,8 +1372,7 @@ public final class BytecodeRuntimeHelper {
         if (asTypeStr == null || asTypeStr.isBlank()) {
             return val;
         }
-        String trimmed = asTypeStr.trim();
-        boolean allowsEmpty = trimmed.endsWith("*") || trimmed.endsWith("?") || "empty-sequence()".equals(trimmed);
+        boolean allowsEmpty = isAllowsEmpty(asTypeStr, null);
         if (val == null || val.isEmpty()) {
             if (allowsEmpty) {
                 return Sequence.empty();
@@ -1371,7 +1423,13 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr, "XTTE0590");
+        Sequence val;
+        if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
+            val = Sequence.empty();
+        } else {
+            val = StringValue.of(text != null ? text : "");
+        }
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = PENDING_PARAMS_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -1486,6 +1544,20 @@ public final class BytecodeRuntimeHelper {
         }
 
         @Override
+        public void namespace(String prefix, String uri) {
+            if (isInsideTag()) {
+                super.namespace(prefix, uri);
+            } else {
+                FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                b.startDocument();
+                int nsId = b.addRootNamespace(prefix, uri);
+                b.endDocument();
+                FlatNodeStore nsStore = b.build();
+                recordItem(NodeItem.of(nsStore, nsId));
+            }
+        }
+
+        @Override
         public String toString() {
             return sw.toString();
         }
@@ -1497,8 +1569,12 @@ public final class BytecodeRuntimeHelper {
             seq = cs.getCapturedSequence();
         } else {
             String text = capturedSerializer.toString();
-            passParamLiteral(name, text, asTypeStr);
-            return;
+            if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
+                seq = Sequence.empty();
+            } else {
+                passParamLiteral(name, text, asTypeStr);
+                return;
+            }
         }
         if (asTypeStr != null) {
             seq = validateAndCoerce(name, seq, asTypeStr, "XTTE0590");
@@ -1512,8 +1588,12 @@ public final class BytecodeRuntimeHelper {
             seq = cs.getCapturedSequence();
         } else {
             String text = capturedSerializer.toString();
-            passTunnelParamLiteral(name, text, asTypeStr);
-            return;
+            if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
+                seq = Sequence.empty();
+            } else {
+                passTunnelParamLiteral(name, text, asTypeStr);
+                return;
+            }
         }
         if (asTypeStr != null) {
             seq = validateAndCoerce(name, seq, asTypeStr, "XTTE0590");
@@ -1546,6 +1626,17 @@ public final class BytecodeRuntimeHelper {
                 return;
             }
             String text = capturedSerializer.toString();
+            if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
+                Sequence seq = Sequence.empty();
+                CURRENT_SCOPE.get().set(name, seq);
+                GLOBAL_SCOPE.get().set(name, seq);
+                int colon = name.indexOf(':');
+                if (colon > 0) {
+                    CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
+                    GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
+                }
+                return;
+            }
             bindVariableLiteral(name, text, asTypeStr);
         } finally {
             finishEvaluatingVariable(name);
@@ -1568,17 +1659,17 @@ public final class BytecodeRuntimeHelper {
         }
         if (curr.variables.containsKey(name)) {
             Sequence val = curr.variables.get(name);
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         } else if (altKey != null && curr.variables.containsKey(altKey)) {
             Sequence val = curr.variables.get(altKey);
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         } else {
             Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         }
     }
@@ -1610,7 +1701,10 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         Sequence val;
-        if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
+        boolean allowsEmpty = isAllowsEmpty(asTypeStr, null);
+        if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
+            val = Sequence.empty();
+        } else if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
             b.startDocument();
             int textId = b.addRootText(text != null ? text : "");
@@ -1619,7 +1713,7 @@ public final class BytecodeRuntimeHelper {
             val = Sequence.of(NodeItem.of(ns, textId));
         } else if (text != null && asTypeStr != null && (asTypeStr.contains("anyURI") || asTypeStr.endsWith(":anyURI"))) {
             val = Sequence.of(AnyUriValue.of(text));
-        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment") || asTypeStr.contains("attribute") || asTypeStr.contains("namespace"))) {
             try {
                 String trimmed = text.trim();
                 if (trimmed.isEmpty()) {
@@ -1731,7 +1825,13 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = validateAndCoerce(name, StringValue.of(text), asTypeStr, "XTTE0590");
+        Sequence val;
+        if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
+            val = Sequence.empty();
+        } else {
+            val = StringValue.of(text != null ? text : "");
+        }
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         if (!stack.isEmpty()) {
             stack.peek().put(name, val);
@@ -1755,13 +1855,13 @@ public final class BytecodeRuntimeHelper {
             }
         }
         if (val != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         } else {
             Sequence defVal = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-            defVal = validateAndCoerce(name, defVal, asTypeStr);
+            defVal = validateAndCoerce(name, defVal, asTypeStr, "XTTE0590");
             curr.set(name, defVal);
         }
     }
@@ -1776,13 +1876,13 @@ public final class BytecodeRuntimeHelper {
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
         if (val != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         } else {
-            Sequence defVal = (text == null || text.isEmpty()) && asTypeStr != null
+            Sequence defVal = (text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)
                     ? Sequence.empty()
-                    : StringValue.of(text);
-            defVal = validateAndCoerce(name, defVal, asTypeStr);
+                    : StringValue.of(text != null ? text : "");
+            defVal = validateAndCoerce(name, defVal, asTypeStr, "XTTE0590");
             curr.set(name, defVal);
         }
     }
@@ -1826,7 +1926,10 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         Sequence val;
-        if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
+        boolean allowsEmpty = isAllowsEmpty(asTypeStr, null);
+        if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
+            val = Sequence.empty();
+        } else if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
             b.startDocument();
             int textId = b.addRootText(text != null ? text : "");
@@ -1835,7 +1938,7 @@ public final class BytecodeRuntimeHelper {
             val = Sequence.of(NodeItem.of(ns, textId));
         } else if (text != null && asTypeStr != null && (asTypeStr.contains("anyURI") || asTypeStr.endsWith(":anyURI"))) {
             val = Sequence.of(AnyUriValue.of(text));
-        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment"))) {
+        } else if (text != null && asTypeStr != null && (asTypeStr.contains("element") || asTypeStr.contains("node") || asTypeStr.contains("document") || asTypeStr.contains("processing-instruction") || asTypeStr.contains("comment") || asTypeStr.contains("attribute") || asTypeStr.contains("namespace"))) {
             try {
                 String trimmed = text.trim();
                 if (trimmed.isEmpty()) {
@@ -2049,8 +2152,9 @@ public final class BytecodeRuntimeHelper {
         if (asType == null) {
             return val;
         }
+        boolean allowsEmpty = asType.allowsEmpty() || isAllowsEmpty(asType.toString(), asType);
         if (val == null || val.isEmpty()) {
-            if (asType.allowsEmpty()) {
+            if (allowsEmpty) {
                 return Sequence.empty();
             }
             String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
@@ -2065,7 +2169,7 @@ public final class BytecodeRuntimeHelper {
         }
         Sequence coerced = coerceToType(val, asType.toString());
         if (coerced.isEmpty()) {
-            if (asType.allowsEmpty()) {
+            if (allowsEmpty) {
                 return Sequence.empty();
             }
             String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
@@ -2088,8 +2192,9 @@ public final class BytecodeRuntimeHelper {
         if (asType == null) {
             return val;
         }
+        boolean allowsEmpty = asType.allowsEmpty() || isAllowsEmpty(asType.toString(), asType);
         if (val == null || val.isEmpty()) {
-            if (asType.allowsEmpty()) {
+            if (allowsEmpty) {
                 return Sequence.empty();
             }
             String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
@@ -2104,7 +2209,7 @@ public final class BytecodeRuntimeHelper {
         }
         Sequence coerced = coerceToType(val, asType.toString());
         if (coerced.isEmpty()) {
-            if (asType.allowsEmpty()) {
+            if (allowsEmpty) {
                 return Sequence.empty();
             }
             String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
@@ -5163,6 +5268,13 @@ public final class BytecodeRuntimeHelper {
         String prefix = store.getNamePool().getPrefix(code);
         String fullName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + local : local;
         serializer.attribute(fullName, store.getRawValue(contextNode).toString());
+    }
+
+    public static void namespaceShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String prefix = store.getNamePool().getLocalName(code);
+        String uri = store.getRawValue(contextNode).toString();
+        serializer.namespace(prefix, uri);
     }
 
     public static void raiseNoMatchError(String mode, int contextNode) {

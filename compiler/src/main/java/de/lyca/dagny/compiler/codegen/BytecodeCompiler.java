@@ -1389,6 +1389,15 @@ public final class BytecodeCompiler {
 
                 cob.labelBinding(scNotAttr);
                 cob.iload(6);
+                cob.bipush(6); // NAMESPACE = 6
+                Label scNotNs = cob.newLabel();
+                cob.if_icmpne(scNotNs);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "namespaceShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.return_();
+
+                cob.labelBinding(scNotNs);
+                cob.iload(6);
                 cob.iconst_3(); // TEXT
                 cob.if_icmpne(scEnd);
                 cob.aload(4); cob.aload(1); cob.iload(2);
@@ -3785,7 +3794,7 @@ public final class BytecodeCompiler {
     }
 
     private static boolean isTrulyStatic(XsltInstruction inst) {
-        if (inst instanceof LiteralText || inst instanceof TextInstruction || inst instanceof NamespaceInstruction) {
+        if (inst instanceof LiteralText || inst instanceof TextInstruction) {
             return true;
         }
         return false;

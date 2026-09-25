@@ -229,7 +229,7 @@ public final class FlatNodeStore implements NodeStore {
     public CharSequence getRawValue(int nodeId) {
         checkNodeId(nodeId);
         byte kind = nodeKind[nodeId];
-        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) {
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
             int len = valueLength[nodeId];
             if (len == 0) {
                 return CharSequenceSlice.EMPTY;
@@ -258,7 +258,7 @@ public final class FlatNodeStore implements NodeStore {
     public void writeStringValue(int nodeId, Appendable out) throws IOException {
         checkNodeId(nodeId);
         byte kind = nodeKind[nodeId];
-        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) {
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
             writeDirectValue(nodeId, out);
         } else if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
             int end = subtreeEnd[nodeId];
