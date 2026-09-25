@@ -1550,7 +1550,8 @@ public final class BytecodeCompiler {
                             cob.aload(1); // store
                             cob.aload(1); // store
                             cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int)); // contextNode
-                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer)); // serializer
+                            cob.loadConstant(gv.asType() != null ? 1 : 0);
+                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean)); // serializer
                             int origGvIdx = stylesheet.globalVariables().indexOf(gv);
                             cob.loadConstant(gv.name());
                             cob.invokestatic(cdHelper, "startEvaluatingVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -2320,7 +2321,8 @@ public final class BytecodeCompiler {
                         int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                         cob.aload(3);
                         cob.astore(oldSer);
-                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                        cob.loadConstant(var.asType() != null ? 1 : 0);
+                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
                         cob.astore(3);
                         cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                         emitInstructions(cob, thisClass, var.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
@@ -2406,7 +2408,8 @@ public final class BytecodeCompiler {
                             int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                             cob.aload(3);
                             cob.astore(oldSer);
-                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                            cob.loadConstant(param.asType() != null ? 1 : 0);
+                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
                             cob.astore(3);
                             emitInstructions(cob, thisClass, param.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
@@ -2483,7 +2486,8 @@ public final class BytecodeCompiler {
                             int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                             cob.aload(3);
                             cob.astore(oldSer);
-                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
+                            cob.loadConstant(param.asType() != null ? 1 : 0);
+                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
                             cob.astore(3);
                             emitInstructions(cob, thisClass, param.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);

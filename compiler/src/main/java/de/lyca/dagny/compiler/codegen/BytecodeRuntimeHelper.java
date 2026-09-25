@@ -1510,12 +1510,22 @@ public final class BytecodeRuntimeHelper {
 
     public static class CaptureSerializer extends XmlSerializer {
         private final java.io.StringWriter sw;
+        private final boolean hasAsType;
         private Sequence capturedSequence = null;
         private final List<Item> capturedItems = new ArrayList<>();
 
-        public CaptureSerializer(java.io.StringWriter sw) {
+        public CaptureSerializer(java.io.StringWriter sw, boolean hasAsType) {
             super(sw);
             this.sw = sw;
+            this.hasAsType = hasAsType;
+        }
+
+        public CaptureSerializer(java.io.StringWriter sw) {
+            this(sw, false);
+        }
+
+        public boolean hasAsType() {
+            return hasAsType;
         }
 
         public void recordItem(Item item) {
@@ -1602,7 +1612,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static XmlSerializer createCaptureSerializer() {
-        return new CaptureSerializer(new java.io.StringWriter());
+        return createCaptureSerializer(false);
+    }
+
+    public static XmlSerializer createCaptureSerializer(boolean hasAsType) {
+        return new CaptureSerializer(new java.io.StringWriter(), hasAsType);
     }
 
     public static String finishCaptureSerializer(XmlSerializer serializer) {
@@ -3732,11 +3746,17 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         if (serializer instanceof CaptureSerializer cs) {
-            if (s.head() instanceof NodeItem ni) {
-                byte k = ni.nodeStore().getNodeKind(ni.nodeId());
-                if (k == NodeKind.ATTRIBUTE) {
+            if (cs.hasAsType()) {
+                if (!cs.isInsideElement()) {
                     cs.recordSequence(s);
                     return;
+                }
+                if (s.head() instanceof NodeItem ni) {
+                    byte k = ni.nodeStore().getNodeKind(ni.nodeId());
+                    if (k == NodeKind.ATTRIBUTE) {
+                        cs.recordSequence(s);
+                        return;
+                    }
                 }
             }
         }
@@ -3790,8 +3810,10 @@ public final class BytecodeRuntimeHelper {
             return;
         }
         if (serializer instanceof CaptureSerializer cs) {
-            cs.recordSequence(s);
-            return;
+            if (cs.hasAsType()) {
+                cs.recordSequence(s);
+                return;
+            }
         }
         SequenceIterator it = s.iterate();
         while (it.hasNext()) {
