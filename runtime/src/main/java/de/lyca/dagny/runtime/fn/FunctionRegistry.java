@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -65,33 +66,46 @@ public final class FunctionRegistry {
         if (fn == null && (XS_URI.equals(u) || "xs".equals(uri) || "xsd".equals(uri)) && arity == 1) {
             return args -> {
                 if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+                if (args[0].size() > 1) {
+                    throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);
+                }
                 String s = args[0].head().stringValue().trim();
-                return switch (localName) {
-                    case "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
-                         "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
-                         "unsignedShort", "unsignedByte" -> IntegerValue.of(Long.parseLong(s));
-                    case "double" -> DoubleValue.of(BuiltInFunctions.toDouble(args[0]));
-                    case "float" -> FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
-                    case "decimal" -> DecimalValue.of(new BigDecimal(s));
-                    case "boolean" -> BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
-                    case "date" -> DateValue.of(s);
-                    case "time" -> TimeValue.of(s);
-                    case "dateTime" -> DateTimeValue.of(s);
-                    case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
-                    case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
-                    case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
-                    case "QName" -> QNameValue.of(s);
-                    case "NMTOKENS", "IDREFS", "ENTITIES" -> {
-                        if (s.isEmpty()) yield Sequence.empty();
-                        String[] tokens = s.split("\\s+");
-                        Sequence.Builder b = Sequence.builder();
-                        for (String t : tokens) {
-                            if (!t.isEmpty()) b.add(StringValue.of(t));
+                try {
+                    return switch (localName) {
+                        case "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
+                             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
+                             "unsignedShort", "unsignedByte" -> IntegerValue.of(Long.parseLong(s));
+                        case "double" -> DoubleValue.of(BuiltInFunctions.toDouble(args[0]));
+                        case "float" -> FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
+                        case "decimal" -> DecimalValue.of(new BigDecimal(s));
+                        case "boolean" -> BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
+                        case "date" -> DateValue.of(s);
+                        case "time" -> TimeValue.of(s);
+                        case "dateTime" -> DateTimeValue.of(s);
+                        case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
+                        case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
+                        case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
+                        case "QName" -> QNameValue.of(s);
+                        case "NMTOKENS", "IDREFS", "ENTITIES" -> {
+                            if (s.isEmpty()) yield Sequence.empty();
+                            String[] tokens = s.split("\\s+");
+                            Sequence.Builder b = Sequence.builder();
+                            for (String t : tokens) {
+                                if (!t.isEmpty()) b.add(StringValue.of(t));
+                            }
+                            yield b.build();
                         }
-                        yield b.build();
+                        default -> StringValue.of(args[0].head().stringValue());
+                    };
+                } catch (XsltDynamicError e) {
+                    throw e;
+                } catch (Exception e) {
+                    if ("date".equals(localName) || "dateTime".equals(localName) || "duration".equals(localName) ||
+                        "yearMonthDuration".equals(localName) || "dayTimeDuration".equals(localName) || "time".equals(localName)) {
+                        throw new XsltDynamicError("FODT0001", "Invalid " + localName + ": " + s, e);
                     }
-                    default -> StringValue.of(args[0].head().stringValue());
-                };
+                    throw new XsltDynamicError("FORG0001", "Invalid value for xs:" + localName + ": " + s, e);
+                }
             };
         }
         return fn;
@@ -443,15 +457,81 @@ public final class FunctionRegistry {
         });
         register(XS_URI, "date", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return DateValue.of(args[0].head().stringValue().trim());
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:date");
+            }
+            try {
+                return DateValue.of(args[0].head().stringValue().trim());
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:date: " + args[0].head().stringValue(), e);
+            }
         });
         register(XS_URI, "time", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return TimeValue.of(args[0].head().stringValue().trim());
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:time");
+            }
+            try {
+                return TimeValue.of(args[0].head().stringValue().trim());
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:time: " + args[0].head().stringValue(), e);
+            }
         });
         register(XS_URI, "dateTime", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return DateTimeValue.of(args[0].head().stringValue().trim());
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:dateTime");
+            }
+            try {
+                return DateTimeValue.of(args[0].head().stringValue().trim());
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:dateTime: " + args[0].head().stringValue(), e);
+            }
+        });
+        register(XS_URI, "duration", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:duration");
+            }
+            try {
+                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.DURATION);
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:duration: " + args[0].head().stringValue(), e);
+            }
+        });
+        register(XS_URI, "yearMonthDuration", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:yearMonthDuration");
+            }
+            try {
+                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.YEAR_MONTH_DURATION);
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:yearMonthDuration: " + args[0].head().stringValue(), e);
+            }
+        });
+        register(XS_URI, "dayTimeDuration", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            if (args[0].size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:dayTimeDuration");
+            }
+            try {
+                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.DAY_TIME_DURATION);
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FODT0001", "Invalid xs:dayTimeDuration: " + args[0].head().stringValue(), e);
+            }
         });
         register(XS_URI, "anyURI", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();

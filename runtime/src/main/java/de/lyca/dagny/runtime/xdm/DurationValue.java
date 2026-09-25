@@ -25,7 +25,13 @@ public record DurationValue(
 ) implements AtomicItem {
 
     private static final Pattern DURATION_PATTERN = Pattern.compile(
-            "^(-)?P(?:([0-9]+)Y)?(?:([0-9]+)M)?(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+(?:\\.[0-9]+)?)S)?)?$"
+            "^(-)?P(?=\\d|T\\d)(?:(\\d+)Y)?(?:(\\d+)M)?(?:(\\d+)D)?(?:T(?=\\d)(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$"
+    );
+    private static final Pattern YEAR_MONTH_DURATION_PATTERN = Pattern.compile(
+            "^(-)?P(?=\\d)(?:(\\d+)Y)?(?:(\\d+)M)?$"
+    );
+    private static final Pattern DAY_TIME_DURATION_PATTERN = Pattern.compile(
+            "^(-)?P(?=\\d|T\\d)(?:(\\d+)D)?(?:T(?=\\d)(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$"
     );
 
     public DurationValue {
@@ -75,40 +81,58 @@ public record DurationValue(
             throw new XsltDynamicError("FODT0001", "Invalid duration string: " + text);
         }
         String s = text.trim();
-        Matcher m = DURATION_PATTERN.matcher(s);
+        Pattern pattern = switch (expectedType != null ? expectedType : AtomicType.DURATION) {
+            case YEAR_MONTH_DURATION -> YEAR_MONTH_DURATION_PATTERN;
+            case DAY_TIME_DURATION -> DAY_TIME_DURATION_PATTERN;
+            default -> DURATION_PATTERN;
+        };
+        Matcher m = pattern.matcher(s);
         if (!m.matches()) {
-            throw new XsltDynamicError("FODT0001", "Invalid duration string: " + text);
+            throw new XsltDynamicError("FODT0001", "Invalid duration string does not match W3C lexical space: " + text);
         }
-        int sign = "-".equals(m.group(1)) ? -1 : 1;
-        String yStr = m.group(2);
-        String moStr = m.group(3);
-        String dStr = m.group(4);
-        String hStr = m.group(5);
-        String miStr = m.group(6);
-        String sStr = m.group(7);
+        try {
+            int sign = "-".equals(m.group(1)) ? -1 : 1;
+            int years = 0;
+            int months = 0;
+            int days = 0;
+            int hours = 0;
+            int minutes = 0;
+            double seconds = 0.0;
 
-        if (yStr == null && moStr == null && dStr == null && hStr == null && miStr == null && sStr == null) {
-            throw new XsltDynamicError("FODT0001", "Invalid duration string without components: " + text);
-        }
-
-        if (expectedType == AtomicType.YEAR_MONTH_DURATION) {
-            if (dStr != null || hStr != null || miStr != null || sStr != null) {
-                throw new XsltDynamicError("FODT0001", "xs:yearMonthDuration cannot contain day or time components: " + text);
+            if (expectedType == AtomicType.YEAR_MONTH_DURATION) {
+                String yStr = m.group(2);
+                String moStr = m.group(3);
+                if (yStr != null) years = Integer.parseInt(yStr);
+                if (moStr != null) months = Integer.parseInt(moStr);
+            } else if (expectedType == AtomicType.DAY_TIME_DURATION) {
+                String dStr = m.group(2);
+                String hStr = m.group(3);
+                String miStr = m.group(4);
+                String sStr = m.group(5);
+                if (dStr != null) days = Integer.parseInt(dStr);
+                if (hStr != null) hours = Integer.parseInt(hStr);
+                if (miStr != null) minutes = Integer.parseInt(miStr);
+                if (sStr != null) seconds = Double.parseDouble(sStr);
+            } else {
+                String yStr = m.group(2);
+                String moStr = m.group(3);
+                String dStr = m.group(4);
+                String hStr = m.group(5);
+                String miStr = m.group(6);
+                String sStr = m.group(7);
+                if (yStr != null) years = Integer.parseInt(yStr);
+                if (moStr != null) months = Integer.parseInt(moStr);
+                if (dStr != null) days = Integer.parseInt(dStr);
+                if (hStr != null) hours = Integer.parseInt(hStr);
+                if (miStr != null) minutes = Integer.parseInt(miStr);
+                if (sStr != null) seconds = Double.parseDouble(sStr);
             }
-        } else if (expectedType == AtomicType.DAY_TIME_DURATION) {
-            if (yStr != null || moStr != null) {
-                throw new XsltDynamicError("FODT0001", "xs:dayTimeDuration cannot contain year or month components: " + text);
-            }
+            return new DurationValue(expectedType != null ? expectedType : AtomicType.DURATION, sign, years, months, days, hours, minutes, seconds);
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODT0001", "Invalid duration string: " + text, e);
         }
-
-        int years = yStr != null ? Integer.parseInt(yStr) : 0;
-        int months = moStr != null ? Integer.parseInt(moStr) : 0;
-        int days = dStr != null ? Integer.parseInt(dStr) : 0;
-        int hours = hStr != null ? Integer.parseInt(hStr) : 0;
-        int minutes = miStr != null ? Integer.parseInt(miStr) : 0;
-        double seconds = sStr != null ? Double.parseDouble(sStr) : 0.0;
-
-        return new DurationValue(expectedType != null ? expectedType : AtomicType.DURATION, sign, years, months, days, hours, minutes, seconds);
     }
 
     public int totalMonths() {

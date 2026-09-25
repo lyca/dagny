@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -194,7 +195,13 @@ public final class XdmCoercion {
                 case QNAME -> StringValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
+        } catch (XsltDynamicError e) {
+            throw e;
         } catch (DateTimeParseException | IllegalArgumentException e) {
+            if (targetType == AtomicType.DATE || targetType == AtomicType.DATE_TIME || targetType == AtomicType.DURATION
+                    || targetType == AtomicType.YEAR_MONTH_DURATION || targetType == AtomicType.DAY_TIME_DURATION || targetType == AtomicType.TIME) {
+                throw new XsltDynamicError("FODT0001", "Cannot cast '" + str + "' to " + targetType, e);
+            }
             throw new XdmException("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
         }
     }

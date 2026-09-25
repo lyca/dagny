@@ -67,6 +67,31 @@ class CastExprTest {
     }
 
     @Test
+    void testCastDateTimeDuration() {
+        assertThat(eval("'2002-09-24' castable as xs:date")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'invalid-date' castable as xs:date")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("'2002-09-24T12:00' castable as xs:date")).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(eval("'2002-09-24T12:30:00' castable as xs:dateTime")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'2002-09-24T12:30' castable as xs:dateTime")).isEqualTo(BooleanValue.FALSE);
+
+        assertThat(eval("'PT1H' castable as xs:duration")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'P1YT' castable as xs:duration")).isEqualTo(BooleanValue.FALSE);
+
+        assertThatThrownBy(() -> eval("'invalid-date' cast as xs:date"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        assertThatThrownBy(() -> eval("'2002-09-24T12:30' cast as xs:dateTime"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        assertThatThrownBy(() -> eval("'P1YT' cast as xs:duration"))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+    }
+
+    @Test
     void testTargetAnyAtomicTypeStaticallyRejected() {
         assertThatThrownBy(() -> eval("5 cast as xs:anyAtomicType"))
                 .isInstanceOf(XsltStaticError.class)

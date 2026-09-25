@@ -203,6 +203,10 @@ public final class NodeSequence implements Sequence {
         } catch (XsltDynamicError de) {
             throw de;
         } catch (Exception e) {
+            if ("date".equals(type) || "dateTime".equals(type) || "duration".equals(type)
+                    || "dayTimeDuration".equals(type) || "yearMonthDuration".equals(type) || "time".equals(type)) {
+                throw new XsltDynamicError("FODT0001", "Invalid " + type + ": " + raw, e);
+            }
             return UntypedAtomic.of(raw);
         }
     }

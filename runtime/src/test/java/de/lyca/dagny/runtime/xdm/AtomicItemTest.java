@@ -2,7 +2,8 @@ package de.lyca.dagny.runtime.xdm;
 
 import org.junit.jupiter.api.Test;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.fn.XPathFunction;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -93,17 +94,109 @@ class AtomicItemTest {
     }
 
     @Test
+    void testValidDateLexicalSpace() {
+        assertThat(DateValue.of("2002-09-24").asLocalDate()).isEqualTo(LocalDate.of(2002, 9, 24));
+        assertThat(DateValue.of("2002-09-24Z").asLocalDate()).isEqualTo(LocalDate.of(2002, 9, 24));
+        assertThat(DateValue.of("2002-09-24+05:00").asLocalDate()).isEqualTo(LocalDate.of(2002, 9, 24));
+        assertThat(DateValue.of("2002-09-24-14:00").asLocalDate()).isEqualTo(LocalDate.of(2002, 9, 24));
+        assertThat(DateValue.of("-0001-01-01").asLocalDate()).isEqualTo(LocalDate.of(-1, 1, 1));
+    }
+
+    @Test
     void testInvalidDateThrowsFODT0001() {
-        assertThatThrownBy(() -> DateValue.of("invalid-date"))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+        String[] invalidDates = {
+                "invalid-date",
+                "2002-9-24",            // Month must have 2 digits
+                "2002-09-4",             // Day must have 2 digits
+                "02-09-24",              // Year must have at least 4 digits
+                "2002-09-24T12:00:00",   // Date must not contain time component
+                "2002-09-24+15:00",      // Timezone hour > 14
+                "2002-09-24+14:01",      // Timezone > 14:00
+                "2002-02-29",            // Non-leap year
+                "2002-04-31",            // April has 30 days
+        };
+        for (String d : invalidDates) {
+            assertThatThrownBy(() -> DateValue.of(d))
+                    .as("Expected FODT0001 for invalid date: " + d)
+                    .isInstanceOf(XsltDynamicError.class)
+                    .hasMessageContaining("FODT0001");
+        }
+    }
+
+    @Test
+    void testValidDateTimeLexicalSpace() {
+        assertThat(DateTimeValue.of("2002-09-24T12:30:00").asLocalDateTime())
+                .isEqualTo(LocalDateTime.of(2002, 9, 24, 12, 30, 0));
+        assertThat(DateTimeValue.of("2002-09-24T12:30:00Z").asLocalDateTime())
+                .isEqualTo(LocalDateTime.of(2002, 9, 24, 12, 30, 0));
+        assertThat(DateTimeValue.of("2002-09-24T12:30:00.500+05:00").asLocalDateTime())
+                .isEqualTo(LocalDateTime.of(2002, 9, 24, 12, 30, 0, 500_000_000));
+        // 24:00:00 represents midnight at end of day
+        assertThat(DateTimeValue.of("2002-09-24T24:00:00").asLocalDateTime())
+                .isEqualTo(LocalDateTime.of(2002, 9, 25, 0, 0, 0));
     }
 
     @Test
     void testInvalidDateTimeThrowsFODT0001() {
-        assertThatThrownBy(() -> DateTimeValue.of("invalid-dateTime"))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+        String[] invalidDateTimes = {
+                "invalid-dateTime",
+                "2002-09-24T12:30",        // Seconds field is mandatory
+                "2002-09-24 12:30:00",      // Missing 'T' separator
+                "2002-09-24",               // Missing time component
+                "12:30:00",                 // Missing date component
+                "2002-09-24T12:60:00",      // Invalid minutes
+                "2002-09-24T25:00:00",      // Invalid hours
+                "2002-09-24T24:00:01",      // 24:xx:xx only allowed if 00:00
+                "2002-09-24T12:30:00+15:00",// Timezone > 14:00
+                "2002-02-29T12:00:00",      // 2002 is not a leap year
+        };
+        for (String dt : invalidDateTimes) {
+            assertThatThrownBy(() -> DateTimeValue.of(dt))
+                    .as("Expected FODT0001 for invalid dateTime: " + dt)
+                    .isInstanceOf(XsltDynamicError.class)
+                    .hasMessageContaining("FODT0001");
+        }
+    }
+
+    @Test
+    void testValidDurationLexicalSpace() {
+        DurationValue d1 = DurationValue.parse("P1Y2M3DT4H5M6.5S");
+        assertThat(d1.years()).isEqualTo(1);
+        assertThat(d1.months()).isEqualTo(2);
+        assertThat(d1.days()).isEqualTo(3);
+        assertThat(d1.hours()).isEqualTo(4);
+        assertThat(d1.minutes()).isEqualTo(5);
+        assertThat(d1.seconds()).isEqualTo(6.5);
+
+        DurationValue d2 = DurationValue.parse("-P1Y");
+        assertThat(d2.sign()).isEqualTo(-1);
+        assertThat(d2.years()).isEqualTo(1);
+
+        DurationValue d3 = DurationValue.parse("PT1H");
+        assertThat(d3.hours()).isEqualTo(1);
+    }
+
+    @Test
+    void testInvalidDurationThrowsFODT0001() {
+        String[] invalidDurations = {
+                "invalid-duration",
+                "P",           // No components
+                "-P",          // No components
+                "PT",          // No components after T
+                "-PT",         // No components after T
+                "P1YT",        // T must be followed by time components
+                "P1D2Y",       // Incorrect order
+                "P1.5Y",       // Only seconds can have fraction
+                "PT1.5H",      // Only seconds can have fraction
+                "PT-1S",       // Minus only allowed at the beginning of P
+                "+P1Y",        // Plus sign not allowed in XML Schema duration
+        };
+        for (String d : invalidDurations) {
+            assertThatThrownBy(() -> DurationValue.parse(d))
+                    .as("Expected FODT0001 for invalid duration: " + d)
+                    .isInstanceOf(XsltDynamicError.class)
+                    .hasMessageContaining("FODT0001");
+        }
     }
 
     @Test
@@ -114,8 +207,41 @@ class AtomicItemTest {
     }
 
     @Test
-    void testInvalidDurationThrowsFODT0001() {
-        assertThatThrownBy(() -> DurationValue.parse("invalid-duration"))
+    void testFunctionRegistryAtomicConstructors() {
+        FunctionRegistry registry = FunctionRegistry.standard();
+
+        XPathFunction dateFn = registry.lookup(FunctionRegistry.XS_URI, "date", 1);
+        assertThat(dateFn).isNotNull();
+        assertThat(dateFn.call(new Sequence[]{StringValue.of("2026-09-04")}).head().stringValue()).isEqualTo("2026-09-04");
+        assertThatThrownBy(() -> dateFn.call(new Sequence[]{StringValue.of("invalid-date")}))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        XPathFunction dtFn = registry.lookup(FunctionRegistry.XS_URI, "dateTime", 1);
+        assertThat(dtFn).isNotNull();
+        assertThatThrownBy(() -> dtFn.call(new Sequence[]{StringValue.of("2026-09-04T12:00")}))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        XPathFunction durFn = registry.lookup(FunctionRegistry.XS_URI, "duration", 1);
+        assertThat(durFn).isNotNull();
+        assertThat(durFn.call(new Sequence[]{StringValue.of("PT1H")}).head().stringValue()).isEqualTo("PT1H");
+        assertThatThrownBy(() -> durFn.call(new Sequence[]{StringValue.of("P1YT")}))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+    }
+
+    @Test
+    void testXdmCoercionCastAsThrowsFODT0001() {
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-date"), AtomicType.DATE))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-dateTime"), AtomicType.DATE_TIME))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FODT0001");
+
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-duration"), AtomicType.DURATION))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("FODT0001");
     }
