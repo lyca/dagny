@@ -4,7 +4,9 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,5 +87,33 @@ class SequenceTypeTest {
 
         SequenceType docTypeWithOther = new SequenceType(new DocumentTest(new ElementTest("other")), Occurrence.EXACTLY_ONE);
         assertThat(docTypeWithOther.matches(docNode)).isFalse();
+    }
+
+
+    @Test
+    void testNodeSequenceAtomizationEmptySequenceSafety() {
+        FlatNodeStore store = FlatNodeStore.builder().build();
+        NodeSequence emptyNodeSeq = NodeSequence.of(store, new int[0], 0);
+
+        // Occurrence ? or * must succeed without throwing
+        assertThat(emptyNodeSeq.atomize(SequenceType.INTEGER_OPTIONAL).isEmpty()).isTrue();
+        assertThat(emptyNodeSeq.atomize(SequenceType.INTEGER_STAR).isEmpty()).isTrue();
+        assertThat(emptyNodeSeq.atomize(SequenceType.STRING_OPTIONAL).isEmpty()).isTrue();
+        assertThat(emptyNodeSeq.atomize(SequenceType.STRING_STAR).isEmpty()).isTrue();
+        assertThat(emptyNodeSeq.atomize(SequenceType.EMPTY).isEmpty()).isTrue();
+
+        // Cardinality + or exactly one must throw
+        assertThatThrownBy(() -> emptyNodeSeq.atomize(SequenceType.INTEGER))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+
+        assertThatThrownBy(() -> emptyNodeSeq.atomize(SequenceType.INTEGER, "XTTE0590"))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0590"));
+
+        SequenceType integerPlus = new SequenceType(AtomicItemType.INTEGER, Occurrence.ONE_OR_MORE);
+        assertThatThrownBy(() -> emptyNodeSeq.atomize(integerPlus))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
     }
 }

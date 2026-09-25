@@ -254,4 +254,106 @@ public class SequenceTypeValidationTest {
 
         assertThat(writer.toString()).contains("42");
     }
+
+    @Test
+    void testVariableAcceptsEmptySequenceWhenOptionalOrStar() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:variable name="v1" as="xs:integer?" select="()"/>
+                    <xsl:variable name="v2" as="xs:string*" select="()"/>
+                    <xsl:variable name="v3" as="node()*" select="()"/>
+                    <xsl:template match="/">
+                        <out>
+                            <a count="{count($v1)}"/>
+                            <b count="{count($v2)}"/>
+                            <c count="{count($v3)}"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        compiled.transform(store, serializer);
+
+        assertThat(writer.toString()).contains("<a count=\"0\">");
+    }
+
+    @Test
+    void testVariableRejectsEmptySequenceWhenRequiredThrowsXTTE0570() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:variable name="v" as="xs:integer" select="()"/>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="$v"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+    }
+
+    @Test
+    void testWithParamAcceptsEmptySequenceWhenOptionalOrStar() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:call-template name="sub">
+                            <xsl:with-param name="p" as="xs:integer?" select="()"/>
+                        </xsl:call-template>
+                    </xsl:template>
+                    <xsl:template name="sub">
+                        <xsl:param name="p" as="xs:integer?"/>
+                        <out><xsl:value-of select="count($p)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        compiled.transform(store, serializer);
+
+        assertThat(writer.toString()).contains("<out>0</out>");
+    }
+
+    @Test
+    void testWithParamRejectsEmptySequenceWhenRequiredThrowsXTTE0590() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:call-template name="sub">
+                            <xsl:with-param name="p" as="xs:integer" select="()"/>
+                        </xsl:call-template>
+                    </xsl:template>
+                    <xsl:template name="sub">
+                        <xsl:param name="p" as="xs:integer"/>
+                        <out><xsl:value-of select="$p"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0590"));
+    }
 }

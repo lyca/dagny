@@ -1339,6 +1339,13 @@ public final class BytecodeRuntimeHelper {
         }
 
         Sequence coerced = coerceToType(val, asTypeStr);
+        if (coerced.isEmpty()) {
+            if (allowsEmpty || st.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+                    "Value for $" + name + " () does not match declared type " + asTypeStr);
+        }
         if (!st.matches(coerced)) {
             throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Value for $" + name + " (" + val + ") does not match declared type " + asTypeStr);
@@ -1794,7 +1801,7 @@ public final class BytecodeRuntimeHelper {
             val = (select != null && !select.isEmpty())
                     ? evalSequence(store, contextNode, select)
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
         } catch (XsltDynamicError e) {
             CURRENT_SCOPE.get().set(name, new ErrorSequence(name, e));
             return;
@@ -1921,7 +1928,7 @@ public final class BytecodeRuntimeHelper {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
-        val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
         CURRENT_SCOPE.get().set(name, val);
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
             int colon = name.indexOf(':');
@@ -2046,7 +2053,7 @@ public final class BytecodeRuntimeHelper {
             if (asType.allowsEmpty()) {
                 return Sequence.empty();
             }
-            String code = desc.startsWith("with-param") ? "XTTE0570" : "XTTE0790";
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
             throw new XsltTypeError(code,
                     "Argument for " + desc + " () does not match declared type " + asType);
         }
@@ -2057,12 +2064,20 @@ public final class BytecodeRuntimeHelper {
             return val;
         }
         Sequence coerced = coerceToType(val, asType.toString());
+        if (coerced.isEmpty()) {
+            if (asType.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            throw new XsltTypeError(code,
+                    "Argument for " + desc + " () does not match declared type " + asType);
+        }
 
         if (!asType.matches(coerced)) {
             if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
                 throw new XsltTypeError("XPTY0004", "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
             }
-            String code = desc.startsWith("with-param") ? "XTTE0570" : "XTTE0790";
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
             throw new XsltTypeError(code,
                     "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
         }
@@ -2088,6 +2103,14 @@ public final class BytecodeRuntimeHelper {
             return val;
         }
         Sequence coerced = coerceToType(val, asType.toString());
+        if (coerced.isEmpty()) {
+            if (asType.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code,
+                    "Result of " + desc + " () does not match declared return type " + asType);
+        }
         if (!asType.matches(coerced)) {
             if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
                 throw new XsltTypeError("XPTY0004", "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
@@ -2727,6 +2750,35 @@ public final class BytecodeRuntimeHelper {
                 if (txt != null) {
                     resultItems.add(txt);
                 }
+            } else if (inst instanceof AttributeInstruction attr) {
+                String aname = evaluateAvt(store, contextNode, attr.nameAvt());
+                String aval = "";
+                if (attr.select() != null) {
+                    aval = evaluateString(store, contextNode, attr.select());
+                } else if (attr.children() != null) {
+                    StringBuilder sb = new StringBuilder();
+                    List<Item> temp = new ArrayList<>();
+                    evaluateFunctionInstructions(store, contextNode, attr.children(), temp);
+                    for (Item itm : temp) {
+                        sb.append(itm.stringValue());
+                    }
+                    aval = sb.toString();
+                }
+                FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                b.startDocument();
+                b.startElement("", "_root_", "_root_");
+                int attrId;
+                if (aname != null && aname.contains(":")) {
+                    String prefix = aname.substring(0, aname.indexOf(':'));
+                    String local = aname.substring(aname.indexOf(':') + 1);
+                    attrId = b.addAttribute(prefix, "", local, aval);
+                } else {
+                    attrId = b.addAttribute("", "", aname != null ? aname : "", aval);
+                }
+                b.endElement();
+                b.endDocument();
+                FlatNodeStore ans = b.build();
+                resultItems.add(NodeItem.of(ans, attrId));
             } else if (inst instanceof TextInstruction ti) {
                 NodeItem txt = createSyntheticTextNode(ti.text());
                 if (txt != null) {

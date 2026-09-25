@@ -3541,7 +3541,7 @@ public final class XsltLoader {
         }
 
         if (select == null && (body == null || body.isEmpty())) {
-            if (!isParam && !asType.matches(Sequence.empty())) {
+            if (!isParam && !asType.allowsEmpty()) {
                 throw new XsltTypeError("XTTE0570",
                         "Default value () of variable $" + name + " does not match declared type " + asType);
             }
@@ -3551,6 +3551,14 @@ public final class XsltLoader {
         if (selectAst != null) {
             Sequence staticVal = inferStaticSequence(selectAst);
             if (staticVal != null) {
+                if (staticVal.isEmpty()) {
+                    if (asType.allowsEmpty()) {
+                        return;
+                    }
+                    String errCode = isParam ? "XTTE0590" : "XTTE0570";
+                    throw new XsltTypeError(errCode,
+                            "Static value () of " + (isParam ? "param $" : "variable $") + name + " does not match declared type " + asType);
+                }
                 if (!asType.matches(staticVal)) {
                     String errCode = isParam ? "XTTE0590" : "XTTE0570";
                     try {
@@ -6295,12 +6303,19 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                             }
                             if (targetParam.asType() != null && wp.selectAst() != null) {
                                 Sequence staticVal = inferStaticSequence(wp.selectAst());
-                                if (staticVal != null && !targetParam.asType().matches(staticVal)) {
-                                    try {
-                                        BytecodeRuntimeHelper.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
-                                    } catch (Exception e) {
-                                        throw new XsltTypeError("XTTE0590",
-                                                "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
+                                if (staticVal != null) {
+                                    if (staticVal.isEmpty()) {
+                                        if (!targetParam.asType().allowsEmpty()) {
+                                            throw new XsltTypeError("XTTE0590",
+                                                    "Static value () of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
+                                        }
+                                    } else if (!targetParam.asType().matches(staticVal)) {
+                                        try {
+                                            BytecodeRuntimeHelper.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
+                                        } catch (Exception e) {
+                                            throw new XsltTypeError("XTTE0590",
+                                                    "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
+                                        }
                                     }
                                 }
                             }

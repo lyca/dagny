@@ -1,6 +1,8 @@
 package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
@@ -111,14 +113,47 @@ public final class NodeSequence implements Sequence {
         if (targetType == null || targetType.isEmpty() || "untypedAtomic".equals(targetType) || "xs:untypedAtomic".equals(targetType)) {
             return atomize();
         }
+        String baseType = targetType.trim();
+        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
+            baseType = baseType.substring(0, baseType.length() - 1).trim();
+        }
         if (count == 1) {
-            return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), targetType));
+            return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), baseType));
         }
         Item[] items = new Item[count];
         for (int i = 0; i < count; i++) {
-            items[i] = castStringToTargetType(nodeStore.getStringValue(nodeIds[i]), targetType);
+            items[i] = castStringToTargetType(nodeStore.getStringValue(nodeIds[i]), baseType);
         }
         return Sequence.of(items);
+    }
+
+    /**
+     * Atomizes this node sequence with type checking against a target SequenceType.
+     * If this sequence is empty, it is accepted without exception if the target SequenceType
+     * allows zero items (? or *).
+     */
+    public Sequence atomize(SequenceType targetType) {
+        return atomize(targetType, "XTTE0570");
+    }
+
+    public Sequence atomize(SequenceType targetType, String errorCode) {
+        if (targetType == null) {
+            return atomize();
+        }
+        if (count == 0) {
+            if (targetType.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+                    "Empty sequence () does not match required type " + targetType);
+        }
+        String typeName = targetType.itemType() != null ? targetType.itemType().typeName() : null;
+        Sequence atomized = atomize(typeName);
+        if (!targetType.matches(atomized)) {
+            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+                    "Sequence (" + atomized + ") does not match required type " + targetType);
+        }
+        return atomized;
     }
 
     /**
