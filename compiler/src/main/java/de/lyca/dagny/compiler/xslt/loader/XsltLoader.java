@@ -302,6 +302,37 @@ public final class XsltLoader {
         return s.trim().isEmpty();
     }
 
+    private static void stripCommentsAndPIs(Node node) {
+        Node child = node.getFirstChild();
+        while (child != null) {
+            Node next = child.getNextSibling();
+            short type = child.getNodeType();
+            if (type == Node.COMMENT_NODE || type == Node.PROCESSING_INSTRUCTION_NODE) {
+                node.removeChild(child);
+            } else if (type == Node.ELEMENT_NODE) {
+                stripCommentsAndPIs(child);
+            }
+            child = next;
+        }
+    }
+
+    private String extractExpandText(Element elem) {
+        if (elem == null) return null;
+        boolean isXslt = XSLT_NS.equals(elem.getNamespaceURI());
+        if (isXslt) {
+            if (elem.hasAttribute("expand-text")) {
+                return elem.getAttribute("expand-text").trim();
+            }
+        }
+        if (elem.hasAttributeNS(XSLT_NS, "expand-text")) {
+            return elem.getAttributeNS(XSLT_NS, "expand-text").trim();
+        }
+        if (elem.hasAttribute("xsl:expand-text")) {
+            return elem.getAttribute("xsl:expand-text").trim();
+        }
+        return null;
+    }
+
     private boolean parseExpandTextValue(String val) {
         if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
             return true;
@@ -312,7 +343,7 @@ public final class XsltLoader {
         }
     }
 
-    private void expandTvtInto(String raw, List<XsltInstruction> instructions, boolean doe) {
+    private void expandTvtInto(Node node, String raw, List<XsltInstruction> instructions, boolean doe) {
         if (raw == null || raw.isEmpty()) return;
         int len = raw.length();
         int i = 0;
@@ -384,6 +415,15 @@ public final class XsltLoader {
                         }
                     }
                     if (close == -1 || commentDepth > 0) {
+                        if (node != null) {
+                            Node sib = node.getNextSibling();
+                            while (sib != null) {
+                                if (sib.getNodeType() == Node.ELEMENT_NODE) {
+                                    throw new XsltStaticError("XTSE0350", "Elements are not allowed inside text value templates: " + raw);
+                                }
+                                sib = sib.getNextSibling();
+                            }
+                        }
                         throw new XsltStaticError("XTSE0020", "Unclosed '{' in text value template: " + raw);
                     }
 
@@ -422,7 +462,7 @@ public final class XsltLoader {
         String text = node.getNodeValue();
         if (!text.isBlank() || isPreserveSpace(node)) {
             if (node.getNodeType() == Node.TEXT_NODE && Boolean.TRUE.equals(expandTextStack.get().peek())) {
-                expandTvtInto(text, instructions, false);
+                expandTvtInto(node, text, instructions, false);
             } else {
                 instructions.add(new LiteralText(text));
             }
@@ -469,7 +509,7 @@ public final class XsltLoader {
 
         String content = elem.getTextContent();
         if (expandText) {
-            expandTvtInto(content, instructions, doe);
+            expandTvtInto(elem, content, instructions, doe);
         } else {
             instructions.add(new TextInstruction(content, doe));
         }
@@ -529,6 +569,8 @@ public final class XsltLoader {
         factory.setNamespaceAware(true);
         DocumentBuilder builder = factory.newDocumentBuilder();
         Document doc = builder.parse(source);
+        stripCommentsAndPIs(doc);
+        doc.normalize();
 
         Element root = doc.getDocumentElement();
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
@@ -1269,6 +1311,8 @@ public final class XsltLoader {
                 factory.setNamespaceAware(true);
                 DocumentBuilder builder = factory.newDocumentBuilder();
                 doc = builder.parse(incSource);
+                stripCommentsAndPIs(doc);
+                doc.normalize();
                 parsedDocs.put(canonicalUri, doc);
             }
 
@@ -1348,6 +1392,8 @@ public final class XsltLoader {
             factory.setNamespaceAware(true);
             DocumentBuilder builder = factory.newDocumentBuilder();
             doc = builder.parse(source);
+            stripCommentsAndPIs(doc);
+            doc.normalize();
         }
 
         Element root = doc.getDocumentElement();
@@ -1962,20 +2008,9 @@ public final class XsltLoader {
     private List<XsltInstruction> parseInstructionList(Element parent) {
         Boolean previousExpand = expandTextStack.get().peek();
         Boolean currentExpand = previousExpand;
-        if (XSLT_NS.equals(parent.getNamespaceURI())) {
-            if (parent.hasAttribute("expand-text")) {
-                currentExpand = parseExpandTextValue(parent.getAttribute("expand-text").trim());
-            } else if (parent.hasAttributeNS(XSLT_NS, "expand-text")) {
-                currentExpand = parseExpandTextValue(parent.getAttributeNS(XSLT_NS, "expand-text").trim());
-            } else if (parent.hasAttribute("xsl:expand-text")) {
-                currentExpand = parseExpandTextValue(parent.getAttribute("xsl:expand-text").trim());
-            }
-        } else {
-            if (parent.hasAttributeNS(XSLT_NS, "expand-text")) {
-                currentExpand = parseExpandTextValue(parent.getAttributeNS(XSLT_NS, "expand-text").trim());
-            } else if (parent.hasAttribute("xsl:expand-text")) {
-                currentExpand = parseExpandTextValue(parent.getAttribute("xsl:expand-text").trim());
-            }
+        String pExpVal = extractExpandText(parent);
+        if (pExpVal != null) {
+            currentExpand = parseExpandTextValue(pExpVal);
         }
 
         expandTextStack.get().push(currentExpand);
@@ -2061,9 +2096,18 @@ public final class XsltLoader {
         String elemVer = extractVersion(elem);
         if (elemVer != null) pushVersion(elemVer);
         pushExtensionPrefixes(elem);
+
+        Boolean prevExpand = expandTextStack.get().peek();
+        Boolean currentExpand = prevExpand;
+        String expVal = extractExpandText(elem);
+        if (expVal != null) {
+            currentExpand = parseExpandTextValue(expVal);
+        }
+        expandTextStack.get().push(currentExpand);
         try {
             return parseInstructionInternal(elem);
         } finally {
+            expandTextStack.get().pop();
             popExtensionPrefixes();
             if (elemVer != null) popVersion();
             popXpathDefaultNamespace();
@@ -3318,6 +3362,21 @@ public final class XsltLoader {
     }
 
     private FunctionDefinition parseFunction(Element elem) {
+        Boolean prevExpand = expandTextStack.get().peek();
+        Boolean currentExpand = prevExpand;
+        String expVal = extractExpandText(elem);
+        if (expVal != null) {
+            currentExpand = parseExpandTextValue(expVal);
+        }
+        expandTextStack.get().push(currentExpand);
+        try {
+            return parseFunctionInternal(elem);
+        } finally {
+            expandTextStack.get().pop();
+        }
+    }
+
+    private FunctionDefinition parseFunctionInternal(Element elem) {
         String name = elem.getAttribute("name").trim();
         if (name.contains("#")) {
             name = name.substring(0, name.indexOf('#'));

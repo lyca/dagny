@@ -2103,6 +2103,16 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Map<FunctionCacheKey, Sequence>> FUNCTION_CACHE =
             ThreadLocal.withInitial(HashMap::new);
 
+    public static NodeItem createSyntheticTextNode(String text) {
+        if (text == null || text.isEmpty()) return null;
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
+        builder.startDocument();
+        int id = builder.addText(text);
+        builder.endDocument();
+        NodeStore ns = builder.build();
+        return NodeItem.of(ns, id);
+    }
+
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
         int arity = args != null ? args.size() : 0;
         FunctionDefinition func = getFunction(name, arity);
@@ -2166,7 +2176,29 @@ public final class BytecodeRuntimeHelper {
                 exitTemporaryOutputState();
             }
 
-            Sequence result = Sequence.of(resultItems.toArray(Item[]::new));
+            List<Item> mergedItems = new ArrayList<>();
+            StringBuilder pendingText = null;
+            for (Item itm : resultItems) {
+                if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                    if (pendingText == null) pendingText = new StringBuilder();
+                    pendingText.append(ni.stringValue());
+                } else {
+                    if (pendingText != null) {
+                        if (!pendingText.isEmpty()) {
+                            NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
+                            if (mergedNode != null) mergedItems.add(mergedNode);
+                        }
+                        pendingText = null;
+                    }
+                    mergedItems.add(itm);
+                }
+            }
+            if (pendingText != null && !pendingText.isEmpty()) {
+                NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
+                if (mergedNode != null) mergedItems.add(mergedNode);
+            }
+
+            Sequence result = Sequence.of(mergedItems.toArray(Item[]::new));
             SequenceType returnType = func.asSequenceType();
             if (returnType == null && func.asType() != null && !func.asType().isBlank()) {
                 returnType = SEQUENCE_TYPE_CACHE.computeIfAbsent(func.asType().trim(), SequenceTypeParser::parse);
@@ -2677,12 +2709,34 @@ public final class BytecodeRuntimeHelper {
                 resultItems.add(evaluateMapEntryInstruction(store, contextNode, mapEntry));
             } else if (inst instanceof ValueOfInstruction valOf) {
                 Sequence val = evalSequence(store, contextNode, valOf.select());
-                String str = val.head() != null ? val.head().stringValue() : "";
-                resultItems.add(StringValue.of(str));
+                String str;
+                if (val.isEmpty()) {
+                    str = "";
+                } else if (val.size() == 1) {
+                    str = val.head().stringValue();
+                } else {
+                    String sep = valOf.separator() != null ? valOf.separator() : " ";
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < val.size(); i++) {
+                        if (i > 0) sb.append(sep);
+                        sb.append(val.itemAt(i).stringValue());
+                    }
+                    str = sb.toString();
+                }
+                NodeItem txt = createSyntheticTextNode(str);
+                if (txt != null) {
+                    resultItems.add(txt);
+                }
             } else if (inst instanceof TextInstruction ti) {
-                resultItems.add(StringValue.of(ti.text()));
+                NodeItem txt = createSyntheticTextNode(ti.text());
+                if (txt != null) {
+                    resultItems.add(txt);
+                }
             } else if (inst instanceof LiteralText lt) {
-                resultItems.add(StringValue.of(lt.text()));
+                NodeItem txt = createSyntheticTextNode(lt.text());
+                if (txt != null) {
+                    resultItems.add(txt);
+                }
             } else if (inst instanceof VariableInstruction var) {
                 if (var.select() != null) {
                     bindVariable(store, contextNode, var.name(), var.select(), var.asType() != null ? var.asType().toString() : null);
@@ -4169,9 +4223,10 @@ public final class BytecodeRuntimeHelper {
             Sequence.Builder mb = Sequence.builder();
             for (Item item : merged) mb.add(item);
             result = XdmCoercion.atomize(mb.build());
-            recordTemplateItems(result);
             if (result.size() == 1) {
-                serializer.characters(result.head().stringValue(), disableOutputEscaping);
+                String str = result.head().stringValue();
+                recordTemplateText(str);
+                serializer.characters(str, disableOutputEscaping);
             } else {
                 String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
                 StringBuilder sb = new StringBuilder();
@@ -4182,7 +4237,9 @@ public final class BytecodeRuntimeHelper {
                     sb.append(iter.next().stringValue());
                     first = false;
                 }
-                serializer.characters(sb.toString(), disableOutputEscaping);
+                String str = sb.toString();
+                recordTemplateText(str);
+                serializer.characters(str, disableOutputEscaping);
             }
         }
     }
