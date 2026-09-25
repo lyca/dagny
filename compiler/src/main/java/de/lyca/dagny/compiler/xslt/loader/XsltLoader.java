@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.codegen.TextNodeCompiler;
+
 import java.io.StringReader;
 import java.io.StringWriter;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -1258,6 +1260,7 @@ public final class XsltLoader {
             validateDecimalFormats(decimalFormats);
         }
         Stylesheet stylesheet = new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, canonicalUri, dummyStore, isPackage, pkgName, pkgVer, exposeDeclarations, isDeclaredModesRequired, accumulators, decimalFormats, getInScopeDefaultCollation(root));
+        TextNodeCompiler.stripWhitespace(stylesheet);
         if (!isImported) {
             de.lyca.dagny.compiler.streaming.StreamabilityChecker.checkStylesheet(stylesheet);
         }
@@ -1657,7 +1660,9 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
         validatePatternVariables(templates, keys, globalVariables);
-        return new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode).withAccumulators(accumulators).withDecimalFormats(decimalFormats);
+        Stylesheet included = new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode).withAccumulators(accumulators).withDecimalFormats(decimalFormats);
+        TextNodeCompiler.stripWhitespace(included);
+        return included;
         } finally {
             if (!declaredAccumulatorsStack.get().isEmpty()) declaredAccumulatorsStack.get().pop();
             if (!baseUriStack.get().isEmpty()) baseUriStack.get().pop();

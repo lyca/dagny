@@ -41,6 +41,7 @@ public final class BytecodeCompiler {
     }
 
     public CompiledStylesheet compile(Stylesheet stylesheet) {
+        TextNodeCompiler.stripWhitespace(stylesheet);
         String className = "de.lyca.dagny.generated.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
         BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
         BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
@@ -64,6 +65,7 @@ public final class BytecodeCompiler {
     private record PrioritizedRule(TemplateRule rule, int originalIndex, int declarationOrder) {}
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className) {
+        TextNodeCompiler.stripWhitespace(stylesheet);
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
         ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
@@ -2667,28 +2669,10 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             } else if (inst instanceof LiteralText text) {
-                cob.aload(3);
-                cob.loadConstant(text.text());
-                cob.iconst_0();
-                cob.invokevirtual(cdXmlSerializer, "characters",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
-                cob.loadConstant(text.text());
-                cob.invokestatic(cdHelper, "recordTemplateText",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+                TextNodeCompiler.compileLiteralText(cob, text);
 
             } else if (inst instanceof TextInstruction textInst) {
-                cob.aload(3); // serializer
-                cob.loadConstant(textInst.text());
-                if (textInst.disableOutputEscaping()) {
-                    cob.iconst_1();
-                } else {
-                    cob.iconst_0();
-                }
-                cob.invokevirtual(cdXmlSerializer, "characters",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
-                cob.loadConstant(textInst.text());
-                cob.invokestatic(cdHelper, "recordTemplateText",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+                TextNodeCompiler.compileTextInstruction(cob, textInst);
 
             } else if (inst instanceof NamespaceInstruction nsInst) {
                 cob.aload(1); // store
