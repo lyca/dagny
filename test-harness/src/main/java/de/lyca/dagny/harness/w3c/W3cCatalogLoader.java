@@ -125,7 +125,7 @@ public final class W3cCatalogLoader {
                         break;
                     }
                 } else {
-                    if ("XSD_1.1".equals(featVal)) {
+                    if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal)) {
                         featSupported = false;
                         break;
                     }
@@ -494,7 +494,12 @@ public final class W3cCatalogLoader {
                         }
                     }
                     case "serialization-matches" -> {
-                        children.add(new SerializationMatchesAssertion(elem.getTextContent().trim()));
+                        String flags = elem.hasAttribute("flags") ? elem.getAttribute("flags") : null;
+                        children.add(new SerializationMatchesAssertion(elem.getTextContent().trim(), flags));
+                    }
+                    case "not" -> {
+                        ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);
+                        if (sub != null) children.add(new NotAssertion(sub));
                     }
                     case "any-of" -> {
                         ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);

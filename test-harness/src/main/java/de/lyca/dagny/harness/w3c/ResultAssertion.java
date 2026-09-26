@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion, NotAssertion {
 
     boolean matchesSuccess(String actualOutput);
 
@@ -556,5 +556,38 @@ record AssertMessageAssertion(ResultAssertion delegate) implements ResultAsserti
     @Override
     public String expectedDescription() {
         return "Message: " + (delegate != null ? delegate.expectedDescription() : "any");
+    }
+}
+
+
+record NotAssertion(ResultAssertion assertion) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return !assertion.matchesSuccess(actualOutput);
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments) {
+        return !assertion.matchesSuccess(actualOutput, secondaryDocuments);
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
+        return !assertion.matchesSuccess(actualOutput, secondaryDocuments, messages);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return !assertion.matchesError(errorCode, exception);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception, List<String> messages) {
+        return !assertion.matchesError(errorCode, exception, messages);
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "not(" + (assertion != null ? assertion.expectedDescription() : "null") + ")";
     }
 }

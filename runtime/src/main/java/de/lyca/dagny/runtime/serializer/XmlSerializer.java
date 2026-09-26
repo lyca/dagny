@@ -49,6 +49,7 @@ public class XmlSerializer {
     private final Deque<String> elementStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
     private int indentLevel = 0;
+    private int rootElementCount = 0;
     private boolean lastWasStartTag = false;
     private boolean lastWasEndTag = false;
     private boolean lastWasText = false;
@@ -61,6 +62,7 @@ public class XmlSerializer {
     public XmlSerializer(Appendable out, OutputProperties properties) {
         this.out = out;
         this.properties = properties != null ? properties : OutputProperties.DEFAULT;
+        validateProperties(this.properties);
     }
 
     public OutputProperties getProperties() {
@@ -70,6 +72,34 @@ public class XmlSerializer {
     public void setProperties(OutputProperties properties) {
         if (!documentStarted) {
             this.properties = properties != null ? properties : OutputProperties.DEFAULT;
+            validateProperties(this.properties);
+        }
+    }
+
+    private void validateProperties(OutputProperties props) {
+        if (props == null) return;
+        if (props.omitXmlDeclaration()) {
+            if (props.standalone() != null && !"omit".equalsIgnoreCase(props.standalone())) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + props.standalone() + "'");
+            }
+            if (props.version() != null && !"1.0".equals(props.version()) && props.doctypeSystem() != null && !props.doctypeSystem().isEmpty()) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with version!=1.0 and doctype-system");
+            }
+        }
+        if (props.encoding() != null && !props.encoding().isEmpty()) {
+            try {
+                java.nio.charset.Charset.forName(props.encoding());
+            } catch (Exception e) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0007", "Unsupported encoding: " + props.encoding());
+            }
+        }
+        if ("html".equalsIgnoreCase(props.method())) {
+            if (props.doctypeSystem() != null && !props.doctypeSystem().isEmpty() && (props.doctypePublic() == null || props.doctypePublic().isEmpty())) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
+            }
+            if (props.version() != null && !props.version().isEmpty() && !"1.0".equals(props.version()) && !"4.0".equals(props.version()) && !"4.01".equals(props.version()) && !"5.0".equals(props.version()) && !"5".equals(props.version())) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + props.version());
+            }
         }
     }
 
@@ -173,6 +203,12 @@ public class XmlSerializer {
         try {
             ensureDocumentStarted(prefix, localName);
             if (elementStack.isEmpty()) {
+                rootElementCount++;
+                if (rootElementCount > 1) {
+                    if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0004", "Cannot have multiple root elements when standalone or doctype-system is specified");
+                    }
+                }
                 writeDoctypeIfNeeded(prefix, localName);
             }
             closeStartTagIfNeeded();
@@ -275,6 +311,11 @@ public class XmlSerializer {
         if (!text.toString().isBlank()) {
             hasWrittenContent = true;
         }
+        if (elementStack.isEmpty() && !text.toString().isBlank()) {
+            if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0004", "Cannot have text node at root level when standalone or doctype-system is specified");
+            }
+        }
         try {
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
@@ -294,6 +335,8 @@ public class XmlSerializer {
             if (isCdata) {
                 out.append("<![CDATA[").append(text).append("]]>");
             } else if (disableOutputEscaping && !temporaryOutputState) {
+                out.append(text);
+            } else if (isHtmlOrXhtml() && "html".equalsIgnoreCase(properties.method()) && isRawHtmlElement(currentElem)) {
                 out.append(text);
             } else {
                 writeEscapedText(text);
@@ -315,6 +358,11 @@ public class XmlSerializer {
         hasWrittenContent = true;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
+        }
+        if ("html".equalsIgnoreCase(properties.method())) {
+            if (text != null && text.toString().contains(">")) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0015", "HTML comment cannot contain '>'");
+            }
         }
         try {
             ensureDocumentStarted(null, null);
@@ -340,6 +388,11 @@ public class XmlSerializer {
         hasWrittenContent = true;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
+        }
+        if ("html".equalsIgnoreCase(properties.method())) {
+            if ((target != null && target.contains(">")) || (data != null && data.toString().contains(">"))) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0015", "HTML processing instruction cannot contain '>'");
+            }
         }
         try {
             ensureDocumentStarted(null, null);
@@ -420,7 +473,7 @@ public class XmlSerializer {
                 headDepth = 0;
                 out = originalOut;
                 originalOut = null;
-                if (!headHasMetaContentType) {
+                if (!headHasMetaContentType && properties.includeContentType()) {
                     String enc = (properties.encoding() != null && !properties.encoding().isEmpty()) ? properties.encoding() : "UTF-8";
                     String media = (properties.mediaType() != null && !properties.mediaType().isEmpty()) ? properties.mediaType() : "text/html";
                     String metaTag = "html".equalsIgnoreCase(properties.method())
@@ -606,11 +659,24 @@ public class XmlSerializer {
         return "html".equalsIgnoreCase(m) || "xhtml".equalsIgnoreCase(m);
     }
 
+    private static boolean isRawHtmlElement(String elem) {
+        if (elem == null) return false;
+        int colon = elem.indexOf(':');
+        String local = colon >= 0 ? elem.substring(colon + 1) : elem;
+        return "script".equalsIgnoreCase(local) || "style".equalsIgnoreCase(local);
+    }
+
+    private static final Set<String> URI_ATTRIBUTES = Set.of(
+            "href", "src", "action", "cite", "longdesc", "usemap",
+            "background", "codebase", "data", "profile", "formaction",
+            "poster", "archive", "classid"
+    );
+
     private static boolean isUriAttribute(String attrName) {
         if (attrName == null) return false;
         int colon = attrName.indexOf(':');
         String local = colon >= 0 ? attrName.substring(colon + 1) : attrName;
-        return "href".equalsIgnoreCase(local) || "src".equalsIgnoreCase(local);
+        return URI_ATTRIBUTES.contains(local.toLowerCase());
     }
 
     private void writeEscapedUriAttribute(CharSequence text) throws IOException {
@@ -665,11 +731,26 @@ public class XmlSerializer {
 
     private void writeEscapedText(CharSequence text) throws IOException {
         int len = text.length();
+        if ("html".equalsIgnoreCase(properties.method())) {
+            boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version());
+            for (int i = 0; i < len; i++) {
+                char ch = text.charAt(i);
+                if (ch >= 0x7F && ch <= 0x9F) {
+                    if (!isHtml5) {
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(ch));
+                    }
+                }
+            }
+        }
         Map<String, String> charMaps = properties.characterMaps();
         boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
 
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
+            if ("html".equalsIgnoreCase(properties.method()) && c >= 0x7F && c <= 0x9F) {
+                out.append("&#x").append(Integer.toHexString(c).toUpperCase()).append(';');
+                continue;
+            }
             if (hasCharMaps) {
                 String repl = charMaps.get(String.valueOf(c));
                 if (repl != null) {

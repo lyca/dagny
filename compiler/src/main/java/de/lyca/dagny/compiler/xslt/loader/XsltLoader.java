@@ -523,9 +523,9 @@ public final class XsltLoader {
     }
 
     private boolean parseDisableOutputEscaping(String val) {
-        if ("yes".equalsIgnoreCase(val) || "true".equalsIgnoreCase(val) || "1".equals(val)) {
+        if ("yes".equals(val) || "true".equals(val) || "1".equals(val)) {
             return true;
-        } else if ("no".equalsIgnoreCase(val) || "false".equalsIgnoreCase(val) || "0".equals(val)) {
+        } else if ("no".equals(val) || "false".equals(val) || "0".equals(val)) {
             return false;
         } else {
             throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
@@ -4144,6 +4144,31 @@ public final class XsltLoader {
                 fallbacks);
     }
 
+    private static String normalizeOutputBoolean(String val, String attrName) {
+        if (val == null) return null;
+        String trimmed = val.trim();
+        if ("yes".equals(trimmed) || "true".equals(trimmed) || "1".equals(trimmed)) {
+            return "yes";
+        }
+        if ("no".equals(trimmed) || "false".equals(trimmed) || "0".equals(trimmed)) {
+            return "no";
+        }
+        throw new XsltStaticError("XTSE0020", "Invalid " + attrName + " value: " + val);
+    }
+
+    private static String normalizeOutputStandalone(String val) {
+        if (val == null) return null;
+        String trimmed = val.trim();
+        if ("omit".equals(trimmed)) return "omit";
+        if ("yes".equals(trimmed) || "true".equals(trimmed) || "1".equals(trimmed)) {
+            return "yes";
+        }
+        if ("no".equals(trimmed) || "false".equals(trimmed) || "0".equals(trimmed)) {
+            return "no";
+        }
+        throw new XsltStaticError("XTSE0020", "Invalid standalone value: " + val);
+    }
+
 private OutputDefinition parseOutput(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
         if (name != null && !name.isEmpty()) {
@@ -4180,6 +4205,30 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         }
         String escapeUri = elem.hasAttribute("escape-uri-attributes") ? elem.getAttribute("escape-uri-attributes").trim() : null;
         String includeContentType = elem.hasAttribute("include-content-type") ? elem.getAttribute("include-content-type").trim() : null;
+
+        byteOrderMark = normalizeOutputBoolean(byteOrderMark, "byte-order-mark");
+        escapeUri = normalizeOutputBoolean(escapeUri, "escape-uri-attributes");
+        includeContentType = normalizeOutputBoolean(includeContentType, "include-content-type");
+        indent = normalizeOutputBoolean(indent, "indent");
+        omitXmlDecl = normalizeOutputBoolean(omitXmlDecl, "omit-xml-declaration");
+        standalone = normalizeOutputStandalone(standalone);
+
+        if (elem.hasAttribute("undeclare-prefixes")) {
+            String undecl = elem.getAttribute("undeclare-prefixes").trim();
+            if ("yes".equals(undecl) && "1.0".equals(ver)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+            }
+        }
+        if (elem.hasAttribute("normalization-form")) {
+            String nf = elem.getAttribute("normalization-form").trim();
+            if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
+            }
+        }
+        if ("html".equalsIgnoreCase(method) && elem.hasAttribute("version") && ver != null && !"4.0".equals(ver) && !"4.01".equals(ver) && !"5.0".equals(ver) && !"5".equals(ver)) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
+        }
+
         return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType);
     }
 

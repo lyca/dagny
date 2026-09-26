@@ -2825,8 +2825,10 @@ public final class BytecodeCompiler {
                         cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
 
                         // Load recordedText as value
+                        cob.loadConstant(" ");
                         cob.aload(recorderSlot);
                         cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "popValueOfCapture", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
                         cob.invokestatic(cdHelper, "attributeDynamic",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,

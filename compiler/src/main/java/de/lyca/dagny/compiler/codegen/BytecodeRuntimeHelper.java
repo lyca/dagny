@@ -5673,9 +5673,25 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static XmlSerializer createBufferingSerializer(java.io.StringWriter sw) {
-        XmlSerializer s = new XmlSerializer(sw);
-        s.setTemporaryOutputState(true);
-        return s;
+        de.lyca.dagny.runtime.serializer.OutputProperties p = resolveCurrentOutputProperties();
+        de.lyca.dagny.runtime.serializer.OutputProperties sanitized = new de.lyca.dagny.runtime.serializer.OutputProperties(
+                p.method(),
+                p.byteOrderMark(),
+                p.cdataSectionElements(),
+                p.doctypePublic(),
+                p.doctypeSystem(),
+                p.encoding(),
+                p.indent(),
+                p.mediaType(),
+                true,
+                p.standalone(),
+                p.version(),
+                p.characterMaps(),
+                p.escapeUriAttributes(),
+                p.isMethodExplicit(),
+                p.includeContentType()
+        );
+        return new XmlSerializer(sw, sanitized);
     }
 
     public static void flushBufferingSerializer(XmlSerializer target, java.io.StringWriter sw) {
