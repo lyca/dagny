@@ -40,6 +40,12 @@ import java.util.Arrays;
 public final class BuiltInFunctions {
     public static final ThreadLocal<String> DEFAULT_BASE_URI = new ThreadLocal<>();
     public static final ThreadLocal<DecimalFormatResolver> DECIMAL_FORMAT_RESOLVER = new ThreadLocal<>();
+    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_OUTPUT_URI_SUPPLIER = new ThreadLocal<>();
+
+    public static Sequence currentOutputUri() {
+        var supplier = CURRENT_OUTPUT_URI_SUPPLIER.get();
+        return supplier != null ? supplier.get() : Sequence.empty();
+    }
 
     private BuiltInFunctions() {}
 
@@ -2975,6 +2981,91 @@ public final class BuiltInFunctions {
         } catch (Exception e) {
             throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
         }
+    }
+
+    private static final String HEX_DIGITS = "0123456789ABCDEF";
+
+    public static Sequence encodeForUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
+                    || cp == '-' || cp == '_' || cp == '.' || cp == '~') {
+                sb.appendCodePoint(cp);
+            } else {
+                String sub = s.substring(i, i + charCount);
+                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    int bVal = b & 0xFF;
+                    sb.append('%');
+                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
+                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
+                }
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence iriToUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 32 || cp > 126 || cp == ' ' || cp == '<' || cp == '>' || cp == '"'
+                    || cp == '{' || cp == '}' || cp == '|' || cp == '\\' || cp == '^' || cp == '`') {
+                String sub = s.substring(i, i + charCount);
+                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    int bVal = b & 0xFF;
+                    sb.append('%');
+                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
+                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
+                }
+            } else {
+                sb.appendCodePoint(cp);
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence escapeHtmlUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 32 || cp > 126) {
+                String sub = s.substring(i, i + charCount);
+                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    int bVal = b & 0xFF;
+                    sb.append('%');
+                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
+                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
+                }
+            } else {
+                sb.appendCodePoint(cp);
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
     }
 
     public static Sequence yearFromDate(Sequence arg) {

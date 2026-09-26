@@ -24,8 +24,13 @@ public record W3cTestCase(
         String stylesheetSystemId,
         String inputSystemId,
         List<SecondaryPackageRef> secondaryPackages,
-        boolean assertionsEnabled
+        boolean assertionsEnabled,
+        String baseOutputUri
 ) {
+    public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled) {
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, null);
+    }
+
     public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages) {
         this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, true);
     }

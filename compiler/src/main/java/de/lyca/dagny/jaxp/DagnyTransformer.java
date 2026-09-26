@@ -55,6 +55,11 @@ public final class DagnyTransformer extends Transformer {
             if (stylesheet != null) {
                 BytecodeRuntimeHelper.setCurrentStylesheet(stylesheet);
             }
+            if (xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
+                BytecodeRuntimeHelper.setBaseOutputUri(xmlResult.getSystemId());
+            } else if (parameters.get("base-output-uri") instanceof String bou) {
+                BytecodeRuntimeHelper.setBaseOutputUri(bou);
+            }
 
             Map<String, Sequence> convertedParams = new HashMap<>();
             for (Map.Entry<String, Object> e : parameters.entrySet()) {

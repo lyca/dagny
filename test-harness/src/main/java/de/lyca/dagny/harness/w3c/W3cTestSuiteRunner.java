@@ -138,7 +138,14 @@ public final class W3cTestSuiteRunner {
                 transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");
             }
 
-            transformer.transform(src, new StreamResult(writer));
+            StreamResult streamResult = new StreamResult(writer);
+            if (tc.baseOutputUri() != null) {
+                streamResult.setSystemId(tc.baseOutputUri());
+                transformer.setParameter("base-output-uri", tc.baseOutputUri());
+                BytecodeRuntimeHelper.setBaseOutputUri(tc.baseOutputUri());
+            }
+
+            transformer.transform(src, streamResult);
 
             long duration = System.nanoTime() - start;
             String actual = writer.toString();

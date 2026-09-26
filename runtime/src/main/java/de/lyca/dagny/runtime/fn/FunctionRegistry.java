@@ -285,6 +285,10 @@ public final class FunctionRegistry {
             return BuiltInFunctions.resolveUri(args[0], StringValue.of(base));
         });
         register(FN_URI, "resolve-uri", 2, args -> BuiltInFunctions.resolveUri(args[0], args[1]));
+        register(FN_URI, "encode-for-uri", 1, args -> BuiltInFunctions.encodeForUri(args[0]));
+        register(FN_URI, "iri-to-uri", 1, args -> BuiltInFunctions.iriToUri(args[0]));
+        register(FN_URI, "escape-html-uri", 1, args -> BuiltInFunctions.escapeHtmlUri(args[0]));
+        register(FN_URI, "current-output-uri", 0, args -> BuiltInFunctions.currentOutputUri());
         register(FN_URI, "node-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "node-name", 1, args -> BuiltInFunctions.nodeName(args[0]));
         register(FN_URI, "name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });

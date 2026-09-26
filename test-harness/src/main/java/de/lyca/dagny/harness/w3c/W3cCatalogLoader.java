@@ -247,10 +247,23 @@ public final class W3cCatalogLoader {
                 }
             }
 
+            String baseOutputUri = null;
+            NodeList outputNodes = tcElem.getElementsByTagName("output");
+            for (int o = 0; o < outputNodes.getLength(); o++) {
+                Element outElem = (Element) outputNodes.item(o);
+                if (outElem.hasAttribute("file")) {
+                    String f = outElem.getAttribute("file");
+                    if (!f.startsWith("#")) {
+                        baseOutputUri = new File(baseDir, f).toURI().toString();
+                        break;
+                    }
+                }
+            }
+
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri));
             }
         }
 

@@ -28,6 +28,7 @@ import java.util.*;
  */
 public final class XPathEvaluator {
     private static final ThreadLocal<DynamicContext> CURRENT_DYNAMIC_CONTEXT = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> INSIDE_FUNCTION_ITEM = ThreadLocal.withInitial(() -> false);
 
     private static final FunctionRegistry FUNCTIONS = FunctionRegistry.standard();
 
@@ -45,10 +46,15 @@ public final class XPathEvaluator {
             boolean isDynamicEvaluation,
             String baseUri,
             boolean isSchemaAware,
-            String defaultCollation
+            String defaultCollation,
+            boolean isStaticContext
     ) {
+        public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation) {
+            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, false);
+        }
+
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition) {
-            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, null, false, CollationContext.getDefaultCollation());
+            this(store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, null, false, CollationContext.getDefaultCollation(), false);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem) {
@@ -89,8 +95,16 @@ public final class XPathEvaluator {
 
         public static DynamicContext of(NodeStore store, int contextNode, Map<String, Sequence> vars) {
             Item item = resolveItem(store, contextNode, null);
-            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, null, false, CollationContext.getDefaultCollation());
+            return new DynamicContext(store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, null, false, CollationContext.getDefaultCollation(), false);
         }
+
+        public static DynamicContext ofStatic(Map<String, Sequence> vars) {
+            return new DynamicContext(null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, null, false, CollationContext.getDefaultCollation(), true);
+        }
+    }
+
+    public static Sequence evalStatic(XPathNode node, Map<String, Sequence> vars) {
+        return eval(node, DynamicContext.ofStatic(vars));
     }
 
     private XPathEvaluator() {}
@@ -1030,7 +1044,14 @@ public final class XPathEvaluator {
                     }
                 }
                 DynamicContext innerCtx = new DynamicContext(ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
-                Sequence res = eval(inlineFn.body(), innerCtx);
+                boolean prevInside = INSIDE_FUNCTION_ITEM.get();
+                INSIDE_FUNCTION_ITEM.set(true);
+                Sequence res;
+                try {
+                    res = eval(inlineFn.body(), innerCtx);
+                } finally {
+                    INSIDE_FUNCTION_ITEM.set(prevInside);
+                }
                 if (inlineFn.returnType() != null) {
                     res = BytecodeRuntimeHelper.validateAndCoerceFunctionReturn("inline function return", res, inlineFn.returnType());
                 }
@@ -1066,6 +1087,25 @@ public final class XPathEvaluator {
         }
         final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : "fn";
         final String fLocal = local;
+
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-output-uri".equals(local) && arity == 0) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    return Sequence.empty();
+                }
+
+                @Override
+                public int arity() {
+                    return 0;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "current-output-uri");
+                }
+            };
+        }
 
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && ("accumulator-before".equals(local) || "accumulator-after".equals(local)) && arity == 1) {
             boolean isAfter = "accumulator-after".equals(local);
@@ -1615,8 +1655,41 @@ public final class XPathEvaluator {
             }
         }
 
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("current-output-uri".equals(name) || "current-result-document".equals(name)) && fn.arguments().isEmpty()) {
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("current-output-uri".equals(name) || "current-result-document".equals(name))) {
+            if (ctx.isStaticContext()) {
+                throw new XsltStaticError("XPST0017", "fn:current-output-uri() is not allowed in a static expression");
+            }
+            if (!fn.arguments().isEmpty()) {
+                throw new XsltStaticError("XPST0017", "fn:current-output-uri() takes 0 arguments");
+            }
+            if (ctx.isDynamicEvaluation()) {
+                throw new XsltDynamicError("XTDE3160", "fn:current-output-uri() is not allowed in dynamic XPath evaluation");
+            }
+            if (INSIDE_FUNCTION_ITEM.get()) {
+                return Sequence.empty();
+            }
             return BytecodeRuntimeHelper.currentResultDocument();
+        }
+
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "escape-html-uri".equals(name)) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "fn:escape-html-uri() takes exactly 1 argument");
+            }
+            return BuiltInFunctions.escapeHtmlUri(eval(fn.arguments().get(0), ctx));
+        }
+
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "encode-for-uri".equals(name)) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "fn:encode-for-uri() takes exactly 1 argument");
+            }
+            return BuiltInFunctions.encodeForUri(eval(fn.arguments().get(0), ctx));
+        }
+
+        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "iri-to-uri".equals(name)) {
+            if (fn.arguments().size() != 1) {
+                throw new XsltStaticError("XPST0017", "fn:iri-to-uri() takes exactly 1 argument");
+            }
+            return BuiltInFunctions.iriToUri(eval(fn.arguments().get(0), ctx));
         }
 
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "serialize".equals(name) && !fn.arguments().isEmpty()) {
@@ -1764,6 +1837,9 @@ public final class XPathEvaluator {
             return Sequence.of(new NodeItem(store, doc));
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("regex-group")) {
+            if (ctx.isStaticContext()) {
+                throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
+            }
             if (fn.arguments().size() != 1) {
                 throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
             }
@@ -1795,6 +1871,9 @@ public final class XPathEvaluator {
             return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
         }
         if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xsl".equals(fn.prefix())) && name.equals("current")) {
+            if (ctx.isStaticContext()) {
+                throw new XsltStaticError("XPST0017", "fn:current() is not allowed in a static expression");
+            }
             if (ctx.isDynamicEvaluation()) {
                 throw new XsltDynamicError("XTDE3160", "fn:current() is not allowed in dynamic XPath evaluation");
             }

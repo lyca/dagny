@@ -4709,7 +4709,7 @@ public final class BytecodeRuntimeHelper {
                     continue;
                 }
                 try {
-                    Sequence res = XPathEvaluator.eval(exp.ast(), dummyStore, -1, staticVars);
+                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), staticVars);
                     res = XdmCoercion.atomize(res);
                     var it = res.iterate();
                     boolean first = true;
@@ -5824,6 +5824,15 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<String>> CURRENT_RESULT_DOC_URI = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<XmlSerializer>> SERIALIZER_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Integer> TEMPORARY_OUTPUT_DEPTH = ThreadLocal.withInitial(() -> 0);
+    private static final ThreadLocal<String> BASE_OUTPUT_URI = new ThreadLocal<>();
+
+    public static void setBaseOutputUri(String uri) {
+        BASE_OUTPUT_URI.set(uri);
+    }
+
+    public static String getBaseOutputUri() {
+        return BASE_OUTPUT_URI.get();
+    }
 
     public static void setCurrentResultDocumentHandler(de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler) {
         CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
@@ -5836,6 +5845,7 @@ public final class BytecodeRuntimeHelper {
                 var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
                 return df != null ? df.toSymbolsDefinition() : null;
             });
+            BuiltInFunctions.CURRENT_OUTPUT_URI_SUPPLIER.set(BytecodeRuntimeHelper::currentResultDocument);
         }
     }
 
@@ -5865,8 +5875,12 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static Sequence currentResultDocument() {
-        if (CURRENT_RESULT_DOC_URI.get().isEmpty()) {
+        if (isTemporaryOutputState()) {
             return Sequence.empty();
+        }
+        if (CURRENT_RESULT_DOC_URI.get().isEmpty()) {
+            String base = BASE_OUTPUT_URI.get();
+            return base != null && !base.isEmpty() ? StringValue.of(base) : Sequence.empty();
         }
         String uri = CURRENT_RESULT_DOC_URI.get().peek();
         if (uri == null || uri.isEmpty()) {
@@ -6013,8 +6027,20 @@ public final class BytecodeRuntimeHelper {
                 CURRENT_RESULT_DOCUMENT_HANDLER.set(handler);
             }
             try {
-                XmlSerializer secondary = handler.openResultDocument(href, effectiveProps);
-                CURRENT_RESULT_DOC_URI.get().push(href);
+                String effectiveUri = href;
+                if (href != null && !href.isEmpty()) {
+                    try {
+                        java.net.URI u = java.net.URI.create(href);
+                        if (!u.isAbsolute()) {
+                            String base = BASE_OUTPUT_URI.get();
+                            if (base != null && !base.isEmpty()) {
+                                effectiveUri = java.net.URI.create(base).resolve(u).toString();
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+                XmlSerializer secondary = handler.openResultDocument(effectiveUri, effectiveProps);
+                CURRENT_RESULT_DOC_URI.get().push(effectiveUri);
                 return secondary;
             } catch (java.io.IOException e) {
                 throw new java.io.UncheckedIOException(e);
@@ -6341,7 +6367,7 @@ public final class BytecodeRuntimeHelper {
             throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
         }
 
-        // Determine charset if not specified, check BOM
+        // Determine charset if not specified, check BOM or XML declaration
         if (encoding == null || encoding.isBlank()) {
             if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFE && rawBytes[1] == (byte) 0xFF) {
                 charset = java.nio.charset.StandardCharsets.UTF_16BE;
@@ -6350,7 +6376,17 @@ public final class BytecodeRuntimeHelper {
             } else if (rawBytes.length >= 3 && rawBytes[0] == (byte) 0xEF && rawBytes[1] == (byte) 0xBB && rawBytes[2] == (byte) 0xBF) {
                 charset = java.nio.charset.StandardCharsets.UTF_8;
             } else {
-                charset = java.nio.charset.StandardCharsets.UTF_8;
+                String prefix = new String(rawBytes, 0, Math.min(rawBytes.length, 200), java.nio.charset.StandardCharsets.ISO_8859_1);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<\\?xml[^>]+encoding=[\"\']([^\"\']+)[\"\']").matcher(prefix);
+                if (m.find()) {
+                    try {
+                        charset = java.nio.charset.Charset.forName(m.group(1));
+                    } catch (Exception ignored) {
+                        charset = java.nio.charset.StandardCharsets.UTF_8;
+                    }
+                } else {
+                    charset = java.nio.charset.StandardCharsets.UTF_8;
+                }
             }
         }
 
@@ -6655,6 +6691,8 @@ public final class BytecodeRuntimeHelper {
         SERIALIZER_STACK.remove();
         TEMPORARY_OUTPUT_DEPTH.remove();
         MESSAGE_DEPTH.remove();
+        BASE_OUTPUT_URI.remove();
+        BuiltInFunctions.CURRENT_OUTPUT_URI_SUPPLIER.remove();
     }
 
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {

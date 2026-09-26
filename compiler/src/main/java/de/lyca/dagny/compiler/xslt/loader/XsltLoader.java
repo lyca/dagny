@@ -6410,7 +6410,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         }
         try {
             XPathNode ast = parseXPath(expr, currentXpathDefaultNamespace());
-            Sequence result = XPathEvaluator.eval(ast, dummyStore, -1, staticVars);
+            Sequence result = XPathEvaluator.evalStatic(ast, staticVars);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
             if (e instanceof XsltException xe && xe.errorCode() != null) {
