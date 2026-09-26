@@ -1,0 +1,119 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+
+import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * CaptureSerializer records serialized trees or captures dynamic sequences during template
+ * and variable evaluation. It enforces HTML/XHTML output method rules: suppresses XML declarations
+ * and follows HTML5 self-closing / empty tag rules.
+ */
+public class CaptureSerializer extends XmlSerializer {
+    private final StringWriter sw;
+    private final boolean hasAsType;
+    private Sequence capturedSequence = null;
+    private final List<Item> capturedItems = new ArrayList<>();
+
+    public CaptureSerializer(StringWriter sw, boolean hasAsType) {
+        this(sw, hasAsType, BytecodeRuntimeHelper.resolveCurrentOutputProperties());
+    }
+
+    public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties) {
+        super(sw, sanitizeCaptureProperties(properties));
+        this.sw = sw;
+        this.hasAsType = hasAsType;
+        setTemporaryOutputState(true);
+    }
+
+    public CaptureSerializer(StringWriter sw) {
+        this(sw, false);
+    }
+
+    private static OutputProperties sanitizeCaptureProperties(OutputProperties properties) {
+        OutputProperties p = properties != null ? properties : OutputProperties.DEFAULT;
+        String m = p.method();
+        if ("html".equalsIgnoreCase(m) || "xhtml".equalsIgnoreCase(m)) {
+            if (!p.omitXmlDeclaration()) {
+                return new OutputProperties(
+                        p.method(),
+                        p.byteOrderMark(),
+                        p.cdataSectionElements(),
+                        p.doctypePublic(),
+                        p.doctypeSystem(),
+                        p.encoding(),
+                        p.indent(),
+                        p.mediaType(),
+                        true,
+                        p.standalone(),
+                        p.version(),
+                        p.characterMaps(),
+                        p.escapeUriAttributes(),
+                        p.isMethodExplicit(),
+                        p.includeContentType()
+                );
+            }
+        }
+        return p;
+    }
+
+    public boolean hasAsType() {
+        return hasAsType;
+    }
+
+    public void recordItem(Item item) {
+        if (!hasAsType) return;
+        if (item != null) {
+            capturedItems.add(item);
+            this.capturedSequence = Sequence.of(capturedItems.toArray(Item[]::new));
+        }
+    }
+
+    public void recordSequence(Sequence seq) {
+        if (!hasAsType) return;
+        if (seq != null && !seq.isEmpty()) {
+            SequenceIterator it = seq.iterate();
+            while (it.hasNext()) {
+                capturedItems.add(it.next());
+            }
+            this.capturedSequence = Sequence.of(capturedItems.toArray(Item[]::new));
+        }
+    }
+
+    public void setCapturedSequence(Sequence seq) {
+        if (!hasAsType) return;
+        this.capturedSequence = seq;
+    }
+
+    public Sequence getCapturedSequence() {
+        return capturedSequence;
+    }
+
+    @Override
+    public void namespace(String prefix, String uri) {
+        if (isInsideTag()) {
+            super.namespace(prefix, uri);
+        } else {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            b.startDocument();
+            int nsId = b.addRootNamespace(prefix, uri);
+            b.endDocument();
+            FlatNodeStore nsStore = b.build();
+            recordItem(NodeItem.of(nsStore, nsId));
+        }
+    }
+
+    @Override
+    public String toString() {
+        return sw.toString();
+    }
+}

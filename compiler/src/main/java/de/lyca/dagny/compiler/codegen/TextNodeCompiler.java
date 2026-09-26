@@ -28,11 +28,8 @@ public final class TextNodeCompiler {
         cob.aload(3);
         cob.loadConstant(text.text());
         cob.iconst_0();
-        cob.invokevirtual(cdXmlSerializer, "characters",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
-        cob.loadConstant(text.text());
-        cob.invokestatic(cdHelper, "recordTemplateText",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+        cob.invokestatic(cdHelper, "emitText",
+                MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
     }
 
     /**
@@ -46,11 +43,8 @@ public final class TextNodeCompiler {
         } else {
             cob.iconst_0();
         }
-        cob.invokevirtual(cdXmlSerializer, "characters",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
-        cob.loadConstant(textInst.text());
-        cob.invokestatic(cdHelper, "recordTemplateText",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence));
+        cob.invokestatic(cdHelper, "emitText",
+                MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
     }
 
     /**
@@ -130,19 +124,19 @@ public final class TextNodeCompiler {
         }
 
         boolean hasWhitespaceText = instructions.stream().anyMatch(
-                inst -> inst instanceof LiteralText lt && isWhitespaceOnly(lt.text())
+                inst -> inst instanceof LiteralText lt && !lt.preserve() && isWhitespaceOnly(lt.text())
         );
         if (!hasWhitespaceText) {
             return instructions;
         }
 
         try {
-            instructions.removeIf(inst -> inst instanceof LiteralText lt && isWhitespaceOnly(lt.text()));
+            instructions.removeIf(inst -> inst instanceof LiteralText lt && !lt.preserve() && isWhitespaceOnly(lt.text()));
             return instructions;
         } catch (UnsupportedOperationException e) {
             List<XsltInstruction> filtered = new ArrayList<>(instructions.size());
             for (XsltInstruction inst : instructions) {
-                if (!(inst instanceof LiteralText lt && isWhitespaceOnly(lt.text()))) {
+                if (!(inst instanceof LiteralText lt && !lt.preserve() && isWhitespaceOnly(lt.text()))) {
                     filtered.add(inst);
                 }
             }

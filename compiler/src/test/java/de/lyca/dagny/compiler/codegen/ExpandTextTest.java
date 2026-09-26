@@ -146,7 +146,8 @@ class ExpandTextTest {
     }
 
     @Test
-    void testEmptyExpressionRaisesXTSE0020() {
+    void testEmptyExpressionEvaluatesToEmpty() throws Exception {
+        String xml = "<root/>";
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" expand-text="yes">
                     <xsl:template match="/">
@@ -155,10 +156,27 @@ class ExpandTextTest {
                 </xsl:stylesheet>
                 """;
 
-        XsltLoader loader = new XsltLoader();
-        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+        String expected = "<out>Empty: </out>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+        assertThat(transformInterpreted(xml, xslt)).contains(expected);
+    }
+
+    @Test
+    void testTvtWhitespacePreservation() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" expand-text="yes">
+                    <xsl:param name="Hello">Goodbye</xsl:param>
+                    <xsl:param name="World">Mars</xsl:param>
+                    <xsl:template match="/">
+                        <out>{$Hello} {$World}!</out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String expected = "<out>Goodbye Mars!</out>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -210,7 +228,8 @@ class ExpandTextTest {
     }
 
     @Test
-    void testCommentOnlyTvtRaisesXTSE0020() {
+    void testCommentOnlyTvtEvaluatesToEmpty() throws Exception {
+        String xml = "<root/>";
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" expand-text="yes">
                     <xsl:template match="/">
@@ -219,10 +238,9 @@ class ExpandTextTest {
                 </xsl:stylesheet>
                 """;
 
-        XsltLoader loader = new XsltLoader();
-        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+        String expected = "<out></out>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test

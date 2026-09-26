@@ -104,7 +104,8 @@ public record Stylesheet(
         TemplateRule best = null;
         for (TemplateRule t : templates) {
             if (name.equals(t.name())) {
-                if (best == null || t.importPrecedence() >= best.importPrecedence()) {
+                if (best == null || t.importPrecedence() > best.importPrecedence() ||
+                        (t.importPrecedence() == best.importPrecedence() && !"private".equals(t.visibility()) && "private".equals(best.visibility()))) {
                     best = t;
                 }
             }
@@ -113,7 +114,8 @@ public record Stylesheet(
         if ("xsl:initial-template".equals(name)) {
             for (TemplateRule t : templates) {
                 if ("Q{http://www.w3.org/1999/XSL/Transform}initial-template".equals(t.name())) {
-                    if (best == null || t.importPrecedence() >= best.importPrecedence()) {
+                    if (best == null || t.importPrecedence() > best.importPrecedence() ||
+                            (t.importPrecedence() == best.importPrecedence() && !"private".equals(t.visibility()) && "private".equals(best.visibility()))) {
                         best = t;
                     }
                 }
@@ -124,7 +126,8 @@ public record Stylesheet(
             if (t.name() != null && t.name().contains(":")) {
                 String local = t.name().substring(t.name().indexOf(':') + 1);
                 if (name.equals(local)) {
-                    if (best == null || t.importPrecedence() >= best.importPrecedence()) {
+                    if (best == null || t.importPrecedence() > best.importPrecedence() ||
+                            (t.importPrecedence() == best.importPrecedence() && !"private".equals(t.visibility()) && "private".equals(best.visibility()))) {
                         best = t;
                     }
                 }
@@ -134,7 +137,8 @@ public record Stylesheet(
             if (t.name() != null && t.name().startsWith("Q{") && t.name().contains("}")) {
                 String local = t.name().substring(t.name().indexOf('}') + 1);
                 if (name.equals(local)) {
-                    if (best == null || t.importPrecedence() >= best.importPrecedence()) {
+                    if (best == null || t.importPrecedence() > best.importPrecedence() ||
+                            (t.importPrecedence() == best.importPrecedence() && !"private".equals(t.visibility()) && "private".equals(best.visibility()))) {
                         best = t;
                     }
                 }
@@ -336,6 +340,8 @@ public record Stylesheet(
         String omitXmlDeclaration = null;
         String standalone = null;
         String outVersion = null;
+        String escapeUriAttributes = null;
+        String includeContentType = null;
 
         for (OutputDefinition def : matching) {
             if (def.cdataSectionElements() != null) {
@@ -354,9 +360,27 @@ public record Stylesheet(
             if (omitXmlDeclaration == null && def.omitXmlDeclaration() != null) omitXmlDeclaration = def.omitXmlDeclaration();
             if (standalone == null && def.standalone() != null) standalone = def.standalone();
             if (outVersion == null && def.version() != null) outVersion = def.version();
+            if (escapeUriAttributes == null && def.escapeUriAttributes() != null) escapeUriAttributes = def.escapeUriAttributes();
+            if (includeContentType == null && def.includeContentType() != null) includeContentType = def.includeContentType();
         }
 
         Map<String, String> resolvedCharMap = resolveCharacterMaps(useCharMaps);
+
+        boolean escapeUri = true;
+        if (escapeUriAttributes != null) {
+            String val = escapeUriAttributes.trim();
+            if ("no".equalsIgnoreCase(val) || "false".equalsIgnoreCase(val) || "0".equals(val)) {
+                escapeUri = false;
+            }
+        }
+
+        boolean incContentType = true;
+        if (includeContentType != null) {
+            String val = includeContentType.trim();
+            if ("no".equalsIgnoreCase(val) || "false".equalsIgnoreCase(val) || "0".equals(val)) {
+                incContentType = false;
+            }
+        }
 
         return new OutputProperties(
                 method != null ? method : "xml",
@@ -370,7 +394,10 @@ public record Stylesheet(
                 omitXmlDeclaration == null || "yes".equalsIgnoreCase(omitXmlDeclaration),
                 standalone,
                 outVersion != null ? outVersion : "1.0",
-                resolvedCharMap
+                resolvedCharMap,
+                escapeUri,
+                method != null,
+                incContentType
         );
     }
 

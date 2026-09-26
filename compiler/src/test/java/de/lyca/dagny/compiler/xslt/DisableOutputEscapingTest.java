@@ -110,11 +110,45 @@ class DisableOutputEscapingTest {
     }
 
     @Test
+    void testTextWithDisableOutputEscapingTrue() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:text disable-output-escaping="true">&lt;special&gt;&amp;&lt;/special&gt;</xsl:text></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String resCompiled = runCompiled(DUMMY_XML, xslt);
+        assertThat(resCompiled).contains("<out><special>&</special></out>");
+
+        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
+        assertThat(resInterpreted).contains("<out><special>&</special></out>");
+    }
+
+    @Test
+    void testValueOfWithDisableOutputEscapingTrue() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="root/raw" disable-output-escaping="true"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String resCompiled = runCompiled(DUMMY_XML, xslt);
+        assertThat(resCompiled).contains("<out><b>bold text & more</b></out>");
+
+        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
+        assertThat(resInterpreted).contains("<out><b>bold text & more</b></out>");
+    }
+
+    @Test
     void testInvalidValueOfDisableOutputEscapingThrowsXTSE0020() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
-                        <out><xsl:value-of select="'test'" disable-output-escaping="true"/></out>
+                        <out><xsl:value-of select="'test'" disable-output-escaping="maybe"/></out>
                     </xsl:template>
                 </xsl:stylesheet>
                 """;

@@ -20,11 +20,31 @@ public class XmlSerializer {
             "link", "meta", "param", "source", "track", "wbr"
     );
 
-    private final Appendable out;
+    private static boolean isVoidElement(String name) {
+        return name != null && HTML_VOID_ELEMENTS.contains(name.toLowerCase());
+    }
+
+    private Appendable out;
     private OutputProperties properties;
     private boolean insideTag = false;
     private boolean documentStarted = false;
+    private boolean doctypeWritten = false;
     private boolean hasWrittenContent = false;
+    protected boolean temporaryOutputState = false;
+
+    public boolean isTemporaryOutputState() {
+        return temporaryOutputState;
+    }
+
+    public void setTemporaryOutputState(boolean temporaryOutputState) {
+        this.temporaryOutputState = temporaryOutputState;
+    }
+    private int headDepth = 0;
+    private boolean pendingHead = false;
+    private StringBuilder headBuffer = null;
+    private boolean headHasMetaContentType = false;
+    private Appendable originalOut = null;
+
     private final Map<String, String> pendingAttributes = new LinkedHashMap<>();
     private final Deque<String> elementStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
@@ -68,6 +88,50 @@ public class XmlSerializer {
         }
     }
 
+    private void writeDoctypeIfNeeded(String rootPrefix, String rootLocal) throws IOException {
+        if (doctypeWritten) {
+            return;
+        }
+        doctypeWritten = true;
+
+        boolean isHtmlOrXhtml = isHtmlOrXhtml();
+        if (!isHtmlOrXhtml && !properties.isMethodExplicit()) {
+            if ("html".equalsIgnoreCase(rootLocal) && (rootPrefix == null || rootPrefix.isEmpty())) {
+                isHtmlOrXhtml = true;
+            }
+        }
+        if (!isHtmlOrXhtml) {
+            return;
+        }
+
+        if ("html".equalsIgnoreCase(rootLocal)) {
+            if (properties.doctypePublic() != null || properties.doctypeSystem() != null) {
+                out.append("<!DOCTYPE html");
+                if (properties.doctypePublic() != null) {
+                    out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\"");
+                    if (properties.doctypeSystem() != null) {
+                        out.append(" \"").append(properties.doctypeSystem()).append("\"");
+                    }
+                } else if (properties.doctypeSystem() != null) {
+                    out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
+                }
+                out.append(">\n");
+            }
+        } else if (properties.doctypeSystem() != null || properties.doctypePublic() != null) {
+            String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
+            out.append("<!DOCTYPE ").append(rootName);
+            if (properties.doctypePublic() != null) {
+                out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\"");
+                if (properties.doctypeSystem() != null) {
+                    out.append(" \"").append(properties.doctypeSystem()).append("\"");
+                }
+            } else if (properties.doctypeSystem() != null) {
+                out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
+            }
+            out.append(">\n");
+        }
+    }
+
     private void ensureDocumentStarted(String rootPrefix, String rootLocal) throws IOException {
         if (!documentStarted) {
             documentStarted = true;
@@ -79,25 +143,12 @@ public class XmlSerializer {
                     }
                     out.append("?>\n");
                 }
-                                if (properties.doctypeSystem() != null) {
+                if ("xml".equalsIgnoreCase(properties.method()) && properties.doctypeSystem() != null) {
                     String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
                     out.append("<!DOCTYPE ").append(rootName);
                     if (properties.doctypePublic() != null) {
                         out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem()).append("\"");
                     } else {
-                        out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
-                    }
-                    out.append(">\n");
-                }
-            } else if ("html".equalsIgnoreCase(properties.method())) {
-                if (properties.doctypePublic() != null || properties.doctypeSystem() != null) {
-                    out.append("<!DOCTYPE html");
-                    if (properties.doctypePublic() != null) {
-                        out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\"");
-                        if (properties.doctypeSystem() != null) {
-                            out.append(" \"").append(properties.doctypeSystem()).append("\"");
-                        }
-                    } else if (properties.doctypeSystem() != null) {
                         out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
                     }
                     out.append(">\n");
@@ -110,7 +161,18 @@ public class XmlSerializer {
         hasWrittenContent = true;
         try {
             ensureDocumentStarted(prefix, localName);
+            if (elementStack.isEmpty()) {
+                writeDoctypeIfNeeded(prefix, localName);
+            }
             closeStartTagIfNeeded();
+
+            boolean isHead = isHtmlOrXhtml() && "head".equalsIgnoreCase(localName);
+            if (isHead && headDepth == 0 && properties.includeContentType()) {
+                pendingHead = true;
+                headDepth = 1;
+            } else if (headDepth > 0) {
+                headDepth++;
+            }
 
             String qName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
             elementStack.push(qName);
@@ -140,6 +202,15 @@ public class XmlSerializer {
             indentLevel++;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    public void startElement(String qName) {
+        int colon = qName.indexOf(':');
+        if (colon >= 0) {
+            startElement(qName.substring(0, colon), qName.substring(colon + 1));
+        } else {
+            startElement(null, qName);
         }
     }
 
@@ -181,15 +252,15 @@ public class XmlSerializer {
                 break;
             }
         }
-        if (!nsScopeStack.isEmpty()) {
-            nsScopeStack.peek().put(p, u);
-        }
+        nsScopeStack.peek().put(p, u);
         String attrName = p.isEmpty() ? "xmlns" : "xmlns:" + p;
         pendingAttributes.put(attrName, u);
     }
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
-        if (text == null || text.length() == 0) return;
+        if (text == null || text.length() == 0) {
+            return;
+        }
         if (!text.toString().isBlank()) {
             hasWrittenContent = true;
         }
@@ -211,7 +282,7 @@ public class XmlSerializer {
 
             if (isCdata) {
                 out.append("<![CDATA[").append(text).append("]]>");
-            } else if (disableOutputEscaping) {
+            } else if (disableOutputEscaping && !temporaryOutputState) {
                 out.append(text);
             } else {
                 writeEscapedText(text);
@@ -223,6 +294,10 @@ public class XmlSerializer {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    public void characters(CharSequence text) {
+        characters(text, false);
     }
 
     public void comment(CharSequence text) {
@@ -240,11 +315,11 @@ public class XmlSerializer {
                     out.append("  ");
                 }
             }
-
             out.append("<!--").append(text != null ? text : "").append("-->");
             lastWasStartTag = false;
             lastWasEndTag = true;
             lastWasText = false;
+            lastWasAtomic = false;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -265,7 +340,6 @@ public class XmlSerializer {
                     out.append("  ");
                 }
             }
-
             out.append("<?").append(target);
             if (data != null && data.length() > 0) {
                 out.append(' ').append(data);
@@ -274,6 +348,7 @@ public class XmlSerializer {
             lastWasStartTag = false;
             lastWasEndTag = true;
             lastWasText = false;
+            lastWasAtomic = false;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -283,9 +358,43 @@ public class XmlSerializer {
         endElement(null, null);
     }
 
+    public void endElement(String localName) {
+        int colon = localName != null ? localName.indexOf(':') : -1;
+        if (colon >= 0) {
+            endElement(localName.substring(0, colon), localName.substring(colon + 1));
+        } else {
+            endElement(null, localName);
+        }
+    }
+
     public void endElement(String prefix, String localName) {
         try {
-            closeStartTagIfNeeded();
+            String peekElem = elementStack.peek();
+            String checkName = (localName != null && !localName.isEmpty()) ? localName : (peekElem != null && peekElem.contains(":") ? peekElem.substring(peekElem.indexOf(':') + 1) : peekElem);
+            boolean isHtmlOrXhtml = isHtmlOrXhtml();
+            boolean isVoid = isHtmlOrXhtml && checkName != null && isVoidElement(checkName);
+
+            if (insideTag) {
+                if (isVoid) {
+                    closeEmptyElementTag();
+                    elementStack.pop();
+                    if (!nsScopeStack.isEmpty()) {
+                        nsScopeStack.pop();
+                    }
+                    indentLevel = Math.max(0, indentLevel - 1);
+                    if (headDepth > 1) {
+                        headDepth--;
+                    }
+                    lastWasStartTag = false;
+                    lastWasEndTag = true;
+                    lastWasText = false;
+                    lastWasAtomic = false;
+                    return;
+                } else {
+                    closeStartTagIfNeeded();
+                }
+            }
+
             if (!nsScopeStack.isEmpty()) {
                 nsScopeStack.pop();
             }
@@ -296,9 +405,31 @@ public class XmlSerializer {
                 return;
             }
 
-            String checkName = (localName != null && !localName.isEmpty()) ? localName : (currentElem.contains(":") ? currentElem.substring(currentElem.indexOf(':') + 1) : currentElem);
-            boolean isHtml = "html".equalsIgnoreCase(properties.method());
-            if (isHtml && HTML_VOID_ELEMENTS.contains(checkName.toLowerCase())) {
+            if (headDepth == 1) {
+                headDepth = 0;
+                out = originalOut;
+                originalOut = null;
+                if (!headHasMetaContentType) {
+                    String enc = (properties.encoding() != null && !properties.encoding().isEmpty()) ? properties.encoding() : "UTF-8";
+                    String media = (properties.mediaType() != null && !properties.mediaType().isEmpty()) ? properties.mediaType() : "text/html";
+                    String metaTag = "html".equalsIgnoreCase(properties.method())
+                            ? "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\">"
+                            : "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\" />";
+                    if (properties.indent()) {
+                        out.append('\n');
+                        for (int i = 0; i <= indentLevel; i++) {
+                            out.append("  ");
+                        }
+                    }
+                    out.append(metaTag);
+                }
+                out.append(headBuffer);
+                headBuffer = null;
+            } else if (headDepth > 1) {
+                headDepth--;
+            }
+
+            if (isHtmlOrXhtml && isVoid) {
                 lastWasStartTag = false;
                 lastWasEndTag = true;
                 lastWasText = false;
@@ -338,16 +469,186 @@ public class XmlSerializer {
         lastWasAtomic = true;
     }
 
+    private void checkMetaContentType() {
+        if (!elementStack.isEmpty()) {
+            String currentElem = elementStack.peek();
+            String local = currentElem != null && currentElem.contains(":") ? currentElem.substring(currentElem.indexOf(':') + 1) : currentElem;
+            if ("meta".equalsIgnoreCase(local)) {
+                for (var entry : pendingAttributes.entrySet()) {
+                    if ("http-equiv".equalsIgnoreCase(entry.getKey())
+                            && "content-type".equalsIgnoreCase(entry.getValue().trim())) {
+                        headHasMetaContentType = true;
+                        break;
+                    } else if ("charset".equalsIgnoreCase(entry.getKey())) {
+                        headHasMetaContentType = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     private void closeStartTagIfNeeded() throws IOException {
         if (insideTag) {
+            if (elementStack.size() == 1 && !properties.isMethodExplicit()) {
+                String rootName = elementStack.peek();
+                String rootLocal = rootName.contains(":") ? rootName.substring(rootName.indexOf(':') + 1) : rootName;
+                if ("html".equalsIgnoreCase(rootLocal)) {
+                    String defaultNs = pendingAttributes.get("xmlns");
+                    String newMethod;
+                    if ("http://www.w3.org/1999/xhtml".equals(defaultNs)) {
+                        newMethod = "xhtml";
+                    } else if (defaultNs == null || defaultNs.isEmpty()) {
+                        newMethod = "html";
+                    } else {
+                        newMethod = "xml";
+                    }
+                    if (!newMethod.equalsIgnoreCase(properties.method())) {
+                        this.properties = new OutputProperties(
+                                newMethod,
+                                properties.byteOrderMark(),
+                                properties.cdataSectionElements(),
+                                properties.doctypePublic(),
+                                properties.doctypeSystem(),
+                                properties.encoding(),
+                                properties.indent(),
+                                properties.mediaType(),
+                                properties.omitXmlDeclaration(),
+                                properties.standalone(),
+                                properties.version(),
+                                properties.characterMaps(),
+                                properties.escapeUriAttributes(),
+                                true,
+                                properties.includeContentType()
+                        );
+                    }
+                }
+            }
+            if (headDepth > 0) {
+                checkMetaContentType();
+            }
+            boolean isHtmlOrXhtml = isHtmlOrXhtml();
+            boolean escapeUris = properties.escapeUriAttributes();
             for (var entry : pendingAttributes.entrySet()) {
                 out.append(' ').append(entry.getKey()).append("=\"");
-                writeEscapedAttribute(entry.getValue());
+                String attrName = entry.getKey();
+                String attrVal = entry.getValue();
+                if (isHtmlOrXhtml && escapeUris && isUriAttribute(attrName)) {
+                    writeEscapedUriAttribute(attrVal);
+                } else {
+                    writeEscapedAttribute(attrVal);
+                }
                 out.append('"');
             }
             pendingAttributes.clear();
             out.append('>');
             insideTag = false;
+
+            if (pendingHead) {
+                pendingHead = false;
+                originalOut = out;
+                headBuffer = new StringBuilder();
+                out = headBuffer;
+                headHasMetaContentType = false;
+            }
+        }
+    }
+
+    private void closeEmptyElementTag() throws IOException {
+        if (insideTag) {
+            if (headDepth > 0) {
+                checkMetaContentType();
+            }
+            boolean isHtmlOrXhtml = isHtmlOrXhtml();
+            boolean escapeUris = properties.escapeUriAttributes();
+            for (var entry : pendingAttributes.entrySet()) {
+                out.append(' ').append(entry.getKey()).append("=\"");
+                String attrName = entry.getKey();
+                String attrVal = entry.getValue();
+                if (isHtmlOrXhtml && escapeUris && isUriAttribute(attrName)) {
+                    writeEscapedUriAttribute(attrVal);
+                } else {
+                    writeEscapedAttribute(attrVal);
+                }
+                out.append('"');
+            }
+            pendingAttributes.clear();
+            if ("html".equalsIgnoreCase(properties.method())) {
+                out.append(">");
+            } else {
+                out.append(" />");
+            }
+            insideTag = false;
+
+            if (pendingHead) {
+                pendingHead = false;
+                originalOut = out;
+                headBuffer = new StringBuilder();
+                out = headBuffer;
+                headHasMetaContentType = false;
+            }
+        }
+    }
+
+    private boolean isHtmlOrXhtml() {
+        String m = properties.method();
+        return "html".equalsIgnoreCase(m) || "xhtml".equalsIgnoreCase(m);
+    }
+
+    private static boolean isUriAttribute(String attrName) {
+        if (attrName == null) return false;
+        int colon = attrName.indexOf(':');
+        String local = colon >= 0 ? attrName.substring(colon + 1) : attrName;
+        return "href".equalsIgnoreCase(local) || "src".equalsIgnoreCase(local);
+    }
+
+    private void writeEscapedUriAttribute(CharSequence text) throws IOException {
+        if (text == null) return;
+        String normalized = java.text.Normalizer.normalize(text.toString(), java.text.Normalizer.Form.NFC);
+        int len = normalized.length();
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+
+        for (int i = 0; i < len; i++) {
+            char c = normalized.charAt(i);
+            if (hasCharMaps) {
+                String repl = charMaps.get(String.valueOf(c));
+                if (repl != null) {
+                    out.append(repl);
+                    continue;
+                }
+            }
+            if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(normalized.charAt(i + 1))) {
+                char low = normalized.charAt(i + 1);
+                int codePoint = Character.toCodePoint(c, low);
+                byte[] bytes = new String(Character.toChars(codePoint)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    out.append(String.format("%%%02X", b & 0xFF));
+                }
+                i++;
+            } else if (c > 127) {
+                byte[] bytes = Character.toString(c).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (byte b : bytes) {
+                    out.append(String.format("%%%02X", b & 0xFF));
+                }
+            } else {
+                switch (c) {
+                    case '<' -> out.append("&lt;");
+                    case '>' -> out.append("&gt;");
+                    case '&' -> out.append("&amp;");
+                    case '"' -> out.append("&#34;");
+                    case 13 -> out.append("&#xd;");
+                    case 10 -> out.append("&#xa;");
+                    case 9 -> out.append("&#x9;");
+                    default -> {
+                        if (c < 0x20) {
+                            out.append("&#").append(Integer.toString((int) c)).append(';');
+                        } else {
+                            out.append(c);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -399,12 +700,18 @@ public class XmlSerializer {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
-                case '"' -> out.append("&quot;");
+                case '"' -> {
+                    if (isHtmlOrXhtml()) {
+                        out.append("&#34;");
+                    } else {
+                        out.append("&quot;");
+                    }
+                }
                 case 13 -> out.append("&#xd;");
                 case 10 -> out.append("&#xa;");
                 case 9 -> out.append("&#x9;");
                 default -> {
-                    if (c < 0x20) {
+                    if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
                         out.append("&#").append(Integer.toString((int) c)).append(';');
                     } else {
                         out.append(c);
@@ -413,8 +720,9 @@ public class XmlSerializer {
             }
         }
     }
+
     @Override
     public String toString() {
-        return out.toString();
+        return (originalOut != null ? originalOut : out).toString();
     }
 }

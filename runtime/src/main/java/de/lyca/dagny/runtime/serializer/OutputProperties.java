@@ -19,8 +19,68 @@ public record OutputProperties(
         boolean omitXmlDeclaration,
         String standalone,
         String version,
-        Map<String, String> characterMaps
+        Map<String, String> characterMaps,
+        boolean escapeUriAttributes,
+        boolean isMethodExplicit,
+        boolean includeContentType
 ) {
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes,
+            boolean isMethodExplicit
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true);
+    }
+
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true);
+    }
+
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true);
+    }
+
     public static final OutputProperties DEFAULT = new OutputProperties(
             "xml",
             false,
@@ -33,7 +93,10 @@ public record OutputProperties(
             true,
             null,
             "1.0",
-            Map.of()
+            Map.of(),
+            true,
+            false,
+            true
     );
 
     public OutputProperties {

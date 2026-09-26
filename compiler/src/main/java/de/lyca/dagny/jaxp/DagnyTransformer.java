@@ -211,6 +211,10 @@ public final class DagnyTransformer extends Transformer {
         String doctypePublic = p.getProperty(OutputKeys.DOCTYPE_PUBLIC, base.doctypePublic());
         String doctypeSystem = p.getProperty(OutputKeys.DOCTYPE_SYSTEM, base.doctypeSystem());
         String mediaType = p.getProperty(OutputKeys.MEDIA_TYPE, base.mediaType());
+        String escapeUri = p.getProperty("escape-uri-attributes", p.getProperty("{http://saxon.sf.net/}escape-uri-attributes"));
+        boolean isEscapeUri = escapeUri != null ? (!"no".equalsIgnoreCase(escapeUri.trim()) && !"false".equalsIgnoreCase(escapeUri.trim()) && !"0".equals(escapeUri.trim())) : base.escapeUriAttributes();
+        String incContentTypeStr = p.getProperty("include-content-type", p.getProperty("{http://saxon.sf.net/}include-content-type"));
+        boolean isIncContentType = incContentTypeStr != null ? (!"no".equalsIgnoreCase(incContentTypeStr.trim()) && !"false".equalsIgnoreCase(incContentTypeStr.trim()) && !"0".equals(incContentTypeStr.trim())) : base.includeContentType();
         return new de.lyca.dagny.runtime.serializer.OutputProperties(
                 method,
                 base.byteOrderMark(),
@@ -222,8 +226,11 @@ public final class DagnyTransformer extends Transformer {
                 mediaType,
                 isOmit,
                 standalone,
-                version,
-                base.characterMaps()
+                version != null ? version : base.version(),
+                base.characterMaps(),
+                isEscapeUri,
+                base.isMethodExplicit() || p.getProperty(OutputKeys.METHOD) != null,
+                isIncContentType
         );
     }
 }

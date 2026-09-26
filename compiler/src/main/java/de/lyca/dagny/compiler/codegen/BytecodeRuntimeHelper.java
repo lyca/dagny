@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.error.*;
 import de.lyca.dagny.compiler.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.FunctionTest;
 import de.lyca.dagny.runtime.type.TypedFunctionTest;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -502,6 +503,7 @@ public final class BytecodeRuntimeHelper {
     private static boolean attributeSetNameMatches(String defName, String requestedName) {
         if (defName == null || requestedName == null) return false;
         if (defName.equals(requestedName)) return true;
+        if (defName.startsWith("##pkg_") != requestedName.startsWith("##pkg_")) return false;
         String defLocal = defName.contains("}") ? defName.substring(defName.indexOf('}') + 1) : (defName.contains(":") ? defName.substring(defName.indexOf(':') + 1) : defName);
         String reqLocal = requestedName.contains("}") ? requestedName.substring(requestedName.indexOf('}') + 1) : (requestedName.contains(":") ? requestedName.substring(requestedName.indexOf(':') + 1) : requestedName);
         return defLocal.equals(reqLocal);
@@ -988,10 +990,28 @@ public final class BytecodeRuntimeHelper {
         DOCUMENT_CACHE.get().clear();
     }
 
-    private record TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
+    private static final class TemplateFrame {
+        private final SequenceType asType;
+        private final List<Item> outputItems;
+        private final boolean barrier;
+        private boolean hasDoe;
+
+        TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
+            this.asType = asType;
+            this.outputItems = outputItems;
+            this.barrier = barrier;
+            this.hasDoe = false;
+        }
+
         TemplateFrame(SequenceType asType, List<Item> outputItems) {
             this(asType, outputItems, false);
         }
+
+        public SequenceType asType() { return asType; }
+        public List<Item> outputItems() { return outputItems; }
+        public boolean barrier() { return barrier; }
+        public boolean hasDoe() { return hasDoe; }
+        public void setHasDoe(boolean hasDoe) { this.hasDoe = hasDoe; }
     }
 
     private static final ThreadLocal<Deque<TemplateFrame>> TEMPLATE_FRAME_STACK =
@@ -1154,6 +1174,9 @@ public final class BytecodeRuntimeHelper {
                         }
                         if (parentFrame.outputItems() != null) {
                             parentFrame.outputItems().addAll(itemsToPropagate);
+                            if (frame.hasDoe()) {
+                                parentFrame.setHasDoe(true);
+                            }
                             propagated = true;
                             break;
                         }
@@ -1161,9 +1184,9 @@ public final class BytecodeRuntimeHelper {
                 }
             }
             if (!propagated && serializer != null) {
-                if (serializer instanceof CaptureSerializer cs) {
+                if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
                     cs.recordSequence(coerced);
-                } else {
+                } else if (frame != null && frame.asType() != null) {
                     boolean first = true;
                     for (Item itm : itemsToPropagate) {
                         if (itm instanceof NodeItem ni) {
@@ -1173,7 +1196,8 @@ public final class BytecodeRuntimeHelper {
                             if (!first) {
                                 serializer.characters(" ", false);
                             }
-                            serializer.characters(itm.stringValue(), false);
+                            boolean doe = (itm instanceof DoeStringValue) || (frame != null && frame.hasDoe());
+                            serializer.characters(itm.stringValue(), doe);
                             first = false;
                         }
                     }
@@ -1198,6 +1222,20 @@ public final class BytecodeRuntimeHelper {
         }
         if (expectedType.matches(seq)) {
             return seq;
+        }
+        if (expectedType.itemType() instanceof TextTest || expectedType.toString().contains("text()")) {
+            boolean allTextOrStrings = true;
+            SequenceIterator it = seq.iterate();
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (!(item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic || (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT))) {
+                    allTextOrStrings = false;
+                    break;
+                }
+            }
+            if (allTextOrStrings) {
+                return seq;
+            }
         }
         try {
             Sequence coerced = coerceToType(seq, expectedType.toString());
@@ -1226,7 +1264,22 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
+        if (text == null) return;
+        recordTemplateText(text, disableOutputEscaping);
+        if (isTemplateReturningSequence()) {
+            return;
+        }
+        if (serializer != null) {
+            serializer.characters(text, disableOutputEscaping);
+        }
+    }
+
     public static void recordTemplateText(CharSequence text) {
+        recordTemplateText(text, false);
+    }
+
+    public static void recordTemplateText(CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
         Deque<TemplateFrame> stack = TEMPLATE_FRAME_STACK.get();
         for (TemplateFrame frame : stack) {
@@ -1235,7 +1288,12 @@ public final class BytecodeRuntimeHelper {
                     break;
                 }
                 if (frame.outputItems() != null) {
-                    frame.outputItems().add(StringValue.of(text.toString()));
+                    if (disableOutputEscaping) {
+                        frame.setHasDoe(true);
+                        frame.outputItems().add(DoeStringValue.of(text.toString()));
+                    } else {
+                        frame.outputItems().add(StringValue.of(text.toString()));
+                    }
                     break;
                 }
             }
@@ -1390,6 +1448,21 @@ public final class BytecodeRuntimeHelper {
             return val;
         }
 
+        if (st.itemType() instanceof TextTest || asTypeStr.contains("text()")) {
+            boolean allTextOrStrings = true;
+            SequenceIterator it = val.iterate();
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (!(item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic || (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT))) {
+                    allTextOrStrings = false;
+                    break;
+                }
+            }
+            if (allTextOrStrings) {
+                return val;
+            }
+        }
+
         Sequence coerced = coerceToType(val, asTypeStr);
         if (coerced.isEmpty()) {
             if (allowsEmpty || st.allowsEmpty()) {
@@ -1508,70 +1581,6 @@ public final class BytecodeRuntimeHelper {
         throw new XsltDynamicError("XTDE0560", "xsl:next-match or xsl:apply-imports evaluated when the current template rule is null");
     }
 
-    public static class CaptureSerializer extends XmlSerializer {
-        private final java.io.StringWriter sw;
-        private final boolean hasAsType;
-        private Sequence capturedSequence = null;
-        private final List<Item> capturedItems = new ArrayList<>();
-
-        public CaptureSerializer(java.io.StringWriter sw, boolean hasAsType) {
-            super(sw);
-            this.sw = sw;
-            this.hasAsType = hasAsType;
-        }
-
-        public CaptureSerializer(java.io.StringWriter sw) {
-            this(sw, false);
-        }
-
-        public boolean hasAsType() {
-            return hasAsType;
-        }
-
-        public void recordItem(Item item) {
-            if (item != null) {
-                capturedItems.add(item);
-                this.capturedSequence = Sequence.of(capturedItems.toArray(Item[]::new));
-            }
-        }
-
-        public void recordSequence(Sequence seq) {
-            if (seq != null && !seq.isEmpty()) {
-                SequenceIterator it = seq.iterate();
-                while (it.hasNext()) {
-                    capturedItems.add(it.next());
-                }
-                this.capturedSequence = Sequence.of(capturedItems.toArray(Item[]::new));
-            }
-        }
-
-        public void setCapturedSequence(Sequence seq) {
-            this.capturedSequence = seq;
-        }
-
-        public Sequence getCapturedSequence() {
-            return capturedSequence;
-        }
-
-        @Override
-        public void namespace(String prefix, String uri) {
-            if (isInsideTag()) {
-                super.namespace(prefix, uri);
-            } else {
-                FlatNodeStoreBuilder b = FlatNodeStore.builder();
-                b.startDocument();
-                int nsId = b.addRootNamespace(prefix, uri);
-                b.endDocument();
-                FlatNodeStore nsStore = b.build();
-                recordItem(NodeItem.of(nsStore, nsId));
-            }
-        }
-
-        @Override
-        public String toString() {
-            return sw.toString();
-        }
-    }
 
     public static void passCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
         Sequence seq = null;
@@ -1609,6 +1618,18 @@ public final class BytecodeRuntimeHelper {
             seq = validateAndCoerce(name, seq, asTypeStr, "XTTE0590");
         }
         TUNNEL_STACK.get().peek().put(name, seq);
+    }
+
+    public static de.lyca.dagny.runtime.serializer.OutputProperties resolveCurrentOutputProperties() {
+        XmlSerializer primary = PRIMARY_SERIALIZER.get();
+        if (primary != null && primary.getProperties() != null) {
+            return primary.getProperties();
+        }
+        de.lyca.dagny.compiler.xslt.model.Stylesheet ss = CURRENT_STYLESHEET.get();
+        if (ss != null) {
+            return ss.effectiveOutputProperties();
+        }
+        return de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
     }
 
     public static XmlSerializer createCaptureSerializer() {
@@ -1650,6 +1671,21 @@ public final class BytecodeRuntimeHelper {
                     GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
                 }
                 return;
+            }
+            if (asTypeStr == null && text != null) {
+                try {
+                    NodeStore ns = loadXmlFragment(text);
+                    Sequence seq = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                    CURRENT_SCOPE.get().set(name, seq);
+                    GLOBAL_SCOPE.get().set(name, seq);
+                    int colon = name.indexOf(':');
+                    if (colon > 0) {
+                        CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
+                        GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
+                    }
+                    return;
+                } catch (Exception ignored) {
+                }
             }
             bindVariableLiteral(name, text, asTypeStr);
         } finally {
@@ -4304,15 +4340,14 @@ public final class BytecodeRuntimeHelper {
             if (synth != null) {
                 if (expr == null || expr.isEmpty() || expr.equals(".")) {
                     String val = synth.stringValue();
-                    recordTemplateText(val);
-                    serializer.characters(val, disableOutputEscaping);
+                    emitText(serializer, val, disableOutputEscaping);
                     return;
                 }
             }
         }
         if (expr == null || expr.isEmpty() || expr.equals(".")) {
             String val = store.getStringValue(contextNode);
-            recordTemplateText(val);
+            recordTemplateText(val, disableOutputEscaping);
             serializer.characters(val, disableOutputEscaping);
             return;
         }
@@ -4324,8 +4359,7 @@ public final class BytecodeRuntimeHelper {
                 int code = store.getNameCode(a);
                 if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
                     String val = store.getRawValue(a).toString();
-                    recordTemplateText(val);
-                    serializer.characters(val, disableOutputEscaping);
+                    emitText(serializer, val, disableOutputEscaping);
                     return;
                 }
             }
@@ -4351,7 +4385,7 @@ public final class BytecodeRuntimeHelper {
             }
             if (firstMatch != -1 && !multiple) {
                 String val = store.getRawValue(firstMatch).toString();
-                recordTemplateText(val);
+                recordTemplateText(val, disableOutputEscaping);
                 serializer.characters(val, disableOutputEscaping);
                 return;
             }
@@ -4404,8 +4438,7 @@ public final class BytecodeRuntimeHelper {
             result = XdmCoercion.atomize(mb.build());
             if (result.size() == 1) {
                 String str = result.head().stringValue();
-                recordTemplateText(str);
-                serializer.characters(str, disableOutputEscaping);
+                emitText(serializer, str, disableOutputEscaping);
             } else {
                 String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
                 StringBuilder sb = new StringBuilder();
@@ -4417,8 +4450,7 @@ public final class BytecodeRuntimeHelper {
                     first = false;
                 }
                 String str = sb.toString();
-                recordTemplateText(str);
-                serializer.characters(str, disableOutputEscaping);
+                emitText(serializer, str, disableOutputEscaping);
             }
         }
     }
@@ -5933,7 +5965,9 @@ public final class BytecodeRuntimeHelper {
                 omitXmlDecl != null ? isTruthy(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
                 standalone != null ? normalizeStandalone(standalone.trim()) : baseProps.standalone(),
                 outputVersion != null ? outputVersion.trim() : baseProps.version(),
-                resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet)
+                resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet),
+                baseProps.escapeUriAttributes(),
+                method != null || baseProps.isMethodExplicit()
         );
 
         SERIALIZER_STACK.get().push(currentSerializer);
@@ -6010,7 +6044,9 @@ public final class BytecodeRuntimeHelper {
                 omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
                 baseProps.standalone(),
                 baseProps.version(),
-                baseProps.characterMaps()
+                baseProps.characterMaps(),
+                baseProps.escapeUriAttributes(),
+                method != null || baseProps.isMethodExplicit()
         );
 
         de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = CURRENT_RESULT_DOCUMENT_HANDLER.get();

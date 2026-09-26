@@ -1,0 +1,96 @@
+package de.lyca.dagny.compiler.streaming;
+
+import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.runtime.error.XsltStaticError;
+import org.junit.jupiter.api.Test;
+
+import java.io.StringReader;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class StreamabilityCheckerTest {
+
+    private final XsltLoader loader = new XsltLoader();
+
+    @Test
+    void testApplyTemplatesCrawlingSelectInStreamableModeThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="s" streamable="yes"/>
+                    <xsl:template match="chap" mode="s">
+                        <chap>
+                            <xsl:apply-templates select=".//section" mode="s"/>
+                        </chap>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> {
+                    XsltStaticError se = (XsltStaticError) e;
+                    assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
+                });
+    }
+
+    @Test
+    void testChildTextExtractionInElementGenerationThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="s" streamable="yes"/>
+                    <xsl:template match="book" mode="s">
+                        <out>
+                            <xsl:value-of select="chapter/text()"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> {
+                    XsltStaticError se = (XsltStaticError) e;
+                    assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
+                });
+    }
+
+    @Test
+    void testMultiStageDownwardFilteringInElementGenerationThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="s" streamable="yes"/>
+                    <xsl:template match="book" mode="s">
+                        <out>
+                            <xsl:for-each select="chapter/section">
+                                <item><xsl:value-of select="title"/></item>
+                            </xsl:for-each>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> {
+                    XsltStaticError se = (XsltStaticError) e;
+                    assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
+                });
+    }
+
+    @Test
+    void testValidSingleStageStreamingSucceeds() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="s" streamable="yes"/>
+                    <xsl:template match="book" mode="s">
+                        <out id="{@id}">
+                            <xsl:value-of select="title"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(loader.load(new StringReader(xslt))).isNotNull();
+    }
+}

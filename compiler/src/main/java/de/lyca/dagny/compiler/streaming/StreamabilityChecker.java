@@ -22,6 +22,12 @@ public final class StreamabilityChecker {
             Axis.FOLLOWING
     );
 
+    private static final ThreadLocal<Boolean> IN_ELEMENT = ThreadLocal.withInitial(() -> false);
+
+    private static boolean isDownwardAxis(Axis axis) {
+        return axis == Axis.CHILD || axis == Axis.DESCENDANT || axis == Axis.DESCENDANT_OR_SELF;
+    }
+
     public static void checkStylesheet(Stylesheet stylesheet) {
         if (stylesheet == null) return;
 
@@ -178,7 +184,7 @@ public final class StreamabilityChecker {
     public static void checkSourceDocument(SourceDocumentInstruction sdi) {
         boolean streamable = "yes".equalsIgnoreCase(sdi.streamable()) || "true".equalsIgnoreCase(sdi.streamable()) || "1".equals(sdi.streamable());
         if (streamable && sdi.children() != null) {
-            checkInstructionList(sdi.children(), StreamabilityType.STRIDING_MOTIONLESS, true, false);
+            checkInstructionList(sdi.children(), StreamabilityType.STRIDING_MOTIONLESS, true, true);
         }
     }
 
@@ -330,6 +336,9 @@ public final class StreamabilityChecker {
                 case ApplyTemplatesInstruction at -> {
                     if (at.selectAst() != null) {
                         StreamabilityType atType = analyze(at.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                        if ((inStreamableMode || inStreamableContext) && (atType.isCrawling() || atType.isRoaming())) {
+                            throw new XsltStaticError("XTSE3430", "xsl:apply-templates cannot select crawling or roaming nodes on streamed input: " + at.select());
+                        }
                         if (atType.isConsuming()) {
                             consumingCount++;
                             postDescent = true;
@@ -379,31 +388,43 @@ public final class StreamabilityChecker {
                 }
                 case ElementInstruction elem -> {
                     if (elem.children() != null) {
-                        int c = checkInstructionList(elem.children(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                        consumingCount += c;
-                        if (c > 0) postDescent = true;
+                        boolean prev = IN_ELEMENT.get();
+                        try {
+                            IN_ELEMENT.set(true);
+                            int c = checkInstructionList(elem.children(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                            consumingCount += c;
+                            if (c > 0) postDescent = true;
+                        } finally {
+                            IN_ELEMENT.set(prev);
+                        }
                     }
                 }
                 case LiteralResultElement lre -> {
-                    if (lre.attributes() != null) {
-                        for (var avt : lre.attributes().values()) {
-                            if (avt.parts() != null) {
-                                for (var part : avt.parts()) {
-                                    if (part instanceof AttributeValueTemplate.ExpressionPart exp && exp.ast() != null) {
-                                        StreamabilityType aType = analyze(exp.ast(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                                        if (aType.isConsuming()) {
-                                            consumingCount++;
-                                            postDescent = true;
+                    boolean prev = IN_ELEMENT.get();
+                    try {
+                        IN_ELEMENT.set(true);
+                        if (lre.attributes() != null) {
+                            for (var avt : lre.attributes().values()) {
+                                if (avt.parts() != null) {
+                                    for (var part : avt.parts()) {
+                                        if (part instanceof AttributeValueTemplate.ExpressionPart exp && exp.ast() != null) {
+                                            StreamabilityType aType = analyze(exp.ast(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                                            if (aType.isConsuming()) {
+                                                consumingCount++;
+                                                postDescent = true;
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (lre.children() != null) {
-                        int c = checkInstructionList(lre.children(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                        consumingCount += c;
-                        if (c > 0) postDescent = true;
+                        if (lre.children() != null) {
+                            int c = checkInstructionList(lre.children(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                            consumingCount += c;
+                            if (c > 0) postDescent = true;
+                        }
+                    } finally {
+                        IN_ELEMENT.set(prev);
                     }
                 }
                 case AttributeInstruction attr -> {
@@ -612,12 +633,20 @@ public final class StreamabilityChecker {
 
     private static StreamabilityType transitionStep(StreamabilityType current, StepExpr step, boolean inStreamableContext, boolean inStreamableMode) {
         Axis axis = step.axis();
+        boolean inElement = IN_ELEMENT.get();
 
-        if (inStreamableContext && (current.isStriding() || current.isCrawling())) {
+        if ((inStreamableContext || inStreamableMode) && (current.isStriding() || current.isCrawling())) {
             if (MULTI_PASS_AXES.contains(axis)) {
                 throw new XsltStaticError("XTSE3430", "Multi-pass axis " + axis + " is not allowed on streamed input");
             }
+            boolean isChildText = step.axis() == Axis.CHILD && step.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.TEXT;
+            if (current.isStriding() && current.isConsuming() && (isChildText || (inElement && isDownwardAxis(axis)))) {
+                throw new XsltStaticError("XTSE3430", "Downward multi-stage filtering not allowed on streamed input: " + step);
+            }
             if (axis == Axis.DESCENDANT || axis == Axis.DESCENDANT_OR_SELF) {
+                if ((current.isConsuming() || current.isCrawling()) && inElement) {
+                    throw new XsltStaticError("XTSE3430", "Downward multi-stage filtering with descendant axis not allowed on streamed input: " + step);
+                }
                 return StreamabilityType.CRAWLING;
             }
         }

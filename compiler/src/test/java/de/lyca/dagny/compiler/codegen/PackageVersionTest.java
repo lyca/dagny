@@ -132,4 +132,42 @@ class PackageVersionTest {
         assertThat(rInterval.matches(v1_0_1)).isTrue();
         assertThat(rInterval.matches(v2_0)).isFalse();
     }
+    @Test
+    void testWildcardExposeWithPrivateTemplate() throws Exception {
+        String xsl = """
+                <xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    name="urn:pkg-expose" declared-modes="no" version="3.0">
+                    <xsl:expose component="template" names="*" visibility="public"/>
+                    <xsl:template name="main" visibility="public">
+                        <out>Main result</out>
+                    </xsl:template>
+                    <xsl:template name="helper" visibility="private">
+                        <out>Helper</out>
+                    </xsl:template>
+                </xsl:package>
+                """;
+        Transformer transformer = new DagnyTransformerFactory().newTransformer(new StreamSource(new StringReader(xsl)));
+        transformer.setParameter("initial-template", "main");
+        StringWriter out = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<doc/>")), new StreamResult(out));
+        assertThat(out.toString()).contains("<out>Main result</out>");
+    }
+
+    @Test
+    void testPrivateInitialTemplateThrowsXTDE0040() {
+        String xsl = """
+                <xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    name="urn:pkg-private-initial" declared-modes="no" version="3.0">
+                    <xsl:template name="main" visibility="private">
+                        <out>Should not run</out>
+                    </xsl:template>
+                </xsl:package>
+                """;
+        assertThatThrownBy(() -> {
+            Transformer transformer = new DagnyTransformerFactory().newTransformer(new StreamSource(new StringReader(xsl)));
+            transformer.setParameter("initial-template", "main");
+            transformer.transform(new StreamSource(new StringReader("<doc/>")), new StreamResult(new StringWriter()));
+        }).isInstanceOf(Exception.class)
+          .hasMessageContaining("XTDE0040");
+    }
 }

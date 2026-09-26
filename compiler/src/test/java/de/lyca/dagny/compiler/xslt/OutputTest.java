@@ -238,4 +238,29 @@ public class OutputTest {
         assertThat(res2).contains("<b><![CDATA[world]]></b>");
         assertThat(res2).contains("<c>plain</c>");
     }
+
+    @Test
+    void testHtmlUriEscaping() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:output method="html"/>
+                    <xsl:template match="/">
+                        <html>
+                            <body>
+                                <a href="http://example.org/årsrapport">link</a>
+                            </body>
+                        </html>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res1 = runTransform(stylesheet, xml);
+        assertThat(res1).contains("href=\"http://example.org/%C3%A5rsrapport\"");
+
+        String res2 = runInterpreted(stylesheet, xml);
+        assertThat(res2).contains("href=\"http://example.org/%C3%A5rsrapport\"");
+    }
 }

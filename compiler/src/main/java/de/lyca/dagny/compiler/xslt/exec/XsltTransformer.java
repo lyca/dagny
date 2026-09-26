@@ -631,7 +631,10 @@ public final class XsltTransformer {
                     rd.omitXmlDeclaration() != null ? "yes".equalsIgnoreCase(rd.omitXmlDeclaration()) : baseProps.omitXmlDeclaration(),
                     baseProps.standalone(),
                     baseProps.version(),
-                    baseProps.characterMaps()
+                    baseProps.characterMaps(),
+                    baseProps.escapeUriAttributes(),
+                    rd.method() != null || baseProps.isMethodExplicit(),
+                    baseProps.includeContentType()
             );
             ResultDocumentHandler handler = resultDocumentHandler;
             if (handler == null) {

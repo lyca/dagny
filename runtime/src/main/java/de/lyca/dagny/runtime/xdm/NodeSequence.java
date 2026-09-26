@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
@@ -150,6 +151,9 @@ public final class NodeSequence implements Sequence {
         String typeName = targetType.itemType() != null ? targetType.itemType().typeName() : null;
         Sequence atomized = atomize(typeName);
         if (!targetType.matches(atomized)) {
+            if ("text()".equals(typeName) || (targetType.itemType() instanceof TextTest)) {
+                return atomized;
+            }
             throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Sequence (" + atomized + ") does not match required type " + targetType);
         }
