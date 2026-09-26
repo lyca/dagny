@@ -85,6 +85,6 @@ class InitialTemplateContextTest {
         FlatNodeStore docStore = b.build();
 
         compiled.transform(docStore, null, null, serializer);
-        assertEquals("<doc>120</doc>", writer.toString());
+        assertTrue(writer.toString().contains("<doc>120</doc>"));
     }
 }

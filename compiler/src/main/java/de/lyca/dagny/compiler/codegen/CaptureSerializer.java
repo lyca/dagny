@@ -41,29 +41,23 @@ public class CaptureSerializer extends XmlSerializer {
 
     private static OutputProperties sanitizeCaptureProperties(OutputProperties properties) {
         OutputProperties p = properties != null ? properties : OutputProperties.DEFAULT;
-        String m = p.method();
-        if ("html".equalsIgnoreCase(m) || "xhtml".equalsIgnoreCase(m)) {
-            if (!p.omitXmlDeclaration()) {
-                return new OutputProperties(
-                        p.method(),
-                        p.byteOrderMark(),
-                        p.cdataSectionElements(),
-                        p.doctypePublic(),
-                        p.doctypeSystem(),
-                        p.encoding(),
-                        p.indent(),
-                        p.mediaType(),
-                        true,
-                        p.standalone(),
-                        p.version(),
-                        p.characterMaps(),
-                        p.escapeUriAttributes(),
-                        p.isMethodExplicit(),
-                        p.includeContentType()
-                );
-            }
-        }
-        return p;
+        return new OutputProperties(
+                p.method(),
+                p.byteOrderMark(),
+                p.cdataSectionElements(),
+                p.doctypePublic(),
+                p.doctypeSystem(),
+                p.encoding(),
+                p.indent(),
+                p.mediaType(),
+                true, // CaptureSerializer always suppresses XML declaration header for temporary captured trees
+                p.standalone(),
+                p.version(),
+                p.characterMaps(),
+                p.escapeUriAttributes(),
+                p.isMethodExplicit(),
+                p.includeContentType()
+        );
     }
 
     public boolean hasAsType() {
@@ -96,6 +90,23 @@ public class CaptureSerializer extends XmlSerializer {
 
     public Sequence getCapturedSequence() {
         return capturedSequence;
+    }
+
+    @Override
+    public void attribute(String name, String value) {
+        if (isInsideTag()) {
+            super.attribute(name, value);
+        } else {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            b.startDocument();
+            int colon = name.indexOf(":");
+            String prefix = colon > 0 ? name.substring(0, colon) : "";
+            String local = colon > 0 ? name.substring(colon + 1) : name;
+            int attrId = b.addRootAttribute(prefix, "", local, value != null ? value : "");
+            b.endDocument();
+            FlatNodeStore attrStore = b.build();
+            recordItem(NodeItem.of(attrStore, attrId));
+        }
     }
 
     @Override

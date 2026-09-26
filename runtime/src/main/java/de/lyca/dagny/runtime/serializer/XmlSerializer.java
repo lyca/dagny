@@ -93,6 +93,9 @@ public class XmlSerializer {
             return;
         }
         doctypeWritten = true;
+        if (isTemporaryOutputState()) {
+            return;
+        }
 
         boolean isHtmlOrXhtml = isHtmlOrXhtml();
         if (!isHtmlOrXhtml && !properties.isMethodExplicit()) {
@@ -132,16 +135,24 @@ public class XmlSerializer {
         }
     }
 
+    private boolean xmlDeclWritten = false;
+
     private void ensureDocumentStarted(String rootPrefix, String rootLocal) throws IOException {
-        if (!documentStarted) {
-            documentStarted = true;
-            if ("xml".equalsIgnoreCase(properties.method())) {
+        if (isTemporaryOutputState()) {
+            return;
+        }
+        if (!xmlDeclWritten && rootLocal != null) {
+            xmlDeclWritten = true;
+            if ("xml".equalsIgnoreCase(properties.method()) || "xhtml".equalsIgnoreCase(properties.method())) {
                 if (!properties.omitXmlDeclaration()) {
                     out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
                     if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
                         out.append(" standalone=\"").append(properties.standalone()).append("\"");
                     }
-                    out.append("?>\n");
+                    out.append("?>");
+                    if ("xml".equalsIgnoreCase(properties.method()) && properties.doctypeSystem() != null) {
+                        out.append("\n");
+                    }
                 }
                 if ("xml".equalsIgnoreCase(properties.method()) && properties.doctypeSystem() != null) {
                     String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;

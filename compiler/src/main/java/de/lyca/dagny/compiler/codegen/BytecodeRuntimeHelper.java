@@ -1640,7 +1640,14 @@ public final class BytecodeRuntimeHelper {
         return new CaptureSerializer(new java.io.StringWriter(), hasAsType);
     }
 
+    private static final ThreadLocal<Sequence> LAST_CAPTURED_SEQUENCE = new ThreadLocal<>();
+
     public static String finishCaptureSerializer(XmlSerializer serializer) {
+        if (serializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
+            LAST_CAPTURED_SEQUENCE.set(cs.getCapturedSequence());
+        } else {
+            LAST_CAPTURED_SEQUENCE.remove();
+        }
         return serializer.toString();
     }
 
@@ -1750,9 +1757,13 @@ public final class BytecodeRuntimeHelper {
             curr.set(name, val);
             return;
         }
-        Sequence val;
+        Sequence captured = LAST_CAPTURED_SEQUENCE.get();
+        LAST_CAPTURED_SEQUENCE.remove();
         boolean allowsEmpty = isAllowsEmpty(asTypeStr, null);
-        if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
+        Sequence val;
+        if (captured != null) {
+            val = captured;
+        } else if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
             val = Sequence.empty();
         } else if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
@@ -1925,13 +1936,16 @@ public final class BytecodeRuntimeHelper {
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
+        Sequence captured = LAST_CAPTURED_SEQUENCE.get();
+        LAST_CAPTURED_SEQUENCE.remove();
         if (val != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
             curr.set(name, val);
         } else {
-            Sequence defVal = (text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)
-                    ? Sequence.empty()
-                    : StringValue.of(text != null ? text : "");
+            Sequence defVal = captured != null ? captured
+                    : ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)
+                            ? Sequence.empty()
+                            : StringValue.of(text != null ? text : ""));
             defVal = validateAndCoerce(name, defVal, asTypeStr, "XTTE0590");
             curr.set(name, defVal);
         }
@@ -1975,9 +1989,13 @@ public final class BytecodeRuntimeHelper {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
+        Sequence captured = LAST_CAPTURED_SEQUENCE.get();
+        LAST_CAPTURED_SEQUENCE.remove();
         Sequence val;
         boolean allowsEmpty = isAllowsEmpty(asTypeStr, null);
-        if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
+        if (captured != null) {
+            val = captured;
+        } else if ((text == null || text.isEmpty()) && asTypeStr != null && allowsEmpty) {
             val = Sequence.empty();
         } else if (text != null && asTypeStr != null && asTypeStr.contains("text")) {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
@@ -5655,7 +5673,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static XmlSerializer createBufferingSerializer(java.io.StringWriter sw) {
-        return new XmlSerializer(sw);
+        XmlSerializer s = new XmlSerializer(sw);
+        s.setTemporaryOutputState(true);
+        return s;
     }
 
     public static void flushBufferingSerializer(XmlSerializer target, java.io.StringWriter sw) {

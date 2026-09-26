@@ -397,7 +397,7 @@ public final class XsltLoader {
                 } else {
                     if (!currentText.isEmpty()) {
                         instructions.add(doe ? new TextInstruction(currentText.toString(), true)
-                                             : new LiteralText(currentText.toString(), true));
+                                             : new LiteralText(currentText.toString(), isPreserveSpace(node)));
                         currentText.setLength(0);
                     }
                     int depth = 1;
@@ -494,7 +494,7 @@ public final class XsltLoader {
         }
         if (!currentText.isEmpty()) {
             instructions.add(doe ? new TextInstruction(currentText.toString(), true)
-                                 : new LiteralText(currentText.toString(), true));
+                                 : new LiteralText(currentText.toString(), isPreserveSpace(node)));
         }
     }
 
@@ -785,9 +785,6 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
-                    if (isPackage) {
-                        throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
-                    }
                     if (seenNonImport) {
                         throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                     }
@@ -6158,7 +6155,12 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
     }
 
     private void preprocessStylesheet(Element root, Map<String, Sequence> staticVars, NodeStore dummyStore) {
-        preprocessNode(root, staticVars, dummyStore, false, new HashSet<>(), false);
+        Set<String> visited = new HashSet<>();
+        String currentUri = currentBaseUri();
+        if (currentUri != null && !currentUri.isEmpty()) {
+            visited.add(currentUri);
+        }
+        preprocessNode(root, staticVars, dummyStore, false, visited, false);
     }
 
     private boolean preprocessNode(Element elem, Map<String, Sequence> staticVars, NodeStore dummyStore, boolean isTopLevel, Set<String> visitedStaticVarModules, boolean isImported) {
@@ -6172,6 +6174,25 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         try {
             // 1. Evaluate use-when first!
             if (elem.getParentNode() != null && elem.getParentNode().getNodeType() == Node.ELEMENT_NODE) {
+                // Expand shadow _use-when before evaluation
+                NamedNodeMap currentAttrs = elem.getAttributes();
+                Attr shadowUseWhen = null;
+                for (int i = 0; i < currentAttrs.getLength(); i++) {
+                    Attr a = (Attr) currentAttrs.item(i);
+                    String aname = a.getName();
+                    String alocal = a.getLocalName();
+                    if ("_use-when".equals(aname) || (alocal != null && "_use-when".equals(alocal))) {
+                        shadowUseWhen = a;
+                        break;
+                    }
+                }
+                if (shadowUseWhen != null) {
+                    String expanded = BytecodeRuntimeHelper.evaluateStaticAvt(shadowUseWhen.getValue(), staticVars, dummyStore, currentXpathDefaultNamespace());
+                    String targetAttr = (XSLT_NS.equals(elem.getNamespaceURI()) || shadowUseWhen.getPrefix() == null) ? "use-when" : shadowUseWhen.getPrefix() + ":use-when";
+                    elem.setAttribute(targetAttr, expanded);
+                    elem.removeAttributeNode(shadowUseWhen);
+                }
+
                 String useWhenExpr = null;
                 Attr useWhenAttr = null;
 
@@ -6226,10 +6247,14 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                             }
                             testChild = testChild.getNextSibling();
                         }
-                        if (hasStaticVar) {
-                            if (!visitedStaticVarModules.add(canonicalInc)) {
+                        if ("include".equals(elem.getLocalName()) && visitedStaticVarModules.contains(canonicalInc)) {
+                            throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + href);
+                        }
+                        if (!visitedStaticVarModules.add(canonicalInc)) {
+                            if (hasStaticVar) {
                                 throw new XsltStaticError("XTSE3450", "The same stylesheet module is imported or included more than once and declares a static variable: " + href);
                             }
+                            return true;
                         }
                         boolean isChildImported = isImported || "import".equals(elem.getLocalName());
                         Node incChild = incRoot.getFirstChild();

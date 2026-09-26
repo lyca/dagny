@@ -115,9 +115,8 @@ public final class TextNodeCompiler {
             stripNestedInstructions(child, preserveSpace, stylesheet);
         }
 
-        // 2. Check if this sibling list contains at least one XSLT instruction
-        boolean hasXsltSibling = instructions.stream().anyMatch(TextNodeCompiler::isXsltInstruction);
-        boolean shouldStrip = (isXsltContainer || hasXsltSibling) && !preserveSpace;
+        // 2. W3C 4.3: Whitespace-only text nodes are stripped from XSLT-defined elements, not LREs
+        boolean shouldStrip = isXsltContainer && !preserveSpace;
 
         if (!shouldStrip) {
             return instructions;

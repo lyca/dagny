@@ -90,7 +90,7 @@ public record OutputProperties(
             "UTF-8",
             false,
             null,
-            true,
+            false,
             null,
             "1.0",
             Map.of(),

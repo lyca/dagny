@@ -382,6 +382,13 @@ public record Stylesheet(
             }
         }
 
+        boolean omitXml;
+        if (omitXmlDeclaration != null) {
+            omitXml = "yes".equalsIgnoreCase(omitXmlDeclaration);
+        } else {
+            omitXml = "html".equalsIgnoreCase(method);
+        }
+
         return new OutputProperties(
                 method != null ? method : "xml",
                 "yes".equalsIgnoreCase(byteOrderMark),
@@ -391,7 +398,7 @@ public record Stylesheet(
                 encoding != null ? encoding : "UTF-8",
                 "yes".equalsIgnoreCase(indent),
                 mediaType,
-                omitXmlDeclaration == null || "yes".equalsIgnoreCase(omitXmlDeclaration),
+                omitXml,
                 standalone,
                 outVersion != null ? outVersion : "1.0",
                 resolvedCharMap,
