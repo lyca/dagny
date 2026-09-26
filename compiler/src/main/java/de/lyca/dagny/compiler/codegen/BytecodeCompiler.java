@@ -3867,8 +3867,10 @@ public final class BytecodeCompiler {
                     emitInstructions(cob, thisClass, sdi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
                 }
             } else if (inst instanceof MergeInstruction mi) {
-                if (mi.fallbacks() != null && !mi.fallbacks().isEmpty()) {
-                    emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                if (mi.fallbacks() != null) {
+                    if (!mi.fallbacks().isEmpty()) {
+                        emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
+                    }
                 } else {
                     boolean hasMergeKeyBody = false;
                     if (mi.sources() != null) {

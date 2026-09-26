@@ -169,7 +169,14 @@ public final class XsltLoader {
     }
 
     private boolean isForwardsCompatible() {
-        String ver = currentVersion();
+        return isForwardsCompatible(null);
+    }
+
+    private boolean isForwardsCompatible(Element elem) {
+        String ver = elem != null ? extractVersion(elem) : null;
+        if (ver == null) {
+            ver = currentVersion();
+        }
         try {
             return Double.parseDouble(ver) > 3.0;
         } catch (NumberFormatException e) {
@@ -183,6 +190,23 @@ public final class XsltLoader {
         Deque<Set<String>> stack = extensionNamespacesStack.get();
         return stack.isEmpty() ? Set.of() : stack.peek();
     }
+
+    private static final Set<String> RESERVED_EXTENSION_NAMESPACES = Set.of(
+            XSLT_NS,
+            "http://www.w3.org/2001/XMLSchema",
+            "http://www.w3.org/2005/xpath-functions",
+            "http://www.w3.org/2005/xpath-functions/math",
+            "http://www.w3.org/2005/xpath-functions/map",
+            "http://www.w3.org/2005/xpath-functions/array",
+            "http://www.w3.org/XML/1998/namespace"
+    );
+
+    private static final Set<String> KNOWN_TOP_LEVEL_DECLARATIONS = Set.of(
+            "import", "include", "use-package", "template", "variable", "param",
+            "function", "mode", "attribute-set", "key", "output", "character-map",
+            "strip-space", "preserve-space", "accumulator", "decimal-format",
+            "import-schema", "expose"
+    );
 
     private void pushExtensionPrefixes(Element elem) {
         String extPrefixes = null;
@@ -203,13 +227,19 @@ public final class XsltLoader {
         Set<String> next = new HashSet<>(current);
         String[] prefixes = extPrefixes.trim().split("\\s+");
         for (String prefix : prefixes) {
+            String uri;
             if ("#default".equals(prefix)) {
-                String uri = elem.lookupNamespaceURI(null);
-                if (uri != null) next.add(uri);
+                uri = elem.lookupNamespaceURI(null);
             } else {
-                String uri = elem.lookupNamespaceURI(prefix);
-                if (uri != null) next.add(uri);
+                uri = elem.lookupNamespaceURI(prefix);
             }
+            if (uri == null) {
+                throw new XsltStaticError("XTSE0020", "Undeclared prefix in extension-element-prefixes: " + prefix);
+            }
+            if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
+                throw new XsltStaticError("XTSE0800", "Reserved namespace cannot be used as an extension namespace: " + uri);
+            }
+            next.add(uri);
         }
         extensionNamespacesStack.get().push(next);
     }
@@ -647,11 +677,6 @@ public final class XsltLoader {
             }
         }
 
-        Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
-        FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument());
-        BytecodeRuntimeHelper.setCurrentStylesheetStore(dummyStore);
-        preprocessStylesheet(root, staticVars, dummyStore);
-
         String version = root.getAttribute("version");
         if (version.isEmpty()) {
             version = root.getAttributeNS(XSLT_NS, "version");
@@ -673,6 +698,11 @@ public final class XsltLoader {
         }
         pushVersion(version);
         pushExtensionPrefixes(root);
+
+        Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
+        FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument());
+        BytecodeRuntimeHelper.setCurrentStylesheetStore(dummyStore);
+        preprocessStylesheet(root, staticVars, dummyStore);
 
         boolean rootExpand = false;
         if (root.hasAttribute("expand-text")) {
@@ -706,7 +736,9 @@ public final class XsltLoader {
         }
         isPackageStack.get().push(isPackage);
         if (!isPackage && root.hasAttribute("package-version")) {
-            throw new XsltStaticError("XTSE0090", "package-version attribute is not allowed on <xsl:" + root.getLocalName() + ">");
+            if (!isForwardsCompatible(root)) {
+                throw new XsltStaticError("XTSE0090", "package-version attribute is not allowed on <xsl:" + root.getLocalName() + ">");
+            }
         }
         if (isPackage) {
             NamedNodeMap pkgAttrs = root.getAttributes();
@@ -1011,7 +1043,7 @@ public final class XsltLoader {
                         Node at = expAttrs.item(a);
                         String atName = at.getNodeName();
                         if (!atName.startsWith("xmlns") && !atName.startsWith("xml:")) {
-                            if (!"component".equals(atName) && !"names".equals(atName) && !"visibility".equals(atName)) {
+                            if (!"component".equals(atName) && !"names".equals(atName) && !"visibility".equals(atName) && !"version".equals(atName) && !isForwardsCompatible(elem)) {
                                 throw new XsltStaticError("XTSE0090", "Attribute '" + atName + "' not allowed on xsl:expose");
                             }
                         }
@@ -1172,7 +1204,7 @@ public final class XsltLoader {
                 } else if ("import-schema".equals(localName)) {
                     // Ignored by basic (non-schema-aware) processor
                 } else {
-                    if (!isForwardsCompatible()) {
+                    if (!isForwardsCompatible(elem)) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                     }
                 }
@@ -1688,7 +1720,7 @@ public final class XsltLoader {
                 } else if ("preserve-space".equals(localName)) {
                     parseStripOrPreserveSpace(elem, false, whitespaceRules, precedence, declarationOrder++);
                 } else {
-                    if (!isForwardsCompatible()) {
+                    if (!isForwardsCompatible(elem)) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                     }
                 }
@@ -2131,8 +2163,6 @@ public final class XsltLoader {
             if (instDefMode != null) {
                 defaultModeStack.get().pop();
             }
-            popExtensionPrefixes();
-            popVersion();
             popXpathDefaultNamespace();
             expandTextStack.get().pop();
         }
@@ -2222,9 +2252,9 @@ public final class XsltLoader {
     }
 
     private XsltInstruction handleUnknownXsltInstruction(Element elem) {
-        if (isForwardsCompatible()) {
+        if (isForwardsCompatible(elem)) {
             List<XsltInstruction> fallbacks = extractFallbacks(elem);
-            if (!fallbacks.isEmpty()) {
+            if (fallbacks != null) {
                 return new FallbackInstruction(fallbacks);
             }
             return new UnsupportedInstruction(elem.getLocalName());
@@ -2234,20 +2264,23 @@ public final class XsltLoader {
 
     private XsltInstruction handleExtensionInstruction(Element elem) {
         List<XsltInstruction> fallbacks = extractFallbacks(elem);
-        if (!fallbacks.isEmpty()) {
+        if (fallbacks != null) {
             return new FallbackInstruction(fallbacks);
         }
         return new UnsupportedInstruction(elem.getNodeName());
     }
 
     private List<XsltInstruction> extractFallbacks(Element elem) {
-        List<XsltInstruction> fallbacks = new ArrayList<>();
+        List<XsltInstruction> fallbacks = null;
         NodeList nl = elem.getChildNodes();
         for (int i = 0; i < nl.getLength(); i++) {
             Node child = nl.item(i);
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                    if (fallbacks == null) {
+                        fallbacks = new ArrayList<>();
+                    }
                     fallbacks.addAll(parseInstructionList(childElem));
                 }
             }
@@ -2722,7 +2755,7 @@ public final class XsltLoader {
 
         List<MergeSourceDefinition> sources = new ArrayList<>();
         List<XsltInstruction> actionChildren = new ArrayList<>();
-        List<XsltInstruction> fallbacks = new ArrayList<>();
+        List<XsltInstruction> fallbacks = null;
         boolean seenAction = false;
 
         NodeList children = elem.getChildNodes();
@@ -2754,6 +2787,9 @@ public final class XsltLoader {
                     }
                     actionChildren.addAll(parseInstructionList(childElem));
                 } else if ("fallback".equals(localName)) {
+                    if (fallbacks == null) {
+                        fallbacks = new ArrayList<>();
+                    }
                     fallbacks.addAll(parseInstructionList(childElem));
                 } else {
                     throw new XsltStaticError("XTSE0010", "Unexpected child element of xsl:merge: " + localName);
@@ -3067,8 +3103,9 @@ public final class XsltLoader {
             String aname = attr.getNodeName();
             if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
                 if (!"name".equals(aname) && !"namespace".equals(aname) && !"select".equals(aname)
-                        && !"separator".equals(aname) && !"type".equals(aname) && !"validation".equals(aname)) {
-                    if (!isForwardsCompatible()) {
+                        && !"separator".equals(aname) && !"type".equals(aname) && !"validation".equals(aname)
+                        && !STANDARD_ATTRIBUTES.contains(aname)) {
+                    if (!isForwardsCompatible(elem)) {
                         throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:attribute>");
                     }
                 }
@@ -3739,6 +3776,9 @@ public final class XsltLoader {
                         "on-empty".equals(local)) {
                     continue;
                 }
+                if (isForwardsCompatible(elem)) {
+                    continue;
+                }
                 throw new XsltStaticError("XTSE0805", "Unknown XSLT attribute on literal result element: " + attr.getNodeName());
             }
             String attrName = attr.getNodeName();
@@ -3858,8 +3898,8 @@ public final class XsltLoader {
         for (int i = 0; i < attrs.getLength(); i++) {
             Node attr = attrs.item(i);
             String name = attr.getNodeName();
-            if (!"elements".equals(name) && !name.startsWith("xmlns") && !name.startsWith("xml:")) {
-                if (!isForwardsCompatible()) {
+            if (!"elements".equals(name) && !name.startsWith("xmlns") && !name.startsWith("xml:") && !STANDARD_ATTRIBUTES.contains(name)) {
+                if (!isForwardsCompatible(elem)) {
                     throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:" + elem.getLocalName() + ">");
                 }
             }
@@ -6223,6 +6263,12 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         try {
             // 1. Evaluate use-when first!
             if (elem.getParentNode() != null && elem.getParentNode().getNodeType() == Node.ELEMENT_NODE) {
+                Element parent = (Element) elem.getParentNode();
+                if (parent.getParentNode() instanceof Document && XSLT_NS.equals(elem.getNamespaceURI())
+                        && !KNOWN_TOP_LEVEL_DECLARATIONS.contains(elem.getLocalName()) && isForwardsCompatible(elem)) {
+                    elem.getParentNode().removeChild(elem);
+                    return false;
+                }
                 // Expand shadow _use-when before evaluation
                 NamedNodeMap currentAttrs = elem.getAttributes();
                 Attr shadowUseWhen = null;
@@ -7514,8 +7560,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                                 continue;
                             }
                         }
-                        if (!Set.of("match", "phase", "select").contains(raName) && !raName.startsWith("_")) {
-                            if (!isForwardsCompatible()) {
+                        if (!Set.of("match", "phase", "select").contains(raName) && !raName.startsWith("_")
+                                && !STANDARD_ATTRIBUTES.contains(raName)) {
+                            if (!isForwardsCompatible(rElem)) {
                                 throw new XsltStaticError("XTSE0090", "Attribute '" + raName + "' not allowed on <xsl:accumulator-rule>");
                             }
                         }
