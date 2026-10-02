@@ -281,4 +281,73 @@ class FunctionTypeValidationTest {
         String res = runCompiled(DUMMY_XML, xslt);
         assertThat(res).contains("<out>0-0</out>");
     }
+
+    @Test
+    void testFunctionWithEQNameDeclarationAndCall() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:function name="Q{http://example.com/math}double" as="xs:integer">
+                        <xsl:param name="x" as="xs:integer"/>
+                        <xsl:sequence select="$x * 2"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="Q{http://example.com/math}double(21)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String resCompiled = runCompiled(DUMMY_XML, xslt);
+        assertThat(resCompiled).contains("<out>42</out>");
+
+        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
+        assertThat(resInterpreted).contains("<out>42</out>");
+    }
+
+    @Test
+    void testFunctionWithoutNameAttributeThrowsXTSE0010() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:function>
+                        <xsl:param name="x"/>
+                        <xsl:sequence select="$x"/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loadStylesheet(xslt))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XTSE0010");
+    }
+
+    @Test
+    void testFunctionWithEmptyNamespaceEQNameThrowsXTSE0740() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:function name="Q{}myFunc">
+                        <xsl:param name="x"/>
+                        <xsl:sequence select="$x"/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loadStylesheet(xslt))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XTSE0740");
+    }
+
+    @Test
+    void testFunctionWithReservedNamespaceEQNameThrowsXTSE0080() {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:function name="Q{http://www.w3.org/1999/XSL/Transform}custom">
+                        <xsl:sequence select="1"/>
+                    </xsl:function>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> loadStylesheet(xslt))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XTSE0080");
+    }
 }

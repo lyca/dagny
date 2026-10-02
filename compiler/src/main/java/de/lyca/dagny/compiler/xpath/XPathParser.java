@@ -408,7 +408,7 @@ public final class XPathParser {
                         args.add(visit(arg.exprSingle()));
                     }
                 }
-                FunctionCallExpr call = new FunctionCallExpr(parts[0], parts[1], args);
+                FunctionCallExpr call = createFunctionCall(qName, args);
                 target = new ArrowExpr(target, call);
             }
             return target;
@@ -681,6 +681,14 @@ public final class XPathParser {
             }
             if (ctx.varRef() != null) {
                 String qName = ctx.varRef().varName().eqName().getText();
+                if (qName.startsWith("Q{")) {
+                    int close = qName.indexOf('}');
+                    if (close != -1) {
+                        String uri = qName.substring(2, close);
+                        String local = qName.substring(close + 1);
+                        return new VariableRefExpr(null, uri, local);
+                    }
+                }
                 String[] parts = splitQName(qName);
                 String pfx = parts[0];
                 String uri = (pfx != null && namespaces != null) ? namespaces.get(pfx) : null;
@@ -694,7 +702,6 @@ public final class XPathParser {
             }
             if (ctx.functionCall() != null) {
                 String qName = ctx.functionCall().functionEQName().getText();
-                String[] parts = splitQName(qName);
                 List<XPathNode> args = new ArrayList<>();
                 if (ctx.functionCall().argumentList() != null && ctx.functionCall().argumentList().argument() != null) {
                     for (var arg : ctx.functionCall().argumentList().argument()) {
@@ -705,7 +712,7 @@ public final class XPathParser {
                         }
                     }
                 }
-                return new FunctionCallExpr(parts[0], parts[1], args);
+                return createFunctionCall(qName, args);
             }
             if (ctx.mapConstructor() != null) {
                 List<MapEntry> entries = new ArrayList<>();
@@ -868,6 +875,25 @@ public final class XPathParser {
                 return new LiteralExpr(StringValue.of(unquoted));
             }
             return super.visitLiteral(ctx);
+        }
+
+        private FunctionCallExpr createFunctionCall(String qName, List<XPathNode> args) {
+            if (qName.startsWith("Q{")) {
+                int close = qName.indexOf('}');
+                if (close != -1) {
+                    String uri = qName.substring(2, close);
+                    String local = qName.substring(close + 1);
+                    return new FunctionCallExpr(null, local, args, uri);
+                }
+            }
+            int colon = qName.indexOf(':');
+            if (colon > 0) {
+                String prefix = qName.substring(0, colon);
+                String local = qName.substring(colon + 1);
+                String uri = namespaces != null ? namespaces.get(prefix) : null;
+                return new FunctionCallExpr(prefix, local, args, uri);
+            }
+            return new FunctionCallExpr(null, qName, args, null);
         }
 
         private static String[] splitQName(String qName) {

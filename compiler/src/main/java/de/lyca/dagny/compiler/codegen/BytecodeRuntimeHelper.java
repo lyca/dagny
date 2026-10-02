@@ -608,22 +608,45 @@ public final class BytecodeRuntimeHelper {
 
     public static void registerFunction(FunctionDefinition func) {
         ACTIVE_FUNCTIONS.get().put(func.name() + "#" + func.arity(), func);
-        int colon = func.name().indexOf(':');
-        String local = colon > 0 ? func.name().substring(colon + 1) : func.name();
-        if (colon > 0) {
-            ACTIVE_FUNCTIONS.get().putIfAbsent(local + "#" + func.arity(), func);
+        String local;
+        if (func.name().startsWith("Q{")) {
+            int close = func.name().indexOf('}');
+            local = close != -1 ? func.name().substring(close + 1) : func.name();
+        } else {
+            int colon = func.name().indexOf(':');
+            local = colon > 0 ? func.name().substring(colon + 1) : func.name();
         }
+        ACTIVE_FUNCTIONS.get().putIfAbsent(local + "#" + func.arity(), func);
         if (func.namespaceUri() != null && !func.namespaceUri().isEmpty()) {
             ACTIVE_FUNCTIONS.get().put("Q{" + func.namespaceUri() + "}" + local + "#" + func.arity(), func);
         }
     }
 
     public static boolean hasFunction(String name, int arity) {
-        return ACTIVE_FUNCTIONS.get().containsKey(name + "#" + arity);
+        if (ACTIVE_FUNCTIONS.get().containsKey(name + "#" + arity)) return true;
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close != -1) {
+                return ACTIVE_FUNCTIONS.get().containsKey(name.substring(close + 1) + "#" + arity);
+            }
+        } else if (name.contains(":")) {
+            return ACTIVE_FUNCTIONS.get().containsKey(name.substring(name.indexOf(':') + 1) + "#" + arity);
+        }
+        return false;
     }
 
     public static FunctionDefinition getFunction(String name, int arity) {
-        return ACTIVE_FUNCTIONS.get().get(name + "#" + arity);
+        FunctionDefinition f = ACTIVE_FUNCTIONS.get().get(name + "#" + arity);
+        if (f != null) return f;
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close != -1) {
+                return ACTIVE_FUNCTIONS.get().get(name.substring(close + 1) + "#" + arity);
+            }
+        } else if (name.contains(":")) {
+            return ACTIVE_FUNCTIONS.get().get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+        }
+        return null;
     }
 
     public static de.lyca.dagny.compiler.xslt.model.Stylesheet getCurrentStylesheet() {

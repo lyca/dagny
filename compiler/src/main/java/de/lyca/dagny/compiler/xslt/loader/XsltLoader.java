@@ -1178,18 +1178,16 @@ public final class XsltLoader {
                     localModuleInstructions.add(parsedVi);
                 } else if ("function".equals(localName)) {
                     FunctionDefinition func = parseFunction(elem);
-                    String fPrefix = func.name().contains(":") ? func.name().substring(0, func.name().indexOf(':')) : "";
-                    String fUri = func.namespaceUri();
-                    String fLocal = func.name().contains(":") ? func.name().substring(func.name().indexOf(':') + 1) : func.name();
+                    String fUri = func.namespaceUri() != null ? func.namespaceUri() : "";
+                    String fLocal = extractLocalName(func.name());
                     String fEq = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal;
                     String fKey = fEq + "#" + func.arity();
                     if (acceptedFunctions.contains(fKey)) {
                         throw new XsltStaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);
                     }
                     declaredFunctions.add(fKey);
-                    String key = func.name() + "#" + func.arity();
-                    if (!declaredFunctionKeys.add(key)) {
-                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
+                    if (!declaredFunctionKeys.add(fKey)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + fKey);
                     }
                     functions.add(func);
                     localModuleInstructions.addAll(func.body());
@@ -1636,18 +1634,16 @@ public final class XsltLoader {
                     globalVariables.add(parseVariable(elem));
                 } else if ("function".equals(localName)) {
                     FunctionDefinition func = parseFunction(elem);
-                    String fPrefix = func.name().contains(":") ? func.name().substring(0, func.name().indexOf(':')) : "";
-                    String fUri = func.namespaceUri();
-                    String fLocal = func.name().contains(":") ? func.name().substring(func.name().indexOf(':') + 1) : func.name();
+                    String fUri = func.namespaceUri() != null ? func.namespaceUri() : "";
+                    String fLocal = extractLocalName(func.name());
                     String fEq = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal;
                     String fKey = fEq + "#" + func.arity();
                     if (acceptedFunctions.contains(fKey)) {
                         throw new XsltStaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);
                     }
                     declaredFunctions.add(fKey);
-                    String key = func.name() + "#" + func.arity();
-                    if (!declaredFunctionKeys.add(key)) {
-                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + key);
+                    if (!declaredFunctionKeys.add(fKey)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + fKey);
                     }
                     functions.add(func);
                 } else if ("global-context-item".equals(localName)) {
@@ -3459,16 +3455,24 @@ public final class XsltLoader {
     }
 
     private FunctionDefinition parseFunctionInternal(Element elem) {
+        if (!elem.hasAttribute("name") || elem.getAttribute("name").isBlank()) {
+            throw new XsltStaticError("XTSE0010", "xsl:function must have a 'name' attribute");
+        }
         String name = elem.getAttribute("name").trim();
         if (name.contains("#")) {
             name = name.substring(0, name.indexOf('#'));
         }
-        if (!name.contains(":")) {
+        String resolved = resolveQName(elem, name);
+        String nsUri;
+        String local;
+        if (resolved.startsWith("Q{")) {
+            int close = resolved.indexOf('}');
+            nsUri = resolved.substring(2, close);
+            local = resolved.substring(close + 1);
+        } else {
             throw new XsltStaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
         }
-        int colon = name.indexOf(":");
-        String prefix = name.substring(0, colon);
-        String nsUri = elem.lookupNamespaceURI(prefix);
+
         if (XSLT_NS.equals(nsUri)
                 || "http://www.w3.org/2001/XMLSchema".equals(nsUri)
                 || "http://www.w3.org/2005/xpath-functions".equals(nsUri)
@@ -3528,10 +3532,8 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0020", "Invalid cache attribute value on xsl:function: " + c);
             }
         }
-        String fPrefix = name.contains(":") ? name.substring(0, name.indexOf(':')) : "";
-        String fNsUri = elem.lookupNamespaceURI(fPrefix);
         String newEachTime = elem.hasAttribute("new-each-time") ? elem.getAttribute("new-each-time").trim() : "maybe";
-        return new FunctionDefinition(name, fNsUri != null ? fNsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime);
+        return new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime);
     }
 
     private SortInstruction parseSort(Element elem) {
@@ -5597,7 +5599,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String vis = fd.visibility();
             if ("private".equals(vis)) {
                 functions.add(fd);
-                String local = fd.name().contains(":") ? fd.name().substring(fd.name().indexOf(':') + 1) : fd.name();
+                String local = extractLocalName(fd.name());
                 if (fd.namespaceUri() != null && !fd.namespaceUri().isEmpty()) {
                     usedPackagePrivateFunctions.get().peek().add("Q{" + fd.namespaceUri() + "}" + local + "#" + arity);
                 } else {
@@ -5609,7 +5611,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                 continue;
             }
             if (vis == null) continue;
-            String funcQName = "Q{" + fd.namespaceUri() + "}" + (fd.name().contains(":") ? fd.name().substring(fd.name().indexOf(':') + 1) : fd.name());
+            String funcQName = "Q{" + fd.namespaceUri() + "}" + extractLocalName(fd.name());
             String effectiveVis = applyAccepts(accepts, "function", funcQName, arity, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
@@ -5970,7 +5972,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (arity != -1 && fArity != arity) continue;
 
             String fdUri = fd.namespaceUri() != null ? fd.namespaceUri() : "";
-            String fdLocal = fd.name().contains(":") ? fd.name().substring(fd.name().indexOf(':') + 1) : fd.name();
+            String fdLocal = extractLocalName(fd.name());
 
             if (!targetUri.isEmpty()) {
                 if (targetUri.equals(fdUri) && targetLocal.equals(fdLocal)) {
@@ -7159,7 +7161,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         for (int i = 0; i < functions.size(); i++) {
             FunctionDefinition func = functions.get(i);
             String fUri = func.namespaceUri() != null ? func.namespaceUri() : "";
-            String fLocal = func.name().contains(":") ? func.name().substring(func.name().indexOf(':') + 1) : func.name();
+            String fLocal = extractLocalName(func.name());
             String fKey = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal + "#" + func.arity();
             if (acceptedFunctions.contains(fKey) || acceptedFunctions.contains(func.name() + "#" + func.arity())) {
                 continue;

@@ -366,16 +366,32 @@ public final class XPathEvaluator {
                 allArgs.add(eval(argNode, ctx));
             }
             FunctionCallExpr fn = arrow.functionCall();
-            XPathFunction func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
-            if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
+            String uri = fn.namespaceUri();
+            if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+                de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+                if (sheet != null && sheet.namespaces() != null) {
+                    uri = sheet.namespaces().get(fn.prefix());
+                }
+            }
+            XPathFunction func = uri != null ? FUNCTIONS.lookup(uri, fn.localName(), allArgs.size()) : null;
+            if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+                func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
+            }
+            if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
                 func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), allArgs.size());
             }
             if (func != null) {
                 return func.call(allArgs.toArray(new Sequence[0]));
             }
+            if (uri != null) {
+                FunctionDefinition fDef = BytecodeRuntimeHelper.getFunctionByQName(uri, fn.localName(), allArgs.size());
+                if (fDef != null) {
+                    return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), allArgs);
+                }
+            }
             String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
                     ? fn.prefix() + ":" + fn.localName()
-                    : fn.localName();
+                    : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
             if (BytecodeRuntimeHelper.hasFunction(fullFuncName, allArgs.size())) {
                 return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
             }
@@ -1080,13 +1096,27 @@ public final class XPathEvaluator {
         int arity = namedRef.arity();
         String prefix = null;
         String local = name;
-        int colon = name.indexOf(':');
-        if (colon > 0) {
-            prefix = name.substring(0, colon);
-            local = name.substring(colon + 1);
+        String uri = null;
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close != -1) {
+                uri = name.substring(2, close);
+                local = name.substring(close + 1);
+            }
+        } else {
+            int colon = name.indexOf(':');
+            if (colon > 0) {
+                prefix = name.substring(0, colon);
+                local = name.substring(colon + 1);
+                de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+                if (sheet != null && sheet.namespaces() != null) {
+                    uri = sheet.namespaces().get(prefix);
+                }
+            }
         }
-        final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : "fn";
+        final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : (uri != null && !uri.isEmpty() ? "" : "fn");
         final String fLocal = local;
+        final String fUri = uri;
 
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-output-uri".equals(local) && arity == 0) {
             return new FunctionItem() {
@@ -1349,12 +1379,12 @@ public final class XPathEvaluator {
         }
         XPathFunction builtin = FUNCTIONS.lookup(prefix, local, arity);
         if (builtin != null) {
-            String uri = "http://www.w3.org/2005/xpath-functions";
-            if ("math".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/math";
-            else if ("map".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/map";
-            else if ("array".equals(prefix)) uri = "http://www.w3.org/2005/xpath-functions/array";
-            else if ("xs".equals(prefix)) uri = "http://www.w3.org/2001/XMLSchema";
-            final String finalUri = uri;
+            String bUri = "http://www.w3.org/2005/xpath-functions";
+            if ("math".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/math";
+            else if ("map".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/map";
+            else if ("array".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/array";
+            else if ("xs".equals(prefix)) bUri = "http://www.w3.org/2001/XMLSchema";
+            final String finalUri = bUri;
 
             return new FunctionItem() {
                 @Override
@@ -1378,19 +1408,25 @@ public final class XPathEvaluator {
             };
         }
 
-        if (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix) || "xs".equals(prefix)) {
+        FunctionDefinition fDef = null;
+        if (uri != null) {
+            fDef = BytecodeRuntimeHelper.getFunctionByQName(uri, local, arity);
+        }
+        if (fDef == null && BytecodeRuntimeHelper.hasFunction(name, arity)) {
+            fDef = BytecodeRuntimeHelper.getFunction(name, arity);
+        }
+        if (fDef == null && (uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix) || "xs".equals(prefix))) {
+            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
+        }
+        if (fDef == null) {
             throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
         }
 
-        if (!BytecodeRuntimeHelper.hasFunction(name, arity)) {
-            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
-        }
-
-        FunctionDefinition fDef = BytecodeRuntimeHelper.getFunction(name, arity);
+        final FunctionDefinition finalFDef = fDef;
         return new FunctionItem() {
             @Override
             public Sequence invoke(List<Sequence> args) {
-                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), name, args);
+                return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), finalFDef.name(), args);
             }
 
             @Override
@@ -1400,15 +1436,15 @@ public final class XPathEvaluator {
 
             @Override
             public QNameValue functionName() {
-                String ns = fDef != null && fDef.namespaceUri() != null ? fDef.namespaceUri() : "";
+                String ns = finalFDef.namespaceUri() != null ? finalFDef.namespaceUri() : (fUri != null ? fUri : "");
                 return QNameValue.of(fPrefix, ns, fLocal);
             }
 
             @Override
             public List<SequenceType> parameterTypes() {
-                if (fDef != null && fDef.params() != null) {
+                if (finalFDef != null && finalFDef.params() != null) {
                     List<SequenceType> types = new ArrayList<>();
-                    for (ParamInstruction p : fDef.params()) {
+                    for (ParamInstruction p : finalFDef.params()) {
                         types.add(p.asType() != null ? p.asType() : SequenceType.ANY);
                     }
                     return types;
@@ -1418,7 +1454,7 @@ public final class XPathEvaluator {
 
             @Override
             public SequenceType returnType() {
-                return fDef != null && fDef.asSequenceType() != null ? fDef.asSequenceType() : SequenceType.ANY;
+                return finalFDef != null && finalFDef.asSequenceType() != null ? finalFDef.asSequenceType() : SequenceType.ANY;
             }
         };
     }
@@ -1585,15 +1621,35 @@ public final class XPathEvaluator {
                 }
             }
             int totalArity = fn.arguments().size();
-            XPathFunction builtin = FUNCTIONS.lookup(fn.prefix(), fn.localName(), totalArity);
-            if (builtin == null && (fn.prefix() == null || fn.prefix().isEmpty())) {
-                builtin = FUNCTIONS.lookup("fn", fn.localName(), totalArity);
+            String uri = fn.namespaceUri();
+            if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+                de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+                if (sheet != null && sheet.namespaces() != null) {
+                    uri = sheet.namespaces().get(fn.prefix());
+                }
             }
-            String fullName = fn.prefix() != null && !fn.prefix().isEmpty() ? fn.prefix() + ":" + fn.localName() : fn.localName();
-            if (builtin == null && !BytecodeRuntimeHelper.hasFunction(fullName, totalArity) && !BytecodeRuntimeHelper.hasFunction(fn.localName(), totalArity)) {
+            XPathFunction builtin = uri != null ? FUNCTIONS.lookup(uri, fn.localName(), totalArity) : null;
+            if (builtin == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+                builtin = FUNCTIONS.lookup(fn.prefix(), fn.localName(), totalArity);
+            }
+            if (builtin == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
+                builtin = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), totalArity);
+            }
+            FunctionDefinition fDef = uri != null ? BytecodeRuntimeHelper.getFunctionByQName(uri, fn.localName(), totalArity) : null;
+            String fullName = fn.prefix() != null && !fn.prefix().isEmpty() ? fn.prefix() + ":" + fn.localName()
+                    : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
+            if (fDef == null && BytecodeRuntimeHelper.hasFunction(fullName, totalArity)) {
+                fDef = BytecodeRuntimeHelper.getFunction(fullName, totalArity);
+            }
+            if (fDef == null && BytecodeRuntimeHelper.hasFunction(fn.localName(), totalArity)) {
+                fDef = BytecodeRuntimeHelper.getFunction(fn.localName(), totalArity);
+            }
+            if (builtin == null && fDef == null) {
                 throw new XsltStaticError("XPST0017", "Cannot find function " + fullName + "#" + totalArity);
             }
             final XPathFunction finalBuiltin = builtin;
+            final FunctionDefinition finalFDef = fDef;
+            final String finalFullName = fullName;
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> suppliedArgs) {
@@ -1610,8 +1666,8 @@ public final class XPathEvaluator {
                     if (finalBuiltin != null) {
                         return finalBuiltin.call(fullArgs.toArray(Sequence[]::new));
                     }
-                    String fullName = fn.prefix() != null ? fn.prefix() + ":" + fn.localName() : fn.localName();
-                    return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullName, fullArgs);
+                    String targetName = finalFDef != null ? finalFDef.name() : finalFullName;
+                    return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), targetName, fullArgs);
                 }
 
                 @Override
@@ -2193,41 +2249,44 @@ public final class XPathEvaluator {
             argValues.add(eval(arg, ctx));
         }
 
-        XPathFunction func = null;
-        if (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) {
-            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
-        } else {
-            String nsUri = null;
+        String uri = fn.namespaceUri();
+        if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
             de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
             if (sheet != null && sheet.namespaces() != null) {
-                nsUri = sheet.namespaces().get(fn.prefix());
+                uri = sheet.namespaces().get(fn.prefix());
             }
-            if (nsUri != null) {
-                func = FUNCTIONS.lookup(nsUri, fn.localName(), argValues.size());
-            }
-            if (func == null) {
-                func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
-            }
+        }
+
+        XPathFunction func = null;
+        if (uri != null) {
+            func = FUNCTIONS.lookup(uri, fn.localName(), argValues.size());
+        }
+        if (func == null && (uri == null || FunctionRegistry.FN_URI.equals(uri)) && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
+            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
+        }
+        if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+            func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), argValues.size());
         }
         if (func != null) {
             return func.call(argValues.toArray(new Sequence[0]));
         }
 
-        // Check user stylesheet function
-        String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
-                ? fn.prefix() + ":" + fn.localName()
-                : fn.localName();
-        if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
-            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
-        }
-
-        if (fn.prefix() != null && !fn.prefix().isEmpty()) {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
-            String uri = sheet != null && sheet.namespaces() != null ? sheet.namespaces().get(fn.prefix()) : null;
+        // Check user stylesheet function by QName (URI + local)
+        if (uri != null) {
             FunctionDefinition fDef = BytecodeRuntimeHelper.getFunctionByQName(uri, fn.localName(), argValues.size());
             if (fDef != null) {
                 return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), argValues);
             }
+        }
+
+        String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
+                ? fn.prefix() + ":" + fn.localName()
+                : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
+        if (BytecodeRuntimeHelper.hasFunction(fullFuncName, argValues.size())) {
+            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
+        }
+        if (BytecodeRuntimeHelper.hasFunction(fn.localName(), argValues.size())) {
+            return BytecodeRuntimeHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
         }
 
         throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());
