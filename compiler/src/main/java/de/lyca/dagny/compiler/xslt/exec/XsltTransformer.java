@@ -599,7 +599,8 @@ public final class XsltTransformer {
             BytecodeRuntimeHelper.executeNumber(serializer, store, contextNode,
                     num.value(), num.select(), num.level(), num.count(), num.from(),
                     num.formatAvt(), num.langAvt(), num.letterValueAvt(), num.ordinalAvt(),
-                    num.startAtAvt(), num.groupingSeparatorAvt(), num.groupingSizeAvt());
+                    num.startAtAvt(), num.groupingSeparatorAvt(), num.groupingSizeAvt(),
+                    num.backwardsCompatible());
         } else if (inst instanceof AssertInstruction assertInst) {
             String staticVal = "";
             String selectVal = assertInst.select();

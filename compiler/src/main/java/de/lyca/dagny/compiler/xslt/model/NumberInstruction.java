@@ -15,6 +15,7 @@ public record NumberInstruction(
         String ordinalAvt,
         String startAtAvt,
         String groupingSeparatorAvt,
-        String groupingSizeAvt
+        String groupingSizeAvt,
+        boolean backwardsCompatible
 ) implements XsltInstruction {
 }

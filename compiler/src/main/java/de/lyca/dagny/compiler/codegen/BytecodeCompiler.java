@@ -566,7 +566,7 @@ public final class BytecodeCompiler {
                     if (iter.onCompletion() != null) {
                         cob.aload(0); // this
                         cob.aload(1); // store
-                        cob.iload(2); // contextNode
+                        cob.loadConstant(-1); // context item is undefined in on-completion
                         cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, "iterateOnCompletion_" + iterIdx, templateType);
                     }
@@ -3448,6 +3448,7 @@ public final class BytecodeCompiler {
                 } else {
                     cob.aconst_null();
                 }
+                cob.loadConstant(num.backwardsCompatible() ? 1 : 0);
                 cob.invokestatic(cdHelper, "executeNumber",
                         MethodTypeDesc.of(ConstantDescs.CD_void,
                                 cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
@@ -3455,7 +3456,8 @@ public final class BytecodeCompiler {
                                 ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String,
-                                ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_boolean));
             } else if (inst instanceof AssertInstruction assertInst) {
                 String staticVal = "";
                 String selectVal = assertInst.select();

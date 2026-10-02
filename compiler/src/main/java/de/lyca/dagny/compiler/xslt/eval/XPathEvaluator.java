@@ -745,12 +745,12 @@ public final class XPathEvaluator {
             case GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, true);
             case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, false);
             case GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, true);
-            case PLUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a + b);
-            case MINUS -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a - b);
-            case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a * b);
-            case DIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a / b, false, true);
-            case IDIV -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> Math.floor(a / b), true);
-            case MOD -> arithmetic(left, eval(bin.right(), ctx), (a, b) -> a % b);
+            case PLUS -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.PLUS);
+            case MINUS -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MINUS);
+            case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MULTIPLY);
+            case DIV -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.DIV);
+            case IDIV -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.IDIV);
+            case MOD -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MOD);
             case CONCAT -> {
                 Sequence right = eval(bin.right(), ctx);
                 String s1 = left.isEmpty() ? "" : left.head().stringValue();
@@ -985,7 +985,7 @@ public final class XPathEvaluator {
         return false;
     }
 
-    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv, boolean isDiv) {
+    private static Sequence arithmetic(Sequence left, Sequence right, BinaryOp op) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
         Sequence atomLeft = XdmCoercion.atomize(left);
         Sequence atomRight = XdmCoercion.atomize(right);
@@ -1017,10 +1017,20 @@ public final class XPathEvaluator {
 
         double d1 = Double.parseDouble(l.stringValue());
         double d2 = Double.parseDouble(r.stringValue());
+        boolean isIdiv = op == BinaryOp.IDIV;
+        boolean isDiv = op == BinaryOp.DIV;
         if (d2 == 0.0 && (isIdiv || (isDiv && (l instanceof IntegerValue && r instanceof IntegerValue)))) {
             throw new XsltDynamicError("FOAR0001", "Division by zero");
         }
-        double res = op.apply(d1, d2);
+        double res = switch (op) {
+            case PLUS -> d1 + d2;
+            case MINUS -> d1 - d2;
+            case MULTIPLY -> d1 * d2;
+            case DIV -> d1 / d2;
+            case IDIV -> Math.floor(d1 / d2);
+            case MOD -> d1 % d2;
+            default -> throw new IllegalArgumentException("Unsupported arithmetic op: " + op);
+        };
         if (isIdiv) {
             return IntegerValue.of((long) res);
         }
@@ -1028,6 +1038,23 @@ public final class XPathEvaluator {
                 l instanceof DoubleValue || r instanceof DoubleValue ||
                 l instanceof FloatValue || r instanceof FloatValue) {
             return DoubleValue.of(res);
+        }
+        if (!isDiv && (l instanceof IntegerValue || l instanceof DecimalValue) && (r instanceof IntegerValue || r instanceof DecimalValue)) {
+            try {
+                java.math.BigDecimal bdl = new java.math.BigDecimal(l.stringValue().trim());
+                java.math.BigDecimal bdr = new java.math.BigDecimal(r.stringValue().trim());
+                java.math.BigDecimal bdRes = switch (op) {
+                    case PLUS -> bdl.add(bdr);
+                    case MINUS -> bdl.subtract(bdr);
+                    case MULTIPLY -> bdl.multiply(bdr);
+                    case MOD -> bdl.remainder(bdr);
+                    default -> java.math.BigDecimal.valueOf(res);
+                };
+                if (isIntegerItem(l) && isIntegerItem(r) && bdRes.compareTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE)) <= 0 && bdRes.compareTo(java.math.BigDecimal.valueOf(Long.MIN_VALUE)) >= 0) {
+                    return IntegerValue.of(bdRes.longValueExact());
+                }
+                return DecimalValue.of(bdRes);
+            } catch (Exception ignored) {}
         }
         if (!isDiv && isIntegerItem(l) && isIntegerItem(r)) {
             return IntegerValue.of((long) res);
@@ -1037,14 +1064,6 @@ public final class XPathEvaluator {
         } catch (Exception ignored) {
             return DoubleValue.of(res);
         }
-    }
-
-    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op, boolean isIdiv) {
-        return arithmetic(left, right, op, isIdiv, false);
-    }
-
-    private static Sequence arithmetic(Sequence left, Sequence right, DoubleBinaryOp op) {
-        return arithmetic(left, right, op, false);
     }
 
     private static FunctionItem evalInlineFunction(InlineFunctionExpr inlineFn, DynamicContext ctx) {
@@ -2523,8 +2542,7 @@ public final class XPathEvaluator {
     @FunctionalInterface
     private interface StringPredicate { boolean test(String a, String b, Collation collation); }
 
-    @FunctionalInterface
-    private interface DoubleBinaryOp { double apply(double a, double b); }
+
     private static AtomicType resolveAtomicType(String typeStr) {
         String s = typeStr.trim();
         if (s.startsWith("xs:") || s.startsWith("xsd:")) {

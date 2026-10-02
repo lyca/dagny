@@ -37,6 +37,9 @@ import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.collation.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -58,6 +61,17 @@ public final class BytecodeRuntimeHelper {
             return XPathParser.parse(e);
         });
     }
+    private static XPathNode getCompiledPattern(String pattern) {
+        if (pattern == null || pattern.isBlank()) return null;
+        return COMPILED_PATTERNS.computeIfAbsent(pattern, p -> {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+                return XPathParser.parse(p, null, sheet.namespaces());
+            }
+            return XPathParser.parse(p);
+        });
+    }
+
     private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
@@ -3168,7 +3182,7 @@ public final class BytecodeRuntimeHelper {
                         num.count(), num.from(),
                         num.formatAvt() != null ? num.formatAvt() : "1",
                         num.langAvt(), num.letterValueAvt(), num.ordinalAvt(), num.startAtAvt(),
-                        num.groupingSeparatorAvt(), num.groupingSizeAvt());
+                        num.groupingSeparatorAvt(), num.groupingSizeAvt(), num.backwardsCompatible());
                 resultItems.add(StringValue.of(sw.toString()));
             } else if (inst instanceof NextMatchInstruction) {
                 CompiledStylesheet ss = ACTIVE_COMPILED_STYLESHEET.get();
@@ -6164,40 +6178,113 @@ public final class BytecodeRuntimeHelper {
                                      String formatAvt, String langAvt, String letterValueAvt,
                                      String ordinalAvt, String startAtAvt,
                                      String groupingSeparatorAvt, String groupingSizeAvt) {
-        List<Long> numbers = new ArrayList<>();
+        executeNumber(serializer, store, contextNode, valueExpr, selectExpr, level, countPattern, fromPattern,
+                formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, false);
+    }
+
+    public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
+                                     String valueExpr, String selectExpr, String level,
+                                     String countPattern, String fromPattern,
+                                     String formatAvt, String langAvt, String letterValueAvt,
+                                     String ordinalAvt, String startAtAvt,
+                                     String groupingSeparatorAvt, String groupingSizeAvt,
+                                     boolean backwardsCompatible) {
+        String lang = (langAvt != null && !langAvt.isBlank()) ? evaluateAvt(store, contextNode, langAvt) : null;
+        if (lang != null && !lang.isEmpty() && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
+            throw new XsltDynamicError("XTDE0030", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
+        }
+
+        String startAt = (startAtAvt != null && !startAtAvt.isBlank()) ? evaluateAvt(store, contextNode, startAtAvt) : null;
+        if (startAt != null && !startAt.isBlank()) {
+            String[] tokens = startAt.trim().split("\\s+");
+            for (String tok : tokens) {
+                if (!tok.matches("^[+-]?\\d+$")) {
+                    throw new XsltDynamicError("XTDE0030", "Attribute 'start-at' on <xsl:number> must be a whitespace-separated list of integers: " + startAt);
+                }
+            }
+        }
+
+        String letterValue = (letterValueAvt != null && !letterValueAvt.isBlank()) ? evaluateAvt(store, contextNode, letterValueAvt) : null;
+        String ordinal = (ordinalAvt != null && !ordinalAvt.isBlank()) ? evaluateAvt(store, contextNode, ordinalAvt) : null;
+        String format = (formatAvt != null && !formatAvt.isBlank()) ? evaluateAvt(store, contextNode, formatAvt) : "1";
+        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSeparatorAvt) : null;
+        String groupingSize = (groupingSizeAvt != null && !groupingSizeAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSizeAvt) : null;
+
+        List<BigInteger> numbers = new ArrayList<>();
         Map<String, Sequence> vars = currentVariables();
 
         if (valueExpr != null && !valueExpr.isBlank()) {
-            XPathNode ast = XPathParser.parse(valueExpr);
+            XPathNode ast = COMPILED_XPATHS.computeIfAbsent(valueExpr, XPathParser::parse);
             Sequence seq = XPathEvaluator.eval(ast, store, contextNode, vars);
-            for (int i = 0; i < seq.size(); i++) { Item item = seq.itemAt(i);
-                try {
-                    double d = Double.parseDouble(item.stringValue());
-                    numbers.add(Math.round(d));
-                } catch (NumberFormatException ignored) {}
+            if (backwardsCompatible) {
+                if (seq.isEmpty()) {
+                    serializer.characters("NaN", false);
+                    recordTemplateText("NaN");
+                    return;
+                }
+                for (int i = 0; i < seq.size(); i++) {
+                    Item item = seq.itemAt(i);
+                    double d = Double.NaN;
+                    try {
+                        d = Double.parseDouble(item.stringValue().trim());
+                    } catch (Exception ignored) {}
+                    if (Double.isNaN(d) || Double.isInfinite(d) || Math.round(d) < 0) {
+                        serializer.characters("NaN", false);
+                        recordTemplateText("NaN");
+                        return;
+                    }
+                    numbers.add(BigInteger.valueOf(Math.round(d)));
+                }
+            } else {
+                for (int i = 0; i < seq.size(); i++) {
+                    Item item = seq.itemAt(i);
+                    String s = item.stringValue().trim();
+                    try {
+                        BigDecimal bd = new BigDecimal(s);
+                        BigInteger bi = bd.setScale(0, RoundingMode.HALF_UP).toBigInteger();
+                        if (bi.compareTo(BigInteger.ZERO) < 0) {
+                            throw new XsltDynamicError("XTDE0980", "Number in xsl:number value must not be negative, found: " + s);
+                        }
+                        numbers.add(bi);
+                    } catch (NumberFormatException e) {
+                        throw new XsltDynamicError("XTDE0980", "Cannot convert value to number in xsl:number: " + s);
+                    }
+                }
             }
         } else {
             int targetNode = contextNode;
             if (selectExpr != null && !selectExpr.isBlank()) {
-                XPathNode ast = XPathParser.parse(selectExpr);
+                XPathNode ast = COMPILED_XPATHS.computeIfAbsent(selectExpr, XPathParser::parse);
                 Sequence seq = XPathEvaluator.eval(ast, store, contextNode, vars);
-                if (seq.isEmpty() || !(seq.head() instanceof NodeItem ni)) {
-                    return;
+                if (seq.size() != 1 || !(seq.head() instanceof NodeItem ni)) {
+                    throw new XsltDynamicError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
                 }
                 store = ni.nodeStore();
                 targetNode = ni.nodeId();
             } else {
-                NodeStore resStore = resolveStore(store, targetNode);
-                targetNode = resolveNodeId(targetNode);
-                store = resStore;
+                if (contextNode < 0 || store == null) {
+                    throw new XsltDynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
+                }
+                if (contextNode >= 1_000_000_000) {
+                    Item synth = SYNTHETIC_ITEMS.get(contextNode);
+                    if (!(synth instanceof NodeItem ni)) {
+                        throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
+                    }
+                    store = ni.nodeStore();
+                    targetNode = ni.nodeId();
+                } else {
+                    NodeStore resStore = resolveStore(store, targetNode);
+                    targetNode = resolveNodeId(targetNode);
+                    store = resStore;
+                }
             }
-            if (targetNode == NodeStore.NULL_NODE) {
-                return;
+            if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || targetNode >= 1_000_000_000) {
+                throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number");
             }
 
             String lvl = (level != null && !level.isBlank()) ? level : "single";
-            XPathNode countAst = (countPattern != null && !countPattern.isBlank()) ? XPathParser.parse(countPattern) : null;
-            XPathNode fromAst = (fromPattern != null && !fromPattern.isBlank()) ? XPathParser.parse(fromPattern) : null;
+            XPathNode countAst = getCompiledPattern(countPattern);
+            XPathNode fromAst = getCompiledPattern(fromPattern);
 
             if ("single".equals(lvl)) {
                 int fromNode = NodeStore.NULL_NODE;
@@ -6223,7 +6310,7 @@ public final class BytecodeRuntimeHelper {
                             count++;
                         }
                     }
-                    numbers.add(count);
+                    numbers.add(BigInteger.valueOf(count));
                 }
             } else if ("multiple".equals(lvl)) {
                 int fromNode = NodeStore.NULL_NODE;
@@ -6249,12 +6336,19 @@ public final class BytecodeRuntimeHelper {
                             count++;
                         }
                     }
-                    numbers.add(count);
+                    numbers.add(BigInteger.valueOf(count));
                 }
             } else if ("any".equals(lvl)) {
+                int effectiveTarget = targetNode;
+                if (store.getNodeKind(targetNode) == NodeKind.ATTRIBUTE) {
+                    int p = store.getParent(targetNode);
+                    if (p != NodeStore.NULL_NODE) {
+                        effectiveTarget = p;
+                    }
+                }
                 int fromNode = NodeStore.NULL_NODE;
                 if (fromAst != null) {
-                    for (int node = targetNode; node >= 0; node--) {
+                    for (int node = effectiveTarget; node >= 0; node--) {
                         if (PatternMatcher.matches(fromAst, store, node, vars)) {
                             fromNode = node;
                             break;
@@ -6263,7 +6357,7 @@ public final class BytecodeRuntimeHelper {
                 }
                 int start = fromNode != NodeStore.NULL_NODE ? fromNode + 1 : 0;
                 long count = 0;
-                for (int node = start; node <= targetNode; node++) {
+                for (int node = start; node <= effectiveTarget; node++) {
                     byte kind = store.getNodeKind(node);
                     if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
                         if (matchesCountPattern(countAst, targetNode, node, store, vars)) {
@@ -6271,22 +6365,16 @@ public final class BytecodeRuntimeHelper {
                         }
                     }
                 }
+                if (effectiveTarget != targetNode && matchesCountPattern(countAst, targetNode, targetNode, store, vars)) {
+                    count++;
+                }
                 if (count > 0) {
-                    numbers.add(count);
+                    numbers.add(BigInteger.valueOf(count));
                 }
             }
         }
 
-        if (numbers.isEmpty()) {
-            return;
-        }
-
-        String format = (formatAvt != null && !formatAvt.isBlank()) ? evaluateAvt(store, contextNode, formatAvt) : "1";
-        String startAt = (startAtAvt != null && !startAtAvt.isBlank()) ? evaluateAvt(store, contextNode, startAtAvt) : null;
-        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSeparatorAvt) : null;
-        String groupingSize = (groupingSizeAvt != null && !groupingSizeAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSizeAvt) : null;
-
-        String formatted = NumberFormatter.formatNumbers(numbers, format, startAt, groupingSep, groupingSize);
+        String formatted = NumberFormatter.formatNumbers(numbers, format, startAt, lang, letterValue, ordinal, groupingSep, groupingSize);
         if (!formatted.isEmpty()) {
             serializer.characters(formatted, false);
             recordTemplateText(formatted);

@@ -146,6 +146,10 @@ public final class W3cCatalogLoader {
             }
             if (hasSchema) continue;
 
+            if (tcElem.getElementsByTagName("combinations_for_numbering").getLength() > 0) {
+                continue;
+            }
+
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet and input references

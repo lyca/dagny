@@ -2602,7 +2602,30 @@ public final class XsltLoader {
         String groupingSeparator = elem.hasAttribute("grouping-separator") ? elem.getAttribute("grouping-separator").trim() : null;
         String groupingSize = elem.hasAttribute("grouping-size") ? elem.getAttribute("grouping-size").trim() : null;
 
-        return new NumberInstruction(value, select, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize);
+        if (startAt != null && !startAt.contains("{")) {
+            if (startAt.isBlank()) {
+                throw new XsltStaticError("XTSE0020", "Attribute 'start-at' on <xsl:number> must not be empty");
+            }
+            String[] tokens = startAt.trim().split("\\s+");
+            for (String tok : tokens) {
+                if (!tok.matches("^[+-]?\\d+$")) {
+                    throw new XsltStaticError("XTSE0020", "Attribute 'start-at' on <xsl:number> must be a whitespace-separated list of integers: " + startAt);
+                }
+            }
+        }
+
+        if (lang != null && !lang.contains("{")) {
+            if (!lang.isEmpty() && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
+                throw new XsltStaticError("XTSE0020", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
+            }
+        }
+
+        boolean backwardsCompatible = false;
+        try {
+            backwardsCompatible = Double.parseDouble(currentVersion()) < 2.0;
+        } catch (Exception ignored) {}
+
+        return new NumberInstruction(value, select, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
     }
 
     private AssertInstruction parseAssert(Element elem) {
