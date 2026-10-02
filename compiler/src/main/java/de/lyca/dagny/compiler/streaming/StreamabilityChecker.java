@@ -672,6 +672,12 @@ public final class StreamabilityChecker {
                 StreamabilityType arg = analyze(fn.arguments().get(0), contextType, false, inStreamableMode);
                 return StreamabilityType.STRIDING_CONSUMING;
             }
+            if (("one-or-more".equals(name) || "exactly-one".equals(name) || "zero-or-one".equals(name) || "unordered".equals(name)) && fn.arguments().size() == 1) {
+                return analyze(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
+            }
+            if ("available-system-properties".equals(name) && fn.arguments().isEmpty()) {
+                return StreamabilityType.GROUNDED_MOTIONLESS;
+            }
             if (("data".equals(name) || "string".equals(name) || "number".equals(name) || "boolean".equals(name)) && fn.arguments().isEmpty()) {
                 return contextType.isStriding() ? StreamabilityType.GROUNDED_CONSUMING : StreamabilityType.GROUNDED_MOTIONLESS;
             }

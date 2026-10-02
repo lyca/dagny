@@ -2026,17 +2026,97 @@ public final class BuiltInFunctions {
         return XmlToJsonConverter.convert(nodeSeq, optionsSeq);
     }
 
+    // --- Sequence Cardinality Functions ---
+    public static Sequence zeroOrOne(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return Sequence.empty();
+        }
+        SequenceIterator it = seq.iterate();
+        Item first = it.next();
+        if (it.hasNext()) {
+            throw new XsltDynamicError("FORG0003", "fn:zero-or-one called with a sequence of more than one item");
+        }
+        return first;
+    }
+
+    public static Sequence oneOrMore(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            throw new XsltDynamicError("FORG0004", "fn:one-or-more called with an empty sequence");
+        }
+        return seq;
+    }
+
+    public static Sequence exactlyOne(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            throw new XsltDynamicError("FORG0005", "fn:exactly-one called with an empty sequence");
+        }
+        SequenceIterator it = seq.iterate();
+        Item first = it.next();
+        if (it.hasNext()) {
+            throw new XsltDynamicError("FORG0005", "fn:exactly-one called with a sequence of more than one item");
+        }
+        return first;
+    }
+
+    public static Sequence unordered(Sequence seq) {
+        return seq != null ? seq : Sequence.empty();
+    }
+
     // --- System / Introspection Functions ---
+    private static final List<String> XSL_SYSTEM_PROPERTIES = List.of(
+            "version",
+            "vendor",
+            "vendor-url",
+            "product-name",
+            "product-version",
+            "is-schema-aware",
+            "supports-serialization",
+            "supports-backwards-compatibility",
+            "supports-namespace-axis",
+            "supports-streaming",
+            "supports-dynamic-evaluation",
+            "xpath-version",
+            "xsd-version"
+    );
+
+    public static Sequence availableSystemProperties() {
+        List<Item> result = new ArrayList<>(XSL_SYSTEM_PROPERTIES.size());
+        for (String prop : XSL_SYSTEM_PROPERTIES) {
+            result.add(QNameValue.of("xsl", "http://www.w3.org/1999/XSL/Transform", prop));
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
     public static Sequence systemProperty(Sequence propSeq) {
         if (propSeq == null || propSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String prop = propSeq.head().stringValue().trim();
-        String local = prop;
-        if (local.contains("}")) {
-            local = local.substring(local.indexOf('}') + 1);
-        } else if (local.contains(":")) {
-            local = local.substring(local.indexOf(':') + 1);
+        Item head = propSeq.head();
+        String local;
+        String uri = null;
+        if (head instanceof QNameValue qnv) {
+            local = qnv.localName();
+            uri = qnv.namespaceUri();
+        } else {
+            String prop = head.stringValue().trim();
+            local = prop;
+            if (local.startsWith("Q{") && local.contains("}")) {
+                int end = local.indexOf('}');
+                uri = local.substring(2, end);
+                local = local.substring(end + 1);
+            } else if (local.contains("}")) {
+                local = local.substring(local.indexOf('}') + 1);
+            } else if (local.contains(":")) {
+                String prefix = local.substring(0, local.indexOf(':'));
+                local = local.substring(local.indexOf(':') + 1);
+                if ("xsl".equals(prefix)) {
+                    uri = "http://www.w3.org/1999/XSL/Transform";
+                }
+            }
+        }
+
+        if (uri != null && !uri.isEmpty() && !"http://www.w3.org/1999/XSL/Transform".equals(uri)) {
+            return StringValue.EMPTY;
         }
 
         return switch (local) {
@@ -2050,7 +2130,9 @@ public final class BuiltInFunctions {
             case "supports-backwards-compatibility" -> StringValue.of("yes");
             case "supports-namespace-axis" -> StringValue.of("no");
             case "supports-serialization" -> StringValue.of("yes");
+            case "supports-dynamic-evaluation" -> StringValue.of("yes");
             case "xpath-version" -> StringValue.of("3.1");
+            case "xsd-version" -> StringValue.of("1.1");
             default -> StringValue.EMPTY;
         };
     }
@@ -2074,7 +2156,7 @@ public final class BuiltInFunctions {
         } else if (name.contains(":")) {
             String prefix = name.substring(0, name.indexOf(':'));
             local = name.substring(name.indexOf(':') + 1);
-            if ("fn".equals(prefix)) uri = FunctionRegistry.FN_URI;
+            if ("fn".equals(prefix) || "xpath".equals(prefix)) uri = FunctionRegistry.FN_URI;
             else if ("map".equals(prefix)) uri = FunctionRegistry.MAP_URI;
             else if ("array".equals(prefix)) uri = FunctionRegistry.ARRAY_URI;
             else if ("math".equals(prefix)) uri = FunctionRegistry.MATH_URI;
@@ -3096,6 +3178,109 @@ public final class BuiltInFunctions {
         } catch (Exception e) {
             throw new XsltDynamicError("FODC0002", "Error parsing XML in parse-xml(): " + e.getMessage(), e);
         }
+    }
+
+    public static Sequence codepointEqual(Sequence seq1, Sequence seq2) {
+        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) {
+            return Sequence.empty();
+        }
+        return BooleanValue.of(seq1.head().stringValue().equals(seq2.head().stringValue()));
+    }
+
+    public static Sequence normalizeUnicode(Sequence strSeq, Sequence formSeq) {
+        if (strSeq == null || strSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String str = strSeq.head().stringValue();
+        String form = "NFC";
+        if (formSeq != null && !formSeq.isEmpty()) {
+            form = formSeq.head().stringValue().trim().toUpperCase(java.util.Locale.ROOT);
+        }
+        if (form.isEmpty()) {
+            return StringValue.of(str);
+        }
+        java.text.Normalizer.Form nForm = switch (form) {
+            case "NFC" -> java.text.Normalizer.Form.NFC;
+            case "NFD" -> java.text.Normalizer.Form.NFD;
+            case "NFKC" -> java.text.Normalizer.Form.NFKC;
+            case "NFKD" -> java.text.Normalizer.Form.NFKD;
+            default -> throw new XsltDynamicError("FOCH0003", "Unsupported normalization form: " + form);
+        };
+        return StringValue.of(java.text.Normalizer.normalize(str, nForm));
+    }
+
+    public static Sequence documentUri(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:document-uri must be a node");
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        if (store.getNodeKind(nodeId) != NodeKind.DOCUMENT) {
+            return Sequence.empty();
+        }
+        String uri = store.getDocumentUri();
+        return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
+    }
+
+    public static Sequence nilled(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item item = seq.head();
+        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:nilled must be a node");
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+            return Sequence.empty();
+        }
+        for (int attr = store.getFirstAttribute(nodeId); attr >= 0; attr = store.getNextAttribute(attr)) {
+            int nameCode = store.getNameCode(attr);
+            String local = store.getNamePool().getLocalName(nameCode);
+            String uri = store.getNamePool().getUri(nameCode);
+            if ("nil".equals(local) && "http://www.w3.org/2001/XMLSchema-instance".equals(uri)) {
+                String val = store.getStringValue(attr).trim();
+                return BooleanValue.of("true".equals(val) || "1".equals(val));
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    public static Sequence unparsedEntityUri(Sequence entityNameSeq, Sequence nodeSeq) {
+        if (nodeSeq != null && !nodeSeq.isEmpty()) {
+            Item item = nodeSeq.head();
+            if (!(item instanceof NodeItem ni)) {
+                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-uri must be a node");
+            }
+            NodeStore store = ni.nodeStore();
+            int root = getDocRootNodeId(store, ni.nodeId());
+            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
+                throw new XsltDynamicError("XTDE1370", "Root node of context tree is not a document node");
+            }
+        }
+        return StringValue.EMPTY;
+    }
+
+    public static Sequence unparsedEntityPublicId(Sequence entityNameSeq, Sequence nodeSeq) {
+        if (nodeSeq != null && !nodeSeq.isEmpty()) {
+            Item item = nodeSeq.head();
+            if (!(item instanceof NodeItem ni)) {
+                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-public-id must be a node");
+            }
+            NodeStore store = ni.nodeStore();
+            int root = getDocRootNodeId(store, ni.nodeId());
+            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
+                throw new XsltDynamicError("XTDE1380", "Root node of context tree is not a document node");
+            }
+        }
+        return StringValue.EMPTY;
+    }
+
+    private static int getDocRootNodeId(NodeStore store, int nodeId) {
+        int cur = nodeId;
+        while (true) {
+            int p = store.getParent(cur);
+            if (p == -1 || p == NodeStore.NULL_NODE) break;
+            cur = p;
+        }
+        return cur;
     }
 
     public static Sequence trace(Sequence value, Sequence label) {

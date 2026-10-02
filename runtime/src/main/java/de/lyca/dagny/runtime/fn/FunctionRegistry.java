@@ -53,7 +53,7 @@ public final class FunctionRegistry {
             u = MATH_URI;
         } else if ("xs".equals(uri) || "xsd".equals(uri)) {
             u = XS_URI;
-        } else if (uri == null || uri.isEmpty() || "fn".equals(uri)) {
+        } else if (uri == null || uri.isEmpty() || "fn".equals(uri) || "xpath".equals(uri)) {
             u = FN_URI;
         }
         if ("concat".equals(localName) && arity >= 2 && FN_URI.equals(u)) {
@@ -316,6 +316,37 @@ public final class FunctionRegistry {
         register(FN_URI, "load-xquery-module", 2, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
 
         // Introspection / Static context functions
+        // Sequence cardinality functions
+        register(FN_URI, "zero-or-one", 1, args -> BuiltInFunctions.zeroOrOne(args[0]));
+        register(FN_URI, "one-or-more", 1, args -> BuiltInFunctions.oneOrMore(args[0]));
+        register(FN_URI, "exactly-one", 1, args -> BuiltInFunctions.exactlyOne(args[0]));
+        register(FN_URI, "unordered", 1, args -> BuiltInFunctions.unordered(args[0]));
+
+        // String normalization
+        register(FN_URI, "codepoint-equal", 2, args -> BuiltInFunctions.codepointEqual(args[0], args[1]));
+        register(FN_URI, "normalize-unicode", 1, args -> BuiltInFunctions.normalizeUnicode(args[0], null));
+        register(FN_URI, "normalize-unicode", 2, args -> BuiltInFunctions.normalizeUnicode(args[0], args[1]));
+
+        // Accessor / Node functions
+        register(FN_URI, "document-uri", 0, args -> {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri#0");
+        });
+        register(FN_URI, "document-uri", 1, args -> BuiltInFunctions.documentUri(args[0]));
+        register(FN_URI, "nilled", 0, args -> {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled#0");
+        });
+        register(FN_URI, "nilled", 1, args -> BuiltInFunctions.nilled(args[0]));
+
+        // Introspection / Static context functions
+        register(FN_URI, "available-system-properties", 0, args -> BuiltInFunctions.availableSystemProperties());
+        register(FN_URI, "unparsed-entity-uri", 1, args -> {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri#1");
+        });
+        register(FN_URI, "unparsed-entity-uri", 2, args -> BuiltInFunctions.unparsedEntityUri(args[0], args[1]));
+        register(FN_URI, "unparsed-entity-public-id", 1, args -> {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id#1");
+        });
+        register(FN_URI, "unparsed-entity-public-id", 2, args -> BuiltInFunctions.unparsedEntityPublicId(args[0], args[1]));
         register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));
         register(FN_URI, "function-available", 1, args -> BuiltInFunctions.functionAvailable(args[0]));
         register(FN_URI, "function-available", 2, args -> BuiltInFunctions.functionAvailable(args[0], args[1]));
