@@ -212,7 +212,7 @@ class W3cConformanceTest {
                 System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%%  |%n",
                         ts.name(), tot, pas, fai, pct);
             }
-            BytecodeRuntimeHelper.clearAllStylesheetRegistrations();
+            runner.clearCache();
         });
 
         return DynamicContainer.dynamicContainer(ts.name(), testStream);

@@ -150,6 +150,19 @@ public final class W3cCatalogLoader {
                 continue;
             }
 
+            boolean isCatalogSelfTest = false;
+            NodeList keywordNodes = tcElem.getElementsByTagName("keywords");
+            for (int k = 0; k < keywordNodes.getLength(); k++) {
+                String kw = keywordNodes.item(k).getTextContent();
+                if (kw != null && kw.contains("catalog-self-test")) {
+                    isCatalogSelfTest = true;
+                    break;
+                }
+            }
+            if (isCatalogSelfTest && !(Boolean.getBoolean("dagny.w3c.includeCatalogSelfTests") || Boolean.getBoolean("w3c.includeCatalogSelfTests"))) {
+                continue;
+            }
+
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet and input references

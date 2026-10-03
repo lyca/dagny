@@ -16,7 +16,9 @@ import java.util.HashMap;
 import java.util.Map;
 import de.lyca.dagny.runtime.error.XsltException;
 
+import javax.xml.transform.Templates;
 import javax.xml.transform.Transformer;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -30,6 +32,35 @@ import java.util.List;
 public final class W3cTestSuiteRunner {
 
     private final TransformerFactory transformerFactory = new DagnyTransformerFactory();
+
+    private record TemplatesCacheKey(
+        String stylesheetKey,
+        Map<String, String> staticParams,
+        List<SecondaryPackageRef> secondaryPackages
+    ) {
+        public static TemplatesCacheKey of(W3cTestCase tc) {
+            String key;
+            if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
+                key = "file:" + tc.stylesheetFile().getAbsolutePath() +
+                        (tc.stylesheetSystemId() != null ? "#" + tc.stylesheetSystemId() : "");
+            } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
+                key = "xml:" + (tc.stylesheetSystemId() != null ? tc.stylesheetSystemId() + "#" : "") + tc.stylesheetXml();
+            } else {
+                return null;
+            }
+            Map<String, String> sp = tc.staticParams() != null && !tc.staticParams().isEmpty() ? tc.staticParams() : Map.of();
+            List<SecondaryPackageRef> pkgs = tc.secondaryPackages() != null && !tc.secondaryPackages().isEmpty() ? tc.secondaryPackages() : List.of();
+            return new TemplatesCacheKey(key, sp, pkgs);
+        }
+    }
+
+    private final Map<TemplatesCacheKey, Templates> templatesCache = new ConcurrentHashMap<>();
+    private final boolean cachingEnabled = Boolean.parseBoolean(System.getProperty("dagny.w3c.cacheTemplates", "true"));
+
+    public void clearCache() {
+        templatesCache.clear();
+        BytecodeRuntimeHelper.clearAllStylesheetRegistrations();
+    }
 
     private static class BoundedStringWriter extends Writer {
         private final StringBuilder sb = new StringBuilder();
@@ -66,42 +97,51 @@ public final class W3cTestSuiteRunner {
     public TestResult runTestCase(W3cTestCase tc) {
         long start = System.nanoTime();
         Transformer transformer = null;
+        TemplatesCacheKey cacheKey = cachingEnabled ? TemplatesCacheKey.of(tc) : null;
         try {
-            DagnyTransformerFactory factory = new DagnyTransformerFactory();
-            if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
-                Map<String, Sequence> evaluatedStatic = new HashMap<>();
-                NodeStore dummyStore = FlatNodeStore.builder().build();
-                for (var entry : tc.staticParams().entrySet()) {
-                    XPathNode ast = XPathParser.parse(entry.getValue());
-                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
-                    evaluatedStatic.put(entry.getKey(), val);
+            Templates templates = cacheKey != null ? templatesCache.get(cacheKey) : null;
+            if (templates == null) {
+                DagnyTransformerFactory factory = new DagnyTransformerFactory();
+                if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
+                    Map<String, Sequence> evaluatedStatic = new HashMap<>();
+                    NodeStore dummyStore = FlatNodeStore.builder().build();
+                    for (var entry : tc.staticParams().entrySet()) {
+                        XPathNode ast = XPathParser.parse(entry.getValue());
+                        Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                        evaluatedStatic.put(entry.getKey(), val);
+                    }
+                    factory.setStaticParameters(evaluatedStatic);
                 }
-                factory.setStaticParameters(evaluatedStatic);
-            }
 
-            StreamSource stylesheetSource = null;
-            if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
-                stylesheetSource = new StreamSource(tc.stylesheetFile());
-                if (tc.stylesheetSystemId() != null) {
-                    stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                StreamSource stylesheetSource = null;
+                if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
+                    stylesheetSource = new StreamSource(tc.stylesheetFile());
+                    if (tc.stylesheetSystemId() != null) {
+                        stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                    }
+                } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
+                    stylesheetSource = tc.stylesheetSystemId() != null
+                            ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
+                            : new StreamSource(new StringReader(tc.stylesheetXml()));
                 }
-            } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
-                stylesheetSource = tc.stylesheetSystemId() != null
-                        ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
-                        : new StreamSource(new StringReader(tc.stylesheetXml()));
-            }
 
-            if (tc.secondaryPackages() != null) {
-                for (var sp : tc.secondaryPackages()) {
-                    if (sp.file() != null && sp.file().exists()) {
-                        factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
-                    } else if (sp.content() != null && !sp.content().isEmpty()) {
-                        factory.registerPackage(sp.uri(), sp.packageVersion(), sp.content(), sp.systemId());
+                if (tc.secondaryPackages() != null) {
+                    for (var sp : tc.secondaryPackages()) {
+                        if (sp.file() != null && sp.file().exists()) {
+                            factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
+                        } else if (sp.content() != null && !sp.content().isEmpty()) {
+                            factory.registerPackage(sp.uri(), sp.packageVersion(), sp.content(), sp.systemId());
+                        }
                     }
                 }
+
+                templates = factory.newTemplates(stylesheetSource);
+                if (cacheKey != null) {
+                    templatesCache.put(cacheKey, templates);
+                }
             }
 
-            transformer = factory.newTransformer(stylesheetSource);
+            transformer = templates.newTransformer();
 
             if (tc.initialTemplate() != null) {
                 transformer.setParameter("initial-template", tc.initialTemplate());
@@ -186,8 +226,10 @@ public final class W3cTestSuiteRunner {
                         msg, duration);
             }
         } finally {
-            if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
-                BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
+            if (cacheKey == null) {
+                if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
+                    BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
+                }
             }
             BytecodeRuntimeHelper.cleanupTransform();
         }
