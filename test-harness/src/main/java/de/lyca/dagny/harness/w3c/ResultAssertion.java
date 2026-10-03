@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion, NotAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion, NotAssertion, AssertTypeAssertion, AssertCountAssertion, AssertDeepEqAssertion {
 
     boolean matchesSuccess(String actualOutput);
 
@@ -30,6 +30,10 @@ public sealed interface ResultAssertion
 
     default boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
         return matchesSuccess(actualOutput, secondaryDocuments);
+    }
+
+    default boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        return matchesSuccess(actualOutput, secondaryDocuments, messages);
     }
 
     boolean matchesError(String errorCode, Throwable exception);
@@ -216,6 +220,22 @@ record StringValueAssertion(String expected, boolean normalizeSpace) implements 
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (matchesSuccess(actualOutput)) return true;
+        if (rawResult != null && !rawResult.isEmpty()) {
+            String rawStr = rawResult.head().stringValue();
+            String a = rawStr.replaceAll("\\r\\n", "\\n");
+            String e = expected.replaceAll("\\r\\n", "\\n");
+            if (normalizeSpace) {
+                a = a.replaceAll("\\s+", " ").trim();
+                e = e.replaceAll("\\s+", " ").trim();
+            }
+            return a.equals(e);
+        }
+        return false;
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         return false;
     }
@@ -279,6 +299,14 @@ record AnyOfAssertion(List<ResultAssertion> alternatives) implements ResultAsser
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        for (ResultAssertion alt : alternatives) {
+            if (alt.matchesSuccess(actualOutput, rawResult, secondaryDocuments, messages)) return true;
+        }
+        return false;
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         return matchesError(errorCode, exception, List.of());
     }
@@ -321,6 +349,14 @@ record AllOfAssertion(List<ResultAssertion> all) implements ResultAssertion {
     public boolean matchesSuccess(String actualOutput, Map<String, String> secondaryDocuments, List<String> messages) {
         for (ResultAssertion a : all) {
             if (!a.matchesSuccess(actualOutput, secondaryDocuments, messages)) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        for (ResultAssertion a : all) {
+            if (!a.matchesSuccess(actualOutput, rawResult, secondaryDocuments, messages)) return false;
         }
         return true;
     }
@@ -398,6 +434,28 @@ record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) impleme
             return false;
         }
         return subAssertion != null && subAssertion.matchesSuccess(doc, secondaryDocuments, messages);
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (secondaryDocuments == null || secondaryDocuments.isEmpty()) {
+            return false;
+        }
+        String doc = secondaryDocuments.get(uri);
+        if (doc == null) {
+            for (var entry : secondaryDocuments.entrySet()) {
+                String key = entry.getKey();
+                if (key.equals(uri) || key.endsWith("/" + uri) || uri.endsWith("/" + key)
+                        || (key.startsWith("file:") && key.endsWith(uri))) {
+                    doc = entry.getValue();
+                    break;
+                }
+            }
+        }
+        if (doc == null) {
+            return false;
+        }
+        return subAssertion != null && subAssertion.matchesSuccess(doc, rawResult, secondaryDocuments, messages);
     }
 
     @Override
@@ -531,6 +589,23 @@ record AssertMessageAssertion(ResultAssertion delegate) implements ResultAsserti
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (delegate == null) return true;
+        if (messages != null && !messages.isEmpty()) {
+            for (String msg : messages) {
+                if (delegate.matchesSuccess(msg, rawResult, secondaryDocuments, messages)) {
+                    return true;
+                }
+            }
+            String combined = String.join("\n", messages);
+            if (delegate.matchesSuccess(combined, rawResult, secondaryDocuments, messages)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         return delegate != null && delegate.matchesError(errorCode, exception);
     }
@@ -577,6 +652,11 @@ record NotAssertion(ResultAssertion assertion) implements ResultAssertion {
     }
 
     @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        return !assertion.matchesSuccess(actualOutput, rawResult, secondaryDocuments, messages);
+    }
+
+    @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         return !assertion.matchesError(errorCode, exception);
     }
@@ -589,5 +669,91 @@ record NotAssertion(ResultAssertion assertion) implements ResultAssertion {
     @Override
     public String expectedDescription() {
         return "not(" + (assertion != null ? assertion.expectedDescription() : "null") + ")";
+    }
+}
+
+record AssertCountAssertion(int expectedCount) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (rawResult == null) return false;
+        return rawResult.size() == expectedCount;
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return false;
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "AssertCount: " + expectedCount;
+    }
+}
+
+record AssertTypeAssertion(String expectedType) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (rawResult == null) return false;
+        try {
+            de.lyca.dagny.runtime.type.SequenceType st = de.lyca.dagny.compiler.type.SequenceTypeParser.parse(expectedType);
+            return st.matches(rawResult);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return false;
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "AssertType: " + expectedType;
+    }
+}
+
+record AssertDeepEqAssertion(String expectedExpr) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput) {
+        return false;
+    }
+
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (rawResult != null) {
+            try {
+                FlatNodeStore dummyStore = FlatNodeStore.builder().build();
+                var ast = XPathParser.parse(expectedExpr);
+                Sequence expectedSeq = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                Sequence eqRes = de.lyca.dagny.runtime.fn.BuiltInFunctions.deepEqual(rawResult, expectedSeq);
+                if (XdmCoercion.effectiveBooleanValue(eqRes)) {
+                    return true;
+                }
+            } catch (Exception ignored) {}
+        }
+        String normActual = actualOutput != null ? actualOutput.replaceAll("\\s+", " ").trim() : "";
+        String normExp = expectedExpr.replaceAll("\\s+", " ").replaceAll(",", " ").trim();
+        return normActual.equals(normExp);
+    }
+
+    @Override
+    public boolean matchesError(String errorCode, Throwable exception) {
+        return false;
+    }
+
+    @Override
+    public String expectedDescription() {
+        return "AssertDeepEq: " + expectedExpr;
     }
 }

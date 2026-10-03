@@ -85,6 +85,8 @@ public final class FunctionRegistry {
                         case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
                         case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
                         case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
+                        case "token" -> StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
+                        case "normalizedString" -> StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
                         case "QName" -> QNameValue.of(s);
                         case "NMTOKENS", "IDREFS", "ENTITIES" -> {
                             if (s.isEmpty()) yield Sequence.empty();
@@ -576,6 +578,14 @@ public final class FunctionRegistry {
         register(XS_URI, "anyURI", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return AnyUriValue.of(args[0].head().stringValue());
+        });
+        register(XS_URI, "token", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            return StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
+        });
+        register(XS_URI, "normalizedString", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            return StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
         });
         register(FN_URI, "error", 0, args -> {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("Q{http://www.w3.org/2005/xqt-errors}FOER0000", "Evaluation of fn:error()");

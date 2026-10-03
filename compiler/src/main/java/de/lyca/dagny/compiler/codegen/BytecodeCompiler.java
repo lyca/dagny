@@ -1736,6 +1736,14 @@ public final class BytecodeCompiler {
                 cob.aload(3); // initialTemplate
                 cob.ifnull(tryDefaultTemplate);
 
+                Label notInitGlobals = cob.newLabel();
+                cob.aload(3);
+                cob.loadConstant("__dagny_init_globals_only__");
+                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                cob.ifeq(notInitGlobals);
+                cob.return_();
+                cob.labelBinding(notInitGlobals);
+
                 // Explicit initialTemplate provided
                 for (Map.Entry<String, String> entry : namedTemplateMethodMap.entrySet()) {
                     Label nextTmpl = cob.newLabel();

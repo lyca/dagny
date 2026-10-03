@@ -624,6 +624,15 @@ public final class BytecodeRuntimeHelper {
         }
     }
     private static final ThreadLocal<Map<String, FunctionDefinition>> ACTIVE_FUNCTIONS = ThreadLocal.withInitial(HashMap::new);
+    private static final ThreadLocal<Sequence> RAW_RESULT_SEQUENCE = new ThreadLocal<>();
+
+    public static void setRawResultSequence(Sequence seq) {
+        RAW_RESULT_SEQUENCE.set(seq);
+    }
+
+    public static Sequence getRawResultSequence() {
+        return RAW_RESULT_SEQUENCE.get();
+    }
 
     public static void registerStylesheetFunctions(String className, List<FunctionDefinition> functions) {
         if (functions != null) {
@@ -653,6 +662,8 @@ public final class BytecodeRuntimeHelper {
         ACTIVE_FUNCTIONS.get().putIfAbsent(local + "#" + func.arity(), func);
         if (func.namespaceUri() != null && !func.namespaceUri().isEmpty()) {
             ACTIVE_FUNCTIONS.get().put("Q{" + func.namespaceUri() + "}" + local + "#" + func.arity(), func);
+        } else {
+            ACTIVE_FUNCTIONS.get().put("Q{}" + local + "#" + func.arity(), func);
         }
     }
 
@@ -693,10 +704,17 @@ public final class BytecodeRuntimeHelper {
             if (f != null) {
                 return f;
             }
+        } else {
+            FunctionDefinition f = ACTIVE_FUNCTIONS.get().get("Q{}" + local + "#" + arity);
+            if (f != null) {
+                return f;
+            }
         }
         FunctionDefinition f = ACTIVE_FUNCTIONS.get().get(local + "#" + arity);
         if (f != null) {
-            if (uri != null && !uri.isEmpty() && f.namespaceUri() != null && !f.namespaceUri().isEmpty() && !uri.equals(f.namespaceUri())) {
+            String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
+            String targetUri = uri != null ? uri : "";
+            if (!fUri.equals(targetUri)) {
                 return null;
             }
             if ("abstract".equals(f.visibility())) return null;
@@ -4514,7 +4532,15 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    private static void emitSequenceItem(Item item, XmlSerializer serializer) {
+    public static void emitSequence(Sequence s, XmlSerializer serializer) {
+        if (s == null || s.isEmpty()) return;
+        SequenceIterator it = s.iterate();
+        while (it.hasNext()) {
+            emitSequenceItem(it.next(), serializer);
+        }
+    }
+
+    public static void emitSequenceItem(Item item, XmlSerializer serializer) {
         if (item instanceof NodeItem ni) {
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
             serializer.resetAtomicState();
@@ -7471,6 +7497,7 @@ public final class BytecodeRuntimeHelper {
         GROUPING_STACK.remove();
         REGEX_GROUP_STACK.remove();
         ACTIVE_FUNCTIONS.remove();
+        RAW_RESULT_SEQUENCE.remove();
         SUPPLIED_PARAMS.remove();
         TEMPLATE_FRAME_STACK.remove();
         CURRENT_KEYS.remove();

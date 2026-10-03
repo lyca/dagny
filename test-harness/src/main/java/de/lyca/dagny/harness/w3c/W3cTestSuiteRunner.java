@@ -149,6 +149,17 @@ public final class W3cTestSuiteRunner {
             if (tc.initialMode() != null) {
                 transformer.setParameter("initial-mode", tc.initialMode());
             }
+            if (tc.initialFunctionCall() != null) {
+                transformer.setParameter("initial-function", tc.initialFunctionCall().name());
+                List<Sequence> funcArgs = new ArrayList<>();
+                NodeStore dummyStore = FlatNodeStore.builder().build();
+                for (var paramDef : tc.initialFunctionCall().params()) {
+                    XPathNode ast = XPathParser.parse(paramDef.select());
+                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                    funcArgs.add(val);
+                }
+                transformer.setParameter("initial-function-params", funcArgs);
+            }
             if (tc.dynamicParams() != null && !tc.dynamicParams().isEmpty()) {
                 NodeStore dummyStore = FlatNodeStore.builder().build();
                 for (var entry : tc.dynamicParams().entrySet()) {
@@ -192,9 +203,16 @@ public final class W3cTestSuiteRunner {
             Map<String, String> secondaryDocs = resultDocHandler.getResults();
             List<String> messages = BytecodeRuntimeHelper.getRecordedMessages();
 
+            Sequence rawResult = null;
+            if (transformer instanceof DagnyTransformer dt) {
+                rawResult = dt.getLastRawResult();
+            }
+            if (rawResult == null) {
+                rawResult = BytecodeRuntimeHelper.getRawResultSequence();
+            }
             ResultAssertion assertion = tc.assertion();
             if (assertion != null) {
-                if (assertion.matchesSuccess(actual, secondaryDocs, messages)) {
+                if (assertion.matchesSuccess(actual, rawResult, secondaryDocs, messages)) {
                     return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
                 } else {
                     String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;

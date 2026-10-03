@@ -12,7 +12,9 @@ import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -28,6 +30,11 @@ public final class DagnyTransformer extends Transformer {
     private URIResolver uriResolver;
     private ErrorListener errorListener;
     private final XmlTreeLoader xmlLoader = new XmlTreeLoader();
+    private Sequence lastRawResult;
+
+    public Sequence getLastRawResult() {
+        return lastRawResult;
+    }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
         this.compiledStylesheet = compiledStylesheet;
@@ -74,6 +81,67 @@ public final class DagnyTransformer extends Transformer {
             String initialMode = (String) parameters.get("xsl:initial-mode");
             if (initialMode == null) {
                 initialMode = (String) parameters.get("initial-mode");
+            }
+            String initialFunction = (String) parameters.get("xsl:initial-function");
+            if (initialFunction == null) {
+                initialFunction = (String) parameters.get("initial-function");
+            }
+
+            if (initialFunction != null) {
+                compiledStylesheet.transform(store, null, "__dagny_init_globals_only__", serializer);
+
+                Object rawParams = parameters.get("initial-function-params");
+                if (rawParams == null) {
+                    rawParams = parameters.get("xsl:initial-function-params");
+                }
+                List<Sequence> funcArgs = new ArrayList<>();
+                if (rawParams instanceof List<?> list) {
+                    for (Object p : list) {
+                        funcArgs.add(toSequence(p));
+                    }
+                }
+
+                int arity = funcArgs.size();
+                String uri;
+                String local;
+                if (initialFunction.startsWith("Q{")) {
+                    int close = initialFunction.indexOf("}");
+                    uri = initialFunction.substring(2, close);
+                    local = initialFunction.substring(close + 1);
+                } else if (initialFunction.contains(":")) {
+                    int colon = initialFunction.indexOf(":");
+                    String prefix = initialFunction.substring(0, colon);
+                    local = initialFunction.substring(colon + 1);
+                    uri = stylesheet != null && stylesheet.namespaces() != null ? stylesheet.namespaces().get(prefix) : null;
+                } else {
+                    uri = "";
+                    local = initialFunction;
+                }
+
+                de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = BytecodeRuntimeHelper.getFunctionByQName(uri, local, arity);
+                if (func == null) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
+                }
+                String vis = func.declaredVisibility();
+                if (!"public".equals(vis) && !"final".equals(vis)) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
+                }
+
+                Sequence result;
+                try {
+                    result = BytecodeRuntimeHelper.executeFunction(store, -1, func.name(), funcArgs);
+                } catch (de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltDynamicError e) {
+                    if ("XTTE0790".equals(e.errorCode())) {
+                        throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", e.getMessage(), e);
+                    }
+                    throw e;
+                }
+                this.lastRawResult = result;
+                BytecodeRuntimeHelper.setRawResultSequence(result);
+                BytecodeRuntimeHelper.emitSequence(result, serializer);
+                serializer.ensureDocumentEnded();
+                writer.flush();
+                return;
             }
 
             if (xmlSource == null && initialTemplate == null) {

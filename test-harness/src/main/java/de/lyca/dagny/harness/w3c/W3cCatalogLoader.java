@@ -180,6 +180,50 @@ public final class W3cCatalogLoader {
             // Extract expected result assertion
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir, fileStringCache);
 
+            W3cTestCase.InitialFunctionCall initialFunctionCall = null;
+            NodeList initFuncs = tcElem.getElementsByTagName("initial-function");
+            if (initFuncs.getLength() == 0) {
+                initFuncs = tcElem.getElementsByTagNameNS("*", "initial-function");
+            }
+            if (initFuncs.getLength() > 0) {
+                Element initFuncElem = (Element) initFuncs.item(0);
+                String rawName = initFuncElem.getAttribute("name").trim();
+                String funcName = null;
+                if (!rawName.isEmpty()) {
+                    int colon = rawName.indexOf(":");
+                    if (colon > 0 && !rawName.startsWith("Q{")) {
+                        String prefix = rawName.substring(0, colon);
+                        String uri = initFuncElem.lookupNamespaceURI(prefix);
+                        if (uri != null) {
+                            funcName = "Q{" + uri + "}" + rawName.substring(colon + 1);
+                        } else {
+                            funcName = rawName;
+                        }
+                    } else if (!rawName.startsWith("Q{")) {
+                        funcName = "Q{}" + rawName;
+                    } else {
+                        funcName = rawName;
+                    }
+                } else {
+                    funcName = "";
+                }
+                List<W3cTestCase.InitialFunctionParam> funcParams = new ArrayList<>();
+                NodeList childNodes = initFuncElem.getChildNodes();
+                for (int ci = 0; ci < childNodes.getLength(); ci++) {
+                    if (childNodes.item(ci).getNodeType() == Node.ELEMENT_NODE) {
+                        Element ce = (Element) childNodes.item(ci);
+                        String cTag = ce.getLocalName() != null ? ce.getLocalName() : ce.getNodeName();
+                        if (cTag.contains(":")) cTag = cTag.substring(cTag.indexOf(":") + 1);
+                        if ("param".equals(cTag)) {
+                            String pSelect = ce.getAttribute("select");
+                            String pAs = ce.getAttribute("as");
+                            funcParams.add(new W3cTestCase.InitialFunctionParam(pSelect, pAs.isEmpty() ? null : pAs));
+                        }
+                    }
+                }
+                initialFunctionCall = new W3cTestCase.InitialFunctionCall(funcName, funcParams);
+            }
+
             String initialTemplate = null;
             NodeList inits = tcElem.getElementsByTagName("initial-template");
             if (inits.getLength() > 0) {
@@ -254,7 +298,17 @@ public final class W3cCatalogLoader {
             NodeList paramNodes = tcElem.getElementsByTagName("param");
             for (int p = 0; p < paramNodes.getLength(); p++) {
                 Element pElem = (Element) paramNodes.item(p);
+                Node parentNode = pElem.getParentNode();
+                if (parentNode != null) {
+                    String parentTag = parentNode.getLocalName() != null ? parentNode.getLocalName() : parentNode.getNodeName();
+                    if (parentTag != null && parentTag.endsWith("initial-function")) {
+                        continue;
+                    }
+                }
                 String pName = pElem.getAttribute("name");
+                if (pName == null || pName.isEmpty()) {
+                    continue;
+                }
                 String pSelect = pElem.getAttribute("select");
                 String pStatic = pElem.getAttribute("static");
                 if ("yes".equals(pStatic) || "true".equals(pStatic) || "1".equals(pStatic)) {
@@ -280,7 +334,7 @@ public final class W3cCatalogLoader {
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall));
             }
         }
 
@@ -544,6 +598,17 @@ public final class W3cCatalogLoader {
                     }
                     case "assert-eq" -> {
                         children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                    }
+                    case "assert-type" -> {
+                        children.add(new AssertTypeAssertion(elem.getTextContent().trim()));
+                    }
+                    case "assert-count" -> {
+                        try {
+                            children.add(new AssertCountAssertion(Integer.parseInt(elem.getTextContent().trim())));
+                        } catch (NumberFormatException ignored) {}
+                    }
+                    case "assert-deep-eq" -> {
+                        children.add(new AssertDeepEqAssertion(elem.getTextContent().trim()));
                     }
                     default -> {}
                 }
