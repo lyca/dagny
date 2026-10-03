@@ -51,7 +51,8 @@ class WherePopulatedTest {
                     <xsl:template match="/">
                         <out>
                             <xsl:where-populated>
-                                <with-attr id="123"/>
+                                <empty-with-attr id="123"/>
+                                <with-attr id="123">content</with-attr>
                             </xsl:where-populated>
                         </out>
                     </xsl:template>
@@ -63,7 +64,9 @@ class WherePopulatedTest {
         StringWriter out = new StringWriter();
         transformer.transform(new StreamSource(new StringReader("<doc/>")), new StreamResult(out));
 
-        assertThat(out.toString()).contains("<with-attr id=\"123\">");
+        String res = out.toString();
+        assertThat(res).doesNotContain("<empty-with-attr");
+        assertThat(res).contains("<with-attr id=\"123\">content</with-attr>");
     }
 
     @Test

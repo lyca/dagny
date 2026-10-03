@@ -810,10 +810,14 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) {
             return zero != null ? zero : IntegerValue.ZERO;
         }
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return zero != null ? zero : IntegerValue.ZERO;
+        }
         double sum = 0.0;
         boolean allInt = true;
-        for (int i = 0; i < seq.size(); i++) {
-            Item item = seq.itemAt(i);
+        for (int i = 0; i < atom.size(); i++) {
+            Item item = atom.itemAt(i);
             String str = item.stringValue().trim();
             try {
                 double val = Double.parseDouble(str);

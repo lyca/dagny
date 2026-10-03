@@ -64,6 +64,11 @@ public class CaptureSerializer extends XmlSerializer {
         return hasAsType;
     }
 
+    @Override
+    public void item(Item item) {
+        recordItem(item);
+    }
+
     public void recordItem(Item item) {
         if (!hasAsType) return;
         if (item != null) {

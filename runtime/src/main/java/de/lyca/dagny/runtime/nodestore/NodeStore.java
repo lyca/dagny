@@ -94,4 +94,8 @@ public interface NodeStore {
     default String getBaseUri(int nodeId) {
         return getDocumentUri();
     }
+
+    default long documentId() {
+        return System.identityHashCode(this);
+    }
 }

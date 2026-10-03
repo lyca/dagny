@@ -884,7 +884,7 @@ public final class XPathEvaluator {
             if (a.nodeStore() == b.nodeStore()) {
                 return Integer.compare(a.nodeId(), b.nodeId());
             }
-            return Integer.compare(System.identityHashCode(a.nodeStore()), System.identityHashCode(b.nodeStore()));
+            return Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId());
         });
         return Sequence.of(distinct.toArray(Item[]::new));
     }

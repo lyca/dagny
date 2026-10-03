@@ -73,6 +73,10 @@ public final class MapItem implements FunctionItem {
         return entries.size();
     }
 
+    public boolean isEmptyMap() {
+        return entries.isEmpty();
+    }
+
     public Set<Item> keys() {
         Map<Item, Sequence> keyMap = new LinkedHashMap<>();
         for (ItemKey ik : entries.keySet()) {

@@ -8,6 +8,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import de.lyca.dagny.runtime.xdm.Item;
 
 /**
  * High-performance streaming serializer writing formatted XML, HTML, and text trees
@@ -558,6 +559,12 @@ public class XmlSerializer {
 
     public void resetAtomicState() {
         lastWasAtomic = false;
+    }
+
+    public void item(Item item) {
+        if (item != null) {
+            atomicValue(item.stringValue());
+        }
     }
 
     public void atomicValue(String val) {

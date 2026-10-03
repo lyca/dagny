@@ -1497,18 +1497,24 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "initStylesheetModes",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean));
 
-                Label hasInitTmpl = cob.newLabel();
-                Label doneInitNode = cob.newLabel();
-                cob.aload(3); // initialTemplate
-                cob.ifnonnull(hasInitTmpl);
-                cob.aload(1);
-                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.istore(7);
-                cob.goto_(doneInitNode);
-                cob.labelBinding(hasInitTmpl);
-                cob.iconst_m1();
-                cob.istore(7);
-                cob.labelBinding(doneInitNode);
+                if (isBc) {
+                    Label hasInitTmpl = cob.newLabel();
+                    Label doneInitNode = cob.newLabel();
+                    cob.aload(3); // initialTemplate
+                    cob.ifnonnull(hasInitTmpl);
+                    cob.aload(1);
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.istore(7);
+                    cob.goto_(doneInitNode);
+                    cob.labelBinding(hasInitTmpl);
+                    cob.iconst_m1();
+                    cob.istore(7);
+                    cob.labelBinding(doneInitNode);
+                } else {
+                    cob.aload(1);
+                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.istore(7);
+                }
 
                 // Bind global variables
                 List<VariableInstruction> sortedGlobals = sortGlobalVariables(stylesheet.globalVariables());

@@ -2639,7 +2639,9 @@ public final class BytecodeRuntimeHelper {
         if (mapInst == null) return;
         MapItem mapItem = evaluateMapInstruction(store, contextNode, mapInst);
         recordTemplateItem(mapItem);
-        if (serializer instanceof CaptureSerializer cs) {
+        if (serializer instanceof RecordingXmlSerializer rxs) {
+            rxs.recordItem(mapItem);
+        } else if (serializer instanceof CaptureSerializer cs) {
             cs.recordItem(mapItem);
         } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
@@ -3889,13 +3891,46 @@ public final class BytecodeRuntimeHelper {
         }
         SequenceIterator it = s.iterate();
         while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof NodeItem ni) {
-                serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
-                serializer.resetAtomicState();
+            emitCopyOfItem(it.next(), copyNamespaces, serializer);
+        }
+    }
+
+    private static void emitCopyOfItem(Item item, boolean copyNamespaces, XmlSerializer serializer) {
+        if (item instanceof NodeItem ni) {
+            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+            serializer.resetAtomicState();
+        } else if (item instanceof ArrayItem arr) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(arr), false);
             } else {
-                serializer.atomicValue(item.stringValue());
+                Sequence flat = arr.flatten();
+                SequenceIterator fit = flat.iterate();
+                while (fit.hasNext()) {
+                    emitCopyOfItem(fit.next(), copyNamespaces, serializer);
+                }
             }
+        } else if (item instanceof MapItem mapItem) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(mapItem), false);
+            } else if (serializer instanceof RecordingXmlSerializer rxs) {
+                rxs.recordItem(mapItem);
+            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                cs.recordItem(mapItem);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else if (item instanceof FunctionItem fi) {
+            if (serializer instanceof RecordingXmlSerializer rxs) {
+                rxs.recordItem(fi);
+            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                cs.recordItem(fi);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else {
+            serializer.atomicValue(item.stringValue());
         }
     }
 
@@ -3918,11 +3953,21 @@ public final class BytecodeRuntimeHelper {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                 "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
                 serializer.characters(serializeJson(mapItem), false);
+            } else if (serializer instanceof RecordingXmlSerializer rxs) {
+                rxs.recordItem(mapItem);
+            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                cs.recordItem(mapItem);
             } else {
                 throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
             }
-        } else if (item instanceof FunctionItem) {
-            throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
+        } else if (item instanceof FunctionItem fi) {
+            if (serializer instanceof RecordingXmlSerializer rxs) {
+                rxs.recordItem(fi);
+            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                cs.recordItem(fi);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
+            }
         } else {
             serializer.atomicValue(item.stringValue());
         }

@@ -464,6 +464,25 @@ public final class XPathParser {
                 steps.addAll(path.steps());
                 return new PathExpr(isAbsolute, initialExpr, steps);
             }
+            if (rel instanceof de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr mapExpr) {
+                XPathNode left = mapExpr.left();
+                XPathNode newLeft;
+                if (left instanceof StepExpr s) {
+                    List<StepExpr> leftSteps = new ArrayList<>(steps);
+                    leftSteps.add(s);
+                    newLeft = new PathExpr(isAbsolute, leftSteps);
+                } else if (left instanceof PathExpr p) {
+                    List<StepExpr> leftSteps = new ArrayList<>(steps);
+                    leftSteps.addAll(p.steps());
+                    newLeft = new PathExpr(isAbsolute, p.initialExpr(), leftSteps);
+                } else {
+                    newLeft = isAbsolute || !steps.isEmpty() ? new PathExpr(isAbsolute, left, steps) : left;
+                }
+                return new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(newLeft, mapExpr.right(), mapExpr.isSlash());
+            }
+            if (isAbsolute || !steps.isEmpty()) {
+                return new PathExpr(isAbsolute, rel, steps);
+            }
             return rel;
         }
 

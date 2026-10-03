@@ -32,6 +32,8 @@ public final class FlatNodeStore implements NodeStore {
     private final int nodeCount;
     private final Map<Integer, Map<String, String>> elementNamespaces;
     private final String documentUri;
+    private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
+    private final long documentId;
 
     public FlatNodeStore(
             int[] parent,
@@ -114,6 +116,7 @@ public final class FlatNodeStore implements NodeStore {
         this.nodeCount = nodeCount;
         this.elementNamespaces = elementNamespaces != null ? elementNamespaces : Map.of();
         this.documentUri = documentUri;
+        this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
     }
 
     @Override
@@ -124,6 +127,11 @@ public final class FlatNodeStore implements NodeStore {
     @Override
     public String getBaseUri(int nodeId) {
         return documentUri;
+    }
+
+    @Override
+    public long documentId() {
+        return documentId;
     }
 
     public static FlatNodeStoreBuilder builder() {
