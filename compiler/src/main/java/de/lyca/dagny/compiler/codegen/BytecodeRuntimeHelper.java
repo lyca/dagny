@@ -89,6 +89,26 @@ public final class BytecodeRuntimeHelper {
 
     public record AccumulatorValues(Map<Integer, Sequence> before, Map<Integer, Sequence> after) {}
 
+    private static final ThreadLocal<NodeStore> INITIAL_DOCUMENT = new ThreadLocal<>();
+
+    public static void setInitialDocument(NodeStore store) {
+        INITIAL_DOCUMENT.set(store);
+        if (store != null && store.getDocumentUri() != null) {
+            registerDocument(store.getDocumentUri(), store);
+        }
+    }
+
+    public static void registerDocument(String uri, NodeStore store) {
+        if (uri != null && store != null) {
+            DOCUMENT_CACHE.get().put(uri, store);
+            try {
+                java.net.URI u = new java.net.URI(uri);
+                DOCUMENT_CACHE.get().put(u.toString(), store);
+                DOCUMENT_CACHE.get().put(u.toASCIIString(), store);
+            } catch (Exception ignored) {}
+        }
+    }
+
     public static void startEvaluatingVariable(String name) {
         if (name != null) {
             if (isVariableEvaluating(name)) {
@@ -1649,6 +1669,10 @@ public final class BytecodeRuntimeHelper {
         CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.remove();
         ACCUMULATOR_CACHE.clear();
         DOCUMENT_CACHE.get().clear();
+        NodeStore initDoc = INITIAL_DOCUMENT.get();
+        if (initDoc != null && initDoc.getDocumentUri() != null) {
+            registerDocument(initDoc.getDocumentUri(), initDoc);
+        }
     }
 
     private static final class TemplateFrame {
@@ -2624,7 +2648,10 @@ public final class BytecodeRuntimeHelper {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
-        startEvaluatingVariable(name);
+        boolean isGlobal = CURRENT_SCOPE.get() == GLOBAL_SCOPE.get();
+        if (isGlobal) {
+            startEvaluatingVariable(name);
+        }
         Sequence val;
         try {
             val = (select != null && !select.isEmpty())
@@ -2635,7 +2662,9 @@ public final class BytecodeRuntimeHelper {
             CURRENT_SCOPE.get().set(name, new ErrorSequence(name, e));
             return;
         } finally {
-            finishEvaluatingVariable(name);
+            if (isGlobal) {
+                finishEvaluatingVariable(name);
+            }
         }
         CURRENT_SCOPE.get().set(name, val);
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
@@ -2747,6 +2776,18 @@ public final class BytecodeRuntimeHelper {
             } catch (Exception e) {
                 val = StringValue.of(text);
             }
+        } else if (asTypeStr == null && text != null) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            String bu = currentBaseUri();
+            if (bu != null) {
+                b.setBaseUri(bu);
+            }
+            b.startDocument();
+            if (!text.isEmpty()) {
+                b.addRootText(text);
+            }
+            b.endDocument();
+            val = Sequence.of(NodeItem.of(b.build(), 0));
         } else {
             val = StringValue.of(text);
         }
@@ -4425,6 +4466,13 @@ public final class BytecodeRuntimeHelper {
             String elemUri = store.getNamePool().getUri(code);
             serializer.startElement(prefix, local, elemUri);
 
+            if (serializer instanceof CaptureSerializer cs && cs.hasAsType() && serializer.getElementDepth() == 1) {
+                String base = store.getBaseUri(contextNode);
+                if (base != null && !base.isEmpty()) {
+                    serializer.attribute("xml:base", base);
+                }
+            }
+
             Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
             if (copyNamespaces) {
                 if (inScope != null) {
@@ -4502,7 +4550,24 @@ public final class BytecodeRuntimeHelper {
         if (serializer instanceof CaptureSerializer cs) {
             if (cs.hasAsType()) {
                 if (!cs.isInsideElement()) {
-                    cs.recordSequence(s);
+                    List<Item> copiedItems = new ArrayList<>();
+                    SequenceIterator it = s.iterate();
+                    while (it.hasNext()) {
+                        Item item = it.next();
+                        if (item instanceof NodeItem ni) {
+                            byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
+                            if (kind == NodeKind.ELEMENT) {
+                                copiedItems.add(NodeItem.of(createRootlessElementStore(ni.nodeStore(), ni.nodeId()), 0));
+                            } else if (kind == NodeKind.DOCUMENT) {
+                                copiedItems.add(NodeItem.of(createDocumentCopyStore(ni.nodeStore(), ni.nodeId()), 0));
+                            } else {
+                                copiedItems.add(item);
+                            }
+                        } else {
+                            copiedItems.add(item);
+                        }
+                    }
+                    cs.recordSequence(Sequence.of(copiedItems.toArray(Item[]::new)));
                     return;
                 }
                 if (s.head() instanceof NodeItem ni) {
@@ -4879,9 +4944,13 @@ public final class BytecodeRuntimeHelper {
             }
         } else {
             if (!prefix.isEmpty()) {
-                uri = inScopeNs.get(prefix);
-                if (uri == null) {
-                    throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
+                if ("xml".equals(prefix)) {
+                    uri = "http://www.w3.org/XML/1998/namespace";
+                } else {
+                    uri = inScopeNs.get(prefix);
+                    if (uri == null) {
+                        throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
+                    }
                 }
             }
         }
@@ -6585,6 +6654,7 @@ public final class BytecodeRuntimeHelper {
         Stylesheet sheet = REGISTERED_STYLESHEETS.get(className);
         CURRENT_STYLESHEET.set(sheet);
         if (sheet != null) {
+            de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.set(sheet.baseUri());
             if (sheet.stylesheetStore() != null) {
                 CURRENT_STYLESHEET_STORE.set(sheet.stylesheetStore());
             }
@@ -6628,6 +6698,7 @@ public final class BytecodeRuntimeHelper {
     public static void setCurrentStylesheet(de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         CURRENT_STYLESHEET.set(stylesheet);
         if (stylesheet != null) {
+            de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.set(stylesheet.baseUri());
             BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
                 var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
                 return df != null ? df.toSymbolsDefinition() : null;
@@ -7323,6 +7394,25 @@ public final class BytecodeRuntimeHelper {
             throw new XsltDynamicError("FODC0005", "Invalid URI: " + href, e);
         }
 
+        String earlyUriKey = uri.toString();
+        NodeStore earlyCachedDoc = DOCUMENT_CACHE.get().get(earlyUriKey);
+        if (earlyCachedDoc == null) {
+            earlyCachedDoc = DOCUMENT_CACHE.get().get(uri.toASCIIString());
+        }
+        if (earlyCachedDoc == null) {
+            for (Map.Entry<String, NodeStore> entry : DOCUMENT_CACHE.get().entrySet()) {
+                try {
+                    if (java.nio.file.Paths.get(uri).equals(java.nio.file.Paths.get(new java.net.URI(entry.getKey())))) {
+                        earlyCachedDoc = entry.getValue();
+                        break;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        if (earlyCachedDoc != null) {
+            return earlyCachedDoc;
+        }
+
         java.nio.file.Path filePath = null;
         java.io.InputStream in = null;
         String systemId = uri.toString();
@@ -7385,40 +7475,108 @@ public final class BytecodeRuntimeHelper {
         return CURRENT_STYLESHEET_STORE.get();
     }
 
-    public static String currentBaseUri() {
+    private static final ThreadLocal<Deque<String>> BASE_URI_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty()) {
+            BASE_URI_STACK.get().push(uri);
+            BuiltInFunctions.DEFAULT_BASE_URI.set(uri);
+        }
+    }
+
+    public static void popBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty()) {
+            Deque<String> stack = BASE_URI_STACK.get();
+            if (!stack.isEmpty()) {
+                stack.pop();
+            }
+            BuiltInFunctions.DEFAULT_BASE_URI.set(stack.isEmpty() ? currentStylesheetBaseUri() : stack.peek());
+        }
+    }
+
+    private static String currentStylesheetBaseUri() {
         Stylesheet sheet = CURRENT_STYLESHEET.get();
         return (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) ? sheet.baseUri() : null;
     }
 
+    public static String currentBaseUri() {
+        Deque<String> stack = BASE_URI_STACK.get();
+        if (!stack.isEmpty()) {
+            return stack.peek();
+        }
+        return currentStylesheetBaseUri();
+    }
+
     public static Sequence doc(String uri, NodeStore currentStore) {
         if (uri == null) return Sequence.empty();
-        if (uri.isEmpty()) {
-            FlatNodeStore sheetStore = CURRENT_STYLESHEET_STORE.get();
-                        if (sheetStore != null) {
-                return NodeItem.of(sheetStore, sheetStore.getDocumentNode());
-            }
-            if (currentStore instanceof FlatNodeStore fns) {
-                return NodeItem.of(fns, fns.getDocumentNode());
-            }
-            return Sequence.empty();
-        }
         try {
             java.net.URI baseUri = null;
-            Stylesheet sheet = CURRENT_STYLESHEET.get();
-            if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
-                baseUri = new java.net.URI(sheet.baseUri());
+            String curBase = currentBaseUri();
+            if (curBase != null && !curBase.isEmpty()) {
+                baseUri = new java.net.URI(curBase);
+            } else {
+                Stylesheet sheet = CURRENT_STYLESHEET.get();
+                if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
+                    baseUri = new java.net.URI(sheet.baseUri());
+                }
             }
-            java.net.URI targetUri = baseUri != null ? baseUri.resolve(uri) : new java.net.URI(uri);
+            java.net.URI targetUri;
+            if (uri.isEmpty()) {
+                if (baseUri != null) {
+                    targetUri = baseUri;
+                } else {
+                    FlatNodeStore sheetStore = CURRENT_STYLESHEET_STORE.get();
+                    if (sheetStore != null) {
+                        return NodeItem.of(sheetStore, sheetStore.getDocumentNode());
+                    }
+                    if (currentStore instanceof FlatNodeStore fns) {
+                        return NodeItem.of(fns, fns.getDocumentNode());
+                    }
+                    return Sequence.empty();
+                }
+            } else {
+                targetUri = baseUri != null ? baseUri.resolve(uri) : new java.net.URI(uri);
+            }
+            if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
+                if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {
+                    return NodeItem.of(fns, fns.getDocumentNode());
+                }
+                try {
+                    if (java.nio.file.Paths.get(targetUri).equals(java.nio.file.Paths.get(new java.net.URI(fns.getDocumentUri())))) {
+                        return NodeItem.of(fns, fns.getDocumentNode());
+                    }
+                } catch (Exception ignored) {}
+            }
+            String cacheKey = targetUri.toString();
+            NodeStore cached = DOCUMENT_CACHE.get().get(cacheKey);
+            if (cached == null) {
+                cached = DOCUMENT_CACHE.get().get(targetUri.toASCIIString());
+            }
+            if (cached == null) {
+                for (Map.Entry<String, NodeStore> entry : DOCUMENT_CACHE.get().entrySet()) {
+                    try {
+                        if (java.nio.file.Paths.get(targetUri).equals(java.nio.file.Paths.get(new java.net.URI(entry.getKey())))) {
+                            cached = entry.getValue();
+                            break;
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (cached instanceof FlatNodeStore fns) {
+                return NodeItem.of(fns, fns.getDocumentNode());
+            }
             java.nio.file.Path path;
+            FlatNodeStore loaded;
             if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = java.nio.file.Path.of(targetUri);
+                loaded = new XmlTreeLoader().load(path);
             } else if (targetUri.getScheme() == null) {
                 path = java.nio.file.Path.of(targetUri.getPath());
+                loaded = new XmlTreeLoader().load(path);
             } else {
-                FlatNodeStore loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), null, targetUri.toString());
-                return NodeItem.of(loaded, loaded.getDocumentNode());
+                loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), null, targetUri.toString());
             }
-            FlatNodeStore loaded = new XmlTreeLoader().load(path);
+            DOCUMENT_CACHE.get().put(cacheKey, loaded);
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
             return Sequence.empty();
@@ -7428,10 +7586,10 @@ public final class BytecodeRuntimeHelper {
     public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
         String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
         try {
-            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), null, null, currentBaseUri());
         } catch (Exception e) {
             String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
-            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped));
+            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped), null, null, currentBaseUri());
             int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
             while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
                 wrapElem = wrapStore.getNextSibling(wrapElem);
@@ -7439,6 +7597,9 @@ public final class BytecodeRuntimeHelper {
             if (wrapElem == -1) return wrapStore;
 
             FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(wrapStore.getNamePool());
+            if (currentBaseUri() != null) {
+                builder.setBaseUri(currentBaseUri());
+            }
             builder.startDocument();
             for (int child = wrapStore.getFirstChild(wrapElem); child != -1; child = wrapStore.getNextSibling(child)) {
                 copyNodeToBuilder(wrapStore, child, builder);
@@ -7450,6 +7611,13 @@ public final class BytecodeRuntimeHelper {
 
     public static NodeStore createRootlessElementStore(NodeStore src, int elemNodeId) {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
+        String baseUri = currentBaseUri();
+        if (baseUri == null || baseUri.isEmpty()) {
+            baseUri = src.getBaseUri(elemNodeId);
+        }
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+        }
         int code = src.getNameCode(elemNodeId);
         int rootElem = builder.startRootElement(code);
         Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
@@ -7463,6 +7631,23 @@ public final class BytecodeRuntimeHelper {
             copyNodeToBuilder(src, c, builder);
         }
         builder.endElement();
+        return builder.build();
+    }
+
+    public static NodeStore createDocumentCopyStore(NodeStore src, int docNodeId) {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
+        String baseUri = currentBaseUri();
+        if (baseUri == null || baseUri.isEmpty()) {
+            baseUri = src.getBaseUri(docNodeId);
+        }
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+        }
+        builder.startDocument();
+        for (int c = src.getFirstChild(docNodeId); c != -1; c = src.getNextSibling(c)) {
+            copyNodeToBuilder(src, c, builder);
+        }
+        builder.endDocument();
         return builder.build();
     }
 
@@ -7525,6 +7710,8 @@ public final class BytecodeRuntimeHelper {
     public static void cleanupTransform() {
         ACTIVE_COMPILED_STYLESHEET.remove();
         CURRENT_STYLESHEET.remove();
+        de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.remove();
+        BASE_URI_STACK.remove();
         BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.remove();
         CURRENT_STYLESHEET_STORE.remove();
         CURRENT_RESULT_DOCUMENT_HANDLER.remove();
@@ -7538,6 +7725,7 @@ public final class BytecodeRuntimeHelper {
         MIN_PRECEDENCE_STACK.remove();
         FUNCTION_CACHE.get().clear();
         RULE_RANK_STACK.remove();
+        INITIAL_DOCUMENT.remove();
         DECLARATION_ID_STACK.remove();
         PRIORITY_STACK.remove();
         ITERATION_STACK.remove();

@@ -95,11 +95,20 @@ public final class NodeSequence implements Sequence {
             return Sequence.empty();
         }
         if (count == 1) {
+            byte kind = nodeStore.getNodeKind(nodeIds[0]);
+            if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
+                return StringValue.of(nodeStore.getStringValue(nodeIds[0]));
+            }
             return UntypedAtomic.of(nodeStore.getStringValue(nodeIds[0]));
         }
         Item[] items = new Item[count];
         for (int i = 0; i < count; i++) {
-            items[i] = UntypedAtomic.of(nodeStore.getStringValue(nodeIds[i]));
+            byte kind = nodeStore.getNodeKind(nodeIds[i]);
+            if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
+                items[i] = StringValue.of(nodeStore.getStringValue(nodeIds[i]));
+            } else {
+                items[i] = UntypedAtomic.of(nodeStore.getStringValue(nodeIds[i]));
+            }
         }
         return Sequence.of(items);
     }

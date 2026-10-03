@@ -3006,11 +3006,32 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:node-name must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        byte kind = store.getNodeKind(nodeId);
+        if (kind == NodeKind.DOCUMENT || kind == NodeKind.TEXT || kind == NodeKind.COMMENT) {
+            return Sequence.empty();
+        }
+        if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            int code = store.getNameCode(nodeId);
+            if (code == -1) return Sequence.empty();
+            String local = store.getNamePool().getLocalName(code);
+            return QNameValue.of(null, null, local);
+        }
+        if (kind == NodeKind.NAMESPACE) {
+            int code = store.getNameCode(nodeId);
+            if (code == -1) return Sequence.empty();
+            String local = store.getNamePool().getLocalName(code);
+            if (local == null || local.isEmpty()) {
+                return Sequence.empty();
+            }
+            return QNameValue.of(null, null, local);
+        }
+        int code = store.getNameCode(nodeId);
         if (code == -1) return Sequence.empty();
-        String prefix = ni.nodeStore().getNamePool().getPrefix(code);
-        String uri = ni.nodeStore().getNamePool().getUri(code);
-        String local = ni.nodeStore().getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        String uri = store.getNamePool().getUri(code);
+        String local = store.getNamePool().getLocalName(code);
         return QNameValue.of(prefix, uri, local);
     }
 
@@ -3132,8 +3153,8 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
-        String uri = ni.nodeStore().getDocumentUri();
-        return uri != null ? StringValue.of(uri) : Sequence.empty();
+        String uri = ni.nodeStore().getBaseUri(ni.nodeId());
+        return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
     }
 
     public static Sequence copyOf(Sequence seq) {
@@ -3747,7 +3768,7 @@ public final class BuiltInFunctions {
         try {
             java.net.URI r = new java.net.URI(rel);
             if (r.isAbsolute()) {
-                return StringValue.of(r.toString());
+                return AnyUriValue.of(r.toString());
             }
             if (baseSeq == null || baseSeq.isEmpty()) {
                 throw new XsltDynamicError("FONS0005", "Base URI is not provided");
@@ -3757,7 +3778,10 @@ public final class BuiltInFunctions {
             if (!b.isAbsolute()) {
                 throw new XsltDynamicError("FORG0002", "Base URI must be absolute: " + base);
             }
-            return StringValue.of(b.resolve(r).toString());
+            if (rel.isEmpty()) {
+                return AnyUriValue.of(b.toString());
+            }
+            return AnyUriValue.of(b.resolve(r).toString());
         } catch (XsltDynamicError e) {
             throw e;
         } catch (Exception e) {

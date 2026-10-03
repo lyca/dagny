@@ -423,6 +423,10 @@ public final class FunctionRegistry {
         register(FN_URI, "root", 1, args -> BuiltInFunctions.root(args[0]));
         register(FN_URI, "base-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "base-uri", 1, args -> BuiltInFunctions.baseUri(args[0]));
+        register(FN_URI, "static-base-uri", 0, args -> {
+            String base = de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI != null ? de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.get() : null;
+            return (base != null && !base.isEmpty()) ? AnyUriValue.of(base) : Sequence.empty();
+        });
         register(FN_URI, "resolve-uri", 1, args -> {
             String base = de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI != null ? de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.get() : null;
             if (base == null) throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");

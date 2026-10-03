@@ -506,7 +506,7 @@ public final class XsltLoader {
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0350", "Invalid XPath expression in text value template: " + expr, e);
                         }
-                        instructions.add(new ValueOfInstruction(expr, ast, doe));
+                        instructions.add(new ValueOfInstruction(expr, ast, doe, " ", List.of(), null, currentBaseUri()));
                     }
                     i = close + 1;
                 }
@@ -647,6 +647,17 @@ public final class XsltLoader {
         doc.normalize();
 
         Element root = doc.getDocumentElement();
+        String rootXmlBase = root.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (rootXmlBase == null || rootXmlBase.isEmpty()) {
+            rootXmlBase = root.getAttribute("xml:base");
+        }
+        if (rootXmlBase != null && !rootXmlBase.isEmpty()) {
+            canonicalUri = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(canonicalUri, rootXmlBase);
+            if (!baseUriStack.get().isEmpty()) {
+                baseUriStack.get().pop();
+            }
+            baseUriStack.get().push(canonicalUri);
+        }
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()) && !"package".equals(root.getLocalName()))) {
             String xslVersion = root.getAttributeNS(XSLT_NS, "version");
@@ -1473,6 +1484,17 @@ public final class XsltLoader {
         }
 
         Element root = doc.getDocumentElement();
+        String incXmlBase = root.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (incXmlBase == null || incXmlBase.isEmpty()) {
+            incXmlBase = root.getAttribute("xml:base");
+        }
+        if (incXmlBase != null && !incXmlBase.isEmpty()) {
+            canonicalUri = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(canonicalUri, incXmlBase);
+            if (!baseUriStack.get().isEmpty()) {
+                baseUriStack.get().pop();
+            }
+            baseUriStack.get().push(canonicalUri);
+        }
         if ("package".equals(root.getLocalName())) {
             throw new XsltStaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
         }
@@ -1812,6 +1834,17 @@ public final class XsltLoader {
         String tmplVer = extractVersion(elem);
         if (tmplVer != null) pushVersion(tmplVer);
         pushExtensionPrefixes(elem);
+        String tmplXmlBase = elem.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (tmplXmlBase == null || tmplXmlBase.isEmpty()) {
+            tmplXmlBase = elem.getAttribute("xml:base");
+        }
+        boolean pushedTmplBaseUri = false;
+        if (tmplXmlBase != null && !tmplXmlBase.isEmpty()) {
+            String cur = currentBaseUri();
+            String newBase = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(cur, tmplXmlBase);
+            baseUriStack.get().push(newBase);
+            pushedTmplBaseUri = true;
+        }
         String elemDefMode = null;
         if (elem.hasAttribute("default-mode")) {
             elemDefMode = elem.getAttribute("default-mode").trim();
@@ -1827,6 +1860,9 @@ public final class XsltLoader {
         try {
             return parseTemplateInternal(elem, defaultMode, importPrecedence, minImportPrecedence);
         } finally {
+            if (pushedTmplBaseUri) {
+                baseUriStack.get().pop();
+            }
             if (elemDefMode != null) {
                 defaultModeStack.get().pop();
             }
@@ -2032,7 +2068,7 @@ public final class XsltLoader {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri()));
             }
             return rules;
         }
@@ -2050,7 +2086,7 @@ public final class XsltLoader {
             }
             int ruleDeclId = hasExplicitPriority ? declId : TEMPLATE_DECL_COUNTER.incrementAndGet();
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri()));
             }
         }
         return rules;
@@ -2179,10 +2215,24 @@ public final class XsltLoader {
         if (expVal != null) {
             currentExpand = parseExpandTextValue(expVal);
         }
+        String instXmlBase = elem.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (instXmlBase == null || instXmlBase.isEmpty()) {
+            instXmlBase = elem.getAttribute("xml:base");
+        }
+        boolean pushedInstBaseUri = false;
+        if (instXmlBase != null && !instXmlBase.isEmpty()) {
+            String cur = currentBaseUri();
+            String newBase = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(cur, instXmlBase);
+            baseUriStack.get().push(newBase);
+            pushedInstBaseUri = true;
+        }
         expandTextStack.get().push(currentExpand);
         try {
             return parseInstructionInternal(elem);
         } finally {
+            if (pushedInstBaseUri) {
+                baseUriStack.get().pop();
+            }
             expandTextStack.get().pop();
             popExtensionPrefixes();
             if (elemVer != null) popVersion();
@@ -3190,7 +3240,7 @@ public final class XsltLoader {
             }
             if (name.contains(":") && ns == null) {
                 String prefix = name.substring(0, name.indexOf(':'));
-                if (!inScopeNs.containsKey(prefix)) {
+                if (!"xml".equals(prefix) && !inScopeNs.containsKey(prefix)) {
                     throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
                 }
             }
@@ -3411,7 +3461,7 @@ public final class XsltLoader {
             }
         }
 
-        return new ValueOfInstruction(select, selectAst, doe, separator, body, getInScopeDefaultCollation(elem));
+        return new ValueOfInstruction(select, selectAst, doe, separator, body, getInScopeDefaultCollation(elem), currentBaseUri());
     }
 
         private ForEachInstruction parsePerformSort(Element elem) {
@@ -3644,7 +3694,19 @@ public final class XsltLoader {
     }
 
     private VariableInstruction parseVariable(Element elem) {
-        String name = resolveQName(elem, elem.getAttribute("name"));
+        String varXmlBase = elem.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (varXmlBase == null || varXmlBase.isEmpty()) {
+            varXmlBase = elem.getAttribute("xml:base");
+        }
+        boolean pushedVarBaseUri = false;
+        if (varXmlBase != null && !varXmlBase.isEmpty()) {
+            String cur = currentBaseUri();
+            String newBase = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(cur, varXmlBase);
+            baseUriStack.get().push(newBase);
+            pushedVarBaseUri = true;
+        }
+        try {
+            String name = resolveQName(elem, elem.getAttribute("name"));
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
             throw new XsltStaticError("XTSE0080", "xsl:variable name cannot be in XSLT namespace: " + name);
         }
@@ -3683,7 +3745,12 @@ public final class XsltLoader {
         if (!"abstract".equals(visibility)) {
             validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr);
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, currentBaseUri());
+        } finally {
+            if (pushedVarBaseUri) {
+                baseUriStack.get().pop();
+            }
+        }
     }
 
     private void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, boolean isParam) {
@@ -3870,7 +3937,7 @@ public final class XsltLoader {
 
         Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, getInScopeDefaultCollation(elem));
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, getInScopeDefaultCollation(elem), currentBaseUri());
     }
 
     private NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence) {
@@ -5513,7 +5580,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                         rewriteOriginalInElement(ovEl, origName);
                     }
                     if (!"abstract".equals(target.visibility()) && hasOrig) {
-                        TemplateRule origCopy = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(), origName, target.body(), thisPrecedence, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent(), target.contextItemUse(), target.contextItemAs());
+                        TemplateRule origCopy = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(), origName, target.body(), thisPrecedence, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent(), target.contextItemUse(), target.contextItemAs(), target.defaultCollation(), target.baseUri());
                         templates.add(origCopy);
                     }
 
@@ -5620,7 +5687,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                     rewriteOriginalInElement(ovEl, origName);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
-                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr());
+                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri());
                     globalVariables.add(origCopy);
                 }
 
@@ -5727,7 +5794,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                 if (overriddenTemplates.contains(tr.name())) continue;
                 String vis = tr.visibility();
                 if ("private".equals(vis)) {
-                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs()));
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
                     if (tr.name() != null) {
                         if (tr.name().startsWith("Q{") && tr.name().contains("}")) {
                             usedPackagePrivateTemplates.get().peek().add(tr.name());
@@ -5756,7 +5823,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                 String effectiveVis = applyAccepts(accepts, "template", tr.name(), 0, vis);
                 if ("hidden".equals(effectiveVis)) {
                     if ("abstract".equals(vis)) {
-                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "abstract", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs()));
+                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "abstract", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
                     }
                     continue;
                 }
@@ -5767,18 +5834,18 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                 if (!acceptedTemplates.add(tEq)) {
                     throw new XsltStaticError("XTSE3050", "Duplicate accepted template from used package: " + tEq);
                 }
-                templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs()));
+                templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
             } else if (tr.matchPattern() != null) {
                 String mode = tr.mode();
                 if (mode == null || mode.isEmpty() || "#default".equals(mode) || "#unnamed".equals(mode)) {
-                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs()));
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
                     continue;
                 }
                 ModeDeclaration md = findModeInPackage(usedPkg, mode);
                 if (md != null && ("public".equals(md.visibility()) || "final".equals(md.visibility()))) {
                     String effectiveVis = applyAccepts(accepts, "mode", mode, 0, md.visibility());
                     if (!"hidden".equals(effectiveVis)) {
-                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs()));
+                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
                     }
                 }
             }
@@ -5789,7 +5856,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (overriddenVars.contains(vi.name())) continue;
             String vis = vi.visibility();
             if ("private".equals(vis)) {
-                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true));
+                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri()));
                 String vName = vi.name();
                 if (vName.startsWith("Q{") && vName.contains("}")) {
                     usedPackagePrivateVariables.get().peek().add(vName);
@@ -5817,7 +5884,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effectiveVis = applyAccepts(accepts, "variable", vi.name(), 0, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract"));
+                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri()));
                 }
                 continue;
             }
@@ -5828,7 +5895,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (!acceptedVariables.add(vEq)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
             }
-            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true));
+            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true, vi.baseUri()));
         }
 
         // Attribute sets:
@@ -7257,7 +7324,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                 templates.set(i, new TemplateRule(
                         rule.matchPattern(), rule.patternAst(), rule.priority(), rule.mode(),
                         rule.name(), rule.body(), rule.importPrecedence(), rule.minImportPrecedence(), rule.declarationId(), rule.asType(),
-                        rule.xpathDefaultNamespace(), effVis, rule.contextItemAbsent(), rule.contextItemUse(), rule.contextItemAs()
+                        rule.xpathDefaultNamespace(), effVis, rule.contextItemAbsent(), rule.contextItemUse(), rule.contextItemAs(), rule.defaultCollation(), rule.baseUri()
                 ));
             }
         }
@@ -7286,7 +7353,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effVis = resolveEffectiveVisibility("variable", v.name(), 0, v.visibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(v.visibility())) {
                 variables.set(i, new VariableInstruction(
-                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent()
+                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri()
                 ));
             }
         }

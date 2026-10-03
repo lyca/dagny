@@ -269,7 +269,15 @@ public final class BytecodeCompiler {
                         cob.loadConstant(rule.defaultCollation());
                         cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
+                    if (rule.baseUri() != null) {
+                        cob.loadConstant(rule.baseUri());
+                        cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     emitInstructions(cob, thisClass, rule.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    if (rule.baseUri() != null) {
+                        cob.loadConstant(rule.baseUri());
+                        cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     if (rule.defaultCollation() != null) {
                         cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
@@ -860,6 +868,10 @@ public final class BytecodeCompiler {
                     if (!allText) {
                         final int gvIdx = i;
                         clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {
+                            if (gv.baseUri() != null) {
+                                cobVar.loadConstant(gv.baseUri());
+                                cobVar.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                            }
                             emitInstructions(cobVar, thisClass, gv.body(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
                             cobVar.loadConstant(gv.name());
@@ -871,6 +883,10 @@ public final class BytecodeCompiler {
                             }
                             cobVar.invokestatic(cdHelper, "bindCapturedVariable",
                                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                            if (gv.baseUri() != null) {
+                                cobVar.loadConstant(gv.baseUri());
+                                cobVar.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                            }
                             cobVar.return_();
                         });
                     }
@@ -1612,6 +1628,10 @@ public final class BytecodeCompiler {
                         cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         continue;
                     }
+                    if (gv.baseUri() != null) {
+                        cob.loadConstant(gv.baseUri());
+                        cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
                     if (gv.select() != null) {
                         cob.aload(1); // store
                         if (gv.contextItemAbsent()) {
@@ -1658,6 +1678,10 @@ public final class BytecodeCompiler {
                             cob.invokestatic(cdHelper, "startEvaluatingVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                             cob.invokevirtual(thisClass, "init_global_var_" + origGvIdx, templateType);
                         }
+                    }
+                    if (gv.baseUri() != null) {
+                        cob.loadConstant(gv.baseUri());
+                        cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
                 }
 
@@ -2410,6 +2434,10 @@ public final class BytecodeCompiler {
 
         for (XsltInstruction inst : instructions) {
             if (inst instanceof VariableInstruction var) {
+                if (var.baseUri() != null) {
+                    cob.loadConstant(var.baseUri());
+                    cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
                 if (var.select() != null) {
                     cob.aload(1); // store
                     cob.iload(2); // contextNode
@@ -2471,6 +2499,10 @@ public final class BytecodeCompiler {
                         cob.aload(oldSer);
                         cob.astore(3);
                     }
+                }
+                if (var.baseUri() != null) {
+                    cob.loadConstant(var.baseUri());
+                    cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 }
 
             } else if (inst instanceof ParamInstruction param) {
@@ -2723,6 +2755,10 @@ public final class BytecodeCompiler {
                 }
 
             } else if (inst instanceof LiteralResultElement elem) {
+                if (elem.baseUri() != null) {
+                    cob.loadConstant(elem.baseUri());
+                    cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
                 cob.loadConstant(elem.localName());
@@ -2812,6 +2848,10 @@ public final class BytecodeCompiler {
                 cob.loadConstant(elem.localName());
                 cob.invokevirtual(cdXmlSerializer, "endElement",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                if (elem.baseUri() != null) {
+                    cob.loadConstant(elem.baseUri());
+                    cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
 
             } else if (inst instanceof LiteralText text) {
                 TextNodeCompiler.compileLiteralText(cob, text);
@@ -3045,6 +3085,10 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
+                if (val.baseUri() != null) {
+                    cob.loadConstant(val.baseUri());
+                    cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
                 if (val.body() != null && !val.body().isEmpty()) {
                     int savedSlot = NEXT_LOCAL_SLOT.get();
                     int recorderSlot = savedSlot + 1;
@@ -3110,6 +3154,10 @@ public final class BytecodeCompiler {
                     if (val.defaultCollation() != null) {
                         cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                }
+                if (val.baseUri() != null) {
+                    cob.loadConstant(val.baseUri());
+                    cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 }
 
             } else if (inst instanceof EvaluateInstruction evalInst) {

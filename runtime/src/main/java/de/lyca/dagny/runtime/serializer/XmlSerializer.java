@@ -282,6 +282,10 @@ public class XmlSerializer {
         return !elementStack.isEmpty();
     }
 
+    public int getElementDepth() {
+        return elementStack.size();
+    }
+
     public void attribute(String name, String value) {
         if ("text".equalsIgnoreCase(properties.method())) {
             return;

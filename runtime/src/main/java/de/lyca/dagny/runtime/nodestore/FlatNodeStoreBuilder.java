@@ -47,10 +47,20 @@ public final class FlatNodeStoreBuilder {
     // In-scope namespaces declared on elements
     private final Map<Integer, Map<String, String>> elementNamespaces = new HashMap<>();
     private String documentUri;
+    private String baseUri;
 
     public FlatNodeStoreBuilder setDocumentUri(String documentUri) {
         this.documentUri = documentUri;
         return this;
+    }
+
+    public FlatNodeStoreBuilder setBaseUri(String baseUri) {
+        this.baseUri = baseUri;
+        return this;
+    }
+
+    public String getBaseUri() {
+        return baseUri;
     }
 
     public FlatNodeStoreBuilder() {
@@ -329,7 +339,7 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addRootNamespace(String prefix, String uri) {
-        int code = namePool.allocate(prefix != null ? prefix : "", "", prefix != null ? prefix : "");
+        int code = namePool.allocate("", "", prefix != null ? prefix : "");
         ensureCapacity();
         int nsId = nodeCount++;
         nodeKind[nsId] = NodeKind.NAMESPACE;
@@ -619,7 +629,8 @@ public final class FlatNodeStoreBuilder {
                 namePool,
                 nodeCount,
                 elementNamespaces,
-                documentUri
+                documentUri,
+                baseUri
         );
     }
 }

@@ -54,6 +54,7 @@ public final class DagnyTransformer extends Transformer {
     public void transform(Source xmlSource, Result xmlResult) throws TransformerException {
         try {
             FlatNodeStore store = loadSourceToStore(xmlSource);
+            BytecodeRuntimeHelper.setInitialDocument(store);
             Writer writer = getResultWriter(xmlResult);
             de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
             de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);

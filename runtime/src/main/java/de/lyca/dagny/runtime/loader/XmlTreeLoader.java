@@ -51,9 +51,8 @@ public final class XmlTreeLoader {
 
     private static XMLInputFactory2 createDefaultFactory() {
         WstxInputFactory factory = new WstxInputFactory();
-        // Secure defaults
-        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
-        factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.FALSE);
+        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.TRUE);
+        factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
         // Optimize for speed and direct buffer access
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
@@ -69,8 +68,14 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(Reader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
-        XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return load(sr, filter, systemId);
+        return load(reader, filter, systemId, systemId);
+    }
+
+    public FlatNodeStore load(Reader reader, WhitespaceFilter filter, String documentUri, String baseUri) throws XMLStreamException {
+        XMLStreamReader2 sr = baseUri != null
+                ? (XMLStreamReader2) inputFactory.createXMLStreamReader(baseUri, reader)
+                : (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
+        return load(sr, filter, documentUri, baseUri);
     }
 
     public FlatNodeStore load(InputStream inputStream) throws XMLStreamException {
@@ -82,7 +87,9 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
-        XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
+        XMLStreamReader2 sr = systemId != null
+                ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
+                : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
         return load(sr, filter, systemId);
     }
 
@@ -105,9 +112,16 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
+        return load(reader, filter, systemId, systemId);
+    }
+
+    public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri) throws XMLStreamException {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(namePool);
-        if (systemId != null) {
-            builder.setDocumentUri(systemId);
+        if (documentUri != null) {
+            builder.setDocumentUri(documentUri);
+        }
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
         }
         builder.startDocument();
 

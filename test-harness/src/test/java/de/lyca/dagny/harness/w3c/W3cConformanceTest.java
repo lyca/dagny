@@ -191,12 +191,12 @@ class W3cConformanceTest {
                     }
                     if (result.actualOutput() != null) {
                         String act = result.actualOutput().replace("\n", " ");
-                        if (act.length() > 300) act = act.substring(0, 300) + "...";
+                        if (caseFilter.isBlank() && act.length() > 300) act = act.substring(0, 300) + "...";
                         sb.append("\n  Actual:   ").append(act);
                     }
                     if (result.expectedOutput() != null) {
                         String exp = result.expectedOutput().replace("\n", " ");
-                        if (exp.length() > 300) exp = exp.substring(0, 300) + "...";
+                        if (caseFilter.isBlank() && exp.length() > 300) exp = exp.substring(0, 300) + "...";
                         sb.append("\n  Expected: ").append(exp);
                     }
                     System.err.println("TEST FAILURE DETAILS: " + sb.toString());

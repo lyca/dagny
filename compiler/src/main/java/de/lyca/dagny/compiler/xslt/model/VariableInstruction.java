@@ -13,22 +13,27 @@ public record VariableInstruction(
         SequenceType asType,
         String visibility,
         String asTypeStr,
-        boolean contextItemAbsent
+        boolean contextItemAbsent,
+        String baseUri
 ) implements XsltInstruction {
 
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent) {
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, null);
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, false);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, false, null);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility) {
-        this(name, select, selectAst, body, asType, visibility, null, false);
+        this(name, select, selectAst, body, asType, visibility, null, false, null);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType) {
-        this(name, select, selectAst, body, asType, "private", null, false);
+        this(name, select, selectAst, body, asType, "private", null, false, null);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(name, select, selectAst, body, null, "private", null, false);
+        this(name, select, selectAst, body, null, "private", null, false, null);
     }
 }

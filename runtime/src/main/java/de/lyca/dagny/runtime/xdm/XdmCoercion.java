@@ -93,6 +93,10 @@ public final class XdmCoercion {
         }
 
         if (sequence instanceof NodeItem node) {
+            byte kind = node.nodeStore().getNodeKind(node.nodeId());
+            if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
+                return StringValue.of(node.stringValue());
+            }
             return UntypedAtomic.of(node.stringValue());
         }
 
@@ -103,7 +107,12 @@ public final class XdmCoercion {
             if (item instanceof AtomicItem atomic) {
                 builder.add(atomic);
             } else if (item instanceof NodeItem node) {
-                builder.add(UntypedAtomic.of(node.stringValue()));
+                byte kind = node.nodeStore().getNodeKind(node.nodeId());
+                if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
+                    builder.add(StringValue.of(node.stringValue()));
+                } else {
+                    builder.add(UntypedAtomic.of(node.stringValue()));
+                }
             } else if (item instanceof ArrayItem arrayItem) {
                 Sequence atomizedInner = atomize(arrayItem.flatten());
                 SequenceIterator ait = atomizedInner.iterate();

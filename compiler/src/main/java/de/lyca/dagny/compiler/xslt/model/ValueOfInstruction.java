@@ -10,18 +10,23 @@ public record ValueOfInstruction(
         boolean disableOutputEscaping,
         String separator,
         List<XsltInstruction> body,
-        String defaultCollation
+        String defaultCollation,
+        String baseUri
 ) implements XsltInstruction {
 
+    public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body, String defaultCollation) {
+        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, null);
+    }
+
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body) {
-        this(select, selectAst, disableOutputEscaping, separator, body, null);
+        this(select, selectAst, disableOutputEscaping, separator, body, null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator) {
-        this(select, selectAst, disableOutputEscaping, separator, List.of(), null);
+        this(select, selectAst, disableOutputEscaping, separator, List.of(), null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping) {
-        this(select, selectAst, disableOutputEscaping, " ", List.of(), null);
+        this(select, selectAst, disableOutputEscaping, " ", List.of(), null, null);
     }
 }

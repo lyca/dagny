@@ -215,7 +215,7 @@ public final class W3cTestSuiteRunner {
                 if (assertion.matchesSuccess(actual, rawResult, secondaryDocs, messages)) {
                     return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
                 } else {
-                    String truncatedActual = actual != null && actual.length() > 500 ? actual.substring(0, 500) + "..." : actual;
+                    String truncatedActual = actual;
                     return TestResult.failure(
                             tc.id(), truncatedActual, assertion.expectedDescription(),
                             "Output did not match expected result", duration

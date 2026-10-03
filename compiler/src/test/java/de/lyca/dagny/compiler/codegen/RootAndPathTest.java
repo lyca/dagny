@@ -74,12 +74,12 @@ class RootAndPathTest {
 
         String result = writer.toString();
         assertThat(result).contains("<doc-path>/</doc-path>");
-        assertThat(result).contains("<first-child>/doc[1]</first-child>");
-        assertThat(result).contains("<second-item>/doc[1]/item[2]</second-item>");
-        assertThat(result).contains("<attr>/doc[1]/item[2]/@val</attr>");
-        assertThat(result).contains("<text>/doc[1]/item[1]/text()[1]</text>");
-        assertThat(result).contains("<comment>/doc[1]/comment()[1]</comment>");
-        assertThat(result).contains("<pi>/doc[1]/processing-instruction(target)[1]</pi>");
+        assertThat(result).contains("<first-child>/Q{}doc[1]</first-child>");
+        assertThat(result).contains("<second-item>/Q{}doc[1]/Q{}item[2]</second-item>");
+        assertThat(result).contains("<attr>/Q{}doc[1]/Q{}item[2]/@val</attr>");
+        assertThat(result).contains("<text>/Q{}doc[1]/Q{}item[1]/text()[1]</text>");
+        assertThat(result).contains("<comment>/Q{}doc[1]/comment()[1]</comment>");
+        assertThat(result).contains("<pi>/Q{}doc[1]/processing-instruction(target)[1]</pi>");
     }
 
     @Test

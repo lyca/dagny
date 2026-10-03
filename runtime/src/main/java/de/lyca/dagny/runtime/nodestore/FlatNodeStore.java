@@ -32,6 +32,7 @@ public final class FlatNodeStore implements NodeStore {
     private final int nodeCount;
     private final Map<Integer, Map<String, String>> elementNamespaces;
     private final String documentUri;
+    private final String baseUri;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
     private final long documentId;
 
@@ -97,7 +98,8 @@ public final class FlatNodeStore implements NodeStore {
             NamePool namePool,
             int nodeCount,
             Map<Integer, Map<String, String>> elementNamespaces,
-            String documentUri
+            String documentUri,
+            String baseUri
     ) {
         this.parent = Objects.requireNonNull(parent);
         this.firstChild = Objects.requireNonNull(firstChild);
@@ -116,7 +118,32 @@ public final class FlatNodeStore implements NodeStore {
         this.nodeCount = nodeCount;
         this.elementNamespaces = elementNamespaces != null ? elementNamespaces : Map.of();
         this.documentUri = documentUri;
+        this.baseUri = baseUri;
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
+    }
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            char[] textBuffer,
+            MemorySegment memorySegment,
+            NamePool namePool,
+            int nodeCount,
+            Map<Integer, Map<String, String>> elementNamespaces,
+            String documentUri
+    ) {
+        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+             nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
+             memorySegment, namePool, nodeCount, elementNamespaces, documentUri, documentUri);
     }
 
     @Override
@@ -126,7 +153,75 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public String getBaseUri(int nodeId) {
-        return documentUri;
+        if (nodeId == NULL_NODE || nodeId < 0 || nodeId >= nodeCount) {
+            return null;
+        }
+        byte kind = nodeKind[nodeId];
+        switch (kind) {
+            case NodeKind.DOCUMENT -> {
+                return baseUri != null ? baseUri : documentUri;
+            }
+            case NodeKind.NAMESPACE -> {
+                return null;
+            }
+            case NodeKind.ATTRIBUTE, NodeKind.TEXT, NodeKind.COMMENT, NodeKind.PROCESSING_INSTRUCTION -> {
+                int p = parent[nodeId];
+                if (p != NULL_NODE) {
+                    return getBaseUri(p);
+                }
+                return null;
+            }
+            case NodeKind.ELEMENT -> {
+                String xmlBase = getXmlBaseAttribute(nodeId);
+                int p = parent[nodeId];
+                String parentBase = (p != NULL_NODE) ? getBaseUri(p) : (baseUri != null ? baseUri : documentUri);
+                if (xmlBase != null) {
+                    return resolveUriString(parentBase, xmlBase);
+                }
+                return parentBase;
+            }
+            default -> {
+                return baseUri != null ? baseUri : documentUri;
+            }
+        }
+    }
+
+    private String getXmlBaseAttribute(int elemId) {
+        for (int attr = firstAttribute[elemId]; attr != NULL_NODE; attr = nextAttribute[attr]) {
+            int code = nameCode[attr];
+            if (code != NamePool.NULL_NAME) {
+                String local = namePool.getLocalName(code);
+                String uri = namePool.getUri(code);
+                if ("base".equals(local) && ("http://www.w3.org/XML/1998/namespace".equals(uri) || "xml:base".equals(namePool.getQName(code)))) {
+                    CharSequence val = getRawValue(attr);
+                    return val != null ? val.toString().trim() : "";
+                }
+            }
+        }
+        return null;
+    }
+
+    public static String resolveUriString(String baseUri, String relativeUri) {
+        if (relativeUri == null || relativeUri.isEmpty()) {
+            return baseUri != null ? baseUri : "";
+        }
+        if (baseUri == null || baseUri.isEmpty()) {
+            return relativeUri;
+        }
+        try {
+            java.net.URI rel = new java.net.URI(relativeUri);
+            if (rel.isAbsolute()) {
+                return rel.toString();
+            }
+            java.net.URI base = new java.net.URI(baseUri);
+            return base.resolve(rel).toString();
+        } catch (Exception e) {
+            try {
+                return java.net.URI.create(baseUri.replace(" ", "%20")).resolve(relativeUri.replace(" ", "%20")).toString();
+            } catch (Exception ignored) {
+                return relativeUri;
+            }
+        }
     }
 
     @Override
