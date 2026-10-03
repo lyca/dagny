@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -41,6 +43,12 @@ public final class FunctionRegistry {
 
     public boolean contains(String uri, String localName, int arity) {
         return lookup(uri, localName, arity) != null;
+    }
+
+    private static String normalizeTz(String tz) {
+        if (tz == null) return "";
+        if ("+00:00".equals(tz) || "-00:00".equals(tz)) return "Z";
+        return tz;
     }
 
     public XPathFunction lookup(String uri, String localName, int arity) {
@@ -79,12 +87,150 @@ public final class FunctionRegistry {
                         case "float" -> FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
                         case "decimal" -> DecimalValue.of(new BigDecimal(s));
                         case "boolean" -> BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
-                        case "date" -> DateValue.of(s);
-                        case "time" -> TimeValue.of(s);
-                        case "dateTime" -> DateTimeValue.of(s);
+                        case "date" -> {
+                            Item item = args[0].head();
+                            if (item instanceof DateTimeValue dtv) {
+                                yield DateValue.of(dtv.asLocalDateTime().toLocalDate(), dtv.offset());
+                            }
+                            if (item instanceof DateValue dv) {
+                                yield dv;
+                            }
+                            yield DateValue.of(s);
+                        }
+                        case "time" -> {
+                            Item item = args[0].head();
+                            if (item instanceof DateTimeValue dtv) {
+                                yield TimeValue.of(dtv.asLocalDateTime().toLocalTime(), dtv.offset());
+                            }
+                            if (item instanceof TimeValue tv) {
+                                yield tv;
+                            }
+                            yield TimeValue.of(s);
+                        }
+                        case "dateTime" -> {
+                            Item item = args[0].head();
+                            if (item instanceof DateValue dv) {
+                                yield DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
+                            }
+                            if (item instanceof DateTimeValue dtv) {
+                                yield dtv;
+                            }
+                            yield DateTimeValue.of(s);
+                        }
                         case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
                         case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
                         case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
+                        case "gYear" -> {
+                            Item item = args[0].head();
+                            String tz = "";
+                            int yr;
+                            if (item instanceof DateTimeValue dtv) {
+                                yr = dtv.asLocalDateTime().getYear();
+                                tz = DateValue.formatOffset(dtv.offset());
+                            } else if (item instanceof DateValue dv) {
+                                yr = dv.asLocalDate().getYear();
+                                tz = DateValue.formatOffset(dv.offset());
+                            } else {
+                                Matcher m = Pattern.compile("^(-?[0-9]{4,})(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
+                                if (!m.matches()) {
+                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYear: " + s);
+                                }
+                                yr = Integer.parseInt(m.group(1));
+                                tz = normalizeTz(m.group(2));
+                            }
+                            String yrStr = yr < 0 ? String.format("-%04d", -yr) : String.format("%04d", yr);
+                            yield StringValue.of(yrStr + tz);
+                        }
+                        case "gYearMonth" -> {
+                            Item item = args[0].head();
+                            String tz = "";
+                            int yr;
+                            int mo;
+                            if (item instanceof DateTimeValue dtv) {
+                                yr = dtv.asLocalDateTime().getYear();
+                                mo = dtv.asLocalDateTime().getMonthValue();
+                                tz = DateValue.formatOffset(dtv.offset());
+                            } else if (item instanceof DateValue dv) {
+                                yr = dv.asLocalDate().getYear();
+                                mo = dv.asLocalDate().getMonthValue();
+                                tz = DateValue.formatOffset(dv.offset());
+                            } else {
+                                Matcher m = Pattern.compile("^(-?[0-9]{4,})-(0[1-9]|1[0-2])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
+                                if (!m.matches()) {
+                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYearMonth: " + s);
+                                }
+                                yr = Integer.parseInt(m.group(1));
+                                mo = Integer.parseInt(m.group(2));
+                                tz = normalizeTz(m.group(3));
+                            }
+                            String yrStr = yr < 0 ? String.format("-%04d", -yr) : String.format("%04d", yr);
+                            yield StringValue.of(yrStr + "-" + String.format("%02d", mo) + tz);
+                        }
+                        case "gMonth" -> {
+                            Item item = args[0].head();
+                            String tz = "";
+                            int mo;
+                            if (item instanceof DateTimeValue dtv) {
+                                mo = dtv.asLocalDateTime().getMonthValue();
+                                tz = DateValue.formatOffset(dtv.offset());
+                            } else if (item instanceof DateValue dv) {
+                                mo = dv.asLocalDate().getMonthValue();
+                                tz = DateValue.formatOffset(dv.offset());
+                            } else {
+                                Matcher m = Pattern.compile("^--(0[1-9]|1[0-2])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
+                                if (!m.matches()) {
+                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonth: " + s);
+                                }
+                                mo = Integer.parseInt(m.group(1));
+                                tz = normalizeTz(m.group(2));
+                            }
+                            yield StringValue.of("--" + String.format("%02d", mo) + tz);
+                        }
+                        case "gMonthDay" -> {
+                            Item item = args[0].head();
+                            String tz = "";
+                            int mo;
+                            int dy;
+                            if (item instanceof DateTimeValue dtv) {
+                                mo = dtv.asLocalDateTime().getMonthValue();
+                                dy = dtv.asLocalDateTime().getDayOfMonth();
+                                tz = DateValue.formatOffset(dtv.offset());
+                            } else if (item instanceof DateValue dv) {
+                                mo = dv.asLocalDate().getMonthValue();
+                                dy = dv.asLocalDate().getDayOfMonth();
+                                tz = DateValue.formatOffset(dv.offset());
+                            } else {
+                                Matcher m = Pattern.compile("^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
+                                if (!m.matches()) {
+                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonthDay: " + s);
+                                }
+                                mo = Integer.parseInt(m.group(1));
+                                dy = Integer.parseInt(m.group(2));
+                                tz = normalizeTz(m.group(3));
+                            }
+                            yield StringValue.of("--" + String.format("%02d", mo) + "-" + String.format("%02d", dy) + tz);
+                        }
+                        case "gDay" -> {
+                            Item item = args[0].head();
+                            String tz = "";
+                            int dy;
+                            if (item instanceof DateTimeValue dtv) {
+                                dy = dtv.asLocalDateTime().getDayOfMonth();
+                                tz = DateValue.formatOffset(dtv.offset());
+                            } else if (item instanceof DateValue dv) {
+                                dy = dv.asLocalDate().getDayOfMonth();
+                                tz = DateValue.formatOffset(dv.offset());
+                            } else {
+                                Matcher m = Pattern.compile("^---(0[1-9]|[12][0-9]|3[01])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
+                                if (!m.matches()) {
+                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gDay: " + s);
+                                }
+                                dy = Integer.parseInt(m.group(1));
+                                tz = normalizeTz(m.group(2));
+                            }
+                            yield StringValue.of("---" + String.format("%02d", dy) + tz);
+                        }
+
                         case "token" -> StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
                         case "normalizedString" -> StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
                         case "QName" -> QNameValue.of(s);
@@ -102,10 +248,6 @@ public final class FunctionRegistry {
                 } catch (XsltDynamicError e) {
                     throw e;
                 } catch (Exception e) {
-                    if ("date".equals(localName) || "dateTime".equals(localName) || "duration".equals(localName) ||
-                        "yearMonthDuration".equals(localName) || "dayTimeDuration".equals(localName) || "time".equals(localName)) {
-                        throw new XsltDynamicError("FODT0001", "Invalid " + localName + ": " + s, e);
-                    }
                     throw new XsltDynamicError("FORG0001", "Invalid value for xs:" + localName + ": " + s, e);
                 }
             };
@@ -436,19 +578,44 @@ public final class FunctionRegistry {
         register(FN_URI, "resolve-QName", 2, args -> BuiltInFunctions.resolveQName(args[0], args[1]));
 
         // Date/Time functions
+        register(FN_URI, "implicit-timezone", 0, args -> BuiltInFunctions.implicitTimezone());
+        register(FN_URI, "year-from-dateTime", 1, args -> BuiltInFunctions.yearFromDateTime(args[0]));
+        register(FN_URI, "month-from-dateTime", 1, args -> BuiltInFunctions.monthFromDateTime(args[0]));
+        register(FN_URI, "day-from-dateTime", 1, args -> BuiltInFunctions.dayFromDateTime(args[0]));
+        register(FN_URI, "hours-from-dateTime", 1, args -> BuiltInFunctions.hoursFromDateTime(args[0]));
+        register(FN_URI, "minutes-from-dateTime", 1, args -> BuiltInFunctions.minutesFromDateTime(args[0]));
+        register(FN_URI, "seconds-from-dateTime", 1, args -> BuiltInFunctions.secondsFromDateTime(args[0]));
+        register(FN_URI, "timezone-from-dateTime", 1, args -> BuiltInFunctions.timezoneFromDateTime(args[0]));
+
         register(FN_URI, "year-from-date", 1, args -> BuiltInFunctions.yearFromDate(args[0]));
+        register(FN_URI, "month-from-date", 1, args -> BuiltInFunctions.monthFromDate(args[0]));
+        register(FN_URI, "day-from-date", 1, args -> BuiltInFunctions.dayFromDate(args[0]));
+        register(FN_URI, "timezone-from-date", 1, args -> BuiltInFunctions.timezoneFromDate(args[0]));
+
+        register(FN_URI, "hours-from-time", 1, args -> BuiltInFunctions.hoursFromTime(args[0]));
+        register(FN_URI, "minutes-from-time", 1, args -> BuiltInFunctions.minutesFromTime(args[0]));
+        register(FN_URI, "seconds-from-time", 1, args -> BuiltInFunctions.secondsFromTime(args[0]));
+        register(FN_URI, "timezone-from-time", 1, args -> BuiltInFunctions.timezoneFromTime(args[0]));
+
+        register(FN_URI, "years-from-duration", 1, args -> BuiltInFunctions.yearsFromDuration(args[0]));
+        register(FN_URI, "months-from-duration", 1, args -> BuiltInFunctions.monthsFromDuration(args[0]));
+        register(FN_URI, "days-from-duration", 1, args -> BuiltInFunctions.daysFromDuration(args[0]));
+        register(FN_URI, "hours-from-duration", 1, args -> BuiltInFunctions.hoursFromDuration(args[0]));
+        register(FN_URI, "minutes-from-duration", 1, args -> BuiltInFunctions.minutesFromDuration(args[0]));
+        register(FN_URI, "seconds-from-duration", 1, args -> BuiltInFunctions.secondsFromDuration(args[0]));
+
         register(FN_URI, "parse-xml", 1, args -> BuiltInFunctions.parseXml(args[0]));
         register(FN_URI, "trace", 1, args -> BuiltInFunctions.trace(args[0], Sequence.empty()));
         register(FN_URI, "trace", 2, args -> BuiltInFunctions.trace(args[0], args[1]));
         register(FN_URI, "dateTime", 2, args -> BuiltInFunctions.dateTime(args[0], args[1]));
-        register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(java.time.OffsetDateTime.now().toString()));
-        register(FN_URI, "current-date", 0, args -> DateValue.of(java.time.OffsetDateTime.now().toLocalDate().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
-        register(FN_URI, "current-time", 0, args -> TimeValue.of(java.time.OffsetDateTime.now().toLocalTime().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
-        register(FN_URI, "adjust-dateTime-to-timezone", 1, args -> BuiltInFunctions.adjustDateTimeToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "current-dateTime", 0, args -> BuiltInFunctions.currentDateTime());
+        register(FN_URI, "current-date", 0, args -> BuiltInFunctions.currentDate());
+        register(FN_URI, "current-time", 0, args -> BuiltInFunctions.currentTime());
+        register(FN_URI, "adjust-dateTime-to-timezone", 1, args -> BuiltInFunctions.adjustDateTimeToTimezone(args[0], BuiltInFunctions.implicitTimezone()));
         register(FN_URI, "adjust-dateTime-to-timezone", 2, args -> BuiltInFunctions.adjustDateTimeToTimezone(args[0], args[1]));
-        register(FN_URI, "adjust-date-to-timezone", 1, args -> BuiltInFunctions.adjustDateToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "adjust-date-to-timezone", 1, args -> BuiltInFunctions.adjustDateToTimezone(args[0], BuiltInFunctions.implicitTimezone()));
         register(FN_URI, "adjust-date-to-timezone", 2, args -> BuiltInFunctions.adjustDateToTimezone(args[0], args[1]));
-        register(FN_URI, "adjust-time-to-timezone", 1, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], Sequence.empty()));
+        register(FN_URI, "adjust-time-to-timezone", 1, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], BuiltInFunctions.implicitTimezone()));
         register(FN_URI, "adjust-time-to-timezone", 2, args -> BuiltInFunctions.adjustTimeToTimezone(args[0], args[1]));
         register(FN_URI, "format-date", 2, args -> BuiltInFunctions.formatDate(args[0], args[1], null, null, null));
         register(FN_URI, "format-date", 3, args -> BuiltInFunctions.formatDate(args[0], args[1], args[2], null, null));
@@ -502,12 +669,19 @@ public final class FunctionRegistry {
             if (args[0].size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:date");
             }
+            Item item = args[0].head();
+            if (item instanceof DateTimeValue dtv) {
+                return DateValue.of(dtv.asLocalDateTime().toLocalDate(), dtv.offset());
+            }
+            if (item instanceof DateValue dv) {
+                return dv;
+            }
             try {
-                return DateValue.of(args[0].head().stringValue().trim());
+                return DateValue.of(item.stringValue().trim());
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:date: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:date: " + item.stringValue(), e);
             }
         });
         register(XS_URI, "time", 1, args -> {
@@ -515,12 +689,19 @@ public final class FunctionRegistry {
             if (args[0].size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:time");
             }
+            Item item = args[0].head();
+            if (item instanceof DateTimeValue dtv) {
+                return TimeValue.of(dtv.asLocalDateTime().toLocalTime(), dtv.offset());
+            }
+            if (item instanceof TimeValue tv) {
+                return tv;
+            }
             try {
-                return TimeValue.of(args[0].head().stringValue().trim());
+                return TimeValue.of(item.stringValue().trim());
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:time: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:time: " + item.stringValue(), e);
             }
         });
         register(XS_URI, "dateTime", 1, args -> {
@@ -528,12 +709,19 @@ public final class FunctionRegistry {
             if (args[0].size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:dateTime");
             }
+            Item item = args[0].head();
+            if (item instanceof DateValue dv) {
+                return DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
+            }
+            if (item instanceof DateTimeValue dtv) {
+                return dtv;
+            }
             try {
-                return DateTimeValue.of(args[0].head().stringValue().trim());
+                return DateTimeValue.of(item.stringValue().trim());
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:dateTime: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:dateTime: " + item.stringValue(), e);
             }
         });
         register(XS_URI, "duration", 1, args -> {
@@ -546,7 +734,7 @@ public final class FunctionRegistry {
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:duration: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:duration: " + args[0].head().stringValue(), e);
             }
         });
         register(XS_URI, "yearMonthDuration", 1, args -> {
@@ -559,7 +747,7 @@ public final class FunctionRegistry {
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:yearMonthDuration: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:yearMonthDuration: " + args[0].head().stringValue(), e);
             }
         });
         register(XS_URI, "dayTimeDuration", 1, args -> {
@@ -572,7 +760,7 @@ public final class FunctionRegistry {
             } catch (XsltDynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FODT0001", "Invalid xs:dayTimeDuration: " + args[0].head().stringValue(), e);
+                throw new XsltDynamicError("FORG0001", "Invalid xs:dayTimeDuration: " + args[0].head().stringValue(), e);
             }
         });
         register(XS_URI, "anyURI", 1, args -> {

@@ -178,9 +178,33 @@ public final class XdmCoercion {
                     }
                     yield DecimalValue.of(str);
                 }
-                case DATE -> DateValue.of(str);
-                case DATE_TIME -> DateTimeValue.of(str);
-                case TIME -> TimeValue.of(str);
+                case DATE -> {
+                    if (item instanceof DateTimeValue dtv) {
+                        yield DateValue.of(dtv.asLocalDateTime().toLocalDate(), dtv.offset());
+                    }
+                    if (item instanceof DateValue dv) {
+                        yield dv;
+                    }
+                    yield DateValue.of(str);
+                }
+                case DATE_TIME -> {
+                    if (item instanceof DateValue dv) {
+                        yield DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
+                    }
+                    if (item instanceof DateTimeValue dtv) {
+                        yield dtv;
+                    }
+                    yield DateTimeValue.of(str);
+                }
+                case TIME -> {
+                    if (item instanceof DateTimeValue dtv) {
+                        yield TimeValue.of(dtv.asLocalDateTime().toLocalTime(), dtv.offset());
+                    }
+                    if (item instanceof TimeValue tv) {
+                        yield tv;
+                    }
+                    yield TimeValue.of(str);
+                }
                 case ANY_URI -> AnyUriValue.of(str);
                 case DURATION -> {
                     if (item instanceof DurationValue dv) {
@@ -217,7 +241,7 @@ public final class XdmCoercion {
         } catch (DateTimeParseException | IllegalArgumentException e) {
             if (targetType == AtomicType.DATE || targetType == AtomicType.DATE_TIME || targetType == AtomicType.DURATION
                     || targetType == AtomicType.YEAR_MONTH_DURATION || targetType == AtomicType.DAY_TIME_DURATION || targetType == AtomicType.TIME) {
-                throw new XsltDynamicError("FODT0001", "Cannot cast '" + str + "' to " + targetType, e);
+                throw new XsltDynamicError("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
             }
             throw new XdmException("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
         }

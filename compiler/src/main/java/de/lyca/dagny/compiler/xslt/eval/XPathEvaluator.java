@@ -20,6 +20,11 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.collation.*;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.math.BigDecimal;
+import java.math.MathContext;
 
 import java.util.*;
 
@@ -1078,6 +1083,71 @@ public final class XPathEvaluator {
         return BooleanValue.FALSE;
     }
 
+    private static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {
+        ZoneOffset off1 = dt1.offset();
+        ZoneOffset off2 = dt2.offset();
+        if (off1 != null && off2 != null) {
+            return dt1.asLocalDateTime().atOffset(off1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(off2).toInstant());
+        } else if (off1 == null && off2 == null) {
+            return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return dt1.asLocalDateTime().atOffset(eff1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareDate(DateValue d1, DateValue d2) {
+        ZoneOffset off1 = d1.offset();
+        ZoneOffset off2 = d2.offset();
+        if (off1 == null && off2 == null) {
+            return d1.asLocalDate().compareTo(d2.asLocalDate());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
+                    .compareTo(d2.asLocalDate().atStartOfDay().atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareTime(TimeValue t1, TimeValue t2) {
+        ZoneOffset off1 = t1.offset();
+        ZoneOffset off2 = t2.offset();
+        if (off1 == null && off2 == null) {
+            return t1.asLocalTime().compareTo(t2.asLocalTime());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            LocalDate epoch = LocalDate.of(1972, 1, 1);
+            return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
+                    .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareDuration(DurationValue dur1, DurationValue dur2, DoublePredicate numOp) {
+        if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+            return Integer.compare(dur1.totalMonths(), dur2.totalMonths());
+        }
+        if (dur1.durationType() == AtomicType.DAY_TIME_DURATION && dur2.durationType() == AtomicType.DAY_TIME_DURATION) {
+            return Double.compare(dur1.totalSeconds(), dur2.totalSeconds());
+        }
+        boolean isEq = numOp.test(0, 0) && !numOp.test(1, 0);
+        boolean isNe = !numOp.test(0, 0) && numOp.test(1, 0);
+        if (isEq || isNe) {
+            int m1 = dur1.totalMonths();
+            int m2 = dur2.totalMonths();
+            double s1 = dur1.totalSeconds();
+            double s2 = dur2.totalSeconds();
+            return (m1 == m2 && Double.compare(s1, s2) == 0) ? 0 : 1;
+        }
+        throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
+    }
+
     private static boolean compareItems(Item l, Item r, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
         if (l instanceof QNameValue q1 && r instanceof QNameValue q2) {
             if (numOp.test(0, 0) && !numOp.test(1, 0)) {
@@ -1086,6 +1156,53 @@ public final class XPathEvaluator {
                 return !q1.equals(q2);
             }
             throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
+        }
+
+        if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
+            if (numOp.test(0, 0) && !numOp.test(1, 0)) {
+                return b1.asBoolean() == b2.asBoolean();
+            } else if (!numOp.test(0, 0) && numOp.test(1, 0)) {
+                return b1.asBoolean() != b2.asBoolean();
+            }
+            throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
+        }
+
+        if (l instanceof UntypedAtomic ua && (r instanceof DateTimeValue || r instanceof DateValue || r instanceof TimeValue || r instanceof DurationValue)) {
+            try {
+                if (r instanceof DateTimeValue) l = DateTimeValue.of(ua.stringValue());
+                else if (r instanceof DateValue) l = DateValue.of(ua.stringValue());
+                else if (r instanceof TimeValue) l = TimeValue.of(ua.stringValue());
+                else if (r instanceof DurationValue dv) l = DurationValue.parse(ua.stringValue(), dv.durationType());
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        if (r instanceof UntypedAtomic ua && (l instanceof DateTimeValue || l instanceof DateValue || l instanceof TimeValue || l instanceof DurationValue)) {
+            try {
+                if (l instanceof DateTimeValue) r = DateTimeValue.of(ua.stringValue());
+                else if (l instanceof DateValue) r = DateValue.of(ua.stringValue());
+                else if (l instanceof TimeValue) r = TimeValue.of(ua.stringValue());
+                else if (l instanceof DurationValue dv) r = DurationValue.parse(ua.stringValue(), dv.durationType());
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2) {
+            int cmp = compareDateTime(dt1, dt2);
+            return numOp.test(cmp, 0);
+        }
+        if (l instanceof DateValue d1 && r instanceof DateValue d2) {
+            int cmp = compareDate(d1, d2);
+            return numOp.test(cmp, 0);
+        }
+        if (l instanceof TimeValue t1 && r instanceof TimeValue t2) {
+            int cmp = compareTime(t1, t2);
+            return numOp.test(cmp, 0);
+        }
+        if (l instanceof DurationValue dur1 && r instanceof DurationValue dur2) {
+            int cmp = compareDuration(dur1, dur2, numOp);
+            return numOp.test(cmp, 0);
         }
 
         boolean lIsNum = isNumericItem(l);
@@ -1138,45 +1255,107 @@ public final class XPathEvaluator {
         Item r = atomRight.head();
 
         // Duration / Date / Time arithmetic
-        if (l instanceof DurationValue dv && (r instanceof IntegerValue || r instanceof DoubleValue || r instanceof DecimalValue || r instanceof FloatValue)) {
-            double factor = Double.parseDouble(r.stringValue());
-            return dv.multiply(factor);
+        if (l instanceof DurationValue dv && isNumericItem(r)) {
+            double factor = (r instanceof AtomicItem ai && isNumericItem(ai) ? ai.asDouble() : Double.parseDouble(r.stringValue()));
+            if (op == BinaryOp.MULTIPLY) return dv.multiply(factor);
+            if (op == BinaryOp.DIV) {
+                if (factor == 0.0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                return dv.divide(factor);
+            }
         }
-        if (r instanceof DurationValue dv && (l instanceof IntegerValue || l instanceof DoubleValue || l instanceof DecimalValue || l instanceof FloatValue)) {
-            double factor = Double.parseDouble(l.stringValue());
+        if (r instanceof DurationValue dv && isNumericItem(l) && op == BinaryOp.MULTIPLY) {
+            double factor = (l instanceof AtomicItem ai && isNumericItem(ai) ? ai.asDouble() : Double.parseDouble(l.stringValue()));
             return dv.multiply(factor);
         }
         if (l instanceof DurationValue dv1 && r instanceof DurationValue dv2) {
-            return op == BinaryOp.MINUS ? dv1.add(dv2.multiply(-1.0)) : dv1.add(dv2);
+            if (op == BinaryOp.MINUS) return dv1.subtract(dv2);
+            if (op == BinaryOp.PLUS) return dv1.add(dv2);
+            if (op == BinaryOp.DIV) {
+                if (dv1.durationType() == AtomicType.YEAR_MONTH_DURATION && dv2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+                    if (dv2.totalMonths() == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    return DecimalValue.of(BigDecimal.valueOf(dv1.totalMonths()).divide(BigDecimal.valueOf(dv2.totalMonths()), MathContext.DECIMAL128).stripTrailingZeros());
+                }
+                if (dv1.durationType() == AtomicType.DAY_TIME_DURATION && dv2.durationType() == AtomicType.DAY_TIME_DURATION) {
+                    if (dv2.totalSeconds() == 0.0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    return DecimalValue.of(BigDecimal.valueOf(dv1.totalSeconds()).divide(BigDecimal.valueOf(dv2.totalSeconds()), MathContext.DECIMAL128).stripTrailingZeros());
+                }
+                throw new XsltTypeError("XPTY0004", "Cannot divide durations of different types: " + dv1 + " div " + dv2);
+            }
         }
         if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2 && op == BinaryOp.MINUS) {
-            String s1 = dt1.rawString();
-            String s2 = dt2.rawString();
-            boolean tz1 = s1 != null && (s1.endsWith("Z") || s1.matches(".*[+-]\\d\\d:\\d\\d$"));
-            boolean tz2 = s2 != null && (s2.endsWith("Z") || s2.matches(".*[+-]\\d\\d:\\d\\d$"));
-            if (tz1 && tz2) {
-                java.time.OffsetDateTime odt1 = java.time.OffsetDateTime.parse(s1.replace("-00:00", "+00:00"));
-                java.time.OffsetDateTime odt2 = java.time.OffsetDateTime.parse(s2.replace("-00:00", "+00:00"));
-                long epochMilli1 = odt1.toInstant().toEpochMilli();
-                long epochMilli2 = odt2.toInstant().toEpochMilli();
-                double diffSecs = (epochMilli1 - epochMilli2) / 1000.0;
+            ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            ZoneOffset off1 = dt1.offset() != null ? dt1.offset() : (dt2.offset() != null ? defaultTz : null);
+            ZoneOffset off2 = dt2.offset() != null ? dt2.offset() : (dt1.offset() != null ? defaultTz : null);
+            if (off1 != null && off2 != null) {
+                long sec1 = dt1.asLocalDateTime().atOffset(off1).toInstant().getEpochSecond();
+                int nano1 = dt1.asLocalDateTime().getNano();
+                long sec2 = dt2.asLocalDateTime().atOffset(off2).toInstant().getEpochSecond();
+                int nano2 = dt2.asLocalDateTime().getNano();
+                double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
+                return DurationValue.ofSeconds(diffSecs);
+            } else {
+                long sec1 = dt1.asLocalDateTime().toEpochSecond(ZoneOffset.UTC);
+                int nano1 = dt1.asLocalDateTime().getNano();
+                long sec2 = dt2.asLocalDateTime().toEpochSecond(ZoneOffset.UTC);
+                int nano2 = dt2.asLocalDateTime().getNano();
+                double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
                 return DurationValue.ofSeconds(diffSecs);
             }
-            long sec1 = dt1.asLocalDateTime().toEpochSecond(java.time.ZoneOffset.UTC);
-            long sec2 = dt2.asLocalDateTime().toEpochSecond(java.time.ZoneOffset.UTC);
-            int nano1 = dt1.asLocalDateTime().getNano();
-            int nano2 = dt2.asLocalDateTime().getNano();
-            double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
-            return DurationValue.ofSeconds(diffSecs);
         }
-        if (l instanceof DateValue dateVal && r instanceof DurationValue durVal) {
-            return DateValue.of(durVal.addToDate(dateVal.asLocalDate()));
+        if (l instanceof DateValue d1 && r instanceof DateValue d2 && op == BinaryOp.MINUS) {
+            if (d1.offset() != null || d2.offset() != null) {
+                ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+                ZoneOffset off1 = d1.offset() != null ? d1.offset() : defaultTz;
+                ZoneOffset off2 = d2.offset() != null ? d2.offset() : defaultTz;
+                long sec1 = d1.asLocalDate().atStartOfDay().atOffset(off1).toInstant().getEpochSecond();
+                long sec2 = d2.asLocalDate().atStartOfDay().atOffset(off2).toInstant().getEpochSecond();
+                return DurationValue.ofSeconds((double) (sec1 - sec2));
+            } else {
+                long days = java.time.temporal.ChronoUnit.DAYS.between(d2.asLocalDate(), d1.asLocalDate());
+                return DurationValue.ofSeconds(days * 86400.0);
+            }
         }
-        if (l instanceof TimeValue timeVal && r instanceof DurationValue durVal) {
-            return TimeValue.of(durVal.addToTime(timeVal.asLocalTime()));
+        if (l instanceof TimeValue t1 && r instanceof TimeValue t2 && op == BinaryOp.MINUS) {
+            ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            ZoneOffset off1 = t1.offset() != null ? t1.offset() : (t2.offset() != null ? defaultTz : null);
+            ZoneOffset off2 = t2.offset() != null ? t2.offset() : (t1.offset() != null ? defaultTz : null);
+            LocalDate epoch = LocalDate.of(1972, 1, 1);
+            if (off1 != null && off2 != null) {
+                long sec1 = epoch.atTime(t1.asLocalTime()).atOffset(off1).toInstant().getEpochSecond();
+                int nano1 = t1.asLocalTime().getNano();
+                long sec2 = epoch.atTime(t2.asLocalTime()).atOffset(off2).toInstant().getEpochSecond();
+                int nano2 = t2.asLocalTime().getNano();
+                double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
+                return DurationValue.ofSeconds(diffSecs);
+            } else {
+                long sec1 = t1.asLocalTime().toSecondOfDay();
+                int nano1 = t1.asLocalTime().getNano();
+                long sec2 = t2.asLocalTime().toSecondOfDay();
+                int nano2 = t2.asLocalTime().getNano();
+                double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
+                return DurationValue.ofSeconds(diffSecs);
+            }
         }
-        if (l instanceof DateTimeValue dtVal && r instanceof DurationValue durVal) {
-            return DateTimeValue.of(durVal.addToDateTime(dtVal.asLocalDateTime()));
+        if (l instanceof DateValue dateVal && r instanceof DurationValue durVal && (op == BinaryOp.PLUS || op == BinaryOp.MINUS)) {
+            DurationValue eff = (op == BinaryOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            return DateValue.of(eff.addToDate(dateVal.asLocalDate()), dateVal.offset());
+        }
+        if (l instanceof DurationValue durVal && r instanceof DateValue dateVal && op == BinaryOp.PLUS) {
+            return DateValue.of(durVal.addToDate(dateVal.asLocalDate()), dateVal.offset());
+        }
+        if (l instanceof TimeValue timeVal && r instanceof DurationValue durVal && (op == BinaryOp.PLUS || op == BinaryOp.MINUS)) {
+            DurationValue eff = (op == BinaryOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            return TimeValue.of(eff.addToTime(timeVal.asLocalTime()), timeVal.offset());
+        }
+        if (l instanceof DurationValue durVal && r instanceof TimeValue timeVal && op == BinaryOp.PLUS) {
+            return TimeValue.of(durVal.addToTime(timeVal.asLocalTime()), timeVal.offset());
+        }
+        if (l instanceof DateTimeValue dtVal && r instanceof DurationValue durVal && (op == BinaryOp.PLUS || op == BinaryOp.MINUS)) {
+            DurationValue eff = (op == BinaryOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            return DateTimeValue.of(eff.addToDateTime(dtVal.asLocalDateTime()), dtVal.offset());
+        }
+        if (l instanceof DurationValue durVal && r instanceof DateTimeValue dtVal && op == BinaryOp.PLUS) {
+            return DateTimeValue.of(durVal.addToDateTime(dtVal.asLocalDateTime()), dtVal.offset());
         }
 
         double d1 = Double.parseDouble(l.stringValue());

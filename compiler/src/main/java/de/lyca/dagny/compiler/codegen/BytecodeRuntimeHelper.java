@@ -1451,7 +1451,7 @@ public final class BytecodeRuntimeHelper {
             return Boolean.compare(bv1.asBoolean(), bv2.asBoolean());
         }
         if (it1 instanceof DurationValue dur1 && it2 instanceof DurationValue dur2) {
-            return compareDurations(dur1, dur2);
+            return compareDurations(dur1, dur2, "XTTE2230");
         }
 
         if (isStringLike(it1) && isStringLike(it2)) {
@@ -1462,23 +1462,50 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static int compareDateTimeValues(DateTimeValue dt1, DateTimeValue dt2) {
-        String s1 = dt1.rawString();
-        String s2 = dt2.rawString();
-        if (s1 != null && s2 != null) {
-            boolean tz1 = s1.endsWith("Z") || s1.matches(".*[+-]\\d\\d:\\d\\d$");
-            boolean tz2 = s2.endsWith("Z") || s2.matches(".*[+-]\\d\\d:\\d\\d$");
-            if (tz1 && tz2) {
-                try {
-                    java.time.OffsetDateTime odt1 = java.time.OffsetDateTime.parse(s1.replace("-00:00", "+00:00"));
-                    java.time.OffsetDateTime odt2 = java.time.OffsetDateTime.parse(s2.replace("-00:00", "+00:00"));
-                    return odt1.toInstant().compareTo(odt2.toInstant());
-                } catch (Exception ignored) {}
-            }
+        java.time.ZoneOffset off1 = dt1.offset();
+        java.time.ZoneOffset off2 = dt2.offset();
+        if (off1 != null && off2 != null) {
+            return dt1.asLocalDateTime().atOffset(off1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(off2).toInstant());
+        } else if (off1 == null && off2 == null) {
+            return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
+        } else {
+            java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return dt1.asLocalDateTime().atOffset(eff1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(eff2).toInstant());
         }
-        return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
     }
 
-    private static int compareDurations(DurationValue d1, DurationValue d2) {
+    private static int compareDateValues(DateValue d1, DateValue d2) {
+        java.time.ZoneOffset off1 = d1.offset();
+        java.time.ZoneOffset off2 = d2.offset();
+        if (off1 == null && off2 == null) {
+            return d1.asLocalDate().compareTo(d2.asLocalDate());
+        }
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+        return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
+                .compareTo(d2.asLocalDate().atStartOfDay().atOffset(eff2).toInstant());
+    }
+
+    private static int compareTimeValues(TimeValue t1, TimeValue t2) {
+        java.time.ZoneOffset off1 = t1.offset();
+        java.time.ZoneOffset off2 = t2.offset();
+        if (off1 == null && off2 == null) {
+            return t1.asLocalTime().compareTo(t2.asLocalTime());
+        }
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+        java.time.LocalDate epoch = java.time.LocalDate.of(1972, 1, 1);
+        return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
+                .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
+    }
+
+    private static int compareDurations(DurationValue d1, DurationValue d2, String errorCode) {
         if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
             int m1 = d1.sign() * (d1.years() * 12 + d1.months());
             int m2 = d2.sign() * (d2.years() * 12 + d2.months());
@@ -1489,7 +1516,7 @@ public final class BytecodeRuntimeHelper {
             double s2 = d2.sign() * (d2.days() * 86400.0 + d2.hours() * 3600.0 + d2.minutes() * 60.0 + d2.seconds());
             return Double.compare(s1, s2);
         }
-        throw new XsltDynamicError("XTTE2230", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+        throw new XsltDynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 
     private static String resolveCollationUri(String collation, String baseUri, String defaultCollation) {
@@ -5671,6 +5698,8 @@ public final class BytecodeRuntimeHelper {
                     } catch (Exception e) {
                         keys[i][k] = Double.NaN;
                     }
+                } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
+                    keys[i][k] = head;
                 } else {
                     keys[i][k] = rawStr;
                 }
@@ -5703,6 +5732,14 @@ public final class BytecodeRuntimeHelper {
                     } else {
                         cmp = Double.compare(d1, d2);
                     }
+                } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
+                    cmp = compareDateTimeValues(dt1, dt2);
+                } else if (v1 instanceof DateValue dv1 && v2 instanceof DateValue dv2) {
+                    cmp = compareDateValues(dv1, dv2);
+                } else if (v1 instanceof TimeValue tv1 && v2 instanceof TimeValue tv2) {
+                    cmp = compareTimeValues(tv1, tv2);
+                } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
+                    cmp = compareDurations(dur1, dur2, "XTDE1030");
                 } else {
                     String s1 = v1 != null ? v1.toString() : "";
                     String s2 = v2 != null ? v2.toString() : "";
@@ -5914,6 +5951,8 @@ public final class BytecodeRuntimeHelper {
                         } catch (Exception e) {
                             keys[i][k] = Double.NaN;
                         }
+                    } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
+                        keys[i][k] = head;
                     } else {
                         keys[i][k] = rawStr;
                     }
@@ -5940,6 +5979,14 @@ public final class BytecodeRuntimeHelper {
                         else if (Double.isNaN(d1)) cmp = -1;
                         else if (Double.isNaN(d2)) cmp = 1;
                         else cmp = Double.compare(d1, d2);
+                    } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
+                        cmp = compareDateTimeValues(dt1, dt2);
+                    } else if (v1 instanceof DateValue dv1 && v2 instanceof DateValue dv2) {
+                        cmp = compareDateValues(dv1, dv2);
+                    } else if (v1 instanceof TimeValue tv1 && v2 instanceof TimeValue tv2) {
+                        cmp = compareTimeValues(tv1, tv2);
+                    } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
+                        cmp = compareDurations(dur1, dur2, "XTDE1030");
                     } else {
                         String s1 = v1 != null ? v1.toString() : "";
                         String s2 = v2 != null ? v2.toString() : "";

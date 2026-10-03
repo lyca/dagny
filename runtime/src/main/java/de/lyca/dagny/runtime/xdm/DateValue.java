@@ -3,22 +3,27 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * An XDM xs:date atomic value backed by {@link LocalDate}.
+ * An XDM xs:date atomic value backed by {@link LocalDate} and optional {@link ZoneOffset}.
  */
-public record DateValue(LocalDate asLocalDate, String rawString) implements AtomicItem {
+public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawString) implements AtomicItem {
 
     private static final Pattern DATE_PATTERN = Pattern.compile(
             "^(-?[0-9]{4,})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9])|(?:[+-]14:00))?$"
     );
 
+    public DateValue(LocalDate asLocalDate, String rawString) {
+        this(asLocalDate, parseOffset(rawString), rawString);
+    }
+
     public DateValue(LocalDate asLocalDate) {
-        this(asLocalDate, null);
+        this(asLocalDate, null, null);
     }
 
     public DateValue {
@@ -26,29 +31,65 @@ public record DateValue(LocalDate asLocalDate, String rawString) implements Atom
     }
 
     public static DateValue of(LocalDate date) {
-        return new DateValue(date, null);
+        return new DateValue(date, null, null);
+    }
+
+    public static DateValue of(LocalDate date, ZoneOffset offset) {
+        return new DateValue(date, offset, null);
     }
 
     public static DateValue of(String isoDate) {
         if (isoDate == null || isoDate.isBlank()) {
-            throw new XsltDynamicError("FODT0001", "Invalid xs:date: '" + isoDate + "'");
+            throw new XsltDynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'");
         }
         String s = isoDate.trim();
         Matcher m = DATE_PATTERN.matcher(s);
         if (!m.matches()) {
-            throw new XsltDynamicError("FODT0001", "Invalid xs:date does not match W3C lexical space: '" + isoDate + "'");
+            throw new XsltDynamicError("FORG0001", "Invalid xs:date does not match W3C lexical space: '" + isoDate + "'");
         }
+        String yStr = m.group(1);
         try {
-            int year = Integer.parseInt(m.group(1));
+            long longYear = Long.parseLong(yStr);
+            if (longYear > 999_999_999L || longYear < -999_999_999L) {
+                throw new XsltDynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr);
+            }
+            int year = (int) longYear;
             int month = Integer.parseInt(m.group(2));
             int day = Integer.parseInt(m.group(3));
             LocalDate date = LocalDate.of(year, month, day);
-            return new DateValue(date, s);
+            ZoneOffset offset = parseOffset(m.group(4));
+            return new DateValue(date, offset, s);
         } catch (XsltDynamicError e) {
             throw e;
+        } catch (NumberFormatException e) {
+            throw new XsltDynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr, e);
         } catch (Exception e) {
-            throw new XsltDynamicError("FODT0001", "Invalid xs:date: '" + isoDate + "'", e);
+            throw new XsltDynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'", e);
         }
+    }
+
+    public static ZoneOffset parseOffset(String tzStr) {
+        if (tzStr == null || tzStr.isEmpty()) return null;
+        if ("Z".equals(tzStr)) return ZoneOffset.UTC;
+        Matcher m = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$").matcher(tzStr);
+        if (m.find()) {
+            int sign = "-".equals(m.group(1)) ? -1 : 1;
+            int h = Integer.parseInt(m.group(2));
+            int min = Integer.parseInt(m.group(3));
+            return ZoneOffset.ofTotalSeconds(sign * (h * 3600 + min * 60));
+        }
+        return null;
+    }
+
+    public static String formatOffset(ZoneOffset offset) {
+        if (offset == null) return "";
+        if (offset.equals(ZoneOffset.UTC) || offset.getTotalSeconds() == 0) return "Z";
+        int totalSecs = offset.getTotalSeconds();
+        char sign = totalSecs < 0 ? '-' : '+';
+        int absSecs = Math.abs(totalSecs);
+        int h = absSecs / 3600;
+        int m = (absSecs % 3600) / 60;
+        return String.format("%c%02d:%02d", sign, h, m);
     }
 
     @Override
@@ -58,7 +99,12 @@ public record DateValue(LocalDate asLocalDate, String rawString) implements Atom
 
     @Override
     public String stringValue() {
-        return rawString != null ? rawString : DateTimeFormatter.ISO_LOCAL_DATE.format(asLocalDate);
+        int year = asLocalDate.getYear();
+        String yPart = (year < 0 ? String.format("-%04d", -year) : String.format("%04d", year));
+        String mPart = String.format("%02d", asLocalDate.getMonthValue());
+        String dPart = String.format("%02d", asLocalDate.getDayOfMonth());
+        String tzPart = formatOffset(offset);
+        return yPart + "-" + mPart + "-" + dPart + tzPart;
     }
 
     @Override

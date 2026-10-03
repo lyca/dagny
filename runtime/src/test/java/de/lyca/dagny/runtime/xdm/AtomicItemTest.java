@@ -103,7 +103,7 @@ class AtomicItemTest {
     }
 
     @Test
-    void testInvalidDateThrowsFODT0001() {
+    void testInvalidDateThrowsFORG0001() {
         String[] invalidDates = {
                 "invalid-date",
                 "2002-9-24",            // Month must have 2 digits
@@ -117,9 +117,9 @@ class AtomicItemTest {
         };
         for (String d : invalidDates) {
             assertThatThrownBy(() -> DateValue.of(d))
-                    .as("Expected FODT0001 for invalid date: " + d)
+                    .as("Expected FORG0001 for invalid date: " + d)
                     .isInstanceOf(XsltDynamicError.class)
-                    .hasMessageContaining("FODT0001");
+                    .hasMessageContaining("FORG0001");
         }
     }
 
@@ -137,7 +137,7 @@ class AtomicItemTest {
     }
 
     @Test
-    void testInvalidDateTimeThrowsFODT0001() {
+    void testInvalidDateTimeThrowsFORG0001() {
         String[] invalidDateTimes = {
                 "invalid-dateTime",
                 "2002-09-24T12:30",        // Seconds field is mandatory
@@ -152,9 +152,9 @@ class AtomicItemTest {
         };
         for (String dt : invalidDateTimes) {
             assertThatThrownBy(() -> DateTimeValue.of(dt))
-                    .as("Expected FODT0001 for invalid dateTime: " + dt)
+                    .as("Expected FORG0001 for invalid dateTime: " + dt)
                     .isInstanceOf(XsltDynamicError.class)
-                    .hasMessageContaining("FODT0001");
+                    .hasMessageContaining("FORG0001");
         }
     }
 
@@ -177,7 +177,7 @@ class AtomicItemTest {
     }
 
     @Test
-    void testInvalidDurationThrowsFODT0001() {
+    void testInvalidDurationThrowsFORG0001() {
         String[] invalidDurations = {
                 "invalid-duration",
                 "P",           // No components
@@ -193,17 +193,17 @@ class AtomicItemTest {
         };
         for (String d : invalidDurations) {
             assertThatThrownBy(() -> DurationValue.parse(d))
-                    .as("Expected FODT0001 for invalid duration: " + d)
+                    .as("Expected FORG0001 for invalid duration: " + d)
                     .isInstanceOf(XsltDynamicError.class)
-                    .hasMessageContaining("FODT0001");
+                    .hasMessageContaining("FORG0001");
         }
     }
 
     @Test
-    void testInvalidTimeThrowsFODT0001() {
+    void testInvalidTimeThrowsFORG0001() {
         assertThatThrownBy(() -> TimeValue.of("invalid-time"))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
     }
 
     @Test
@@ -215,34 +215,34 @@ class AtomicItemTest {
         assertThat(dateFn.call(new Sequence[]{StringValue.of("2026-09-04")}).head().stringValue()).isEqualTo("2026-09-04");
         assertThatThrownBy(() -> dateFn.call(new Sequence[]{StringValue.of("invalid-date")}))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         XPathFunction dtFn = registry.lookup(FunctionRegistry.XS_URI, "dateTime", 1);
         assertThat(dtFn).isNotNull();
         assertThatThrownBy(() -> dtFn.call(new Sequence[]{StringValue.of("2026-09-04T12:00")}))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         XPathFunction durFn = registry.lookup(FunctionRegistry.XS_URI, "duration", 1);
         assertThat(durFn).isNotNull();
         assertThat(durFn.call(new Sequence[]{StringValue.of("PT1H")}).head().stringValue()).isEqualTo("PT1H");
         assertThatThrownBy(() -> durFn.call(new Sequence[]{StringValue.of("P1YT")}))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
     }
 
     @Test
-    void testXdmCoercionCastAsThrowsFODT0001() {
+    void testXdmCoercionCastAsThrowsFORG0001() {
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-date"), AtomicType.DATE))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-dateTime"), AtomicType.DATE_TIME))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-duration"), AtomicType.DURATION))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
     }
 }

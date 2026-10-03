@@ -23,6 +23,9 @@ import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.Instant;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,6 +41,29 @@ import java.util.Arrays;
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
  */
 public final class BuiltInFunctions {
+    public static final ThreadLocal<ZoneOffset> IMPLICIT_TIMEZONE = ThreadLocal.withInitial(() -> ZoneOffset.UTC);
+    public static final ThreadLocal<java.time.OffsetDateTime> CURRENT_DATE_TIME = ThreadLocal.withInitial(java.time.OffsetDateTime::now);
+
+    public static Sequence currentDateTime() {
+        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        return DateTimeValue.of(now.toLocalDateTime(), now.getOffset());
+    }
+
+    public static Sequence currentDate() {
+        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        return DateValue.of(now.toLocalDate(), now.getOffset());
+    }
+
+    public static Sequence currentTime() {
+        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        return TimeValue.of(now.toLocalTime(), now.getOffset());
+    }
+
+    public static Sequence implicitTimezone() {
+        ZoneOffset zo = IMPLICIT_TIMEZONE.get();
+        return DurationValue.ofSeconds(zo.getTotalSeconds());
+    }
+
     public static final ThreadLocal<String> DEFAULT_BASE_URI = new ThreadLocal<>();
     public static final ThreadLocal<DecimalFormatResolver> DECIMAL_FORMAT_RESOLVER = new ThreadLocal<>();
     public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_OUTPUT_URI_SUPPLIER = new ThreadLocal<>();
@@ -713,6 +739,26 @@ public final class BuiltInFunctions {
         if (atom.isEmpty()) {
             return Sequence.empty();
         }
+        Item first = atom.head();
+        if (first instanceof DurationValue dvFirst) {
+            boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
+            int totalM = 0;
+            double totalS = 0.0;
+            int count = 0;
+            for (int i = 0; i < atom.size(); i++) {
+                Item item = atom.itemAt(i);
+                if (item instanceof DurationValue dv && dv.durationType() == dvFirst.durationType()) {
+                    if (isYM) totalM += dv.totalMonths();
+                    else totalS += dv.totalSeconds();
+                    count++;
+                } else {
+                    throw new XsltTypeError("FORG0006", "Cannot average mixed or invalid duration types in fn:avg");
+                }
+            }
+            if (count == 0) return Sequence.empty();
+            if (isYM) return DurationValue.ofMonths((int) Math.round((double) totalM / count));
+            return DurationValue.ofSeconds(totalS / count);
+        }
         double sum = 0.0;
         int count = 0;
         boolean allInt = true;
@@ -764,16 +810,58 @@ public final class BuiltInFunctions {
         return min(seq, null);
     }
 
+    private static int compareAtomicItems(Item i1, Item i2, Collation collation) {
+        if (isNumeric(i1) && isNumeric(i2)) {
+            double d1 = Double.parseDouble(i1.stringValue());
+            double d2 = Double.parseDouble(i2.stringValue());
+            return Double.compare(d1, d2);
+        }
+        if (i1 instanceof DateTimeValue dt1 && i2 instanceof DateTimeValue dt2) {
+            ZoneOffset off1 = dt1.offset();
+            ZoneOffset off2 = dt2.offset();
+            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            Instant inst1 = dt1.asLocalDateTime().atOffset(off1 != null ? off1 : def).toInstant();
+            Instant inst2 = dt2.asLocalDateTime().atOffset(off2 != null ? off2 : def).toInstant();
+            return inst1.compareTo(inst2);
+        }
+        if (i1 instanceof DateValue dv1 && i2 instanceof DateValue dv2) {
+            ZoneOffset off1 = dv1.offset();
+            ZoneOffset off2 = dv2.offset();
+            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            Instant inst1 = dv1.asLocalDate().atStartOfDay().atOffset(off1 != null ? off1 : def).toInstant();
+            Instant inst2 = dv2.asLocalDate().atStartOfDay().atOffset(off2 != null ? off2 : def).toInstant();
+            return inst1.compareTo(inst2);
+        }
+        if (i1 instanceof TimeValue tv1 && i2 instanceof TimeValue tv2) {
+            ZoneOffset off1 = tv1.offset();
+            ZoneOffset off2 = tv2.offset();
+            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            LocalDate epoch = LocalDate.of(1972, 1, 1);
+            Instant inst1 = epoch.atTime(tv1.asLocalTime()).atOffset(off1 != null ? off1 : def).toInstant();
+            Instant inst2 = epoch.atTime(tv2.asLocalTime()).atOffset(off2 != null ? off2 : def).toInstant();
+            return inst1.compareTo(inst2);
+        }
+        if (i1 instanceof DurationValue d1 && i2 instanceof DurationValue d2) {
+            if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+                return Integer.compare(d1.totalMonths(), d2.totalMonths());
+            }
+            if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
+                return Double.compare(d1.totalSeconds(), d2.totalSeconds());
+            }
+            throw new XsltDynamicError("FORG0006", "Cannot compare duration values with fn:min/fn:max: " + d1.durationType() + " and " + d2.durationType());
+        }
+        return collation.compare(i1.stringValue(), i2.stringValue());
+    }
+
     public static Sequence min(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) return Sequence.empty();
         Item minItem = atom.head();
-        boolean numeric = isNumeric(minItem);
         Collation collation = resolveCollation(collationSeq);
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
-            if (numeric) {
+            if (isNumeric(minItem) && isNumeric(item)) {
                 double v1 = Double.parseDouble(item.stringValue());
                 double v2 = Double.parseDouble(minItem.stringValue());
                 if (Double.isNaN(v1) || Double.isNaN(v2)) {
@@ -783,7 +871,7 @@ public final class BuiltInFunctions {
                     minItem = item;
                 }
             } else {
-                if (collation.compare(item.stringValue(), minItem.stringValue()) < 0) {
+                if (compareAtomicItems(item, minItem, collation) < 0) {
                     minItem = item;
                 }
             }
@@ -800,11 +888,10 @@ public final class BuiltInFunctions {
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) return Sequence.empty();
         Item maxItem = atom.head();
-        boolean numeric = isNumeric(maxItem);
         Collation collation = resolveCollation(collationSeq);
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
-            if (numeric) {
+            if (isNumeric(maxItem) && isNumeric(item)) {
                 double v1 = Double.parseDouble(item.stringValue());
                 double v2 = Double.parseDouble(maxItem.stringValue());
                 if (Double.isNaN(v1) || Double.isNaN(v2)) {
@@ -814,7 +901,7 @@ public final class BuiltInFunctions {
                     maxItem = item;
                 }
             } else {
-                if (collation.compare(item.stringValue(), maxItem.stringValue()) > 0) {
+                if (compareAtomicItems(item, maxItem, collation) > 0) {
                     maxItem = item;
                 }
             }
@@ -841,6 +928,23 @@ public final class BuiltInFunctions {
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
             return zero != null ? zero : IntegerValue.ZERO;
+        }
+        Item first = atom.head();
+        if (first instanceof DurationValue dvFirst) {
+            boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
+            int totalM = 0;
+            double totalS = 0.0;
+            for (int i = 0; i < atom.size(); i++) {
+                Item item = atom.itemAt(i);
+                if (item instanceof DurationValue dv && dv.durationType() == dvFirst.durationType()) {
+                    if (isYM) totalM += dv.totalMonths();
+                    else totalS += dv.totalSeconds();
+                } else {
+                    throw new XsltTypeError("FORG0006", "Cannot sum mixed or invalid duration types in fn:sum");
+                }
+            }
+            if (isYM) return DurationValue.ofMonths(totalM);
+            return DurationValue.ofSeconds(totalS);
         }
         double sum = 0.0;
         boolean allInt = true;
@@ -1834,7 +1938,13 @@ public final class BuiltInFunctions {
                 if (time == null) throw new XsltDynamicError("XTDE1350", "Time component 'P' not available");
                 boolean pm = time.getHour() >= 12;
                 String res;
-                if (formatToken.startsWith("N")) {
+                if ("Nn".equals(formatToken)) {
+                    res = pm ? "Pm" : "Am";
+                } else if ("N".equals(formatToken)) {
+                    res = pm ? "PM" : "AM";
+                } else if ("n".equals(formatToken)) {
+                    res = pm ? "pm" : "am";
+                } else if (formatToken != null && formatToken.startsWith("N")) {
                     res = pm ? "P.M." : "A.M.";
                 } else {
                     res = pm ? "p.m." : "a.m.";
@@ -3740,20 +3850,156 @@ public final class BuiltInFunctions {
         return StringValue.of(sb.toString());
     }
 
-    public static Sequence yearFromDate(Sequence arg) {
-        if (arg == null || arg.isEmpty()) {
-            return Sequence.empty();
-        }
+    private static DateTimeValue toDateTimeValue(Sequence arg, String fnName) {
+        if (arg == null || arg.isEmpty()) return null;
         Item head = arg.head();
-        if (head instanceof DateValue dv) {
-            return IntegerValue.of(dv.asLocalDate().getYear());
-        }
-        if (head instanceof DateTimeValue dtv) {
-            return IntegerValue.of(dtv.asLocalDateTime().getYear());
-        }
-        String str = head.stringValue().trim();
-        DateValue dv = DateValue.of(str);
-        return IntegerValue.of(dv.asLocalDate().getYear());
+        if (head instanceof DateTimeValue dtv) return dtv;
+        if (head instanceof UntypedAtomic ua) return DateTimeValue.of(ua.stringValue());
+        throw new XsltTypeError("XPTY0004", fnName + " requires xs:dateTime?, got " + head.getClass().getSimpleName());
+    }
+
+    private static DateValue toDateValue(Sequence arg, String fnName) {
+        if (arg == null || arg.isEmpty()) return null;
+        Item head = arg.head();
+        if (head instanceof DateValue dv) return dv;
+        if (head instanceof UntypedAtomic ua) return DateValue.of(ua.stringValue());
+        throw new XsltTypeError("XPTY0004", fnName + " requires xs:date?, got " + head.getClass().getSimpleName());
+    }
+
+    private static TimeValue toTimeValue(Sequence arg, String fnName) {
+        if (arg == null || arg.isEmpty()) return null;
+        Item head = arg.head();
+        if (head instanceof TimeValue tv) return tv;
+        if (head instanceof UntypedAtomic ua) return TimeValue.of(ua.stringValue());
+        throw new XsltTypeError("XPTY0004", fnName + " requires xs:time?, got " + head.getClass().getSimpleName());
+    }
+
+    private static DurationValue toDurationValue(Sequence arg, String fnName) {
+        if (arg == null || arg.isEmpty()) return null;
+        Item head = arg.head();
+        if (head instanceof DurationValue dur) return dur;
+        if (head instanceof UntypedAtomic ua) return DurationValue.parse(ua.stringValue(), AtomicType.DURATION);
+        throw new XsltTypeError("XPTY0004", fnName + " requires xs:duration?, got " + head.getClass().getSimpleName());
+    }
+
+    public static Sequence yearFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:year-from-dateTime");
+        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getYear());
+    }
+
+    public static Sequence monthFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:month-from-dateTime");
+        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getMonthValue());
+    }
+
+    public static Sequence dayFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:day-from-dateTime");
+        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getDayOfMonth());
+    }
+
+    public static Sequence hoursFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:hours-from-dateTime");
+        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getHour());
+    }
+
+    public static Sequence minutesFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:minutes-from-dateTime");
+        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getMinute());
+    }
+
+    public static Sequence secondsFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:seconds-from-dateTime");
+        if (dtv == null) return Sequence.empty();
+        int sec = dtv.asLocalDateTime().getSecond();
+        int nano = dtv.asLocalDateTime().getNano();
+        if (nano == 0) return DecimalValue.of(BigDecimal.valueOf(sec));
+        BigDecimal frac = BigDecimal.valueOf(nano).divide(BigDecimal.valueOf(1_000_000_000L), MathContext.DECIMAL128).stripTrailingZeros();
+        return DecimalValue.of(BigDecimal.valueOf(sec).add(frac));
+    }
+
+    public static Sequence timezoneFromDateTime(Sequence arg) {
+        DateTimeValue dtv = toDateTimeValue(arg, "fn:timezone-from-dateTime");
+        if (dtv == null || dtv.offset() == null) return Sequence.empty();
+        return DurationValue.ofSeconds(dtv.offset().getTotalSeconds());
+    }
+
+    public static Sequence yearFromDate(Sequence arg) {
+        DateValue dv = toDateValue(arg, "fn:year-from-date");
+        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getYear());
+    }
+
+    public static Sequence monthFromDate(Sequence arg) {
+        DateValue dv = toDateValue(arg, "fn:month-from-date");
+        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getMonthValue());
+    }
+
+    public static Sequence dayFromDate(Sequence arg) {
+        DateValue dv = toDateValue(arg, "fn:day-from-date");
+        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getDayOfMonth());
+    }
+
+    public static Sequence timezoneFromDate(Sequence arg) {
+        DateValue dv = toDateValue(arg, "fn:timezone-from-date");
+        if (dv == null || dv.offset() == null) return Sequence.empty();
+        return DurationValue.ofSeconds(dv.offset().getTotalSeconds());
+    }
+
+    public static Sequence hoursFromTime(Sequence arg) {
+        TimeValue tv = toTimeValue(arg, "fn:hours-from-time");
+        return tv == null ? Sequence.empty() : IntegerValue.of(tv.asLocalTime().getHour());
+    }
+
+    public static Sequence minutesFromTime(Sequence arg) {
+        TimeValue tv = toTimeValue(arg, "fn:minutes-from-time");
+        return tv == null ? Sequence.empty() : IntegerValue.of(tv.asLocalTime().getMinute());
+    }
+
+    public static Sequence secondsFromTime(Sequence arg) {
+        TimeValue tv = toTimeValue(arg, "fn:seconds-from-time");
+        if (tv == null) return Sequence.empty();
+        int sec = tv.asLocalTime().getSecond();
+        int nano = tv.asLocalTime().getNano();
+        if (nano == 0) return DecimalValue.of(BigDecimal.valueOf(sec));
+        BigDecimal frac = BigDecimal.valueOf(nano).divide(BigDecimal.valueOf(1_000_000_000L), MathContext.DECIMAL128).stripTrailingZeros();
+        return DecimalValue.of(BigDecimal.valueOf(sec).add(frac));
+    }
+
+    public static Sequence timezoneFromTime(Sequence arg) {
+        TimeValue tv = toTimeValue(arg, "fn:timezone-from-time");
+        if (tv == null || tv.offset() == null) return Sequence.empty();
+        return DurationValue.ofSeconds(tv.offset().getTotalSeconds());
+    }
+
+    public static Sequence yearsFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:years-from-duration");
+        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.years());
+    }
+
+    public static Sequence monthsFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:months-from-duration");
+        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.months());
+    }
+
+    public static Sequence daysFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:days-from-duration");
+        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.days());
+    }
+
+    public static Sequence hoursFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:hours-from-duration");
+        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.hours());
+    }
+
+    public static Sequence minutesFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:minutes-from-duration");
+        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.minutes());
+    }
+
+    public static Sequence secondsFromDuration(Sequence arg) {
+        DurationValue dur = toDurationValue(arg, "fn:seconds-from-duration");
+        if (dur == null) return Sequence.empty();
+        double s = dur.sign() * dur.seconds();
+        return DecimalValue.of(BigDecimal.valueOf(s).stripTrailingZeros());
     }
 
     public static Sequence parseXml(Sequence arg) {

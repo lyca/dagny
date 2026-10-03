@@ -150,6 +150,18 @@ public final class W3cCatalogLoader {
                 continue;
             }
 
+            NodeList ycvNodes = tcElem.getElementsByTagName("year_component_values");
+            boolean ycvSupported = true;
+            for (int y = 0; y < ycvNodes.getLength(); y++) {
+                Element ye = (Element) ycvNodes.item(y);
+                String sat = ye.getAttribute("satisfied");
+                if ("false".equals(sat)) {
+                    ycvSupported = false;
+                    break;
+                }
+            }
+            if (!ycvSupported) continue;
+
             boolean isCatalogSelfTest = false;
             NodeList keywordNodes = tcElem.getElementsByTagName("keywords");
             for (int k = 0; k < keywordNodes.getLength(); k++) {
@@ -528,7 +540,9 @@ public final class W3cCatalogLoader {
                             if (f.exists()) {
                                 String content = fileStringCache.computeIfAbsent(f, file -> {
                                     try {
-                                        return Files.readString(file.toPath());
+                                        String str = Files.readString(file.toPath());
+                                        if (str.startsWith("\uFEFF")) str = str.substring(1);
+                                        return str;
                                     } catch (Exception e) {
                                         return "";
                                     }

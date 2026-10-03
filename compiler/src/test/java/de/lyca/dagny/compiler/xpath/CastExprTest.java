@@ -80,15 +80,15 @@ class CastExprTest {
 
         assertThatThrownBy(() -> eval("'invalid-date' cast as xs:date"))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> eval("'2002-09-24T12:30' cast as xs:dateTime"))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> eval("'P1YT' cast as xs:duration"))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("FODT0001");
+                .hasMessageContaining("FORG0001");
     }
 
     @Test
