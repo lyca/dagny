@@ -2615,8 +2615,9 @@ public final class BytecodeCompiler {
                 cob.aload(3);
                 cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
                 cob.loadConstant(elem.localName());
+                cob.loadConstant(elem.uri() != null ? elem.uri() : "");
                 cob.invokevirtual(cdXmlSerializer, "startElement",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
                 if (elem.uri() != null && !elem.uri().isEmpty()) {
                     cob.aload(3);
@@ -2894,7 +2895,9 @@ public final class BytecodeCompiler {
                 cob.loadConstant(copyInst.copyNamespaces() ? 1 : 0);
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "copyStart",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_boolean, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_boolean, cdXmlSerializer));
+                var skipCopyChildrenLabel = cob.newLabel();
+                cob.ifeq(skipCopyChildrenLabel);
 
                 if (copyInst.useAttributeSets() != null && !copyInst.useAttributeSets().isEmpty()) {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
@@ -2919,6 +2922,7 @@ public final class BytecodeCompiler {
                 cob.aload(3); // serializer
                 cob.invokestatic(cdHelper, "copyEnd",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.labelBinding(skipCopyChildrenLabel);
 
             } else if (inst instanceof CopyOfInstruction copyOfInst) {
                 cob.aload(1); // store

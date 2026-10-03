@@ -268,6 +268,7 @@ class BytecodeCompilerTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="article">
                         <xsl:copy>
+                            <xsl:copy-of select="@*"/>
                             <heading><xsl:value-of select="title"/></heading>
                             <xsl:copy-of select="body"/>
                         </xsl:copy>

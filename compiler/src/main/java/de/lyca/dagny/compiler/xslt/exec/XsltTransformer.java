@@ -172,7 +172,7 @@ public final class XsltTransformer {
                                     XmlSerializer serializer, Map<String, Sequence> variables,
                                     int currentImportPrecedence, Stylesheet stylesheet) {
         if (inst instanceof LiteralResultElement elem) {
-            serializer.startElement(elem.prefix(), elem.localName());
+            serializer.startElement(elem.prefix(), elem.localName(), elem.uri());
             applyAttributeSets(elem.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
             for (var entry : elem.attributes().entrySet()) {
                 String attrVal = evaluateAvt(entry.getValue(), store, contextNode, variables);
@@ -485,10 +485,12 @@ public final class XsltTransformer {
             executeInstructions(dynElem.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
             serializer.endElement(prefix, local);
         } else if (inst instanceof CopyInstruction copyInst) {
-            BytecodeRuntimeHelper.copyStart(store, contextNode, copyInst.copyNamespaces(), serializer);
-            applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
-            executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
-            BytecodeRuntimeHelper.copyEnd(store, contextNode, serializer);
+            boolean canHaveChildren = BytecodeRuntimeHelper.copyStart(store, contextNode, copyInst.copyNamespaces(), serializer);
+            if (canHaveChildren) {
+                applyAttributeSets(copyInst.useAttributeSets(), store, contextNode, serializer, variables, stylesheet);
+                executeInstructions(copyInst.children(), store, contextNode, mode, dispatcher, serializer, variables, currentImportPrecedence, stylesheet);
+                BytecodeRuntimeHelper.copyEnd(store, contextNode, serializer);
+            }
         } else if (inst instanceof CopyOfInstruction copyOfInst) {
             BytecodeRuntimeHelper.copyOf(store, contextNode, copyOfInst.select(), copyOfInst.copyNamespaces(), serializer);
         } else if (inst instanceof CommentInstruction commentInst) {

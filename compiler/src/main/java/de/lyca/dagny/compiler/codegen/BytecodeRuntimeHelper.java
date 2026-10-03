@@ -509,8 +509,28 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, String select, String defaultText, XmlSerializer serializer) {
-        String prefix = evaluateAvt(store, contextNode, prefixAvt);
+        String prefix = evaluateAvt(store, contextNode, prefixAvt).trim();
         String uri = (select != null && !select.isEmpty()) ? evaluateString(store, contextNode, select) : (defaultText != null ? defaultText : "");
+        if (prefix.isEmpty()) {
+            if (serializer.isCurrentElementInNoNamespace()) {
+                throw new XsltDynamicError("XTDE0440", "Cannot define a default namespace when the element is in no namespace");
+            }
+        }
+        if (!prefix.isEmpty() && (!isValidNCName(prefix) || "xmlns".equals(prefix))) {
+            throw new XsltDynamicError("XTDE0920", "Invalid namespace prefix: '" + prefix + "'");
+        }
+        if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
+            throw new XsltDynamicError("XTDE0925", "Prefix 'xml' must be bound to XML namespace URI");
+        }
+        if ("http://www.w3.org/XML/1998/namespace".equals(uri) && !"xml".equals(prefix)) {
+            throw new XsltDynamicError("XTDE0925", "Namespace URI 'http://www.w3.org/XML/1998/namespace' can only be bound to prefix 'xml'");
+        }
+        if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
+            throw new XsltDynamicError("XTDE0905", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+        }
+        if (uri.isEmpty()) {
+            throw new XsltDynamicError("XTDE0930", "Namespace URI in xsl:namespace cannot be empty");
+        }
         serializer.namespace(prefix, uri);
     }
 
@@ -3755,11 +3775,11 @@ public final class BytecodeRuntimeHelper {
         return PatternMatcher.matches(ast, store, nodeId, currentVariables());
     }
 
-    public static void copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
-        copyStart(store, contextNode, true, serializer);
+    public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
+        return copyStart(store, contextNode, true, serializer);
     }
 
-    public static void copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+    public static boolean copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
         if (contextNode >= 1_000_000_000) {
             Item item = getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
@@ -3767,7 +3787,7 @@ public final class BytecodeRuntimeHelper {
                 contextNode = ni.nodeId();
             } else if (item instanceof AtomicItem ai) {
                 serializer.characters(ai.stringValue(), false);
-                return;
+                return false;
             }
         }
         byte kind = store.getNodeKind(contextNode);
@@ -3775,37 +3795,56 @@ public final class BytecodeRuntimeHelper {
             int code = store.getNameCode(contextNode);
             String local = store.getNamePool().getLocalName(code);
             String prefix = store.getNamePool().getPrefix(code);
-            serializer.startElement(prefix, local);
+            String elemUri = store.getNamePool().getUri(code);
+            serializer.startElement(prefix, local, elemUri);
 
-            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
-                int aCode = store.getNameCode(a);
-                String aLocal = store.getNamePool().getLocalName(aCode);
-                String aPrefix = store.getNamePool().getPrefix(aCode);
-                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                serializer.attribute(aName, store.getRawValue(a).toString());
+            Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
+            if (copyNamespaces) {
+                if (inScope != null) {
+                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                        String p = entry.getKey();
+                        if (!"xml".equals(p)) {
+                            serializer.namespace(p, entry.getValue());
+                        }
+                    }
+                }
+            } else {
+                if (inScope != null && inScope.containsKey(prefix)) {
+                    serializer.namespace(prefix, inScope.get(prefix));
+                } else if (elemUri != null && !elemUri.isEmpty()) {
+                    serializer.namespace(prefix, elemUri);
+                }
             }
-
+            return true;
+        } else if (kind == NodeKind.DOCUMENT) {
+            return true;
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
+            return false;
         } else if (kind == NodeKind.ATTRIBUTE) {
             int aCode = store.getNameCode(contextNode);
             String aPrefix = store.getNamePool().getPrefix(aCode);
             String aLocal = store.getNamePool().getLocalName(aCode);
             String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
             serializer.attribute(aName, store.getRawValue(contextNode).toString());
+            return false;
         } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
             int code = store.getNameCode(contextNode);
             String target = store.getNamePool().getLocalName(code);
             String data = store.getRawValue(contextNode).toString();
             serializer.processingInstruction(target, data);
+            return false;
         } else if (kind == NodeKind.COMMENT) {
             serializer.comment(store.getRawValue(contextNode));
+            return false;
         } else if (kind == NodeKind.NAMESPACE) {
             int code = store.getNameCode(contextNode);
             String prefix = store.getNamePool().getPrefix(code);
             String uri = store.getRawValue(contextNode).toString();
             serializer.namespace(prefix, uri);
+            return false;
         }
+        return false;
     }
 
     public static void copyEnd(NodeStore store, int contextNode, XmlSerializer serializer) {
@@ -3818,10 +3857,7 @@ public final class BytecodeRuntimeHelper {
         }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
-            int code = store.getNameCode(contextNode);
-            String local = store.getNamePool().getLocalName(code);
-            String prefix = store.getNamePool().getPrefix(code);
-            serializer.endElement(prefix, local);
+            serializer.endElement();
         }
     }
 
@@ -4083,7 +4119,7 @@ public final class BytecodeRuntimeHelper {
         if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
             uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-                throw new XsltDynamicError("XTDE0830", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+                throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
             if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
                 throw new XsltDynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
@@ -4095,14 +4131,14 @@ public final class BytecodeRuntimeHelper {
             if (!prefix.isEmpty()) {
                 uri = inScopeNs.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE0820", "Undeclared prefix in xsl:element name: " + prefix);
+                    throw new XsltDynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
                 }
             } else {
                 uri = defaultNs != null ? defaultNs : inScopeNs.get("");
             }
         }
 
-        serializer.startElement(prefix, local);
+        serializer.startElement(prefix, local, uri);
         if (uri != null && !uri.isEmpty()) {
             serializer.namespace(prefix, uri);
         } else if (namespaceAvt != null && !namespaceAvt.isEmpty() && uri != null && uri.isEmpty() && prefix.isEmpty()) {
@@ -4144,7 +4180,7 @@ public final class BytecodeRuntimeHelper {
         if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
             uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-                throw new XsltDynamicError("XTDE0860", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+                throw new XsltDynamicError("XTDE0865", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
             if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
                 throw new XsltDynamicError("XTDE0850", "Prefix 'xml' must be bound to XML namespace");
@@ -4167,7 +4203,7 @@ public final class BytecodeRuntimeHelper {
             if (!prefix.isEmpty()) {
                 uri = inScopeNs.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE0850", "Undeclared prefix in xsl:attribute name: " + prefix);
+                    throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
                 }
             }
         }

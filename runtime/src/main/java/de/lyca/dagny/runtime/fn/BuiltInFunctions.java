@@ -2414,6 +2414,59 @@ public final class BuiltInFunctions {
         return Sequence.empty();
     }
 
+    public static Sequence resolveQName(Sequence qnameSeq, Sequence elementSeq) {
+        if (qnameSeq == null || qnameSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        if (elementSeq == null || elementSeq.isEmpty() || !(elementSeq.head() instanceof NodeItem ni)) {
+            throw new XsltDynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
+        }
+        NodeStore store = ni.nodeStore();
+        int nodeId = ni.nodeId();
+        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+            throw new XsltDynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
+        }
+        String qname = qnameSeq.head().stringValue().trim();
+        String prefix = "";
+        String local = qname;
+        int colon = qname.indexOf(':');
+        if (colon >= 0) {
+            prefix = qname.substring(0, colon);
+            local = qname.substring(colon + 1);
+            if (prefix.isEmpty() || local.isEmpty() || local.indexOf(':') >= 0 || !isValidNCName(prefix) || !isValidNCName(local)) {
+                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
+            }
+        } else {
+            if (qname.isEmpty() || !isValidNCName(qname)) {
+                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
+            }
+        }
+        String uri;
+        if ("xml".equals(prefix)) {
+            uri = "http://www.w3.org/XML/1998/namespace";
+        } else {
+            Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
+            uri = inScope.get(prefix);
+            if (uri == null) {
+                if (prefix.isEmpty()) {
+                    uri = "";
+                } else {
+                    throw new XsltDynamicError("FONS0004", "No namespace in scope for prefix: " + prefix);
+                }
+            }
+        }
+        return QNameValue.of(prefix, uri, local);
+    }
+
+    private static boolean isValidNCName(String s) {
+        if (s == null || s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
+        }
+        return true;
+    }
+
     public static Sequence root(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();

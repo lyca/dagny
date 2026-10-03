@@ -428,6 +428,7 @@ public final class FunctionRegistry {
         register(FN_URI, "local-name-from-QName", 1, args -> BuiltInFunctions.localNameFromQName(args[0]));
         register(FN_URI, "namespace-uri-from-QName", 1, args -> BuiltInFunctions.namespaceUriFromQName(args[0]));
         register(FN_URI, "prefix-from-QName", 1, args -> BuiltInFunctions.prefixFromQName(args[0]));
+        register(FN_URI, "resolve-QName", 2, args -> BuiltInFunctions.resolveQName(args[0], args[1]));
 
         // Date/Time functions
         register(FN_URI, "year-from-date", 1, args -> BuiltInFunctions.yearFromDate(args[0]));

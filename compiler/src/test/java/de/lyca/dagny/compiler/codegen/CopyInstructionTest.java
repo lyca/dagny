@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CopyInstructionTest {
 
     @Test
-    void testCopyPreservesElementAttributes() throws Exception {
+    void testCopyShallowDoesNotCopyAttributesAutomatically() throws Exception {
         String xml = "<item id=\"123\" code=\"abc\">Content</item>";
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -31,9 +31,45 @@ class CopyInstructionTest {
                 </xsl:stylesheet>
                 """;
 
+        String expected = "<item><extra></extra></item>";
+        assertThat(transformCompiled(xml, xslt)).contains(expected);
+        assertThat(transformInterpreted(xml, xslt)).contains(expected);
+    }
+
+    @Test
+    void testCopyPreservesElementAttributesWithCopyOf() throws Exception {
+        String xml = "<item id=\"123\" code=\"abc\">Content</item>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <xsl:copy>
+                            <xsl:copy-of select="@*"/>
+                            <extra/>
+                        </xsl:copy>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
         String expected = "<item id=\"123\" code=\"abc\"><extra></extra></item>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
         assertThat(transformInterpreted(xml, xslt)).contains(expected);
+    }
+
+    @Test
+    void testCopyNonElementIgnoresBody() throws Exception {
+        String xml = "<doc>Some text<!--comment--></doc>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="text()|comment()">
+                        <xsl:copy>
+                            <ignored/>
+                        </xsl:copy>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(transformCompiled(xml, xslt)).doesNotContain("<ignored");
+        assertThat(transformInterpreted(xml, xslt)).doesNotContain("<ignored");
     }
 
     @Test
@@ -71,7 +107,7 @@ class CopyInstructionTest {
     }
 
     @Test
-    void testCopyOfNonEmptyThrowsXTSE0010() {
+    void testCopyOfNonEmptyThrowsXTSE0260() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
@@ -85,7 +121,7 @@ class CopyInstructionTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0010");
+                .hasMessageContaining("XTSE0260");
     }
 
     @Test
@@ -105,7 +141,7 @@ class CopyInstructionTest {
     }
 
     @Test
-    void testInvalidAttributeOnCopyThrowsXTSE0020() {
+    void testInvalidAttributeOnCopyThrowsXTSE0090() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
@@ -117,7 +153,7 @@ class CopyInstructionTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+                .hasMessageContaining("XTSE0090");
     }
 
     @Test

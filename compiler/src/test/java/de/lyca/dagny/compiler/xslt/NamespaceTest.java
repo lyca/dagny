@@ -99,6 +99,29 @@ public class NamespaceTest {
     @Test
     void testXslNamespaceDefaultNamespace() throws Exception {
         String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="http://example.org/p">
+                    <xsl:template match="/">
+                        <p:elem>
+                            <xsl:namespace name="" select="'http://example.org/default'"/>
+                            <inner>data</inner>
+                        </p:elem>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res1 = runTransform(stylesheet, xml);
+        assertThat(res1).contains("xmlns=\"http://example.org/default\"");
+
+        String res2 = runInterpreted(stylesheet, xml);
+        assertThat(res2).contains("xmlns=\"http://example.org/default\"");
+    }
+
+    @Test
+    void testXslNamespaceDefaultNamespaceOnUnnamespacedElementThrowsXTDE0440() throws Exception {
+        String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
                         <elem>
@@ -112,11 +135,9 @@ public class NamespaceTest {
         String xml = "<root/>";
         Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
 
-        String res1 = runTransform(stylesheet, xml);
-        assertThat(res1).contains("xmlns=\"http://example.org/default\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("xmlns=\"http://example.org/default\"");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, xml))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
+                .hasMessageContaining("XTDE0440");
     }
 
     @Test

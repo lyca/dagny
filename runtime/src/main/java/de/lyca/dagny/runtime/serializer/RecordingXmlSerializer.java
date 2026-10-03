@@ -134,6 +134,12 @@ public class RecordingXmlSerializer extends XmlSerializer {
     }
 
     @Override
+    public void startElement(String prefix, String localName, String uri) {
+        hasContent = true;
+        records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false));
+    }
+
+    @Override
     public void startElement(String prefix, String localName) {
         hasContent = true;
         records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false));

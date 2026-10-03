@@ -2397,7 +2397,11 @@ public final class XsltLoader {
                     case "type" -> {
                         type = attr.getNodeValue().trim();
                     }
-                    default -> throw new XsltStaticError("XTSE0020", "xsl:copy must not have a '" + name + "' attribute");
+                    default -> {
+                        if (!STANDARD_ATTRIBUTES.contains(name) && !isForwardsCompatible(elem)) {
+                            throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:copy>");
+                        }
+                    }
                 }
             }
         }
@@ -2441,7 +2445,11 @@ public final class XsltLoader {
                     case "type" -> {
                         type = attr.getNodeValue().trim();
                     }
-                    default -> throw new XsltStaticError("XTSE0020", "xsl:copy-of must not have a '" + name + "' attribute");
+                    default -> {
+                        if (!STANDARD_ATTRIBUTES.contains(name) && !isForwardsCompatible(elem)) {
+                            throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:copy-of>");
+                        }
+                    }
                 }
             }
         }
@@ -2457,7 +2465,7 @@ public final class XsltLoader {
 
         List<XsltInstruction> children = parseInstructionList(elem);
         if (!children.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:copy-of element must be empty");
+            throw new XsltStaticError("XTSE0260", "xsl:copy-of element must be empty");
         }
 
         String select = elem.getAttribute("select").trim();
@@ -3102,7 +3110,7 @@ public final class XsltLoader {
             if (name.contains(":") && ns == null) {
                 String prefix = name.substring(0, name.indexOf(':'));
                 if (!inScopeNs.containsKey(prefix)) {
-                    throw new XsltDynamicError("XTDE0820", "Undeclared prefix in xsl:element name: " + prefix);
+                    throw new XsltDynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
                 }
             }
         }
@@ -3147,7 +3155,7 @@ public final class XsltLoader {
             if (name.contains(":") && ns == null) {
                 String prefix = name.substring(0, name.indexOf(':'));
                 if (!inScopeNs.containsKey(prefix)) {
-                    throw new XsltDynamicError("XTDE0850", "Undeclared prefix in xsl:attribute name: " + prefix);
+                    throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
                 }
             }
         }
@@ -3794,6 +3802,10 @@ public final class XsltLoader {
                 if ("type".equals(local)) {
                     throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (xsl:type on literal result element)");
                 }
+                if ("inherit-namespaces".equals(local)) {
+                    parseBooleanAttribute(attr.getNodeValue().trim(), "xsl:inherit-namespaces");
+                    continue;
+                }
                 if ("expand-text".equals(local) || "xpath-default-namespace".equals(local) ||
                         "default-mode".equals(local) || "default-collation".equals(local) ||
                         "version".equals(local) || "exclude-result-prefixes".equals(local) ||
@@ -3837,12 +3849,32 @@ public final class XsltLoader {
     }
 
     private NamespaceInstruction parseNamespace(Element elem) {
-        String name = elem.getAttribute("name").trim();
-        if (name.isEmpty() && !elem.hasAttribute("name")) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"select".equals(aname) && !STANDARD_ATTRIBUTES.contains(aname)) {
+                    if (!isForwardsCompatible(elem)) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:namespace>");
+                    }
+                }
+            }
+        }
+        if (!elem.hasAttribute("name")) {
             throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:namespace");
         }
+        String name = elem.getAttribute("name").trim();
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0910", "xsl:namespace cannot have both a select attribute and non-fallback children");
+        }
+        if (!name.contains("{")) {
+            if ("xmlns".equals(name) || (!name.isEmpty() && !isValidNCName(name))) {
+                throw new XsltDynamicError("XTDE0920", "Invalid namespace name: " + name);
+            }
+        }
         return new NamespaceInstruction(name, select, children);
     }
 
