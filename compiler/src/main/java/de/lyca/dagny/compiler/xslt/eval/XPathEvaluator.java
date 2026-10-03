@@ -1147,7 +1147,27 @@ public final class XPathEvaluator {
             return dv.multiply(factor);
         }
         if (l instanceof DurationValue dv1 && r instanceof DurationValue dv2) {
-            return dv1.add(dv2);
+            return op == BinaryOp.MINUS ? dv1.add(dv2.multiply(-1.0)) : dv1.add(dv2);
+        }
+        if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2 && op == BinaryOp.MINUS) {
+            String s1 = dt1.rawString();
+            String s2 = dt2.rawString();
+            boolean tz1 = s1 != null && (s1.endsWith("Z") || s1.matches(".*[+-]\\d\\d:\\d\\d$"));
+            boolean tz2 = s2 != null && (s2.endsWith("Z") || s2.matches(".*[+-]\\d\\d:\\d\\d$"));
+            if (tz1 && tz2) {
+                java.time.OffsetDateTime odt1 = java.time.OffsetDateTime.parse(s1.replace("-00:00", "+00:00"));
+                java.time.OffsetDateTime odt2 = java.time.OffsetDateTime.parse(s2.replace("-00:00", "+00:00"));
+                long epochMilli1 = odt1.toInstant().toEpochMilli();
+                long epochMilli2 = odt2.toInstant().toEpochMilli();
+                double diffSecs = (epochMilli1 - epochMilli2) / 1000.0;
+                return DurationValue.ofSeconds(diffSecs);
+            }
+            long sec1 = dt1.asLocalDateTime().toEpochSecond(java.time.ZoneOffset.UTC);
+            long sec2 = dt2.asLocalDateTime().toEpochSecond(java.time.ZoneOffset.UTC);
+            int nano1 = dt1.asLocalDateTime().getNano();
+            int nano2 = dt2.asLocalDateTime().getNano();
+            double diffSecs = (sec1 - sec2) + (nano1 - nano2) / 1_000_000_000.0;
+            return DurationValue.ofSeconds(diffSecs);
         }
         if (l instanceof DateValue dateVal && r instanceof DurationValue durVal) {
             return DateValue.of(durVal.addToDate(dateVal.asLocalDate()));
@@ -2491,6 +2511,19 @@ public final class XPathEvaluator {
             case "current-grouping-key":
                 if (arity == 0) {
                     return BytecodeRuntimeHelper.getCurrentGroupingKey();
+                }
+                break;
+            case "current-merge-group":
+                if (arity == 0) {
+                    return BuiltInFunctions.currentMergeGroup();
+                } else if (arity == 1) {
+                    Sequence srcSeq = eval(fn.arguments().get(0), ctx);
+                    return BuiltInFunctions.currentMergeGroup(srcSeq);
+                }
+                break;
+            case "current-merge-key":
+                if (arity == 0) {
+                    return BuiltInFunctions.currentMergeKey();
                 }
                 break;
             case "resolve-uri":

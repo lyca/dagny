@@ -47,6 +47,34 @@ public final class BuiltInFunctions {
         return supplier != null ? supplier.get() : Sequence.empty();
     }
 
+    public static final ThreadLocal<java.util.function.Function<String, Sequence>> CURRENT_MERGE_GROUP_RESOLVER = new ThreadLocal<>();
+    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_MERGE_KEY_SUPPLIER = new ThreadLocal<>();
+
+    public static Sequence currentMergeGroup() {
+        var resolver = CURRENT_MERGE_GROUP_RESOLVER.get();
+        if (resolver == null) {
+            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+        }
+        return resolver.apply(null);
+    }
+
+    public static Sequence currentMergeGroup(Sequence sourceNameSeq) {
+        var resolver = CURRENT_MERGE_GROUP_RESOLVER.get();
+        if (resolver == null) {
+            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+        }
+        String sourceName = (sourceNameSeq != null && sourceNameSeq.head() != null) ? sourceNameSeq.head().stringValue() : "";
+        return resolver.apply(sourceName);
+    }
+
+    public static Sequence currentMergeKey() {
+        var supplier = CURRENT_MERGE_KEY_SUPPLIER.get();
+        if (supplier == null) {
+            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+        }
+        return supplier.get();
+    }
+
     private BuiltInFunctions() {}
 
     // --- Node / Identifier Functions ---
@@ -1297,6 +1325,60 @@ public final class BuiltInFunctions {
             return StringValue.of(prefix);
         }
         throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+    }
+
+    private static final Pattern TZ_PATTERN = Pattern.compile("(Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$");
+
+    public static Sequence dateTime(Sequence dateSeq, Sequence timeSeq) {
+        if (dateSeq == null || dateSeq.isEmpty() || timeSeq == null || timeSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item dItem = dateSeq.head();
+        Item tItem = timeSeq.head();
+        DateValue dVal;
+        if (dItem instanceof DateValue dv) {
+            dVal = dv;
+        } else {
+            dVal = DateValue.of(dItem.stringValue());
+        }
+        TimeValue tVal;
+        if (tItem instanceof TimeValue tv) {
+            tVal = tv;
+        } else {
+            tVal = TimeValue.of(tItem.stringValue());
+        }
+
+        LocalDate ld = dVal.asLocalDate();
+        LocalTime lt = tVal.asLocalTime();
+
+        String dTz = extractTimezone(dVal.rawString());
+        String tTz = extractTimezone(tVal.rawString());
+
+        if (dTz != null && tTz != null) {
+            if (!normalizeTz(dTz).equals(normalizeTz(tTz))) {
+                throw new XsltDynamicError("FORG0008", "dateTime(): Incompatible timezones: " + dTz + " and " + tTz);
+            }
+        }
+
+        String tz = (tTz != null) ? tTz : ((dTz != null) ? dTz : "");
+        if ("+00:00".equals(tz) || "-00:00".equals(tz)) {
+            tz = "Z";
+        }
+        String iso = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE.format(ld) + "T"
+                + java.time.format.DateTimeFormatter.ISO_LOCAL_TIME.format(lt) + tz;
+        return DateTimeValue.of(iso);
+    }
+
+    private static String extractTimezone(String raw) {
+        if (raw == null) return null;
+        Matcher m = TZ_PATTERN.matcher(raw.trim());
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String normalizeTz(String tz) {
+        if (tz == null) return "";
+        if ("Z".equals(tz) || "+00:00".equals(tz) || "-00:00".equals(tz)) return "+00:00";
+        return tz;
     }
 
     public static Sequence adjustDateTimeToTimezone(Sequence dtSeq, Sequence tzSeq) {

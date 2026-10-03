@@ -2633,6 +2633,22 @@ public final class XsltLoader {
             backwardsCompatible = Double.parseDouble(currentVersion()) < 2.0;
         } catch (Exception ignored) {}
 
+        if (count != null) {
+            try {
+                XPathNode countAst = XPathParser.parse(count, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+                checkPatternVariables(countAst, Set.of(), Set.of());
+            } catch (XsltStaticError e) {
+                throw e;
+            } catch (Exception ignored) {}
+        }
+        if (from != null) {
+            try {
+                XPathNode fromAst = XPathParser.parse(from, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+                checkPatternVariables(fromAst, Set.of(), Set.of());
+            } catch (XsltStaticError e) {
+                throw e;
+            } catch (Exception ignored) {}
+        }
         return new NumberInstruction(value, select, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
     }
 
@@ -2814,6 +2830,9 @@ public final class XsltLoader {
                     }
                     actionChildren.addAll(parseInstructionList(childElem));
                 } else if ("fallback".equals(localName)) {
+                    if (!seenAction) {
+                        throw new XsltStaticError("XTSE0010", "xsl:fallback can appear only after xsl:merge-action child element in xsl:merge");
+                    }
                     if (fallbacks == null) {
                         fallbacks = new ArrayList<>();
                     }
@@ -2834,6 +2853,14 @@ public final class XsltLoader {
         }
 
         // Validate consistency across merge sources
+        Set<String> seenNames = new HashSet<>();
+        for (MergeSourceDefinition src : sources) {
+            if (src.name() != null && !src.name().isEmpty()) {
+                if (!seenNames.add(src.name())) {
+                    throw new XsltStaticError("XTSE3190", "Duplicate xsl:merge-source name: " + src.name());
+                }
+            }
+        }
         int firstSourceKeyCount = sources.get(0).mergeKeys().size();
         for (MergeSourceDefinition src : sources) {
             if (src.mergeKeys().size() != firstSourceKeyCount) {
@@ -2850,7 +2877,7 @@ public final class XsltLoader {
             Node attr = attrs.item(i);
             String aname = attr.getNodeName();
             if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
-                if (!Set.of("name", "for-each-item", "for-each-source", "select", "sort-before-merge", "streamable", "use-accumulators", "validation", "type").contains(aname)) {
+                if (!Set.of("name", "for-each-item", "for-each-source", "for-each-stream", "select", "sort-before-merge", "streamable", "use-accumulators", "validation", "type").contains(aname)) {
                     if (!isForwardsCompatible()) {
                         throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:merge-source>");
                     }
@@ -2866,7 +2893,7 @@ public final class XsltLoader {
         }
 
         String forEachItem = elem.hasAttribute("for-each-item") ? elem.getAttribute("for-each-item").trim() : null;
-        String forEachSource = elem.hasAttribute("for-each-source") ? elem.getAttribute("for-each-source").trim() : null;
+        String forEachSource = elem.hasAttribute("for-each-source") ? elem.getAttribute("for-each-source").trim() : (elem.hasAttribute("for-each-stream") ? elem.getAttribute("for-each-stream").trim() : null);
         if (forEachItem != null && forEachSource != null) {
             throw new XsltStaticError("XTSE3195", "Cannot specify both for-each-item and for-each-source on xsl:merge-source");
         }
@@ -2886,6 +2913,7 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0020", "Invalid streamable attribute on xsl:merge-source: " + streamable);
         }
 
+
         String validation = elem.hasAttribute("validation") ? elem.getAttribute("validation").trim() : null;
         if (validation != null) {
             validateValidationAttribute(validation, "xsl:merge-source");
@@ -2893,6 +2921,9 @@ public final class XsltLoader {
         String type = elem.hasAttribute("type") ? elem.getAttribute("type").trim() : null;
         if (type != null && validation != null) {
             throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:merge-source");
+        }
+        if (forEachSource == null && (validation != null || type != null)) {
+            throw new XsltStaticError("XTSE0020", "The validation and type attributes must be absent if for-each-source is absent on xsl:merge-source");
         }
         if (type != null) {
             throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:merge-source)");
@@ -2915,7 +2946,11 @@ public final class XsltLoader {
             throw new XsltStaticError("XTSE0010", "xsl:merge-source must contain at least one xsl:merge-key");
         }
 
-        return new MergeSourceDefinition(name, forEachItem, forEachSource, select, sortBeforeMerge, streamable, validation, mergeKeys);
+        String baseUri = elem.getBaseURI();
+        if (baseUri == null || baseUri.isEmpty()) {
+            baseUri = currentBaseUri();
+        }
+        return new MergeSourceDefinition(name, forEachItem, forEachSource, select, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
     }
 
     private MergeKeyDefinition parseMergeKey(Element elem) {
@@ -2946,7 +2981,8 @@ public final class XsltLoader {
         String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : null;
         String dataType = elem.hasAttribute("data-type") ? elem.getAttribute("data-type").trim() : null;
 
-        return new MergeKeyDefinition(select, lang, order, collation, dataType, children);
+        String caseOrder = elem.hasAttribute("case-order") ? elem.getAttribute("case-order").trim() : null;
+        return new MergeKeyDefinition(select, lang, order, collation, dataType, caseOrder, children);
     }
 
     private OnEmptyInstruction parseOnEmpty(Element elem) {
@@ -7108,6 +7144,19 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             return;
         }
         if (node instanceof FunctionCallExpr fn) {
+            String fname = fn.localName();
+            if ("current-merge-group".equals(fname)) {
+                throw new XsltStaticError("XTSE3470", "current-merge-group() cannot be used within a pattern");
+            }
+            if ("current-merge-key".equals(fname)) {
+                throw new XsltStaticError("XTSE3500", "current-merge-key() cannot be used within a pattern");
+            }
+            if ("current-group".equals(fname)) {
+                throw new XsltStaticError("XTSE1060", "current-group() cannot be used within a pattern");
+            }
+            if ("current-grouping-key".equals(fname)) {
+                throw new XsltStaticError("XTSE1070", "current-grouping-key() cannot be used within a pattern");
+            }
             for (XPathNode arg : fn.arguments()) {
                 checkPatternVariables(arg, declaredGlobals, localScope);
             }

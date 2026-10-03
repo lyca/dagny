@@ -10,6 +10,19 @@ public record MergeSourceDefinition(
         String sortBeforeMerge,
         String streamable,
         String validation,
-        List<MergeKeyDefinition> mergeKeys
+        List<MergeKeyDefinition> mergeKeys,
+        String baseUri
 ) {
+    public MergeSourceDefinition(
+            String name,
+            String forEachItem,
+            String forEachSource,
+            String select,
+            String sortBeforeMerge,
+            String streamable,
+            String validation,
+            List<MergeKeyDefinition> mergeKeys
+    ) {
+        this(name, forEachItem, forEachSource, select, sortBeforeMerge, streamable, validation, mergeKeys, null);
+    }
 }

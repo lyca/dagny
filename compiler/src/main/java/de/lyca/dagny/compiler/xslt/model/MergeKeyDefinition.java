@@ -8,6 +8,10 @@ public record MergeKeyDefinition(
         String order,
         String collation,
         String dataType,
+        String caseOrder,
         List<XsltInstruction> children
 ) {
+    public MergeKeyDefinition(String select, String lang, String order, String collation, String dataType, List<XsltInstruction> children) {
+        this(select, lang, order, collation, dataType, null, children);
+    }
 }

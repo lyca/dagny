@@ -30,6 +30,7 @@ public final class BytecodeCompiler {
 
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
     private static final ThreadLocal<Integer> NEXT_LOCAL_SLOT = ThreadLocal.withInitial(() -> 20);
+    private final ThreadLocal<Map<MergeInstruction, Integer>> currentMergeIndexMap = ThreadLocal.withInitial(IdentityHashMap::new);
     private final ByteArrayClassLoader classLoader;
 
     public BytecodeCompiler() {
@@ -166,6 +167,16 @@ public final class BytecodeCompiler {
         Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = new IdentityHashMap<>();
         for (int i = 0; i < sourceDocumentList.size(); i++) {
             sourceDocumentIndexMap.put(sourceDocumentList.get(i), i);
+        }
+
+        // Collect all merge instructions
+        List<MergeInstruction> mergeList = new ArrayList<>();
+        for (List<XsltInstruction> body : allInstructionBodies) {
+            collectMerge(body, mergeList);
+        }
+        currentMergeIndexMap.get().clear();
+        for (int i = 0; i < mergeList.size(); i++) {
+            currentMergeIndexMap.get().put(mergeList.get(i), i);
         }
 
         // Map named templates to their generated method names
@@ -757,6 +768,82 @@ public final class BytecodeCompiler {
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, sdi.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                            forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    cob.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.return_();
+                });
+            }
+
+            // Synthesize methods for each MergeInstruction: merge_i and mergeAction_i
+            ClassDesc cdMergeState = cdHelper.nested("MergeExecutionState");
+            MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer);
+
+            for (int i = 0; i < mergeList.size(); i++) {
+                MergeInstruction mi = mergeList.get(i);
+                final int miIdx = i;
+
+                // merge_i(NodeStore store, int contextNode, int mergeId, XmlSerializer serializer)
+                clb.withMethodBody("merge_" + miIdx, mergeType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.aload(1); // store
+                    cob.iload(2); // contextNode
+                    cob.iload(3); // mergeId
+                    cob.invokestatic(cdHelper, "prepareMerge", MethodTypeDesc.of(
+                            cdMergeState, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int
+                    ));
+                    cob.astore(5); // state in slot 5
+
+                    // int g = 0 in slot 6
+                    cob.iconst_0();
+                    cob.istore(6);
+
+                    Label loopCheck = cob.newLabel();
+                    Label loopBody = cob.newLabel();
+
+                    cob.goto_(loopCheck);
+
+                    cob.labelBinding(loopBody);
+
+                    // state.enterGroup(g)
+                    cob.aload(5);
+                    cob.iload(6);
+                    cob.invokevirtual(cdMergeState, "enterGroup", MethodTypeDesc.of(
+                            ConstantDescs.CD_void, ConstantDescs.CD_int
+                    ));
+
+                    // this.mergeAction_i(state.getGroupInitialStore(g), state.getGroupInitialNode(g), serializer)
+                    cob.aload(0); // this
+                    cob.aload(5); // state
+                    cob.iload(6); // g
+                    cob.invokevirtual(cdMergeState, "getGroupInitialStore", MethodTypeDesc.of(cdNodeStore, ConstantDescs.CD_int));
+                    cob.aload(5); // state
+                    cob.iload(6); // g
+                    cob.invokevirtual(cdMergeState, "getGroupInitialNode", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+                    cob.aload(4); // serializer
+                    cob.invokevirtual(thisClass, "mergeAction_" + miIdx, templateType);
+
+                    // state.exitGroup()
+                    cob.aload(5);
+                    cob.invokevirtual(cdMergeState, "exitGroup", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+                    // g++
+                    cob.iinc(6, 1);
+
+                    cob.labelBinding(loopCheck);
+                    cob.iload(6);
+                    cob.aload(5);
+                    cob.invokevirtual(cdMergeState, "groupCount", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.if_icmplt(loopBody);
+
+                    cob.return_();
+                });
+
+                // mergeAction_i(NodeStore store, int contextNode, XmlSerializer serializer)
+                clb.withMethodBody("mergeAction_" + miIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    emitInstructions(cob, thisClass, mi.actionChildren(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                             forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                             sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
                     cob.invokestatic(cdHelper, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -1935,6 +2022,16 @@ public final class BytecodeCompiler {
                 result.add(sdi);
             }
             visitChildren(inst, children -> collectSourceDocument(children, result));
+        }
+    }
+
+    private void collectMerge(List<XsltInstruction> instructions, List<MergeInstruction> result) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof MergeInstruction mi) {
+                result.add(mi);
+            }
+            visitChildren(inst, children -> collectMerge(children, result));
         }
     }
 
@@ -3879,40 +3976,15 @@ public final class BytecodeCompiler {
                     emitInstructions(cob, thisClass, sdi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
                 }
             } else if (inst instanceof MergeInstruction mi) {
-                if (mi.fallbacks() != null) {
-                    if (!mi.fallbacks().isEmpty()) {
-                        emitInstructions(cob, thisClass, mi.fallbacks(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
-                    }
-                } else {
-                    boolean hasMergeKeyBody = false;
-                    if (mi.sources() != null) {
-                        for (var src : mi.sources()) {
-                            if (src.mergeKeys() != null) {
-                                for (var mk : src.mergeKeys()) {
-                                    if (mk.children() != null && !mk.children().isEmpty()) {
-                                        hasMergeKeyBody = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (hasMergeKeyBody) {
-                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                        for (var src : mi.sources()) {
-                            if (src.mergeKeys() != null) {
-                                for (var mk : src.mergeKeys()) {
-                                    if (mk.children() != null && !mk.children().isEmpty()) {
-                                        emitInstructions(cob, thisClass, mk.children(), cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode);
-                                    }
-                                }
-                            }
-                        }
-                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    cob.loadConstant("merge");
-                    cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                }
+                int miIdx = currentMergeIndexMap.get().get(mi);
+                int mergeId = System.identityHashCode(mi);
+                BytecodeRuntimeHelper.registerMergeInstruction(mergeId, mi);
+                cob.aload(0); // this
+                cob.aload(1); // store
+                cob.iload(2); // contextNode
+                cob.loadConstant(mergeId);
+                cob.aload(3); // serializer
+                cob.invokevirtual(thisClass, "merge_" + miIdx, MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof UnsupportedInstruction ui) {
                 cob.loadConstant(ui.name());
                 cob.invokestatic(cdHelper, "raiseUnsupportedInstruction", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));

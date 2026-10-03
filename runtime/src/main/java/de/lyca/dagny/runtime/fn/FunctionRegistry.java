@@ -289,6 +289,9 @@ public final class FunctionRegistry {
         register(FN_URI, "iri-to-uri", 1, args -> BuiltInFunctions.iriToUri(args[0]));
         register(FN_URI, "escape-html-uri", 1, args -> BuiltInFunctions.escapeHtmlUri(args[0]));
         register(FN_URI, "current-output-uri", 0, args -> BuiltInFunctions.currentOutputUri());
+        register(FN_URI, "current-merge-group", 0, args -> BuiltInFunctions.currentMergeGroup());
+        register(FN_URI, "current-merge-group", 1, args -> BuiltInFunctions.currentMergeGroup(args[0]));
+        register(FN_URI, "current-merge-key", 0, args -> BuiltInFunctions.currentMergeKey());
         register(FN_URI, "node-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "node-name", 1, args -> BuiltInFunctions.nodeName(args[0]));
         register(FN_URI, "name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
@@ -435,6 +438,7 @@ public final class FunctionRegistry {
         register(FN_URI, "parse-xml", 1, args -> BuiltInFunctions.parseXml(args[0]));
         register(FN_URI, "trace", 1, args -> BuiltInFunctions.trace(args[0], Sequence.empty()));
         register(FN_URI, "trace", 2, args -> BuiltInFunctions.trace(args[0], args[1]));
+        register(FN_URI, "dateTime", 2, args -> BuiltInFunctions.dateTime(args[0], args[1]));
         register(FN_URI, "current-dateTime", 0, args -> DateTimeValue.of(java.time.OffsetDateTime.now().toString()));
         register(FN_URI, "current-date", 0, args -> DateValue.of(java.time.OffsetDateTime.now().toLocalDate().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
         register(FN_URI, "current-time", 0, args -> TimeValue.of(java.time.OffsetDateTime.now().toLocalTime().toString() + java.time.OffsetDateTime.now().getOffset().toString()));
