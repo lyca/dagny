@@ -63,6 +63,23 @@ public final class XdmCoercion {
             return nodeSeq.atomize();
         }
 
+        if (sequence instanceof RangeSequence range) {
+            return range;
+        }
+
+        if (sequence instanceof CompositeSequence comp) {
+            boolean allAtomic = true;
+            for (Sequence s : comp.sequences()) {
+                if (!(s instanceof AtomicItem || s instanceof RangeSequence)) {
+                    allAtomic = false;
+                    break;
+                }
+            }
+            if (allAtomic) {
+                return comp;
+            }
+        }
+
         if (sequence instanceof ArrayItem arrayItem) {
             return atomize(arrayItem.flatten());
         }

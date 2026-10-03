@@ -1967,8 +1967,16 @@ public final class BuiltInFunctions {
             return Sequence.empty();
         }
         String str = arg.head().stringValue();
+        int len = str.length();
+        if (len == 0) {
+            return Sequence.empty();
+        }
         Sequence.Builder builder = Sequence.builder();
-        str.codePoints().forEach(cp -> builder.add(IntegerValue.of(cp)));
+        for (int i = 0; i < len; ) {
+            int cp = str.codePointAt(i);
+            builder.add(IntegerValue.of(cp));
+            i += Character.charCount(cp);
+        }
         return builder.build();
     }
 
@@ -1976,10 +1984,17 @@ public final class BuiltInFunctions {
         if (arg == null || arg.isEmpty()) {
             return StringValue.EMPTY;
         }
-        StringBuilder sb = new StringBuilder();
-        var it = arg.iterate();
+        int size = arg.size();
+        StringBuilder sb = size > 0 ? new StringBuilder(size) : new StringBuilder();
+        SequenceIterator it = arg.iterate();
         while (it.hasNext()) {
-            long cp = Long.parseLong(it.next().stringValue());
+            Item item = it.next();
+            long cp;
+            if (item instanceof AtomicItem ai) {
+                cp = ai.asLong();
+            } else {
+                cp = Long.parseLong(item.stringValue());
+            }
             sb.appendCodePoint((int) cp);
         }
         return StringValue.of(sb.toString());

@@ -500,17 +500,21 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr seqExpr) {
-            Sequence.Builder builder = Sequence.builder();
-            for (XPathNode itemNode : seqExpr.items()) {
+            List<XPathNode> items = seqExpr.items();
+            if (items.isEmpty()) {
+                return Sequence.empty();
+            }
+            if (items.size() == 1) {
+                return eval(items.get(0), ctx);
+            }
+            List<Sequence> subSeqs = new ArrayList<>(items.size());
+            for (XPathNode itemNode : items) {
                 Sequence itemSeq = eval(itemNode, ctx);
                 if (itemSeq != null && !itemSeq.isEmpty()) {
-                    SequenceIterator it = itemSeq.iterate();
-                    while (it.hasNext()) {
-                        builder.add(it.next());
-                    }
+                    subSeqs.add(itemSeq);
                 }
             }
-            return builder.build();
+            return CompositeSequence.of(subSeqs);
         }
 
         if (node instanceof ArrayConstructorExpr arr) {
@@ -760,14 +764,13 @@ public final class XPathEvaluator {
             case TO -> {
                 Sequence right = eval(bin.right(), ctx);
                 if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
-                long start = Math.round(Double.parseDouble(left.head().stringValue()));
-                long end = Math.round(Double.parseDouble(right.head().stringValue()));
-                if (start > end) yield Sequence.empty();
-                Sequence.Builder builder = Sequence.builder();
-                for (long i = start; i <= end; i++) {
-                    builder.add(IntegerValue.of(i));
-                }
-                yield builder.build();
+                long start = left.head() instanceof AtomicItem ai && ai.atomicType() == AtomicType.INTEGER
+                        ? ai.asLong()
+                        : Math.round(Double.parseDouble(left.head().stringValue()));
+                long end = right.head() instanceof AtomicItem ai && ai.atomicType() == AtomicType.INTEGER
+                        ? ai.asLong()
+                        : Math.round(Double.parseDouble(right.head().stringValue()));
+                yield RangeSequence.of(start, end);
             }
             case UNION -> {
                 Sequence right = eval(bin.right(), ctx);
@@ -907,6 +910,77 @@ public final class XPathEvaluator {
         return list;
     }
 
+    private static int getComparisonKind(DoublePredicate numOp) {
+        boolean t00 = numOp.test(0, 0);
+        boolean t01 = numOp.test(0, 1);
+        boolean t10 = numOp.test(1, 0);
+        if (t00 && !t01 && !t10) return 1; // EQ
+        if (!t00 && t01 && t10) return 2;  // NE
+        if (!t00 && t01 && !t10) return 3; // LT
+        if (t00 && t01 && !t10) return 4;  // LE
+        if (!t00 && !t01 && t10) return 5; // GT
+        if (t00 && !t01 && t10) return 6;  // GE
+        return 0; // Unknown
+    }
+
+    private static Boolean compareRangesFast(RangeSequence r1, RangeSequence r2, DoublePredicate numOp) {
+        long S1 = r1.start(), E1 = r1.end();
+        long S2 = r2.start(), E2 = r2.end();
+        if (S1 > E1 || S2 > E2) return false;
+        int op = getComparisonKind(numOp);
+        return switch (op) {
+            case 1 -> Math.max(S1, S2) <= Math.min(E1, E2);
+            case 2 -> (S1 != E1) || (S2 != E2) || (S1 != S2);
+            case 3 -> S1 < E2;
+            case 4 -> S1 <= E2;
+            case 5 -> E1 > S2;
+            case 6 -> E1 >= S2;
+            default -> null;
+        };
+    }
+
+    private static Boolean compareRangeFast(Item item, RangeSequence range, boolean itemOnLeft, DoublePredicate numOp) {
+        double v;
+        if (isNumericItem(item)) {
+            v = ((AtomicItem) item).asDouble();
+        } else if (item instanceof UntypedAtomic) {
+            try {
+                v = Double.parseDouble(item.stringValue());
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        } else {
+            return null;
+        }
+
+        long S = range.start();
+        long E = range.end();
+        if (S > E) return false;
+
+        int op = getComparisonKind(numOp);
+        if (itemOnLeft) {
+            return switch (op) {
+                case 1 -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case 2 -> (S < E) || (v != S);
+                case 3 -> v < E;
+                case 4 -> v <= E;
+                case 5 -> v > S;
+                case 6 -> v >= S;
+                default -> null;
+            };
+        } else {
+            return switch (op) {
+                case 1 -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case 2 -> (S < E) || (v != S);
+                case 3 -> S < v;
+                case 4 -> S <= v;
+                case 5 -> E > v;
+                case 6 -> E >= v;
+                default -> null;
+            };
+        }
+    }
+
     private static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx, boolean isValueComp) {
         if (left.isEmpty() || right.isEmpty()) return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
         Sequence atomLeft = XdmCoercion.atomize(left);
@@ -918,6 +992,76 @@ public final class XPathEvaluator {
                 throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
             }
             return BooleanValue.of(compareItems(atomLeft.head(), atomRight.head(), numOp, strOp, ctx));
+        }
+
+        // Fast-path: RangeSequence and CompositeSequence comparisons
+        if (atomLeft instanceof RangeSequence rL && atomRight instanceof RangeSequence rR) {
+            Boolean res = compareRangesFast(rL, rR, numOp);
+            if (res != null) return BooleanValue.of(res);
+        } else if (atomRight instanceof RangeSequence rR) {
+            if (atomLeft instanceof CompositeSequence compL) {
+                for (Sequence subL : compL.sequences()) {
+                    if (compare(subL, rR, numOp, strOp, ctx, false) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itL = atomLeft.iterate();
+            while (itL.hasNext()) {
+                Item l = itL.next();
+                Boolean res = compareRangeFast(l, rR, true, numOp);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itR = rR.iterate();
+                    while (itR.hasNext()) {
+                        if (compareItems(l, itR.next(), numOp, strOp, ctx)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof RangeSequence rL) {
+            if (atomRight instanceof CompositeSequence compR) {
+                for (Sequence subR : compR.sequences()) {
+                    if (compare(rL, subR, numOp, strOp, ctx, false) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itR = atomRight.iterate();
+            while (itR.hasNext()) {
+                Item r = itR.next();
+                Boolean res = compareRangeFast(r, rL, false, numOp);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itL = rL.iterate();
+                    while (itL.hasNext()) {
+                        if (compareItems(itL.next(), r, numOp, strOp, ctx)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof CompositeSequence compL) {
+            for (Sequence subL : compL.sequences()) {
+                if (compare(subL, atomRight, numOp, strOp, ctx, false) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomRight instanceof CompositeSequence compR) {
+            for (Sequence subR : compR.sequences()) {
+                if (compare(atomLeft, subR, numOp, strOp, ctx, false) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
         }
 
         SequenceIterator itL = atomLeft.iterate();
@@ -948,18 +1092,18 @@ public final class XPathEvaluator {
         boolean rIsNum = isNumericItem(r);
 
         if (lIsNum && rIsNum) {
-            return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
+            return numOp.test(((AtomicItem) l).asDouble(), ((AtomicItem) r).asDouble());
         }
         if (lIsNum && r instanceof UntypedAtomic) {
             try {
-                return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
+                return numOp.test(((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));
             } catch (NumberFormatException e) {
                 return false;
             }
         }
         if (rIsNum && l instanceof UntypedAtomic) {
             try {
-                return numOp.test(Double.parseDouble(l.stringValue()), Double.parseDouble(r.stringValue()));
+                return numOp.test(Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
             } catch (NumberFormatException e) {
                 return false;
             }
@@ -1758,675 +1902,711 @@ public final class XPathEvaluator {
             };
         }
 
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "doc".equals(name)) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "doc() takes exactly 1 argument");
+        String prefix = fn.prefix();
+        String uri = fn.namespaceUri();
+        if (uri == null && prefix != null && !prefix.isEmpty()) {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
+            if (sheet != null && sheet.namespaces() != null) {
+                uri = sheet.namespaces().get(prefix);
             }
-            Sequence arg = eval(fn.arguments().get(0), ctx);
-            if (arg == null || arg.isEmpty()) {
-                return Sequence.empty();
-            }
-            String href = arg.head().stringValue();
-            NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
-            return Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
         }
+        boolean isFn = prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri);
+        boolean isFnOrXpath = isFn || "xpath".equals(prefix);
+        boolean isFnOrXsl = isFn || "xsl".equals(prefix);
+        int arity = fn.arguments().size();
 
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "doc-available".equals(name)) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "doc-available() takes exactly 1 argument");
-            }
-            Sequence arg = eval(fn.arguments().get(0), ctx);
-            if (arg == null || arg.isEmpty()) {
-                return BooleanValue.FALSE;
-            }
-            String href = arg.head().stringValue();
-            try {
-                NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
-                return BooleanValue.TRUE;
-            } catch (Exception e) {
-                return BooleanValue.FALSE;
-            }
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("current-output-uri".equals(name) || "current-result-document".equals(name))) {
-            if (ctx.isStaticContext()) {
-                throw new XsltStaticError("XPST0017", "fn:current-output-uri() is not allowed in a static expression");
-            }
-            if (!fn.arguments().isEmpty()) {
-                throw new XsltStaticError("XPST0017", "fn:current-output-uri() takes 0 arguments");
-            }
-            if (ctx.isDynamicEvaluation()) {
-                throw new XsltDynamicError("XTDE3160", "fn:current-output-uri() is not allowed in dynamic XPath evaluation");
-            }
-            if (INSIDE_FUNCTION_ITEM.get()) {
-                return Sequence.empty();
-            }
-            return BytecodeRuntimeHelper.currentResultDocument();
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "escape-html-uri".equals(name)) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "fn:escape-html-uri() takes exactly 1 argument");
-            }
-            return BuiltInFunctions.escapeHtmlUri(eval(fn.arguments().get(0), ctx));
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "encode-for-uri".equals(name)) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "fn:encode-for-uri() takes exactly 1 argument");
-            }
-            return BuiltInFunctions.encodeForUri(eval(fn.arguments().get(0), ctx));
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "iri-to-uri".equals(name)) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "fn:iri-to-uri() takes exactly 1 argument");
-            }
-            return BuiltInFunctions.iriToUri(eval(fn.arguments().get(0), ctx));
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "serialize".equals(name) && !fn.arguments().isEmpty()) {
-            Sequence arg = eval(fn.arguments().get(0), ctx);
-            if (arg == null || arg.isEmpty()) return StringValue.EMPTY;
-            Item item = arg.head();
-            if (item instanceof NodeItem ni) {
-                java.io.StringWriter sw = new java.io.StringWriter();
-                de.lyca.dagny.runtime.serializer.XmlSerializer ser = new de.lyca.dagny.runtime.serializer.XmlSerializer(sw);
-                BytecodeRuntimeHelper.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
-                
-                return StringValue.of(sw.toString());
-            }
-            if (item instanceof MapItem || item instanceof ArrayItem) {
-                return StringValue.of(serializeToJson(item));
-            }
-            return StringValue.of(item.stringValue());
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("accumulator-before".equals(name) || "accumulator-after".equals(name))) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
-            }
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for " + name + "()");
-            }
-            NodeStore currStore = ctx.store();
-            int currNode = ctx.contextNode();
-            if (ctx.contextItem() instanceof NodeItem ni) {
-                currStore = ni.nodeStore();
-                currNode = ni.nodeId();
-            } else if (ctx.currentItem() instanceof NodeItem ni) {
-                currStore = ni.nodeStore();
-                currNode = ni.nodeId();
-            } else if (currNode < 0 || currStore == null) {
-                throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + name + "()");
-            }
-            Sequence nameSeq = eval(fn.arguments().get(0), ctx);
-            if (nameSeq == null || nameSeq.isEmpty()) {
-                throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
-            }
-            String accName = nameSeq.head().stringValue();
-            boolean isAfter = "accumulator-after".equals(name);
-            return BytecodeRuntimeHelper.getAccumulatorValue(currStore, currNode, accName, isAfter);
-        }
-
-        // Context-aware functions
-        if (name.equals("string") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
-            }
-            if (ctx.contextItem() != null) {
-                return StringValue.of(ctx.contextItem().stringValue());
-            }
-            if (ctx.contextNode() < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
-            }
-            return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
-        }
-        if (name.equals("data") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
-            }
-            if (ctx.contextItem() != null) {
-                return XdmCoercion.atomize(ctx.contextItem());
-            }
-            if (ctx.contextNode() < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
-            }
-            return XdmCoercion.atomize(NodeItem.of(ctx.store(), ctx.contextNode()));
-        }
-        if (name.equals("number") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
-            }
-            Sequence target = ctx.contextItem() != null
-                    ? Sequence.of(ctx.contextItem())
-                    : (ctx.contextNode() >= 0 ? Sequence.of(NodeItem.of(ctx.store(), ctx.contextNode())) : Sequence.empty());
-            return BuiltInFunctions.number(target);
-        }
-        if (name.equals("position") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
-            }
-            if (ctx.isExplicitPosition() || ctx.position() > 1 || ctx.size() > 1) {
-                return IntegerValue.of(ctx.position());
-            }
-            int curPos = BytecodeRuntimeHelper.currentPosition();
-            if (curPos > 0) return IntegerValue.of(curPos);
-            if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
-            }
-            return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
-        }
-        if ((name.equals("name") || name.equals("local-name") || name.equals("namespace-uri")) && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
-            }
-            int node = ctx.contextNode();
-            NodeStore store = ctx.store();
-            if (ctx.contextItem() instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                node = ni.nodeId();
-            } else if (ctx.currentItem() instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                node = ni.nodeId();
-            }
-            if (node < 0 || store == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
-            }
-            if (node >= 1_000_000_000) {
-                store = BytecodeRuntimeHelper.resolveStore(store, node);
-                node = BytecodeRuntimeHelper.resolveNodeId(node);
-            }
-            Sequence nodeSeq = Sequence.of(NodeItem.of(store, node));
-            if ("name".equals(name)) {
-                return BuiltInFunctions.name(nodeSeq);
-            } else if ("local-name".equals(name)) {
-                return BuiltInFunctions.localName(nodeSeq);
-            } else {
-                return BuiltInFunctions.namespaceUri(nodeSeq);
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix())) && name.equals("document-uri")) {
-            if (fn.arguments().isEmpty()) {
-                if (ctx.isFocusAbsent()) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
+        switch (name) {
+            case "doc":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "doc() takes exactly 1 argument");
+                    }
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    if (arg == null || arg.isEmpty()) {
+                        return Sequence.empty();
+                    }
+                    String href = arg.head().stringValue();
+                    NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
+                    return Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 }
-                int node = ctx.contextNode();
-                NodeStore store = ctx.store();
-                if (ctx.contextItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (ctx.currentItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (ctx.contextItem() != null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:document-uri()");
+                break;
+            case "doc-available":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "doc-available() takes exactly 1 argument");
+                    }
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    if (arg == null || arg.isEmpty()) {
+                        return BooleanValue.FALSE;
+                    }
+                    String href = arg.head().stringValue();
+                    try {
+                        NodeStore ns = BytecodeRuntimeHelper.loadSourceDocument(href);
+                        return BooleanValue.TRUE;
+                    } catch (Exception e) {
+                        return BooleanValue.FALSE;
+                    }
                 }
-                if (node < 0 || store == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
+                break;
+            case "document":
+                if (isFn) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "document() is not available in xsl:evaluate");
+                    }
+                    if (arity == 0 || arity > 2) {
+                        throw new XsltStaticError("XPST0017", "fn:document() takes 1 or 2 arguments");
+                    }
+                    Sequence uriSeq = eval(fn.arguments().get(0), ctx);
+                    if (uriSeq == null || uriSeq.isEmpty()) return Sequence.empty();
+                    String uriStr = uriSeq.head().stringValue();
+                    return BytecodeRuntimeHelper.doc(uriStr, ctx.store());
                 }
-                if (node >= 1_000_000_000) {
-                    store = BytecodeRuntimeHelper.resolveStore(store, node);
-                    node = BytecodeRuntimeHelper.resolveNodeId(node);
+                break;
+            case "current-output-uri":
+            case "current-result-document":
+                if (isFn) {
+                    if (ctx.isStaticContext()) {
+                        throw new XsltStaticError("XPST0017", "fn:" + name + "() is not allowed in a static expression");
+                    }
+                    if (arity != 0) {
+                        throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 0 arguments");
+                    }
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:" + name + "() is not allowed in dynamic XPath evaluation");
+                    }
+                    if (INSIDE_FUNCTION_ITEM.get()) {
+                        return Sequence.empty();
+                    }
+                    return BytecodeRuntimeHelper.currentResultDocument();
                 }
-                return BuiltInFunctions.documentUri(Sequence.of(NodeItem.of(store, node)));
-            } else if (fn.arguments().size() == 1) {
-                return BuiltInFunctions.documentUri(eval(fn.arguments().get(0), ctx));
-            } else {
-                throw new XsltStaticError("XPST0017", "fn:document-uri() takes 0 or 1 arguments");
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix())) && name.equals("nilled")) {
-            if (fn.arguments().isEmpty()) {
-                if (ctx.isFocusAbsent()) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled()");
+                break;
+            case "escape-html-uri":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "fn:escape-html-uri() takes exactly 1 argument");
+                    }
+                    return BuiltInFunctions.escapeHtmlUri(eval(fn.arguments().get(0), ctx));
                 }
-                int node = ctx.contextNode();
-                NodeStore store = ctx.store();
-                if (ctx.contextItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (ctx.currentItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (ctx.contextItem() != null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:nilled()");
+                break;
+            case "encode-for-uri":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "fn:encode-for-uri() takes exactly 1 argument");
+                    }
+                    return BuiltInFunctions.encodeForUri(eval(fn.arguments().get(0), ctx));
                 }
-                if (node < 0 || store == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled()");
+                break;
+            case "iri-to-uri":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "fn:iri-to-uri() takes exactly 1 argument");
+                    }
+                    return BuiltInFunctions.iriToUri(eval(fn.arguments().get(0), ctx));
                 }
-                if (node >= 1_000_000_000) {
-                    store = BytecodeRuntimeHelper.resolveStore(store, node);
-                    node = BytecodeRuntimeHelper.resolveNodeId(node);
+                break;
+            case "serialize":
+                if (isFn && arity > 0) {
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    if (arg == null || arg.isEmpty()) return StringValue.EMPTY;
+                    Item item = arg.head();
+                    if (item instanceof NodeItem ni) {
+                        java.io.StringWriter sw = new java.io.StringWriter();
+                        de.lyca.dagny.runtime.serializer.XmlSerializer ser = new de.lyca.dagny.runtime.serializer.XmlSerializer(sw);
+                        BytecodeRuntimeHelper.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
+                        return StringValue.of(sw.toString());
+                    }
+                    if (item instanceof MapItem || item instanceof ArrayItem) {
+                        return StringValue.of(serializeToJson(item));
+                    }
+                    return StringValue.of(item.stringValue());
                 }
-                return BuiltInFunctions.nilled(Sequence.of(NodeItem.of(store, node)));
-            } else if (fn.arguments().size() == 1) {
-                return BuiltInFunctions.nilled(eval(fn.arguments().get(0), ctx));
-            } else {
-                throw new XsltStaticError("XPST0017", "fn:nilled() takes 0 or 1 arguments");
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix())) && name.equals("unparsed-entity-uri")) {
-            if (fn.arguments().size() == 1) {
-                if (ctx.isFocusAbsent()) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                break;
+            case "accumulator-before":
+            case "accumulator-after":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
+                    }
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for " + name + "()");
+                    }
+                    NodeStore currStore = ctx.store();
+                    int currNode = ctx.contextNode();
+                    if (ctx.contextItem() instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
+                    } else if (ctx.currentItem() instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
+                    } else if (currNode < 0 || currStore == null) {
+                        throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + name + "()");
+                    }
+                    Sequence nameSeq = eval(fn.arguments().get(0), ctx);
+                    if (nameSeq == null || nameSeq.isEmpty()) {
+                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+                    }
+                    String accName = nameSeq.head().stringValue();
+                    boolean isAfter = "accumulator-after".equals(name);
+                    return BytecodeRuntimeHelper.getAccumulatorValue(currStore, currNode, accName, isAfter);
                 }
-                NodeItem ni = null;
-                if (ctx.contextItem() instanceof NodeItem cni) {
-                    ni = cni;
-                } else if (ctx.currentItem() instanceof NodeItem cni) {
-                    ni = cni;
-                } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
-                    ni = NodeItem.of(ctx.store(), ctx.contextNode());
-                } else if (ctx.contextItem() != null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-uri() must be a node");
-                } else {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                break;
+            case "string":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        return StringValue.of(ctx.contextItem().stringValue());
+                    }
+                    if (ctx.contextNode() < 0) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
+                    }
+                    return StringValue.of(ctx.store().getRawValue(ctx.contextNode()).toString());
                 }
-                return BuiltInFunctions.unparsedEntityUri(eval(fn.arguments().get(0), ctx), Sequence.of(ni));
-            } else if (fn.arguments().size() == 2) {
-                return BuiltInFunctions.unparsedEntityUri(eval(fn.arguments().get(0), ctx), eval(fn.arguments().get(1), ctx));
-            } else {
-                throw new XsltStaticError("XPST0017", "fn:unparsed-entity-uri() takes 1 or 2 arguments");
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix())) && name.equals("unparsed-entity-public-id")) {
-            if (fn.arguments().size() == 1) {
-                if (ctx.isFocusAbsent()) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                break;
+            case "data":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        return XdmCoercion.atomize(ctx.contextItem());
+                    }
+                    if (ctx.contextNode() < 0) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
+                    }
+                    return XdmCoercion.atomize(NodeItem.of(ctx.store(), ctx.contextNode()));
                 }
-                NodeItem ni = null;
-                if (ctx.contextItem() instanceof NodeItem cni) {
-                    ni = cni;
-                } else if (ctx.currentItem() instanceof NodeItem cni) {
-                    ni = cni;
-                } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
-                    ni = NodeItem.of(ctx.store(), ctx.contextNode());
-                } else if (ctx.contextItem() != null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-public-id() must be a node");
-                } else {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                break;
+            case "number":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
+                    }
+                    Sequence target = ctx.contextItem() != null
+                            ? Sequence.of(ctx.contextItem())
+                            : (ctx.contextNode() >= 0 ? Sequence.of(NodeItem.of(ctx.store(), ctx.contextNode())) : Sequence.empty());
+                    return BuiltInFunctions.number(target);
                 }
-                return BuiltInFunctions.unparsedEntityPublicId(eval(fn.arguments().get(0), ctx), Sequence.of(ni));
-            } else if (fn.arguments().size() == 2) {
-                return BuiltInFunctions.unparsedEntityPublicId(eval(fn.arguments().get(0), ctx), eval(fn.arguments().get(1), ctx));
-            } else {
-                throw new XsltStaticError("XPST0017", "fn:unparsed-entity-public-id() takes 1 or 2 arguments");
-            }
-        }
-        if (name.equals("root") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
-            }
-            int node = ctx.contextNode();
-            NodeStore store = ctx.store();
-            if (ctx.contextItem() instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                node = ni.nodeId();
-            } else if (ctx.currentItem() instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                node = ni.nodeId();
-            }
-            if (node < 0 || store == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
-            }
-            if (node >= 1_000_000_000) {
-                store = BytecodeRuntimeHelper.resolveStore(store, node);
-                node = BytecodeRuntimeHelper.resolveNodeId(node);
-            }
-            int doc = store.getDocumentNode();
-            return Sequence.of(new NodeItem(store, doc));
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("regex-group")) {
-            if (ctx.isStaticContext()) {
-                throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
-            }
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
-            }
-            Sequence arg = eval(fn.arguments().get(0), ctx);
-            if (arg == null || arg.isEmpty()) {
-                return StringValue.EMPTY;
-            }
-            double d;
-            try {
-                d = Double.parseDouble(arg.head().stringValue().trim());
-            } catch (NumberFormatException e) {
-                d = 0;
-            }
-            int groupNum = (int) Math.round(d);
-            return StringValue.of(BytecodeRuntimeHelper.regexGroup(groupNum));
-        }
-        if (name.equals("last") && fn.arguments().isEmpty()) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
-            }
-            if (ctx.isExplicitPosition() || ctx.size() > 1) {
-                return IntegerValue.of(ctx.size());
-            }
-            int curSize = BytecodeRuntimeHelper.currentSize();
-            if (curSize > 0) return IntegerValue.of(curSize);
-            if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
-            }
-            return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xsl".equals(fn.prefix())) && name.equals("current")) {
-            if (ctx.isStaticContext()) {
-                throw new XsltStaticError("XPST0017", "fn:current() is not allowed in a static expression");
-            }
-            if (ctx.isDynamicEvaluation()) {
-                throw new XsltDynamicError("XTDE3160", "fn:current() is not allowed in dynamic XPath evaluation");
-            }
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
-            }
-            if (!fn.arguments().isEmpty()) {
-                throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
-            }
-            if (ctx.currentItem() != null) {
-                return ctx.currentItem();
-            }
-            if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
-                return NodeItem.of(ctx.store(), ctx.currentNode());
-            }
-            return Sequence.empty();
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "function-lookup".equals(name)) {
-            if (fn.arguments().size() == 2) {
-                Sequence qnameArg = eval(fn.arguments().get(0), ctx);
-                Sequence arityArg = eval(fn.arguments().get(1), ctx);
-                return evalFunctionLookup(qnameArg, arityArg, ctx);
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "lang".equals(name)) {
-            if (fn.arguments().size() == 1) {
-                Sequence testArg = eval(fn.arguments().get(0), ctx);
-                int currNode = ctx.contextNode();
-                NodeStore currStore = ctx.store();
-                if (ctx.contextItem() instanceof NodeItem ni) {
-                    currNode = ni.nodeId();
-                    currStore = ni.nodeStore();
+                break;
+            case "position":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+                    }
+                    if (ctx.isExplicitPosition() || ctx.position() > 1 || ctx.size() > 1) {
+                        return IntegerValue.of(ctx.position());
+                    }
+                    int curPos = BytecodeRuntimeHelper.currentPosition();
+                    if (curPos > 0) return IntegerValue.of(curPos);
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+                    }
+                    return IntegerValue.of(curPos > 0 ? curPos : ctx.position());
                 }
-                return BuiltInFunctions.langNode(testArg, currStore, currNode);
-            } else if (fn.arguments().size() == 2) {
-                Sequence testArg = eval(fn.arguments().get(0), ctx);
-                Sequence nodeArg = eval(fn.arguments().get(1), ctx);
-                if (nodeArg.isEmpty() || !(nodeArg.head() instanceof NodeItem ni)) {
-                    return BooleanValue.FALSE;
+                break;
+            case "name":
+            case "local-name":
+            case "namespace-uri":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+                    }
+                    int node = ctx.contextNode();
+                    NodeStore store = ctx.store();
+                    if (ctx.contextItem() instanceof NodeItem ni) {
+                        store = ni.nodeStore();
+                        node = ni.nodeId();
+                    } else if (ctx.currentItem() instanceof NodeItem ni) {
+                        store = ni.nodeStore();
+                        node = ni.nodeId();
+                    }
+                    if (node < 0 || store == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+                    }
+                    if (node >= 1_000_000_000) {
+                        store = BytecodeRuntimeHelper.resolveStore(store, node);
+                        node = BytecodeRuntimeHelper.resolveNodeId(node);
+                    }
+                    Sequence nodeSeq = Sequence.of(NodeItem.of(store, node));
+                    if ("name".equals(name)) {
+                        return BuiltInFunctions.name(nodeSeq);
+                    } else if ("local-name".equals(name)) {
+                        return BuiltInFunctions.localName(nodeSeq);
+                    } else {
+                        return BuiltInFunctions.namespaceUri(nodeSeq);
+                    }
+                } else if (arity == 1 && isFn) {
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    if ("name".equals(name)) {
+                        return BuiltInFunctions.name(arg);
+                    } else if ("local-name".equals(name)) {
+                        return BuiltInFunctions.localName(arg);
+                    } else {
+                        return BuiltInFunctions.namespaceUri(arg);
+                    }
                 }
-                return BuiltInFunctions.langNode(testArg, ni.nodeStore(), ni.nodeId());
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "static-base-uri".equals(name)) {
-            if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
-                return StringValue.of(ctx.baseUri());
-            }
-            return Sequence.empty();
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && "base-uri".equals(name)) {
-            if (fn.arguments().isEmpty()) {
-                if (ctx.isFocusAbsent()) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
+                break;
+            case "document-uri":
+                if (isFnOrXpath) {
+                    if (arity == 0) {
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
+                        }
+                        int node = ctx.contextNode();
+                        NodeStore store = ctx.store();
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            store = ni.nodeStore();
+                            node = ni.nodeId();
+                        } else if (ctx.currentItem() instanceof NodeItem ni) {
+                            store = ni.nodeStore();
+                            node = ni.nodeId();
+                        } else if (ctx.contextItem() != null) {
+                            throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:document-uri()");
+                        }
+                        if (node < 0 || store == null) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
+                        }
+                        if (node >= 1_000_000_000) {
+                            store = BytecodeRuntimeHelper.resolveStore(store, node);
+                            node = BytecodeRuntimeHelper.resolveNodeId(node);
+                        }
+                        return BuiltInFunctions.documentUri(Sequence.of(NodeItem.of(store, node)));
+                    } else if (arity == 1) {
+                        return BuiltInFunctions.documentUri(eval(fn.arguments().get(0), ctx));
+                    } else {
+                        throw new XsltStaticError("XPST0017", "fn:document-uri() takes 0 or 1 arguments");
+                    }
                 }
-                if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
-                    return StringValue.of(ctx.baseUri());
+                break;
+            case "nilled":
+                if (isFnOrXpath) {
+                    if (arity == 0) {
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled()");
+                        }
+                        int node = ctx.contextNode();
+                        NodeStore store = ctx.store();
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            store = ni.nodeStore();
+                            node = ni.nodeId();
+                        } else if (ctx.currentItem() instanceof NodeItem ni) {
+                            store = ni.nodeStore();
+                            node = ni.nodeId();
+                        } else if (ctx.contextItem() != null) {
+                            throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:nilled()");
+                        }
+                        if (node < 0 || store == null) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled()");
+                        }
+                        if (node >= 1_000_000_000) {
+                            store = BytecodeRuntimeHelper.resolveStore(store, node);
+                            node = BytecodeRuntimeHelper.resolveNodeId(node);
+                        }
+                        return BuiltInFunctions.nilled(Sequence.of(NodeItem.of(store, node)));
+                    } else if (arity == 1) {
+                        return BuiltInFunctions.nilled(eval(fn.arguments().get(0), ctx));
+                    } else {
+                        throw new XsltStaticError("XPST0017", "fn:nilled() takes 0 or 1 arguments");
+                    }
                 }
-                if (ctx.contextItem() instanceof NodeItem ni) {
-                    String bu = ni.nodeStore().getBaseUri(ni.nodeId());
+                break;
+            case "unparsed-entity-uri":
+                if (isFnOrXpath) {
+                    if (arity == 1) {
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                        }
+                        NodeItem ni = null;
+                        if (ctx.contextItem() instanceof NodeItem cni) {
+                            ni = cni;
+                        } else if (ctx.currentItem() instanceof NodeItem cni) {
+                            ni = cni;
+                        } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
+                            ni = NodeItem.of(ctx.store(), ctx.contextNode());
+                        } else if (ctx.contextItem() != null) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-uri() must be a node");
+                        } else {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                        }
+                        return BuiltInFunctions.unparsedEntityUri(eval(fn.arguments().get(0), ctx), Sequence.of(ni));
+                    } else if (arity == 2) {
+                        return BuiltInFunctions.unparsedEntityUri(eval(fn.arguments().get(0), ctx), eval(fn.arguments().get(1), ctx));
+                    } else {
+                        throw new XsltStaticError("XPST0017", "fn:unparsed-entity-uri() takes 1 or 2 arguments");
+                    }
+                }
+                break;
+            case "unparsed-entity-public-id":
+                if (isFnOrXpath) {
+                    if (arity == 1) {
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                        }
+                        NodeItem ni = null;
+                        if (ctx.contextItem() instanceof NodeItem cni) {
+                            ni = cni;
+                        } else if (ctx.currentItem() instanceof NodeItem cni) {
+                            ni = cni;
+                        } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
+                            ni = NodeItem.of(ctx.store(), ctx.contextNode());
+                        } else if (ctx.contextItem() != null) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-public-id() must be a node");
+                        } else {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                        }
+                        return BuiltInFunctions.unparsedEntityPublicId(eval(fn.arguments().get(0), ctx), Sequence.of(ni));
+                    } else if (arity == 2) {
+                        return BuiltInFunctions.unparsedEntityPublicId(eval(fn.arguments().get(0), ctx), eval(fn.arguments().get(1), ctx));
+                    } else {
+                        throw new XsltStaticError("XPST0017", "fn:unparsed-entity-public-id() takes 1 or 2 arguments");
+                    }
+                }
+                break;
+            case "root":
+                if (isFn) {
+                    return evalRoot(fn, ctx);
+                }
+                break;
+            case "regex-group":
+                if (isFn) {
+                    if (ctx.isStaticContext()) {
+                        throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
+                    }
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
+                    }
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    if (arg == null || arg.isEmpty()) {
+                        return StringValue.EMPTY;
+                    }
+                    double d;
+                    try {
+                        d = Double.parseDouble(arg.head().stringValue().trim());
+                    } catch (NumberFormatException e) {
+                        d = 0;
+                    }
+                    int groupNum = (int) Math.round(d);
+                    return StringValue.of(BytecodeRuntimeHelper.regexGroup(groupNum));
+                }
+                break;
+            case "last":
+                if (arity == 0) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+                    }
+                    if (ctx.isExplicitPosition() || ctx.size() > 1) {
+                        return IntegerValue.of(ctx.size());
+                    }
+                    int curSize = BytecodeRuntimeHelper.currentSize();
+                    if (curSize > 0) return IntegerValue.of(curSize);
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+                    }
+                    return IntegerValue.of(curSize > 0 ? curSize : ctx.size());
+                }
+                break;
+            case "current":
+                if (isFnOrXsl) {
+                    if (ctx.isStaticContext()) {
+                        throw new XsltStaticError("XPST0017", "fn:current() is not allowed in a static expression");
+                    }
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:current() is not allowed in dynamic XPath evaluation");
+                    }
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
+                    }
+                    if (arity != 0) {
+                        throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
+                    }
+                    if (ctx.currentItem() != null) {
+                        return ctx.currentItem();
+                    }
+                    if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
+                        return NodeItem.of(ctx.store(), ctx.currentNode());
+                    }
+                    return Sequence.empty();
+                }
+                break;
+            case "function-lookup":
+                if (isFn && arity == 2) {
+                    Sequence qnameArg = eval(fn.arguments().get(0), ctx);
+                    Sequence arityArg = eval(fn.arguments().get(1), ctx);
+                    return evalFunctionLookup(qnameArg, arityArg, ctx);
+                }
+                break;
+            case "lang":
+                if (isFn) {
+                    if (arity == 1) {
+                        Sequence testArg = eval(fn.arguments().get(0), ctx);
+                        int currNode = ctx.contextNode();
+                        NodeStore currStore = ctx.store();
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            currNode = ni.nodeId();
+                            currStore = ni.nodeStore();
+                        }
+                        return BuiltInFunctions.langNode(testArg, currStore, currNode);
+                    } else if (arity == 2) {
+                        Sequence testArg = eval(fn.arguments().get(0), ctx);
+                        Sequence nodeArg = eval(fn.arguments().get(1), ctx);
+                        if (nodeArg.isEmpty() || !(nodeArg.head() instanceof NodeItem ni)) {
+                            return BooleanValue.FALSE;
+                        }
+                        return BuiltInFunctions.langNode(testArg, ni.nodeStore(), ni.nodeId());
+                    }
+                }
+                break;
+            case "static-base-uri":
+                if (isFn && arity == 0) {
+                    if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
+                        return StringValue.of(ctx.baseUri());
+                    }
+                    String bu = BytecodeRuntimeHelper.currentBaseUri();
                     return bu != null ? StringValue.of(bu) : Sequence.empty();
                 }
-                if (ctx.contextNode() >= 0 && ctx.contextNode() < 1_000_000_000 && ctx.store() != null) {
-                    String bu = ctx.store().getBaseUri(ctx.contextNode());
-                    return bu != null ? StringValue.of(bu) : Sequence.empty();
+                break;
+            case "base-uri":
+                if (isFn) {
+                    if (arity == 0) {
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
+                        }
+                        if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
+                            return StringValue.of(ctx.baseUri());
+                        }
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            String bu = ni.nodeStore().getBaseUri(ni.nodeId());
+                            return bu != null ? StringValue.of(bu) : Sequence.empty();
+                        }
+                        if (ctx.contextNode() >= 0 && ctx.contextNode() < 1_000_000_000 && ctx.store() != null) {
+                            String bu = ctx.store().getBaseUri(ctx.contextNode());
+                            return bu != null ? StringValue.of(bu) : Sequence.empty();
+                        }
+                        return Sequence.empty();
+                    } else if (arity == 1) {
+                        Sequence arg = eval(fn.arguments().get(0), ctx);
+                        if (arg.isEmpty()) return Sequence.empty();
+                        if (arg.head() instanceof NodeItem ni) {
+                            String bu = ni.nodeStore().getBaseUri(ni.nodeId());
+                            return bu != null ? StringValue.of(bu) : Sequence.empty();
+                        }
+                        return Sequence.empty();
+                    }
                 }
-                return Sequence.empty();
-            } else {
-                Sequence arg = eval(fn.arguments().get(0), ctx);
-                if (arg.isEmpty()) return Sequence.empty();
-                if (arg.head() instanceof NodeItem ni) {
-                    String bu = ni.nodeStore().getBaseUri(ni.nodeId());
-                    return bu != null ? StringValue.of(bu) : Sequence.empty();
+                break;
+            case "path":
+                if (isFn) {
+                    return evalPathFunction(fn, ctx);
                 }
-                return Sequence.empty();
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && ("doc".equals(name) || "document".equals(name))) {
-            if (ctx.isDynamicEvaluation() && "document".equals(name)) {
-                throw new XsltDynamicError("XTDE3160", "document() is not available in xsl:evaluate");
-            }
-            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 1 or 2 arguments");
-            }
-            Sequence uriSeq = eval(fn.arguments().get(0), ctx);
-            if (uriSeq == null || uriSeq.isEmpty()) return Sequence.empty();
-            String uriStr = uriSeq.head().stringValue();
-            return BytecodeRuntimeHelper.doc(uriStr, ctx.store());
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("root")) {
-            return evalRoot(fn, ctx);
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("path")) {
-            return evalPathFunction(fn, ctx);
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text")) {
-            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "fn:unparsed-text() takes 1 or 2 arguments");
-            }
-            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
-            if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-            String href = hrefSeq.head().stringValue();
-            String encoding = null;
-            if (fn.arguments().size() == 2) {
-                Sequence encSeq = eval(fn.arguments().get(1), ctx);
-                if (encSeq != null && !encSeq.isEmpty()) {
-                    encoding = encSeq.head().stringValue();
+                break;
+            case "unparsed-text":
+                if (isFn) {
+                    if (arity == 0 || arity > 2) {
+                        throw new XsltStaticError("XPST0017", "fn:unparsed-text() takes 1 or 2 arguments");
+                    }
+                    Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+                    String href = hrefSeq.head().stringValue();
+                    String encoding = null;
+                    if (arity == 2) {
+                        Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                        if (encSeq != null && !encSeq.isEmpty()) {
+                            encoding = encSeq.head().stringValue();
+                        }
+                    }
+                    return BytecodeRuntimeHelper.unparsedText(href, encoding);
                 }
-            }
-            return BytecodeRuntimeHelper.unparsedText(href, encoding);
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text-lines")) {
-            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "fn:unparsed-text-lines() takes 1 or 2 arguments");
-            }
-            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
-            if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-            String href = hrefSeq.head().stringValue();
-            String encoding = null;
-            if (fn.arguments().size() == 2) {
-                Sequence encSeq = eval(fn.arguments().get(1), ctx);
-                if (encSeq != null && !encSeq.isEmpty()) {
-                    encoding = encSeq.head().stringValue();
+                break;
+            case "unparsed-text-lines":
+                if (isFn) {
+                    if (arity == 0 || arity > 2) {
+                        throw new XsltStaticError("XPST0017", "fn:unparsed-text-lines() takes 1 or 2 arguments");
+                    }
+                    Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
+                    String href = hrefSeq.head().stringValue();
+                    String encoding = null;
+                    if (arity == 2) {
+                        Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                        if (encSeq != null && !encSeq.isEmpty()) {
+                            encoding = encSeq.head().stringValue();
+                        }
+                    }
+                    return BytecodeRuntimeHelper.unparsedTextLines(href, encoding);
                 }
-            }
-            return BytecodeRuntimeHelper.unparsedTextLines(href, encoding);
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("unparsed-text-available")) {
-            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "fn:unparsed-text-available() takes 1 or 2 arguments");
-            }
-            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
-            if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
-            String href = hrefSeq.head().stringValue();
-            String encoding = null;
-            if (fn.arguments().size() == 2) {
-                Sequence encSeq = eval(fn.arguments().get(1), ctx);
-                if (encSeq != null && !encSeq.isEmpty()) {
-                    encoding = encSeq.head().stringValue();
+                break;
+            case "unparsed-text-available":
+                if (isFn) {
+                    if (arity == 0 || arity > 2) {
+                        throw new XsltStaticError("XPST0017", "fn:unparsed-text-available() takes 1 or 2 arguments");
+                    }
+                    Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+                    if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
+                    String href = hrefSeq.head().stringValue();
+                    String encoding = null;
+                    if (arity == 2) {
+                        Sequence encSeq = eval(fn.arguments().get(1), ctx);
+                        if (encSeq != null && !encSeq.isEmpty()) {
+                            encoding = encSeq.head().stringValue();
+                        }
+                    }
+                    return BytecodeRuntimeHelper.unparsedTextAvailable(href, encoding);
                 }
-            }
-            return BytecodeRuntimeHelper.unparsedTextAvailable(href, encoding);
-        }
-        if (name.equals("key")) {
-            if (fn.arguments().size() < 2 || fn.arguments().size() > 3) {
-                throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
-            }
-            Sequence keyName = eval(fn.arguments().get(0), ctx);
-            Sequence keyValue = eval(fn.arguments().get(1), ctx);
-            Sequence top = (fn.arguments().size() == 3) ? eval(fn.arguments().get(2), ctx) : null;
-            return BytecodeRuntimeHelper.lookupKey(ctx.store(), ctx.contextNode(), keyName, keyValue, top);
-        }
-        if (name.equals("id")) {
-            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "id() expects 1 or 2 arguments");
-            }
-            Sequence idRefs = eval(fn.arguments().get(0), ctx);
-            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
-            return BytecodeRuntimeHelper.lookupId(ctx.store(), ctx.contextNode(), idRefs, top);
-        }
-        if (name.equals("idref")) {
-            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "idref() expects 1 or 2 arguments");
-            }
-            Sequence idRefs = eval(fn.arguments().get(0), ctx);
-            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
-            return BytecodeRuntimeHelper.lookupIdref(ctx.store(), ctx.contextNode(), idRefs, top);
-        }
-        if (name.equals("element-with-id")) {
-            if (fn.arguments().size() < 1 || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "element-with-id() expects 1 or 2 arguments");
-            }
-            Sequence idRefs = eval(fn.arguments().get(0), ctx);
-            Sequence top = (fn.arguments().size() == 2) ? eval(fn.arguments().get(1), ctx) : null;
-            return BytecodeRuntimeHelper.lookupElementWithId(ctx.store(), ctx.contextNode(), idRefs, top);
-        }
-        if (name.equals("current-group") && fn.arguments().isEmpty()) {
-            return BytecodeRuntimeHelper.getCurrentGroup(ctx.store());
-        }
-        if (name.equals("current-grouping-key") && fn.arguments().isEmpty()) {
-            return BytecodeRuntimeHelper.getCurrentGroupingKey();
-        }
-
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("resolve-uri")) {
-            if (fn.arguments().size() == 1) {
-                Sequence relSeq = eval(fn.arguments().get(0), ctx);
-                String base = ctx.baseUri() != null ? ctx.baseUri() : BytecodeRuntimeHelper.currentBaseUri();
-                if (base == null) {
-                    throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");
+                break;
+            case "key":
+                if (arity < 2 || arity > 3) {
+                    throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
                 }
-                return BuiltInFunctions.resolveUri(relSeq, StringValue.of(base));
-            } else if (fn.arguments().size() == 2) {
-                Sequence relSeq = eval(fn.arguments().get(0), ctx);
-                Sequence baseSeq = eval(fn.arguments().get(1), ctx);
-                return BuiltInFunctions.resolveUri(relSeq, baseSeq);
-            }
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("json-doc")) {
-            if (fn.arguments().isEmpty() || fn.arguments().size() > 2) {
-                throw new XsltStaticError("XPST0017", "fn:json-doc() takes 1 or 2 arguments");
-            }
-            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
-            if (hrefSeq.isEmpty()) return Sequence.empty();
-            String href = hrefSeq.head().stringValue();
-            Sequence optionsSeq = fn.arguments().size() == 2 ? eval(fn.arguments().get(1), ctx) : Sequence.empty();
-            Sequence textSeq = BytecodeRuntimeHelper.unparsedText(href, null);
-            if (textSeq.isEmpty()) return Sequence.empty();
-            return BuiltInFunctions.parseJson(textSeq, optionsSeq);
-        }
-        if ((fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix())) && name.equals("stream-available")) {
-            if (fn.arguments().size() != 1) {
-                throw new XsltStaticError("XPST0017", "fn:stream-available() takes 1 argument");
-            }
-            Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
-            if (hrefSeq.isEmpty()) return BooleanValue.FALSE;
-            String href = hrefSeq.head().stringValue();
-            return BytecodeRuntimeHelper.unparsedTextAvailable(href, null);
-        }
-
-        // 0-arity context functions
-        if (fn.arguments().isEmpty()) {
-            if (name.equals("string") || name.equals("string-length") || name.equals("normalize-space")
-                    || name.equals("number") || name.equals("local-name") || name.equals("name")
-                    || name.equals("copy-of") || name.equals("snapshot") || name.equals("has-children")
-                    || name.equals("path") || name.equals("root") || name.equals("base-uri")
-                    || name.equals("node-name") || name.equals("generate-id")) {
-                if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+                Sequence keyName = eval(fn.arguments().get(0), ctx);
+                Sequence keyValue = eval(fn.arguments().get(1), ctx);
+                Sequence top = (arity == 3) ? eval(fn.arguments().get(2), ctx) : null;
+                return BytecodeRuntimeHelper.lookupKey(ctx.store(), ctx.contextNode(), keyName, keyValue, top);
+            case "id":
+                if (arity < 1 || arity > 2) {
+                    throw new XsltStaticError("XPST0017", "id() expects 1 or 2 arguments");
                 }
-            }
-            if (name.equals("copy-of")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.copyOf(ci);
-            }
-            if (name.equals("snapshot")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.snapshot(ci);
-            }
-            if (name.equals("has-children")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.hasChildren(ci);
-            }
-            if (name.equals("path")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.path(ci);
-            }
-            if (name.equals("root")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.root(ci);
-            }
-            if (name.equals("base-uri")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.baseUri(ci);
-            }
-            if (name.equals("node-name")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.nodeName(ci);
-            }
-            if (name.equals("generate-id")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.generateId(ci);
-            }
-            if (name.equals("string")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return StringValue.of(ci.stringValue());
-            }
-            if (name.equals("string-length")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return IntegerValue.of(ci.stringValue().length());
-            }
-            if (name.equals("normalize-space")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.normalizeSpace(StringValue.of(ci.stringValue()));
-            }
-            if (name.equals("number")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.number(StringValue.of(ci.stringValue()));
-            }
-            if (name.equals("local-name")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.localName(ci);
-            }
-            if (name.equals("name")) {
-                Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                return BuiltInFunctions.name(ci);
-            }
-            if (name.equals("default-collation")) {
-                return StringValue.of("http://www.w3.org/2005/xpath-functions/collation/codepoint");
-            }
-            if (name.equals("static-base-uri")) {
-                String bu = BytecodeRuntimeHelper.currentBaseUri();
-                return bu != null ? StringValue.of(bu) : Sequence.empty();
-            }
-        }
-
-        // 1-arity node-name functions
-        if (fn.arguments().size() == 1) {
-            if (name.equals("local-name")) {
-                Sequence arg = eval(fn.arguments().get(0), ctx);
-                return BuiltInFunctions.localName(arg);
-            }
-            if (name.equals("name")) {
-                Sequence arg = eval(fn.arguments().get(0), ctx);
-                return BuiltInFunctions.name(arg);
-            }
-            if (name.equals("namespace-uri")) {
-                Sequence arg = eval(fn.arguments().get(0), ctx);
-                return BuiltInFunctions.namespaceUri(arg);
-            }
-            if (name.equals("node-name")) {
-                Sequence arg = eval(fn.arguments().get(0), ctx);
-                return BuiltInFunctions.nodeName(arg);
-            }
+                Sequence idRefs = eval(fn.arguments().get(0), ctx);
+                Sequence topId = (arity == 2) ? eval(fn.arguments().get(1), ctx) : null;
+                return BytecodeRuntimeHelper.lookupId(ctx.store(), ctx.contextNode(), idRefs, topId);
+            case "idref":
+                if (arity < 1 || arity > 2) {
+                    throw new XsltStaticError("XPST0017", "idref() expects 1 or 2 arguments");
+                }
+                Sequence idRefs2 = eval(fn.arguments().get(0), ctx);
+                Sequence topIdRef = (arity == 2) ? eval(fn.arguments().get(1), ctx) : null;
+                return BytecodeRuntimeHelper.lookupIdref(ctx.store(), ctx.contextNode(), idRefs2, topIdRef);
+            case "element-with-id":
+                if (arity < 1 || arity > 2) {
+                    throw new XsltStaticError("XPST0017", "element-with-id() expects 1 or 2 arguments");
+                }
+                Sequence idRefs3 = eval(fn.arguments().get(0), ctx);
+                Sequence topElemId = (arity == 2) ? eval(fn.arguments().get(1), ctx) : null;
+                return BytecodeRuntimeHelper.lookupElementWithId(ctx.store(), ctx.contextNode(), idRefs3, topElemId);
+            case "current-group":
+                if (arity == 0) {
+                    return BytecodeRuntimeHelper.getCurrentGroup(ctx.store());
+                }
+                break;
+            case "current-grouping-key":
+                if (arity == 0) {
+                    return BytecodeRuntimeHelper.getCurrentGroupingKey();
+                }
+                break;
+            case "resolve-uri":
+                if (isFn) {
+                    if (arity == 1) {
+                        Sequence relSeq = eval(fn.arguments().get(0), ctx);
+                        String base = ctx.baseUri() != null ? ctx.baseUri() : BytecodeRuntimeHelper.currentBaseUri();
+                        if (base == null) {
+                            throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");
+                        }
+                        return BuiltInFunctions.resolveUri(relSeq, StringValue.of(base));
+                    } else if (arity == 2) {
+                        Sequence relSeq = eval(fn.arguments().get(0), ctx);
+                        Sequence baseSeq = eval(fn.arguments().get(1), ctx);
+                        return BuiltInFunctions.resolveUri(relSeq, baseSeq);
+                    }
+                }
+                break;
+            case "json-doc":
+                if (isFn) {
+                    if (arity == 0 || arity > 2) {
+                        throw new XsltStaticError("XPST0017", "fn:json-doc() takes 1 or 2 arguments");
+                    }
+                    Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+                    if (hrefSeq.isEmpty()) return Sequence.empty();
+                    String href = hrefSeq.head().stringValue();
+                    Sequence optionsSeq = arity == 2 ? eval(fn.arguments().get(1), ctx) : Sequence.empty();
+                    Sequence textSeq = BytecodeRuntimeHelper.unparsedText(href, null);
+                    if (textSeq.isEmpty()) return Sequence.empty();
+                    return BuiltInFunctions.parseJson(textSeq, optionsSeq);
+                }
+                break;
+            case "stream-available":
+                if (isFn) {
+                    if (arity != 1) {
+                        throw new XsltStaticError("XPST0017", "fn:stream-available() takes 1 argument");
+                    }
+                    Sequence hrefSeq = eval(fn.arguments().get(0), ctx);
+                    if (hrefSeq.isEmpty()) return BooleanValue.FALSE;
+                    String href = hrefSeq.head().stringValue();
+                    return BytecodeRuntimeHelper.unparsedTextAvailable(href, null);
+                }
+                break;
+            case "copy-of":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:copy-of()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.copyOf(ci);
+                }
+                break;
+            case "snapshot":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:snapshot()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.snapshot(ci);
+                }
+                break;
+            case "has-children":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:has-children()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.hasChildren(ci);
+                }
+                break;
+            case "generate-id":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:generate-id()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.generateId(ci);
+                }
+                break;
+            case "string-length":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return IntegerValue.of(ci.stringValue().length());
+                }
+                break;
+            case "normalize-space":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:normalize-space()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.normalizeSpace(StringValue.of(ci.stringValue()));
+                }
+                break;
+            case "node-name":
+                if (arity == 0) {
+                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:node-name()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    return BuiltInFunctions.nodeName(ci);
+                } else if (arity == 1 && isFn) {
+                    Sequence arg = eval(fn.arguments().get(0), ctx);
+                    return BuiltInFunctions.nodeName(arg);
+                }
+                break;
+            case "default-collation":
+                if (arity == 0) {
+                    return StringValue.of("http://www.w3.org/2005/xpath-functions/collation/codepoint");
+                }
+                break;
+            default:
+                break;
         }
 
         List<Sequence> argValues = new ArrayList<>();
@@ -2434,13 +2614,7 @@ public final class XPathEvaluator {
             argValues.add(eval(arg, ctx));
         }
 
-        String uri = fn.namespaceUri();
-        if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = BytecodeRuntimeHelper.getCurrentStylesheet();
-            if (sheet != null && sheet.namespaces() != null) {
-                uri = sheet.namespaces().get(fn.prefix());
-            }
-        }
+
 
         XPathFunction func = null;
         if (uri != null) {
