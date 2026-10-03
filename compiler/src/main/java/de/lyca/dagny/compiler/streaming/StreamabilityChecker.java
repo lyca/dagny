@@ -697,14 +697,16 @@ public final class StreamabilityChecker {
         if (node instanceof BinaryExpr bin) {
             StreamabilityType left = analyze(bin.left(), contextType, inStreamableContext, inStreamableMode, postDescent);
             StreamabilityType right = analyze(bin.right(), contextType, inStreamableContext, inStreamableMode, postDescent);
-            boolean isUnion = bin.op() == BinaryOp.UNION;
-            if (inStreamableContext && !isUnion && left.isConsuming() && right.isConsuming()) {
+            boolean isSetOp = bin.op() == BinaryOp.UNION || bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT;
+            if (inStreamableContext && !isSetOp && left.isConsuming() && right.isConsuming()) {
                 throw new XsltStaticError("XTSE3430", "Binary expression has multiple consuming operands on streamed input");
             }
             StreamingSweep sweep = (left.isConsuming() || right.isConsuming()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS;
             StreamingPosture posture;
-            if (bin.op() == BinaryOp.UNION || bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT) {
-                if (left.isCrawling() || right.isCrawling() || (left.isStriding() && right.isStriding())) {
+            if (isSetOp) {
+                if (left.isRoaming() || right.isRoaming()) {
+                    posture = StreamingPosture.ROAMING;
+                } else if (left.isCrawling() || right.isCrawling()) {
                     posture = StreamingPosture.CRAWLING;
                 } else if (left.isStriding() || right.isStriding()) {
                     posture = StreamingPosture.STRIDING;
@@ -759,18 +761,39 @@ public final class StreamabilityChecker {
         }
 
         if (axis == Axis.ATTRIBUTE) {
-            return StreamabilityType.GROUNDED_MOTIONLESS;
+            StreamabilityType attrType = StreamabilityType.GROUNDED_MOTIONLESS;
+            for (XPathNode pred : step.predicates()) {
+                StreamabilityType pType = analyze(pred, attrType, inStreamableContext, inStreamableMode);
+                if (inStreamableContext && !pType.isMotionless()) {
+                    throw new XsltStaticError("XTSE3430", "Predicate on streamed attribute node must be motionless: " + pred);
+                }
+            }
+            return attrType;
         }
 
         if (axis == Axis.SELF) {
-            return current;
+            StreamabilityType selfType = new StreamabilityType(current.posture(), StreamingSweep.MOTIONLESS);
+            for (XPathNode pred : step.predicates()) {
+                StreamabilityType pType = analyze(pred, selfType, inStreamableContext, inStreamableMode);
+                if (inStreamableContext && !pType.isMotionless()) {
+                    throw new XsltStaticError("XTSE3430", "Predicate on streamed self node must be motionless: " + pred);
+                }
+            }
+            return selfType;
         }
 
         if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF) {
-            if (inStreamableMode && (current.isStriding() || current.isCrawling())) {
-                return StreamabilityType.ROAMING;
+            StreamabilityType parentType = new StreamabilityType(
+                    (current.isStriding() || current.isCrawling()) ? StreamingPosture.STRIDING : StreamingPosture.GROUNDED,
+                    StreamingSweep.MOTIONLESS
+            );
+            for (XPathNode pred : step.predicates()) {
+                StreamabilityType pType = analyze(pred, parentType, inStreamableContext, inStreamableMode);
+                if (inStreamableContext && !pType.isMotionless()) {
+                    throw new XsltStaticError("XTSE3430", "Predicate on streamed parent/ancestor node must be motionless: " + pred);
+                }
             }
-            return StreamabilityType.GROUNDED_MOTIONLESS;
+            return parentType;
         }
 
         if (axis == Axis.CHILD) {
