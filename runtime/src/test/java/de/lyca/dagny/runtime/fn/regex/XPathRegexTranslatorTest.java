@@ -30,9 +30,11 @@ class XPathRegexTranslatorTest {
     @Test
     void testPrivateUse() {
         String translated = XPathRegexTranslator.translate("\\p{IsPrivateUse}");
-        assertThat(translated).isEqualTo("\\p{InPRIVATE_USE_AREA}");
+        assertThat(translated).isEqualTo("[\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
         Pattern p = Pattern.compile(translated);
         assertThat(p.matcher("\uE000").matches()).isTrue();
+        assertThat(p.matcher(Character.toString(0xF0000)).matches()).isTrue();
+        assertThat(p.matcher(Character.toString(0x100000)).matches()).isTrue();
         assertThat(p.matcher("A").matches()).isFalse();
     }
 

@@ -170,6 +170,12 @@ class W3cConformanceTest {
                 return Stream.empty();
             }
 
+            if (cases.isEmpty()) {
+                System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%% (Skipped)%n",
+                        ts.name(), 0, 0, 0, 100.0);
+                return Stream.of(DynamicTest.dynamicTest(ts.name() + " [SKIPPED: spec dependency not met]", () -> {}));
+            }
+
             String caseFilter = System.getProperty("dagny.w3c.caseFilter", "");
             return cases.stream()
                     .filter(tc -> caseFilter.isBlank() || tc.id().contains(caseFilter))

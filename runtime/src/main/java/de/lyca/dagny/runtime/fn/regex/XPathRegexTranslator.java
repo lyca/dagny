@@ -102,8 +102,16 @@ public final class XPathRegexTranslator {
                                 throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
                             }
                             String propName = xpathRegex.substring(i + 3, close).trim();
-                            String translatedProp = translateProperty(propName);
-                            sb.append('\\').append(next).append('{').append(translatedProp).append('}');
+                            if (isPrivateUseProperty(propName)) {
+                                if (next == 'p') {
+                                    sb.append("\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}");
+                                } else {
+                                    sb.append("&&[^\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
+                                }
+                            } else {
+                                String translatedProp = translateProperty(propName);
+                                sb.append('\\').append(next).append('{').append(translatedProp).append('}');
+                            }
                             i = close;
                             if (!curFrame.hasSubtraction) curFrame.charCountBeforeSub++;
                             continue;
@@ -183,8 +191,16 @@ public final class XPathRegexTranslator {
                             throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
                         }
                         String propName = xpathRegex.substring(i + 3, close).trim();
-                        String translatedProp = translateProperty(propName);
-                        sb.append('\\').append(next).append('{').append(translatedProp).append('}');
+                        if (isPrivateUseProperty(propName)) {
+                            if (next == 'p') {
+                                sb.append("[\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
+                            } else {
+                                sb.append("[^\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
+                            }
+                        } else {
+                            String translatedProp = translateProperty(propName);
+                            sb.append('\\').append(next).append('{').append(translatedProp).append('}');
+                        }
                         i = close;
                         canQuantify = true;
                         canMakeReluctant = false;
@@ -505,6 +521,15 @@ public final class XPathRegexTranslator {
             }
         }
         return prop;
+    }
+
+    private static boolean isPrivateUseProperty(String prop) {
+        if (prop == null) return false;
+        String p = prop;
+        if (p.startsWith("Is") || p.startsWith("is") || p.startsWith("In") || p.startsWith("in")) {
+            p = p.substring(2);
+        }
+        return "PrivateUse".equalsIgnoreCase(p) || "PrivateUseArea".equalsIgnoreCase(p);
     }
 
     public static UnicodeBlock resolveUnicodeBlock(String name) {

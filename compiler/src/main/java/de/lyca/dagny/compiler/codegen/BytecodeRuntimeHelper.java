@@ -2480,7 +2480,9 @@ public final class BytecodeRuntimeHelper {
                     val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 } else {
                     String xml = "<_root_>" + trimmed + "</_root_>";
-                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                    Stylesheet sheet = CURRENT_STYLESHEET.get();
+                    de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
+                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), filter);
                     int root = ns.getDocumentNode();
                     int syntheticElem = ns.getFirstChild(root);
                     java.util.List<NodeItem> items = new java.util.ArrayList<>();
@@ -2717,7 +2719,9 @@ public final class BytecodeRuntimeHelper {
                     val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
                 } else {
                     String xml = "<_root_>" + trimmed + "</_root_>";
-                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml));
+                    Stylesheet sheet = CURRENT_STYLESHEET.get();
+                    de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
+                    NodeStore ns = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), filter);
                     int root = ns.getDocumentNode();
                     int syntheticElem = ns.getFirstChild(root);
                     java.util.List<NodeItem> items = new java.util.ArrayList<>();
@@ -7567,14 +7571,16 @@ public final class BytecodeRuntimeHelper {
             }
             java.nio.file.Path path;
             FlatNodeStore loaded;
+            Stylesheet sheet = CURRENT_STYLESHEET.get();
+            de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
             if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = java.nio.file.Path.of(targetUri);
-                loaded = new XmlTreeLoader().load(path);
+                loaded = new XmlTreeLoader().load(path, filter);
             } else if (targetUri.getScheme() == null) {
                 path = java.nio.file.Path.of(targetUri.getPath());
-                loaded = new XmlTreeLoader().load(path);
+                loaded = new XmlTreeLoader().load(path, filter);
             } else {
-                loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), null, targetUri.toString());
+                loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), filter, targetUri.toString());
             }
             DOCUMENT_CACHE.get().put(cacheKey, loaded);
             return NodeItem.of(loaded, loaded.getDocumentNode());
@@ -7584,12 +7590,14 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
+        Stylesheet sheet = CURRENT_STYLESHEET.get();
+        de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
         String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
         try {
-            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), null, null, currentBaseUri());
+            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), filter, null, currentBaseUri());
         } catch (Exception e) {
             String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
-            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped), null, null, currentBaseUri());
+            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped), filter, null, currentBaseUri());
             int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
             while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
                 wrapElem = wrapStore.getNextSibling(wrapElem);

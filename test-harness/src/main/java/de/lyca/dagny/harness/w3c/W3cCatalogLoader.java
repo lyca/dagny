@@ -93,6 +93,24 @@ public final class W3cCatalogLoader {
             }
         }
 
+        boolean testSetSpecSupported = true;
+        Element rootEl = doc.getDocumentElement();
+        if (rootEl != null) {
+            NodeList rootChildren = rootEl.getChildNodes();
+            for (int rc = 0; rc < rootChildren.getLength(); rc++) {
+                if (rootChildren.item(rc) instanceof Element depEl && "dependencies".equals(depEl.getLocalName())) {
+                    NodeList rootSpecs = depEl.getElementsByTagName("spec");
+                    for (int s = 0; s < rootSpecs.getLength(); s++) {
+                        String specVal = ((Element) rootSpecs.item(s)).getAttribute("value").trim();
+                        if ("XSLT10".equals(specVal) || "XSLT20".equals(specVal) || "XSLT10 XSLT20".equals(specVal)) {
+                            testSetSpecSupported = false;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
         NodeList testCaseNodes = doc.getElementsByTagName("test-case");
         for (int i = 0; i < testCaseNodes.getLength(); i++) {
             Element tcElem = (Element) testCaseNodes.item(i);
@@ -102,12 +120,15 @@ public final class W3cCatalogLoader {
             }
 
             NodeList specNodes = tcElem.getElementsByTagName("spec");
-            boolean specSupported = true;
-            for (int s = 0; s < specNodes.getLength(); s++) {
-                String specVal = ((Element) specNodes.item(s)).getAttribute("value").trim();
-                if ("XSLT10".equals(specVal) || "XSLT20".equals(specVal) || "XSLT10 XSLT20".equals(specVal)) {
-                    specSupported = false;
-                    break;
+            boolean specSupported = testSetSpecSupported;
+            if (specNodes.getLength() > 0) {
+                specSupported = true;
+                for (int s = 0; s < specNodes.getLength(); s++) {
+                    String specVal = ((Element) specNodes.item(s)).getAttribute("value").trim();
+                    if ("XSLT10".equals(specVal) || "XSLT20".equals(specVal) || "XSLT10 XSLT20".equals(specVal)) {
+                        specSupported = false;
+                        break;
+                    }
                 }
             }
             if (!specSupported) continue;
