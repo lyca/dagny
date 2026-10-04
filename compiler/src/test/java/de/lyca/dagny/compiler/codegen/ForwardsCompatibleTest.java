@@ -64,6 +64,19 @@ class ForwardsCompatibleTest {
         XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
+        assertEquals("XTSE0010", err.getErrorCode());
+    }
+
+    @Test
+    void testSimplifiedStylesheetMissingXslVersionThrowsXTSE0150() {
+        String xslt = """
+                <out xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    test
+                </out>
+                """;
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+            new XsltLoader().load(new StringReader(xslt));
+        });
         assertEquals("XTSE0150", err.getErrorCode());
     }
 
@@ -140,7 +153,7 @@ class ForwardsCompatibleTest {
     }
 
     @Test
-    void testUnsupportedInstructionWithoutFallbackThrowsDynamicErrorAtRuntime() {
+    void testUnsupportedInstructionWithoutFallbackThrowsStaticError() {
         String xslt = """
                 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="5.0">
                     <xsl:template match="/">
@@ -150,16 +163,10 @@ class ForwardsCompatibleTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        String xml = "<root/>";
-        XsltDynamicError err1 = assertThrows(XsltDynamicError.class, () -> {
-            transformCompiled(xml, xslt);
+        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+            new XsltLoader().load(new StringReader(xslt));
         });
-        assertEquals("XTDE1450", err1.getErrorCode());
-
-        XsltDynamicError err2 = assertThrows(XsltDynamicError.class, () -> {
-            transformInterpreted(xml, xslt);
-        });
-        assertEquals("XTDE1450", err2.getErrorCode());
+        assertEquals("XTSE0010", err.getErrorCode());
     }
 
     @Test

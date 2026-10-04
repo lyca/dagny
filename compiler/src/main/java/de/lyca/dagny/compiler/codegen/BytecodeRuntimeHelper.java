@@ -224,26 +224,42 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static Sequence lookupKey(NodeStore store, int contextNode, Sequence keyNameSeq, Sequence keyValSeq, Sequence topSeq) {
-        if (keyNameSeq == null || keyNameSeq.isEmpty() || keyValSeq == null || keyValSeq.isEmpty()) {
+        if (keyNameSeq == null || keyNameSeq.isEmpty()) {
             return Sequence.empty();
         }
-        String keyName = keyNameSeq.head().stringValue();
-        if (keyName.contains(":")) {
-            keyName = keyName.substring(keyName.indexOf(':') + 1);
+        String rawKeyName = keyNameSeq.head().stringValue().trim();
+        if (!isValidQName(rawKeyName)) {
+            throw new XsltDynamicError("XTDE1260", "Invalid QName in key() function: " + rawKeyName);
+        }
+        de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+        Map<String, String> nsMap = (sheet != null && sheet.namespaces() != null) ? sheet.namespaces() : Map.of();
+        String resolvedKeyName;
+        if (rawKeyName.startsWith("Q{")) {
+            resolvedKeyName = rawKeyName;
+        } else if (rawKeyName.contains(":")) {
+            String prefix = rawKeyName.substring(0, rawKeyName.indexOf(':'));
+            String local = rawKeyName.substring(rawKeyName.indexOf(':') + 1);
+            String uri = nsMap.get(prefix);
+            if (uri == null) {
+                throw new XsltDynamicError("XTDE1260", "Undeclared prefix in key() function: " + prefix);
+            }
+            resolvedKeyName = "Q{" + uri + "}" + local;
+        } else {
+            resolvedKeyName = rawKeyName;
         }
 
         List<KeyDefinition> keyDefs = CURRENT_KEYS.get();
         List<KeyDefinition> matchingDefs = new ArrayList<>();
         for (KeyDefinition def : keyDefs) {
             String defName = def.name();
-            if (defName.contains(":")) {
-                defName = defName.substring(defName.indexOf(':') + 1);
-            }
-            if (defName.equals(keyName)) {
+            if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
                 matchingDefs.add(def);
             }
         }
         if (matchingDefs.isEmpty()) {
+            throw new XsltDynamicError("XTDE1260", "Key '" + rawKeyName + "' has not been declared in xsl:key");
+        }
+        if (keyValSeq == null || keyValSeq.isEmpty()) {
             return Sequence.empty();
         }
 
@@ -255,10 +271,10 @@ public final class BytecodeRuntimeHelper {
             rootNode = ni.nodeId();
         }
 
-        if (CURRENTLY_EVALUATING_KEYS.get().contains(keyName)) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + keyName);
+        if (CURRENTLY_EVALUATING_KEYS.get().contains(resolvedKeyName)) {
+            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
         }
-        CURRENTLY_EVALUATING_KEYS.get().add(keyName);
+        CURRENTLY_EVALUATING_KEYS.get().add(resolvedKeyName);
         try {
             boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
         Set<Object> searchKeys = new LinkedHashSet<>();
@@ -285,7 +301,7 @@ public final class BytecodeRuntimeHelper {
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
         return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
         } finally {
-            CURRENTLY_EVALUATING_KEYS.get().remove(keyName);
+            CURRENTLY_EVALUATING_KEYS.get().remove(resolvedKeyName);
         }
     }
 

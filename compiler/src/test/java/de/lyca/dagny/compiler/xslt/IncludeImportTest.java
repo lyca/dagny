@@ -356,7 +356,7 @@ public class IncludeImportTest {
                 """;
         XsltLoader loader = new XsltLoader();
         XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
-        assertEquals("XTSE0020", err.getErrorCode());
+        assertEquals("XTSE0090", err.getErrorCode());
     }
 
     @Test

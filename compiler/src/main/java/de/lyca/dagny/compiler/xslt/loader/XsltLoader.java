@@ -96,6 +96,33 @@ public final class XsltLoader {
             "use-when", "version", "xpath-default-namespace"
     );
 
+    private void validateAllowedAttributes(Element elem, Set<String> allowedAttrs) {
+        NamedNodeMap attrs = elem.getAttributes();
+        if (attrs == null) return;
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Attr attr = (Attr) attrs.item(i);
+            String name = attr.getName();
+            if (name.startsWith("xmlns") || "xmlns".equals(name)) {
+                continue;
+            }
+            if (name.startsWith("xml:")) {
+                continue;
+            }
+            String uri = attr.getNamespaceURI();
+            String local = attr.getLocalName() != null ? attr.getLocalName() : name;
+            if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
+                throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elem.getNodeName() + ">");
+            }
+            if (uri == null || uri.isEmpty()) {
+                if (!allowedAttrs.contains(local) && !STANDARD_ATTRIBUTES.contains(local)) {
+                    if (!isForwardsCompatible(elem)) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + local + "' is not permitted on element <" + elem.getNodeName() + ">");
+                    }
+                }
+            }
+        }
+    }
+
 
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
@@ -563,6 +590,13 @@ public final class XsltLoader {
     }
 
     private void parseTextInto(Element elem, List<XsltInstruction> instructions) {
+        validateAllowedAttributes(elem, Set.of("disable-output-escaping"));
+        NodeList textChildren = elem.getChildNodes();
+        for (int i = 0; i < textChildren.getLength(); i++) {
+            if (textChildren.item(i).getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "Element <" + textChildren.item(i).getNodeName() + "> is not permitted inside xsl:text");
+            }
+        }
         boolean doe = false;
         if (elem.hasAttribute("disable-output-escaping")) {
             String val = elem.getAttribute("disable-output-escaping").trim();
@@ -639,12 +673,20 @@ public final class XsltLoader {
         }
         baseUriStack.get().push(canonicalUri);
 
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document doc = builder.parse(source);
-        stripCommentsAndPIs(doc);
-        doc.normalize();
+        Document doc;
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            doc = builder.parse(source);
+            stripCommentsAndPIs(doc);
+            doc.normalize();
+        } catch (Exception e) {
+            if (isImported) {
+                throw new XsltStaticError("XTSE0165", "Failed to parse imported stylesheet: " + e.getMessage(), e);
+            }
+            throw e;
+        }
 
         Element root = doc.getDocumentElement();
         String rootXmlBase = root.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
@@ -660,11 +702,17 @@ public final class XsltLoader {
         }
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()) && !"package".equals(root.getLocalName()))) {
+            if (isImported) {
+                throw new XsltStaticError("XTSE0165", "Imported document root element must be <xsl:stylesheet> or <xsl:transform>");
+            }
             String xslVersion = root.getAttributeNS(XSLT_NS, "version");
             if (xslVersion.isEmpty()) {
                 xslVersion = root.getAttribute("xsl:version");
             }
             if (!xslVersion.isEmpty()) {
+                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                factory.setNamespaceAware(true);
+                DocumentBuilder builder = factory.newDocumentBuilder();
                 Document newDoc = builder.newDocument();
                 Element newRoot = newDoc.createElementNS(XSLT_NS, "xsl:stylesheet");
                 newRoot.setAttribute("version", xslVersion);
@@ -684,7 +732,7 @@ public final class XsltLoader {
                 doc = newDoc;
                 root = newRoot;
             } else {
-                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet>, <xsl:transform>, or <xsl:package>");
+                throw new XsltStaticError("XTSE0150", "Simplified stylesheet module must have an xsl:version attribute");
             }
         }
 
@@ -696,7 +744,7 @@ public final class XsltLoader {
             version = root.getAttribute("xsl:version");
         }
         if (version.isEmpty() && XSLT_NS.equals(root.getNamespaceURI())) {
-            throw new XsltStaticError("XTSE0150", "Stylesheet root element must have a 'version' attribute");
+            throw new XsltStaticError("XTSE0010", "Stylesheet root element must have a 'version' attribute");
         }
         if (version.isEmpty()) {
             version = "3.0";
@@ -778,6 +826,8 @@ public final class XsltLoader {
                 String pv = root.getAttribute("package-version");
                 validatePackageVersion(pv);
             }
+        } else {
+            validateAllowedAttributes(root, Set.of("id", "version", "default-mode", "default-validation", "default-collation", "input-type-annotations", "extension-element-prefixes", "exclude-result-prefixes", "expand-text", "use-when", "xpath-default-namespace", "declared-modes"));
         }
         boolean isDeclaredModesRequired = isPackage;
         if (root.hasAttribute("declared-modes")) {
@@ -893,6 +943,7 @@ public final class XsltLoader {
         // 1. Process imports in post-order precedence assignment
         int minImportPrecedence = precedenceCounter.get() + 1;
         for (Element importElem : importElements) {
+            validateAllowedAttributes(importElem, Set.of("href"));
             String href = importElem.getAttribute("href").trim();
             if (href.isEmpty()) {
                 throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
@@ -965,6 +1016,7 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("include".equals(localName)) {
+                    validateAllowedAttributes(elem, Set.of("href"));
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -1212,6 +1264,8 @@ public final class XsltLoader {
                     decimalFormats.add(parseDecimalFormat(elem, thisPrecedence));
                 } else if ("import-schema".equals(localName)) {
                     // Ignored by basic (non-schema-aware) processor
+                } else if ("stylesheet".equals(localName) || "transform".equals(localName) || "package".equals(localName)) {
+                    throw new XsltStaticError("XTSE0010", "Nested <xsl:" + localName + "> is not allowed");
                 } else {
                     if (!isForwardsCompatible(elem)) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
@@ -1376,6 +1430,7 @@ public final class XsltLoader {
             Map<String, Document> parsedDocs,
             List<Stylesheet> collectedImports
     ) throws Exception {
+        validateAllowedAttributes(includeElem, Set.of("href"));
         String href = includeElem.getAttribute("href").trim();
         if (href.isEmpty()) {
             throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -1392,13 +1447,17 @@ public final class XsltLoader {
             if (parsedDocs.containsKey(canonicalUri)) {
                 doc = parsedDocs.get(canonicalUri);
             } else {
-                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-                factory.setNamespaceAware(true);
-                DocumentBuilder builder = factory.newDocumentBuilder();
-                doc = builder.parse(incSource);
-                stripCommentsAndPIs(doc);
-                doc.normalize();
-                parsedDocs.put(canonicalUri, doc);
+                try {
+                    DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    DocumentBuilder builder = factory.newDocumentBuilder();
+                    doc = builder.parse(incSource);
+                    stripCommentsAndPIs(doc);
+                    doc.normalize();
+                    parsedDocs.put(canonicalUri, doc);
+                } catch (Exception e) {
+                    throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
+                }
             }
 
             Element root = doc.getDocumentElement();
@@ -1407,7 +1466,7 @@ public final class XsltLoader {
             }
             if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                     (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-                throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+                throw new XsltStaticError("XTSE0165", "Root element must be <xsl:stylesheet> or <xsl:transform>");
             }
 
             NodeList children = root.getChildNodes();
@@ -1431,6 +1490,7 @@ public final class XsltLoader {
                             seenNonImport = true;
                         }
                         if ("include".equals(local)) {
+                            validateAllowedAttributes(elem, Set.of("href"));
                             nestedIncludeElems.add(elem);
                         }
                     }
@@ -1475,12 +1535,16 @@ public final class XsltLoader {
         if (parsedDocs != null && parsedDocs.containsKey(canonicalUri)) {
             doc = parsedDocs.get(canonicalUri);
         } else {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            doc = builder.parse(source);
-            stripCommentsAndPIs(doc);
-            doc.normalize();
+            try {
+                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                factory.setNamespaceAware(true);
+                DocumentBuilder builder = factory.newDocumentBuilder();
+                doc = builder.parse(source);
+                stripCommentsAndPIs(doc);
+                doc.normalize();
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
+            }
         }
 
         Element root = doc.getDocumentElement();
@@ -1500,8 +1564,9 @@ public final class XsltLoader {
         }
         if (!XSLT_NS.equals(root.getNamespaceURI()) ||
                 (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
-            throw new XsltStaticError("XTSE0010", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+            throw new XsltStaticError("XTSE0165", "Root element must be <xsl:stylesheet> or <xsl:transform>");
         }
+        validateAllowedAttributes(root, Set.of("id", "version", "default-mode", "default-validation", "default-collation", "input-type-annotations", "extension-element-prefixes", "exclude-result-prefixes", "expand-text", "use-when", "xpath-default-namespace", "declared-modes"));
 
         String version = root.getAttribute("version");
         if (version.isEmpty()) {
@@ -1609,6 +1674,7 @@ public final class XsltLoader {
                     seenNonImport = true;
                 }
                 if ("include".equals(localName)) {
+                    validateAllowedAttributes(elem, Set.of("href"));
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -1737,6 +1803,8 @@ public final class XsltLoader {
                     parseStripOrPreserveSpace(elem, true, whitespaceRules, precedence, declarationOrder++);
                 } else if ("preserve-space".equals(localName)) {
                     parseStripOrPreserveSpace(elem, false, whitespaceRules, precedence, declarationOrder++);
+                } else if ("stylesheet".equals(localName) || "transform".equals(localName) || "package".equals(localName)) {
+                    throw new XsltStaticError("XTSE0010", "Nested <xsl:" + localName + "> is not allowed");
                 } else {
                     if (!isForwardsCompatible(elem)) {
                         throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
@@ -1822,7 +1890,7 @@ public final class XsltLoader {
             is.setSystemId(url.toString());
             return is;
         } catch (Exception e) {
-            throw new FileNotFoundException("Cannot resolve stylesheet module: " + href + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""));
+            throw new XsltStaticError("XTSE0165", "Cannot resolve stylesheet module: " + href + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""), e);
         }
     }
 
@@ -1922,6 +1990,10 @@ public final class XsltLoader {
     }
 
     private List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence) {
+        validateAllowedAttributes(elem, Set.of("match", "name", "priority", "mode", "as", "visibility"));
+        if (!elem.hasAttribute("name") && !elem.hasAttribute("match")) {
+            throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
+        }
         if (!elem.hasAttribute("name") && elem.hasAttribute("visibility")) {
             throw new XsltStaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
         }
@@ -2151,19 +2223,36 @@ public final class XsltLoader {
             List<XsltInstruction> instructions = new ArrayList<>();
             NodeList children = parent.getChildNodes();
 
+            boolean allowParam = XSLT_NS.equals(parent.getNamespaceURI()) && "template".equals(parent.getLocalName());
+            boolean seenInstruction = false;
             for (int i = 0; i < children.getLength(); i++) {
                 Node node = children.item(i);
                 if (node.getNodeType() == Node.ELEMENT_NODE) {
                     Element childElem = (Element) node;
                     if (XSLT_NS.equals(childElem.getNamespaceURI()) && "text".equals(childElem.getLocalName())) {
+                        seenInstruction = true;
                         parseTextInto(childElem, instructions);
-                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && ("fallback".equals(childElem.getLocalName()) || "context-item".equals(childElem.getLocalName()))) {
-                        // Ignored inside supported instructions / template header
+                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
+                        if (!allowParam || seenInstruction) {
+                            throw new XsltStaticError("XTSE0010", "xsl:param is not allowed in this position");
+                        }
+                        instructions.add(parseParam(childElem));
+                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "context-item".equals(childElem.getLocalName())) {
+                        if (seenInstruction) {
+                            throw new XsltStaticError("XTSE0010", "xsl:context-item must precede all instructions");
+                        }
+                        continue;
+                    } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
+                        seenInstruction = true;
                         continue;
                     } else {
+                        seenInstruction = true;
                         instructions.add(parseInstruction(childElem));
                     }
                 } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
+                    if (!node.getTextContent().trim().isEmpty()) {
+                        seenInstruction = true;
+                    }
                     addTextNode(node, instructions);
                 }
             }
@@ -2250,12 +2339,13 @@ public final class XsltLoader {
                 case "value-of" -> parseValueOf(elem);
                 case "for-each" -> parseForEach(elem);
                 case "for-each-group" -> parseForEachGroup(elem);
-                case "sort" -> parseSort(elem);
+                case "sort" -> throw new XsltStaticError("XTSE0010", "xsl:sort is not allowed in this context");
                 case "if" -> parseIf(elem);
                 case "choose" -> parseChoose(elem);
                 case "variable" -> parseVariable(elem);
-                case "param" -> parseParam(elem);
-                case "with-param" -> parseWithParam(elem);
+                case "param" -> throw new XsltStaticError("XTSE0010", "xsl:param is not allowed in this context");
+                case "with-param" -> throw new XsltStaticError("XTSE0010", "xsl:with-param is not allowed in this context");
+                case "when", "otherwise" -> throw new XsltStaticError("XTSE0010", "xsl:" + elem.getLocalName() + " is only allowed inside xsl:choose");
                 case "call-template" -> parseCallTemplate(elem);
                 case "sequence" -> parseSequence(elem);
                 case "element" -> parseElement(elem);
@@ -2300,10 +2390,10 @@ public final class XsltLoader {
     private XsltInstruction handleUnknownXsltInstruction(Element elem) {
         if (isForwardsCompatible(elem)) {
             List<XsltInstruction> fallbacks = extractFallbacks(elem);
-            if (fallbacks != null) {
+            if (fallbacks != null && !fallbacks.isEmpty()) {
                 return new FallbackInstruction(fallbacks);
             }
-            return new UnsupportedInstruction(elem.getLocalName());
+            throw new XsltStaticError("XTSE0010", "Unknown XSLT instruction <xsl:" + elem.getLocalName() + "> has no xsl:fallback children");
         }
         throw new XsltStaticError("XTSE0010", "Unsupported XSLT instruction: <xsl:" + elem.getLocalName() + ">");
     }
@@ -3282,6 +3372,7 @@ public final class XsltLoader {
     }
 
     private ApplyImportsInstruction parseApplyImports(Element elem) {
+        validateAllowedAttributes(elem, Set.of());
         if (templateDepth.get() <= 0) {
             throw new XsltStaticError("XTSE0010", "xsl:apply-imports is only allowed within an xsl:template or xsl:attribute-set");
         }
@@ -3314,6 +3405,7 @@ public final class XsltLoader {
     }
 
     private ApplyTemplatesInstruction parseApplyTemplates(Element elem) {
+        validateAllowedAttributes(elem, Set.of("select", "mode"));
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         String mode = null;
@@ -3326,6 +3418,9 @@ public final class XsltLoader {
                 throw new XsltStaticError("XTSE0550", "#all is not allowed in xsl:apply-templates mode attribute");
             }
             if (!"#current".equals(mode) && !"#default".equals(mode) && !"#unnamed".equals(mode)) {
+                if (!mode.startsWith("Q{") && (mode.contains("{") || mode.contains("}"))) {
+                    throw new XsltStaticError("XTSE0020", "AVT is not allowed in xsl:apply-templates mode attribute: " + mode);
+                }
                 if (!isValidQName(mode)) {
                     throw new XsltStaticError("XTSE0550", "Invalid mode attribute on xsl:apply-templates: " + mode);
                 }
@@ -3351,12 +3446,18 @@ public final class XsltLoader {
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
-            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI())) {
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
-                if ("with-param".equals(childElem.getLocalName())) {
+                if (XSLT_NS.equals(childElem.getNamespaceURI()) && "with-param".equals(childElem.getLocalName())) {
                     withParams.add(parseWithParam(childElem));
-                } else if ("sort".equals(childElem.getLocalName())) {
+                } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
                     sorts.add(parseSort(childElem, sorts.isEmpty()));
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Only xsl:sort and xsl:with-param allowed inside xsl:apply-templates, found: <" + childElem.getNodeName() + ">");
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getTextContent().trim().isEmpty()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:apply-templates");
                 }
             }
         }
@@ -3364,6 +3465,9 @@ public final class XsltLoader {
     }
 
     private ParamInstruction parseParam(Element elem) {
+        if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:param must have a name attribute");
+        }
         String name = resolveQName(elem, elem.getAttribute("name"));
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
             throw new XsltStaticError("XTSE0080", "xsl:param name cannot be in XSLT namespace: " + name);
@@ -3401,6 +3505,9 @@ public final class XsltLoader {
     }
 
     private WithParamInstruction parseWithParam(Element elem) {
+        if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:with-param must have a name attribute");
+        }
         String name = resolveQName(elem, elem.getAttribute("name"));
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
             throw new XsltStaticError("XTSE0080", "xsl:with-param name cannot be in XSLT namespace: " + name);
@@ -3475,6 +3582,9 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    if (!body.isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + elem.getLocalName());
+                    }
                     sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
@@ -3500,6 +3610,9 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    if (!body.isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + elem.getLocalName());
+                    }
                     sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
@@ -3580,6 +3693,9 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
+                    if (!body.isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + elem.getLocalName());
+                    }
                     sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
@@ -3655,11 +3771,14 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
+                    if (!body.isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:param inside xsl:function must precede all other content");
+                    }
                     if (childElem.hasAttribute("select")) {
                         throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + childElem.getAttribute("name"));
                     }
-                    if ("yes".equalsIgnoreCase(childElem.getAttribute("tunnel"))) {
-                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have tunnel=\"yes\"");
+                    if (childElem.hasAttribute("tunnel")) {
+                        throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute (XTSE0760)");
                     }
                     String paramName = childElem.getAttribute("name").trim();
                     if (!paramNames.add(paramName)) {
@@ -3718,6 +3837,10 @@ public final class XsltLoader {
     }
 
     private IfInstruction parseIf(Element elem) {
+        validateAllowedAttributes(elem, Set.of("test"));
+        if (!elem.hasAttribute("test") || elem.getAttribute("test").trim().isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:if must have a test attribute");
+        }
         String test = elem.getAttribute("test").trim();
         XPathNode testAst = parseXPath(test);
         List<XsltInstruction> body = parseInstructionList(elem);
@@ -3725,23 +3848,49 @@ public final class XsltLoader {
     }
 
     private ChooseInstruction parseChoose(Element elem) {
+        validateAllowedAttributes(elem, Set.of());
         List<ChooseInstruction.WhenClause> whenClauses = new ArrayList<>();
         List<XsltInstruction> otherwise = List.of();
+        boolean seenOtherwise = false;
 
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
-            if (child.getNodeType() != Node.ELEMENT_NODE) continue;
-            Element childElem = (Element) child;
-            if (XSLT_NS.equals(childElem.getNamespaceURI())) {
-                if ("when".equals(childElem.getLocalName())) {
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (!XSLT_NS.equals(childElem.getNamespaceURI())) {
+                    throw new XsltStaticError("XTSE0010", "Element <" + childElem.getNodeName() + "> is not permitted inside xsl:choose");
+                }
+                String local = childElem.getLocalName();
+                if ("when".equals(local)) {
+                    if (seenOtherwise) {
+                        throw new XsltStaticError("XTSE0010", "xsl:when cannot follow xsl:otherwise");
+                    }
+                    validateAllowedAttributes(childElem, Set.of("test"));
+                    if (!childElem.hasAttribute("test") || childElem.getAttribute("test").trim().isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:when must have a test attribute");
+                    }
                     String test = childElem.getAttribute("test").trim();
                     XPathNode testAst = parseXPath(test);
                     whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, parseInstructionList(childElem)));
-                } else if ("otherwise".equals(childElem.getLocalName())) {
+                } else if ("otherwise".equals(local)) {
+                    if (seenOtherwise) {
+                        throw new XsltStaticError("XTSE0010", "xsl:choose can have at most one xsl:otherwise");
+                    }
+                    validateAllowedAttributes(childElem, Set.of());
+                    seenOtherwise = true;
                     otherwise = parseInstructionList(childElem);
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Element <xsl:" + local + "> is not permitted inside xsl:choose");
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getTextContent().trim().isEmpty()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text is not permitted inside xsl:choose");
                 }
             }
+        }
+        if (whenClauses.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:choose must contain at least one xsl:when clause");
         }
         return new ChooseInstruction(whenClauses, otherwise);
     }
@@ -3759,6 +3908,16 @@ public final class XsltLoader {
             pushedVarBaseUri = true;
         }
         try {
+            if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
+                throw new XsltStaticError("XTSE0010", "xsl:" + elem.getLocalName() + " must have a name attribute");
+            }
+            Node parentNode = elem.getParentNode();
+            boolean isTopLevel = parentNode != null &&
+                    (XSLT_NS.equals(parentNode.getNamespaceURI()) &&
+                            Set.of("stylesheet", "transform", "package").contains(parentNode.getLocalName()));
+            if (isTopLevel && "param".equals(elem.getLocalName()) && elem.hasAttribute("tunnel")) {
+                throw new XsltStaticError("XTSE0020", "xsl:param as stylesheet parameter cannot have tunnel attribute");
+            }
             String name = resolveQName(elem, elem.getAttribute("name"));
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
             throw new XsltStaticError("XTSE0080", "xsl:variable name cannot be in XSLT namespace: " + name);
@@ -3776,7 +3935,7 @@ public final class XsltLoader {
         String asTypeStr = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
         if (visibility == null && isCurrentPackage() && isParam && !"with-param".equals(elem.getLocalName())) {
-            Node parentNode = elem.getParentNode();
+            parentNode = elem.getParentNode();
             boolean inOverride = parentNode != null && "override".equals(parentNode.getLocalName());
             if (!inOverride) {
                 visibility = "public";
@@ -3907,6 +4066,10 @@ public final class XsltLoader {
     }
 
     private CallTemplateInstruction parseCallTemplate(Element elem) {
+        validateAllowedAttributes(elem, Set.of("name"));
+        if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:call-template must have a name attribute");
+        }
         String name = resolveQName(elem, elem.getAttribute("name"));
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}")) {
             throw new XsltStaticError("XTSE0080", "xsl:call-template name cannot be in XSLT namespace: " + name);
@@ -3915,8 +4078,16 @@ public final class XsltLoader {
         NodeList children = elem.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
-            if (child.getNodeType() == Node.ELEMENT_NODE && XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
-                withParams.add(parseWithParam((Element) child));
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                if (XSLT_NS.equals(child.getNamespaceURI()) && "with-param".equals(child.getLocalName())) {
+                    withParams.add(parseWithParam((Element) child));
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Only xsl:with-param allowed inside xsl:call-template, found: <" + child.getNodeName() + ">");
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getTextContent().trim().isEmpty()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:call-template");
+                }
             }
         }
         return new CallTemplateInstruction(name, withParams);
@@ -4099,8 +4270,9 @@ public final class XsltLoader {
 
 
     private void parseStripOrPreserveSpace(Element elem, boolean strip, List<WhitespaceRule> whitespaceRules, int precedence, int declOrder) {
+        validateAllowedAttributes(elem, Set.of("elements"));
         if (!elem.hasAttribute("elements")) {
-            throw new XsltStaticError("XTSE0020", "Missing required attribute 'elements' on <xsl:" + elem.getLocalName() + ">");
+            throw new XsltStaticError("XTSE0010", "Missing required attribute 'elements' on <xsl:" + elem.getLocalName() + ">");
         }
         String elementsAttr = elem.getAttribute("elements").trim();
         if (elementsAttr.isEmpty()) {
@@ -4486,13 +4658,18 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     }
 
     private KeyDefinition parseKey(Element elem) {
-        String name = elem.getAttribute("name").trim();
-        if (name.isEmpty()) {
+        validateAllowedAttributes(elem, Set.of("name", "match", "use", "composite", "collation"));
+        String rawName = elem.getAttribute("name").trim();
+        if (rawName.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:key");
+        }
+        String name = resolveQName(elem, rawName);
+        if (name.startsWith("Q{" + XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:key name cannot be in XSLT namespace: " + name);
         }
         String match = elem.getAttribute("match").trim();
         if (match.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Missing match attribute on xsl:key");
+            throw new XsltStaticError("XTSE0010", "Missing match attribute on xsl:key");
         }
         if (containsUnquotedBrace(match)) {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
@@ -4507,7 +4684,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             }
         }
         if (use.isEmpty() && body.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Missing use attribute or content on xsl:key");
+            throw new XsltStaticError("XTSE0010", "Missing use attribute or content on xsl:key");
         }
         if (!use.isEmpty() && !body.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "xsl:key cannot have both use attribute and content");
@@ -4529,9 +4706,10 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
     private AttributeSetDefinition parseAttributeSet(Element elem, int precedence) {
         templateDepth.set(templateDepth.get() + 1);
         try {
+        validateAllowedAttributes(elem, Set.of("name", "use-attribute-sets", "visibility", "streamable"));
         String rawName = elem.getAttribute("name").trim();
         if (rawName.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "name attribute missing on xsl:attribute-set");
+            throw new XsltStaticError("XTSE0010", "name attribute missing on xsl:attribute-set");
         }
         String name = resolveQName(elem, rawName);
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
@@ -4543,6 +4721,12 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "attribute".equals(childElem.getLocalName())) {
                     attributes.add(parseAttribute(childElem));
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Only xsl:attribute is allowed inside xsl:attribute-set, found: <" + childElem.getNodeName() + ">");
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getTextContent().trim().isEmpty()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text is not allowed inside xsl:attribute-set");
                 }
             }
         }
@@ -6539,6 +6723,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
 
             // 2. Preprocess included/imported stylesheet for static variables
             if (XSLT_NS.equals(elem.getNamespaceURI()) && ("include".equals(elem.getLocalName()) || "import".equals(elem.getLocalName()))) {
+                if (!isTopLevel && "import".equals(elem.getLocalName())) {
+                    throw new XsltStaticError("XTSE0190", "xsl:import must be a top-level element");
+                }
                 String href = elem.getAttribute("href").trim();
                 if (!href.isEmpty()) {
                     try {
@@ -6574,7 +6761,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                             incChild = nextInc;
                         }
                     } catch (XsltStaticError e) {
-                        throw e;
+                        if ("XTSE0190".equals(e.getErrorCode()) || "XTSE0180".equals(e.getErrorCode()) || "XTSE3450".equals(e.getErrorCode())) {
+                            throw e;
+                        }
                     } catch (Exception ignored) {
                     }
                 }
@@ -7851,17 +8040,11 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
 
     private DecimalFormatDefinition parseDecimalFormat(Element elem, int precedence) {
         String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
-        if (name != null && name.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
-        }
-        if (name != null && name.contains(":")) {
-            String prefix = name.substring(0, name.indexOf(':'));
-            String local = name.substring(name.indexOf(':') + 1);
-            String uri = getInScopeNamespaces(elem).get(prefix);
-            if (uri == null) {
-                throw new XsltStaticError("XTSE0280", "Undeclared prefix in decimal-format name: " + prefix);
+        if (name != null) {
+            if (name.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
             }
-            name = "Q{" + uri + "}" + local;
+            name = resolveQName(elem, name);
         }
 
         String decSep = getSingleCharAttr(elem, "decimal-separator");
