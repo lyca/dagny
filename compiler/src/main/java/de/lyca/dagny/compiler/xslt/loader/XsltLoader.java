@@ -3356,7 +3356,7 @@ public final class XsltLoader {
                 if ("with-param".equals(childElem.getLocalName())) {
                     withParams.add(parseWithParam(childElem));
                 } else if ("sort".equals(childElem.getLocalName())) {
-                    sorts.add(parseSort(childElem));
+                    sorts.add(parseSort(childElem, sorts.isEmpty()));
                 }
             }
         }
@@ -3475,7 +3475,7 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
-                    sorts.add(parseSort(childElem));
+                    sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
                 body.add(parseInstruction(childElem));
@@ -3500,7 +3500,7 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
-                    sorts.add(parseSort(childElem));
+                    sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
                 body.add(parseInstruction(childElem));
@@ -3512,6 +3512,27 @@ public final class XsltLoader {
     }
 
     private ForEachGroupInstruction parseForEachGroup(Element elem) {
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String uri = attr.getNamespaceURI();
+            String local = attr.getLocalName();
+            String qname = attr.getNodeName();
+            if (qname.startsWith("xmlns") || qname.startsWith("xml:")) {
+                continue;
+            }
+            if (uri == null || uri.isEmpty() || XSLT_NS.equals(uri)) {
+                String aname = local != null ? local : qname;
+                if (!Set.of("select", "group-by", "group-adjacent", "group-starting-with", "group-ending-with",
+                        "composite", "collation", "version", "use-when", "default-collation", "default-mode",
+                        "xpath-default-namespace", "expand-text").contains(aname)) {
+                    if (!isForwardsCompatible(elem)) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:for-each-group>");
+                    }
+                }
+            }
+        }
+
         String select = elem.getAttribute("select").trim();
         if (select.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "xsl:for-each-group must have a non-empty select attribute");
@@ -3529,6 +3550,25 @@ public final class XsltLoader {
         if (groupAttrCount != 1) {
             throw new XsltStaticError("XTSE1080", "xsl:for-each-group must have exactly one of group-by, group-adjacent, group-starting-with, group-ending-with");
         }
+
+        boolean composite = false;
+        if (elem.hasAttribute("composite")) {
+            String compVal = elem.getAttribute("composite").trim();
+            if ("yes".equals(compVal) || "true".equals(compVal) || "1".equals(compVal)) {
+                composite = true;
+            } else if ("no".equals(compVal) || "false".equals(compVal) || "0".equals(compVal)) {
+                composite = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for composite attribute: " + compVal);
+            }
+        }
+
+        if (groupBy == null && groupAdjacent == null) {
+            if (elem.hasAttribute("collation") || elem.hasAttribute("composite")) {
+                throw new XsltStaticError("XTSE1090", "The collation and composite attributes are only allowed when group-by or group-adjacent is specified");
+            }
+        }
+
         String bindGroup = elem.hasAttribute("bind-group") ? elem.getAttribute("bind-group").trim() : null;
         String bindGroupingKey = elem.hasAttribute("bind-grouping-key") ? elem.getAttribute("bind-grouping-key").trim() : null;
 
@@ -3540,7 +3580,7 @@ public final class XsltLoader {
             if (child.getNodeType() == Node.ELEMENT_NODE) {
                 Element childElem = (Element) child;
                 if (XSLT_NS.equals(childElem.getNamespaceURI()) && "sort".equals(childElem.getLocalName())) {
-                    sorts.add(parseSort(childElem));
+                    sorts.add(parseSort(childElem, sorts.isEmpty()));
                     continue;
                 }
                 body.add(parseInstruction(childElem));
@@ -3552,7 +3592,7 @@ public final class XsltLoader {
         String defaultCollation = getInScopeDefaultCollation(elem);
         return new ForEachGroupInstruction(
                 select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
-                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, collation, defaultCollation, sorts, body
+                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body
         );
     }
 
@@ -3654,6 +3694,19 @@ public final class XsltLoader {
     }
 
     private SortInstruction parseSort(Element elem) {
+        return parseSort(elem, true);
+    }
+
+    private SortInstruction parseSort(Element elem, boolean isFirstSort) {
+        if (elem.hasAttribute("stable")) {
+            if (!isFirstSort) {
+                throw new XsltStaticError("XTSE1017", "stable attribute only allowed on first xsl:sort");
+            }
+            String stable = elem.getAttribute("stable").trim();
+            if (!"yes".equals(stable) && !"no".equals(stable) && !"true".equals(stable) && !"false".equals(stable) && !"1".equals(stable) && !"0".equals(stable)) {
+                throw new XsltStaticError("XTSE0020", "invalid value for stable attribute: " + stable);
+            }
+        }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : ".";
         XPathNode selectAst = parseXPath(select);
         String order = elem.hasAttribute("order") ? elem.getAttribute("order").trim() : "ascending";

@@ -959,11 +959,15 @@ public final class BytecodeRuntimeHelper {
         return stack.isEmpty() ? 0 : stack.peek().size();
     }
 
-    public record GroupingContext(int[] group, Sequence key) {}
+    public record GroupingContext(NodeStore store, int[] group, Sequence key) {}
     private static final ThreadLocal<Deque<GroupingContext>> GROUPING_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
+    public static void pushGroupingContext(NodeStore store, int[] group, Sequence key) {
+        GROUPING_STACK.get().push(new GroupingContext(store, group, key));
+    }
+
     public static void pushGroupingContext(int[] group, Sequence key) {
-        GROUPING_STACK.get().push(new GroupingContext(group, key));
+        GROUPING_STACK.get().push(new GroupingContext(null, group, key));
     }
 
     public static void popGroupingContext() {
@@ -972,10 +976,18 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
+    public static Sequence getCurrentGroup() {
+        return getCurrentGroup(null);
+    }
+
     public static Sequence getCurrentGroup(NodeStore store) {
         Deque<GroupingContext> stack = GROUPING_STACK.get();
-        if (stack.isEmpty()) return Sequence.empty();
-        int[] nodes = stack.peek().group();
+        if (stack.isEmpty()) {
+            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
+        }
+        GroupingContext gc = stack.peek();
+        NodeStore s = store != null ? store : gc.store();
+        int[] nodes = gc.group();
         if (nodes == null || nodes.length == 0) return Sequence.empty();
         boolean hasSynthetic = false;
         for (int n : nodes) {
@@ -985,11 +997,11 @@ public final class BytecodeRuntimeHelper {
             }
         }
         if (!hasSynthetic) {
-            return NodeSequence.of(store, nodes, nodes.length);
+            return NodeSequence.of(s, nodes, nodes.length);
         }
         Item[] items = new Item[nodes.length];
         for (int i = 0; i < nodes.length; i++) {
-            items[i] = nodes[i] >= 1_000_000_000 ? SYNTHETIC_ITEMS.get(nodes[i]) : NodeItem.of(store, nodes[i]);
+            items[i] = nodes[i] >= 1_000_000_000 ? SYNTHETIC_ITEMS.get(nodes[i]) : NodeItem.of(s, nodes[i]);
         }
         return Sequence.of(items);
     }
@@ -1017,9 +1029,14 @@ public final class BytecodeRuntimeHelper {
 
     public static Sequence getCurrentGroupingKey() {
         Deque<GroupingContext> stack = GROUPING_STACK.get();
-        if (stack.isEmpty()) return Sequence.empty();
+        if (stack.isEmpty()) {
+            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
+        }
         Sequence key = stack.peek().key();
-        return key != null ? key : Sequence.empty();
+        if (key == null) {
+            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
+        }
+        return key;
     }
 
     public record MergeGroup(
@@ -3591,6 +3608,13 @@ public final class BytecodeRuntimeHelper {
                         popPendingParams();
                     }
                 }
+            } else if (inst instanceof CopyInstruction copyInst) {
+                NodeItem elemItem = constructElementFromInstruction(store, contextNode, copyInst);
+                if (elemItem != null) {
+                    resultItems.add(elemItem);
+                } else if (copyInst.children() != null) {
+                    evaluateFunctionInstructions(store, contextNode, copyInst.children(), resultItems);
+                }
             } else if (inst instanceof CopyOfInstruction copy) {
                 if (copy.select() != null) {
                     Sequence val = evalSequence(store, contextNode, copy.select());
@@ -3598,6 +3622,13 @@ public final class BytecodeRuntimeHelper {
                     while (it.hasNext()) {
                         resultItems.add(it.next());
                     }
+                }
+            } else if (inst instanceof CopyInstruction copyInst) {
+                NodeItem elemItem = constructElementFromInstruction(store, contextNode, copyInst);
+                if (elemItem != null) {
+                    resultItems.add(elemItem);
+                } else if (copyInst.children() != null) {
+                    evaluateFunctionInstructions(store, contextNode, copyInst.children(), resultItems);
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
@@ -3737,6 +3768,7 @@ public final class BytecodeRuntimeHelper {
                 GroupExecutionState state = prepareForEachGroup(
                         store, contextNode, feg.select(), feg.groupBy(), feg.groupAdjacent(),
                         feg.groupStartingWith(), feg.groupEndingWith(),
+                        feg.collation(), feg.defaultCollation(), feg.composite(),
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::select).toArray(String[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
@@ -4160,6 +4192,16 @@ public final class BytecodeRuntimeHelper {
                 for (XsltInstruction child : fork.children()) {
                     serializeInstructionToXml(store, contextNode, child, s);
                 }
+            }
+        } else if (inst instanceof CopyInstruction copyInst) {
+            boolean copyChildren = copyStart(store, contextNode, copyInst.copyNamespaces(), s);
+            if (copyChildren) {
+                if (copyInst.children() != null) {
+                    for (XsltInstruction child : copyInst.children()) {
+                        serializeInstructionToXml(store, contextNode, child, s);
+                    }
+                }
+                copyEnd(store, contextNode, s);
             }
         } else if (inst instanceof SequenceInstruction seq) {
             Sequence val;
@@ -5145,7 +5187,7 @@ public final class BytecodeRuntimeHelper {
         }
 
         // Fast-path: single child element existence, e.g. "item"
-        if (expr.indexOf('/') == -1 && !expr.contains("@") && !expr.contains("(") && !expr.contains(" ") && !expr.contains("$")) {
+        if (isSimpleNCName(expr)) {
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store.getNodeKind(c) == NodeKind.ELEMENT && matchesElement(store, c, expr)) {
                     return true;
@@ -5179,7 +5221,10 @@ public final class BytecodeRuntimeHelper {
     public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, String separator, XmlSerializer serializer) {
         if (contextNode >= 1_000_000_000) {
             Item synth = SYNTHETIC_ITEMS.get(contextNode);
-            if (synth != null) {
+            if (synth instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            } else if (synth != null) {
                 if (expr == null || expr.isEmpty() || expr.equals(".")) {
                     String val = synth.stringValue();
                     emitText(serializer, val, disableOutputEscaping);
@@ -5647,7 +5692,7 @@ public final class BytecodeRuntimeHelper {
 
         List<Integer> list = new ArrayList<>();
         if (seq instanceof NodeSequence ns) {
-            if (ns.nodeStore() != store) {
+            if (ns.nodeStore() != origStore) {
                 ns.forEachNodeId(nid -> {
                     int id = SYNTHETIC_COUNTER.incrementAndGet();
                     SYNTHETIC_ITEMS.put(id, NodeItem.of(ns.nodeStore(), nid));
@@ -5661,7 +5706,7 @@ public final class BytecodeRuntimeHelper {
             while (it.hasNext()) {
                 Item item = it.next();
                 if (item instanceof NodeItem ni) {
-                    if (ni.nodeStore() != store) {
+                    if (ni.nodeStore() != origStore) {
                         int id = SYNTHETIC_COUNTER.incrementAndGet();
                         SYNTHETIC_ITEMS.put(id, ni);
                         list.add(id);
@@ -5862,7 +5907,7 @@ public final class BytecodeRuntimeHelper {
         return arr;
     }
 
-    public record GroupRecord(Object mapKey, Sequence keySeq, List<Integer> nodes) {}
+    public record GroupRecord(Sequence keySeq, List<Integer> nodes) {}
 
     public static final class GroupExecutionState {
         private final NodeStore store;
@@ -5886,7 +5931,7 @@ public final class BytecodeRuntimeHelper {
         public void enterGroup(int index, String bindGroup, String bindGroupingKey) {
             GroupRecord grp = groups.get(index);
             int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
-            pushGroupingContext(nodeArr, grp.keySeq());
+            pushGroupingContext(store, nodeArr, grp.keySeq());
             pushIteration(index + 1, groups.size());
             pushScope();
             if (bindGroup != null && !bindGroup.isEmpty()) {
@@ -5912,7 +5957,7 @@ public final class BytecodeRuntimeHelper {
                                                          String groupBy, String groupAdjacent,
                                                          String groupStartingWith, String groupEndingWith,
                                                          String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
-        return prepareForEachGroup(store, contextNode, select, groupBy, groupAdjacent, groupStartingWith, groupEndingWith, null, null, sortSelects, sortOrders, sortDataTypes);
+        return prepareForEachGroup(store, contextNode, select, groupBy, groupAdjacent, groupStartingWith, groupEndingWith, null, null, false, sortSelects, sortOrders, sortDataTypes);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
@@ -5920,9 +5965,39 @@ public final class BytecodeRuntimeHelper {
                                                          String groupStartingWith, String groupEndingWith,
                                                          String collationUri, String defaultCollation,
                                                          String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
+        return prepareForEachGroup(store, contextNode, select, groupBy, groupAdjacent, groupStartingWith, groupEndingWith, collationUri, defaultCollation, false, sortSelects, sortOrders, sortDataTypes);
+    }
+
+    public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
+                                                         String groupBy, String groupAdjacent,
+                                                         String groupStartingWith, String groupEndingWith,
+                                                         String collationUri, String defaultCollation,
+                                                         boolean composite,
+                                                         String[] sortSelects, String[] sortOrders, String[] sortDataTypes) {
         int[] nodes = selectNodes(store, contextNode, select);
         if (nodes == null || nodes.length == 0) {
             return new GroupExecutionState(store, List.of());
+        }
+
+
+        String[] resolvedOrders = null;
+        String[] resolvedDataTypes = null;
+        if (sortSelects != null && sortSelects.length > 0) {
+            resolvedOrders = new String[sortSelects.length];
+            resolvedDataTypes = new String[sortSelects.length];
+            for (int k = 0; k < sortSelects.length; k++) {
+                String ord = (sortOrders != null && k < sortOrders.length && sortOrders[k] != null) ? sortOrders[k] : "ascending";
+                if (ord.contains("{")) {
+                    ord = evaluateAvt(store, contextNode, ord);
+                }
+                resolvedOrders[k] = ord;
+
+                String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null) ? sortDataTypes[k] : "text";
+                if (dt.contains("{")) {
+                    dt = evaluateAvt(store, contextNode, dt);
+                }
+                resolvedDataTypes[k] = dt;
+            }
         }
 
         if (collationUri != null && collationUri.contains("{")) {
@@ -5934,24 +6009,48 @@ public final class BytecodeRuntimeHelper {
         Map<String, Sequence> vars = currentVariables();
 
         if (groupBy != null && !groupBy.isEmpty()) {
-            Map<Object, GroupRecord> map = new LinkedHashMap<>();
             XPathNode ast = getCompiledXPath(groupBy);
             for (int i = 0; i < nodes.length; i++) {
                 int nodeId = nodes[i];
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
                 Sequence keySeq = XPathEvaluator.eval(ast, ctx);
-                if (keySeq.isEmpty()) {
-                    continue;
-                }
-                SequenceIterator it = keySeq.iterate();
-                while (it.hasNext()) {
-                    Item item = it.next();
-                    Object mapKey = toGroupingMapKey(item, collation);
-                    GroupRecord rec = map.computeIfAbsent(mapKey, k -> new GroupRecord(k, Sequence.of(item), new ArrayList<>()));
-                    rec.nodes().add(nodeId);
+                keySeq = XdmCoercion.atomize(keySeq);
+                if (composite) {
+                    GroupRecord target = null;
+                    for (GroupRecord grp : groupList) {
+                        if (groupingKeysMatch(grp.keySeq(), keySeq, collation)) {
+                            target = grp;
+                            break;
+                        }
+                    }
+                    if (target == null) {
+                        target = new GroupRecord(keySeq, new ArrayList<>());
+                        groupList.add(target);
+                    }
+                    target.nodes().add(nodeId);
+                } else {
+                    if (keySeq.isEmpty()) {
+                        continue;
+                    }
+                    SequenceIterator it = keySeq.iterate();
+                    while (it.hasNext()) {
+                        Item item = it.next();
+                        Sequence singleKey = Sequence.of(item);
+                        GroupRecord target = null;
+                        for (GroupRecord grp : groupList) {
+                            if (groupingKeysMatch(grp.keySeq(), singleKey, collation)) {
+                                target = grp;
+                                break;
+                            }
+                        }
+                        if (target == null) {
+                            target = new GroupRecord(singleKey, new ArrayList<>());
+                            groupList.add(target);
+                        }
+                        target.nodes().add(nodeId);
+                    }
                 }
             }
-            groupList.addAll(map.values());
         } else if (groupAdjacent != null && !groupAdjacent.isEmpty()) {
             XPathNode ast = getCompiledXPath(groupAdjacent);
             GroupRecord currentGroup = null;
@@ -5959,10 +6058,14 @@ public final class BytecodeRuntimeHelper {
                 int nodeId = nodes[i];
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
                 Sequence keySeq = XPathEvaluator.eval(ast, ctx);
-                Item item = keySeq.head();
-                Object mapKey = toGroupingMapKey(item, collation);
-                if (currentGroup == null || !keysMatch(currentGroup.mapKey(), mapKey)) {
-                    currentGroup = new GroupRecord(mapKey, keySeq, new ArrayList<>());
+                keySeq = XdmCoercion.atomize(keySeq);
+                if (!composite) {
+                    if (keySeq.isEmpty() || keySeq.size() > 1) {
+                        throw new XsltDynamicError("XTTE1100", "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got " + keySeq.size());
+                    }
+                }
+                if (currentGroup == null || !groupingKeysMatch(currentGroup.keySeq(), keySeq, collation)) {
+                    currentGroup = new GroupRecord(keySeq, new ArrayList<>());
                     groupList.add(currentGroup);
                 }
                 currentGroup.nodes().add(nodeId);
@@ -5971,18 +6074,18 @@ public final class BytecodeRuntimeHelper {
             GroupRecord currentGroup = null;
             for (int nodeId : nodes) {
                 if (matchesPattern(store, nodeId, groupStartingWith) || currentGroup == null) {
-                    currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+                    currentGroup = new GroupRecord(null, new ArrayList<>());
                     groupList.add(currentGroup);
                 }
                 currentGroup.nodes().add(nodeId);
             }
         } else if (groupEndingWith != null && !groupEndingWith.isEmpty()) {
-            GroupRecord currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+            GroupRecord currentGroup = new GroupRecord(null, new ArrayList<>());
             groupList.add(currentGroup);
             for (int nodeId : nodes) {
                 currentGroup.nodes().add(nodeId);
                 if (matchesPattern(store, nodeId, groupEndingWith)) {
-                    currentGroup = new GroupRecord(null, Sequence.empty(), new ArrayList<>());
+                    currentGroup = new GroupRecord(null, new ArrayList<>());
                     groupList.add(currentGroup);
                 }
             }
@@ -5992,7 +6095,7 @@ public final class BytecodeRuntimeHelper {
         } else {
             List<Integer> all = new ArrayList<>(nodes.length);
             for (int n : nodes) all.add(n);
-            groupList.add(new GroupRecord(null, Sequence.empty(), all));
+            groupList.add(new GroupRecord(null, all));
         }
 
         // Sorting groups if xsl:sort was supplied
@@ -6005,7 +6108,7 @@ public final class BytecodeRuntimeHelper {
                 GroupRecord grp = groupList.get(i);
                 int initNode = grp.nodes().get(0);
                 int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
-                pushGroupingContext(nodeArr, grp.keySeq());
+                pushGroupingContext(store, nodeArr, grp.keySeq());
                 pushIteration(i + 1, n);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, initNode, i + 1, n, vars);
                 for (int k = 0; k < numKeys; k++) {
@@ -6014,10 +6117,7 @@ public final class BytecodeRuntimeHelper {
                     Sequence sortSeq = XPathEvaluator.eval(sortAst, ctx);
                     Item head = sortSeq.head();
                     String rawStr = head != null ? head.stringValue() : "";
-                    String dataType = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null) ? sortDataTypes[k] : "text";
-                    if (dataType.contains("{")) {
-                        dataType = evaluateAvt(store, contextNode, dataType);
-                    }
+                    String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : "text";
                     if ("number".equalsIgnoreCase(dataType)) {
                         try {
                             keys[i][k] = Double.parseDouble(rawStr.trim());
@@ -6037,12 +6137,10 @@ public final class BytecodeRuntimeHelper {
             Integer[] indices = new Integer[n];
             for (int i = 0; i < n; i++) indices[i] = i;
 
+            final String[] finalOrders = resolvedOrders;
             Arrays.sort(indices, (i1, i2) -> {
                 for (int k = 0; k < numKeys; k++) {
-                    String order = sortOrders != null && k < sortOrders.length ? sortOrders[k] : "ascending";
-                    if (order.contains("{")) {
-                        order = evaluateAvt(store, contextNode, order);
-                    }
+                    String order = finalOrders != null && k < finalOrders.length ? finalOrders[k] : "ascending";
                     boolean descending = "descending".equalsIgnoreCase(order);
                     Object v1 = keys[i1][k];
                     Object v2 = keys[i2][k];
@@ -6082,23 +6180,117 @@ public final class BytecodeRuntimeHelper {
         return new GroupExecutionState(store, groupList);
     }
 
-    private static Object toGroupingMapKey(Item item, Collation collation) {
-        if (item == null) return "";
-        if (item instanceof DoubleValue dv) {
-            return dv.asDouble();
+    private static boolean groupingKeysMatch(Sequence k1, Sequence k2, Collation collation) {
+        if (k1 == null || k2 == null) return false;
+        if (k1.size() != k2.size()) return false;
+        for (int i = 0; i < k1.size(); i++) {
+            if (!groupingItemsMatch(k1.itemAt(i), k2.itemAt(i), collation)) {
+                return false;
+            }
         }
-        if (item instanceof IntegerValue iv) {
-            return iv.asLong();
-        }
-        return CollationKeyWrapper.of(item.stringValue(), collation);
+        return true;
     }
 
-    private static boolean keysMatch(Object k1, Object k2) {
-        if (Objects.equals(k1, k2)) return true;
-        if (k1 instanceof Double d1 && k2 instanceof Double d2) {
+    private static boolean groupingItemsMatch(Item it1, Item it2, Collation collation) {
+        if (it1 == it2) return true;
+        if (it1 == null || it2 == null) return false;
+
+        // Double / Float
+        if ((it1 instanceof DoubleValue || it1 instanceof FloatValue) && (it2 instanceof DoubleValue || it2 instanceof FloatValue)) {
+            double d1 = toDouble(it1);
+            double d2 = toDouble(it2);
+            if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
+            if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
+            if (d1 == 0.0 && d2 == 0.0) return true;
             return Double.compare(d1, d2) == 0;
         }
+
+        // Numeric
+        if (isNumeric(it1) && isNumeric(it2)) {
+            if (it1 instanceof DoubleValue || it1 instanceof FloatValue || it2 instanceof DoubleValue || it2 instanceof FloatValue) {
+                if (it1 instanceof FloatValue && !(it2 instanceof DoubleValue)) {
+                    float f1 = (float) toDouble(it1);
+                    float f2 = (float) toDouble(it2);
+                    if (Float.isNaN(f1) && Float.isNaN(f2)) return true;
+                    if (Float.isNaN(f1) || Float.isNaN(f2)) return false;
+                    if (f1 == 0.0f && f2 == 0.0f) return true;
+                    return Float.compare(f1, f2) == 0;
+                } else if (it2 instanceof FloatValue && !(it1 instanceof DoubleValue)) {
+                    float f1 = (float) toDouble(it1);
+                    float f2 = (float) toDouble(it2);
+                    if (Float.isNaN(f1) && Float.isNaN(f2)) return true;
+                    if (Float.isNaN(f1) || Float.isNaN(f2)) return false;
+                    if (f1 == 0.0f && f2 == 0.0f) return true;
+                    return Float.compare(f1, f2) == 0;
+                }
+                double d1 = toDouble(it1);
+                double d2 = toDouble(it2);
+                if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
+                if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
+                if (d1 == 0.0 && d2 == 0.0) return true;
+                return Double.compare(d1, d2) == 0;
+            }
+            if (it1 instanceof IntegerValue iv1 && it2 instanceof IntegerValue iv2) {
+                return iv1.asLong() == iv2.asLong();
+            }
+            BigDecimal bd1 = toBigDecimal(it1);
+            BigDecimal bd2 = toBigDecimal(it2);
+            return bd1 != null && bd2 != null && bd1.compareTo(bd2) == 0;
+        }
+
+        // Strings / UntypedAtomic
+        if (isStringOrUntyped(it1) && isStringOrUntyped(it2)) {
+            String s1 = it1.stringValue();
+            String s2 = it2.stringValue();
+            if (collation != null) {
+                return collation.compare(s1, s2) == 0;
+            }
+            return s1.equals(s2);
+        }
+
+        // Booleans
+        if (it1 instanceof BooleanValue bv1 && it2 instanceof BooleanValue bv2) {
+            return bv1.asBoolean() == bv2.asBoolean();
+        }
+
+        // Temporal
+        if (it1 instanceof DateTimeValue dt1 && it2 instanceof DateTimeValue dt2) {
+            return compareDateTimeValues(dt1, dt2) == 0;
+        }
+        if (it1 instanceof DateValue dv1 && it2 instanceof DateValue dv2) {
+            return compareDateValues(dv1, dv2) == 0;
+        }
+        if (it1 instanceof TimeValue tv1 && it2 instanceof TimeValue tv2) {
+            return compareTimeValues(tv1, tv2) == 0;
+        }
+        if (it1 instanceof DurationValue dur1 && it2 instanceof DurationValue dur2) {
+            return compareDurations(dur1, dur2, "XTDE1030") == 0;
+        }
+
+        // QNames
+        if (it1 instanceof QNameValue qn1 && it2 instanceof QNameValue qn2) {
+            return Objects.equals(qn1.namespaceUri(), qn2.namespaceUri()) && Objects.equals(qn1.localName(), qn2.localName());
+        }
+
         return false;
+    }
+
+    private static boolean isStringOrUntyped(Item it) {
+        return it instanceof StringValue || it instanceof UntypedAtomic;
+    }
+
+    private static BigDecimal toBigDecimal(Item it) {
+        if (it instanceof DecimalValue dv) {
+            return dv.asBigDecimal();
+        }
+        if (it instanceof IntegerValue iv) {
+            return BigDecimal.valueOf(iv.asLong());
+        }
+        try {
+            return new BigDecimal(it.stringValue().trim());
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
@@ -6710,6 +6902,8 @@ public final class BytecodeRuntimeHelper {
             BuiltInFunctions.CURRENT_OUTPUT_URI_SUPPLIER.set(BytecodeRuntimeHelper::currentResultDocument);
             BuiltInFunctions.CURRENT_MERGE_GROUP_RESOLVER.set(BytecodeRuntimeHelper::getCurrentMergeGroup);
             BuiltInFunctions.CURRENT_MERGE_KEY_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentMergeKey);
+            BuiltInFunctions.CURRENT_GROUP_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentGroup);
+            BuiltInFunctions.CURRENT_GROUPING_KEY_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentGroupingKey);
         }
     }
 
@@ -7757,6 +7951,9 @@ public final class BytecodeRuntimeHelper {
         MERGE_STACK.remove();
         BuiltInFunctions.CURRENT_MERGE_GROUP_RESOLVER.remove();
         BuiltInFunctions.CURRENT_MERGE_KEY_SUPPLIER.remove();
+        GROUPING_STACK.remove();
+        BuiltInFunctions.CURRENT_GROUP_SUPPLIER.remove();
+        BuiltInFunctions.CURRENT_GROUPING_KEY_SUPPLIER.remove();
     }
 
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {

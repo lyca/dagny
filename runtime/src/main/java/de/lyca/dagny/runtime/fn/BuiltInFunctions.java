@@ -76,6 +76,25 @@ public final class BuiltInFunctions {
     public static final ThreadLocal<java.util.function.Function<String, Sequence>> CURRENT_MERGE_GROUP_RESOLVER = new ThreadLocal<>();
     public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_MERGE_KEY_SUPPLIER = new ThreadLocal<>();
 
+    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_GROUP_SUPPLIER = new ThreadLocal<>();
+    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_GROUPING_KEY_SUPPLIER = new ThreadLocal<>();
+
+    public static Sequence currentGroup() {
+        var supplier = CURRENT_GROUP_SUPPLIER.get();
+        if (supplier == null) {
+            throw new XsltDynamicError("XTDE1061", "current-group() called when current group is absent");
+        }
+        return supplier.get();
+    }
+
+    public static Sequence currentGroupingKey() {
+        var supplier = CURRENT_GROUPING_KEY_SUPPLIER.get();
+        if (supplier == null) {
+            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when current grouping key is absent");
+        }
+        return supplier.get();
+    }
+
     public static Sequence currentMergeGroup() {
         var resolver = CURRENT_MERGE_GROUP_RESOLVER.get();
         if (resolver == null) {

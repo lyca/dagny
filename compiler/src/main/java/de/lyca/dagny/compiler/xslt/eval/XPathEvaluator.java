@@ -1510,6 +1510,42 @@ public final class XPathEvaluator {
         final String fLocal = local;
         final String fUri = uri;
 
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-group".equals(local) && arity == 0) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    throw new XsltDynamicError("XTDE1061", "A dynamic call on current-group() is not permitted");
+                }
+
+                @Override
+                public int arity() {
+                    return 0;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current-group");
+                }
+            };
+        }
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-grouping-key".equals(local) && arity == 0) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    throw new XsltDynamicError("XTDE1071", "A dynamic call on current-grouping-key() is not permitted");
+                }
+
+                @Override
+                public int arity() {
+                    return 0;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current-grouping-key");
+                }
+            };
+        }
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-output-uri".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override

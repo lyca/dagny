@@ -158,4 +158,110 @@ class ForEachGroupTest {
                 "<country name=\"France\"></country>"
         );
     }
+
+    @Test
+    void testForEachGroupStartingWithNested() throws Exception {
+        String xml = """
+                <doc>
+                  <group1>
+                    <tag>value1</tag>
+                  </group1>
+                  <group2>
+                    <tag>value2a</tag>
+                  </group2>
+                  <group2>
+                    <tag>value2b</tag>
+                  </group2>
+                  <group3>
+                    <tag>value3</tag>
+                  </group3>
+                </doc>
+                """;
+
+        String xslt = """
+                <xsl:transform version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:strip-space elements="*"/>
+                  <xsl:template match="doc">
+                    <chapter>
+                      <xsl:for-each-group select="*" group-starting-with="group1">
+                        <group1>
+                          <xsl:copy-of select="tag"/>
+                          <xsl:for-each-group select="current-group()" group-starting-with="group2">
+                            <xsl:if test="self::group2">
+                              <group2>
+                                <xsl:for-each select="current-group()">
+                                  <xsl:choose>
+                                    <xsl:when test="self::group2">
+                                      <xsl:copy-of select="node()"/>
+                                    </xsl:when>
+                                    <xsl:otherwise>
+                                      <xsl:copy-of select="."/>
+                                    </xsl:otherwise>
+                                  </xsl:choose>
+                                </xsl:for-each>
+                              </group2>
+                            </xsl:if>
+                          </xsl:for-each-group>
+                        </group1>
+                      </xsl:for-each-group>
+                    </chapter>
+                  </xsl:template>
+                </xsl:transform>
+                """;
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+    }
+
+    @Test
+    void testForEachGroup009() throws Exception {
+        String xml = """
+<cities>
+  <city name="milan"  country="italy"   pop="5"/>
+  <city name="paris"  country="france"  pop="7"/>
+  <city name="munich" country="germany" pop="4"/>
+  <city name="lyon"   country="france"  pop="2"/>
+  <city name="venice" country="italy"   pop="1"/>
+</cities>""";
+        String xslt = """
+<table xsl:version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:variable name="columns" select="2"/>
+  <xsl:variable name="items" select="count(cities/city)"/>
+  <xsl:variable name="sorted-cities">
+     <xsl:for-each select="cities/city">
+     <xsl:sort select="@name"/>
+        <xsl:copy-of select="."/>
+     </xsl:for-each>
+  </xsl:variable>
+  <xsl:for-each-group select="$sorted-cities/city" group-by="ceiling(position() div $columns)">
+    <tr>
+      <xsl:for-each select="current-group()">
+        <td><xsl:value-of select="@name"/></td>
+      </xsl:for-each>
+      <xsl:if test="count(current-group()) &lt; $columns">
+        <xsl:for-each select="count(current-group())+1 to $columns">
+          <td>&#xa0;</td>
+        </xsl:for-each>
+      </xsl:if>
+    </tr>
+  </xsl:for-each-group>
+</table>""";
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+        String result = writer.toString();
+        assertThat(result).contains("<tr><td>lyon</td><td>milan</td></tr><tr><td>munich</td><td>paris</td></tr><tr><td>venice</td><td> </td></tr>");
+    }
 }

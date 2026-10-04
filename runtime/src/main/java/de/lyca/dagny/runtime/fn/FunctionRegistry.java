@@ -437,6 +437,8 @@ public final class FunctionRegistry {
         register(FN_URI, "iri-to-uri", 1, args -> BuiltInFunctions.iriToUri(args[0]));
         register(FN_URI, "escape-html-uri", 1, args -> BuiltInFunctions.escapeHtmlUri(args[0]));
         register(FN_URI, "current-output-uri", 0, args -> BuiltInFunctions.currentOutputUri());
+        register(FN_URI, "current-group", 0, args -> BuiltInFunctions.currentGroup());
+        register(FN_URI, "current-grouping-key", 0, args -> BuiltInFunctions.currentGroupingKey());
         register(FN_URI, "current-merge-group", 0, args -> BuiltInFunctions.currentMergeGroup());
         register(FN_URI, "current-merge-group", 1, args -> BuiltInFunctions.currentMergeGroup(args[0]));
         register(FN_URI, "current-merge-key", 0, args -> BuiltInFunctions.currentMergeKey());

@@ -136,6 +136,7 @@ public final class BytecodeCompiler {
             collectForEachGroup(body, forEachGroupList);
         }
         Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = new IdentityHashMap<>();
+        System.out.println("DEBUG compile: forEachGroupList size=" + forEachGroupList.size());
         for (int i = 0; i < forEachGroupList.size(); i++) {
             forEachGroupIndexMap.put(forEachGroupList.get(i), i);
         }
@@ -413,6 +414,7 @@ public final class BytecodeCompiler {
                     if (feg.groupEndingWith() != null) cob.ldc(feg.groupEndingWith()); else cob.aconst_null();
                     if (feg.collation() != null) cob.ldc(feg.collation()); else cob.aconst_null();
                     if (feg.defaultCollation() != null) cob.ldc(feg.defaultCollation()); else cob.aconst_null();
+                    cob.loadConstant(feg.composite() ? 1 : 0);
 
                     if (feg.sorts() != null && !feg.sorts().isEmpty()) {
                         emitStringArray(cob, feg.sorts().stream().map(SortInstruction::select).toList());
@@ -435,6 +437,7 @@ public final class BytecodeCompiler {
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
                             ConstantDescs.CD_String,
+                            ConstantDescs.CD_boolean,
                             ConstantDescs.CD_String.arrayType(),
                             ConstantDescs.CD_String.arrayType(),
                             ConstantDescs.CD_String.arrayType()
