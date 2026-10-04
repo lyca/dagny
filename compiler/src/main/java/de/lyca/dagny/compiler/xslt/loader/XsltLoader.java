@@ -2553,10 +2553,48 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        if (select == null && isInsideFunction(elem) && !isInsideFocusSettingInstruction(elem)) {
+            throw new XsltTypeError("XTTE0945", "xsl:copy without select inside xsl:function has no context item");
+        }
         XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<String> useAttributeSets = parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
         List<XsltInstruction> children = parseInstructionList(elem);
         return new CopyInstruction(select, selectAst, copyNamespaces, inheritNamespaces, useAttributeSets, children);
+    }
+
+    private static boolean isInsideFunction(Node node) {
+        Node curr = node != null ? node.getParentNode() : null;
+        while (curr != null) {
+            if (curr.getNodeType() == Node.ELEMENT_NODE) {
+                String uri = curr.getNamespaceURI();
+                String local = curr.getLocalName() != null ? curr.getLocalName() : curr.getNodeName();
+                if (XSLT_NS.equals(uri) && "function".equals(local)) {
+                    return true;
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return false;
+    }
+
+    private static boolean isInsideFocusSettingInstruction(Node node) {
+        Node curr = node != null ? node.getParentNode() : null;
+        while (curr != null) {
+            if (curr.getNodeType() == Node.ELEMENT_NODE) {
+                String uri = curr.getNamespaceURI();
+                String local = curr.getLocalName() != null ? curr.getLocalName() : curr.getNodeName();
+                if (XSLT_NS.equals(uri)) {
+                    if ("for-each".equals(local) || "for-each-group".equals(local) || "iterate".equals(local)) {
+                        return true;
+                    }
+                    if ("function".equals(local)) {
+                        return false;
+                    }
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return false;
     }
 
     private CopyOfInstruction parseCopyOf(Element elem) {

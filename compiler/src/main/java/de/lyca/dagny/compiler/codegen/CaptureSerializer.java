@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -101,6 +102,10 @@ public class CaptureSerializer extends XmlSerializer {
     public void attribute(String name, String value) {
         if (isInsideTag()) {
             super.attribute(name, value);
+        } else if (isInsideElement()) {
+            throw new XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+        } else if (!hasAsType) {
+            throw new XsltDynamicError("XTDE0420", "Cannot create attribute node as child of a document node");
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
             b.startDocument();
@@ -118,6 +123,10 @@ public class CaptureSerializer extends XmlSerializer {
     public void namespace(String prefix, String uri) {
         if (isInsideTag()) {
             super.namespace(prefix, uri);
+        } else if (isInsideElement()) {
+            throw new XsltDynamicError("XTDE0410", "Cannot write namespace declaration outside of start tag or after child nodes have been written");
+        } else if (!hasAsType) {
+            throw new XsltDynamicError("XTDE0420", "Cannot create namespace node as child of a document node");
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
             b.startDocument();

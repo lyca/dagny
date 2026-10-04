@@ -1929,27 +1929,25 @@ public final class BytecodeCompiler {
                 registerDynamicContextsInInstructions(className, comm.children());
             } else if (inst instanceof ProcessingInstructionInstruction pi) {
                 registerDynamicContextsInInstructions(className, pi.children());
-            } else if (inst instanceof CommentInstruction comm) {
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-            } else if (inst instanceof CommentInstruction comm) {
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-            } else if (inst instanceof CommentInstruction comm) {
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
             } else if (inst instanceof WherePopulatedInstruction wp) {
                 registerDynamicContextsInInstructions(className, wp.children());
             } else if (inst instanceof AssertInstruction ai) {
                 registerDynamicContextsInInstructions(className, ai.children());
             } else if (inst instanceof ConditionalSequenceInstruction cs) {
                 registerDynamicContextsInInstructions(className, cs.instructions());
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
             } else if (inst instanceof ForkInstruction fork) {
                 registerDynamicContextsInInstructions(className, fork.children());
                 registerDynamicContextsInInstructions(className, fork.fallbacks());
             } else if (inst instanceof ResultDocumentInstruction rd) {
-
                 registerDynamicContextsInInstructions(className, rd.children());
+            } else if (inst instanceof VariableInstruction varInst) {
+                registerDynamicContextsInInstructions(className, varInst.body());
+            } else if (inst instanceof ParamInstruction paramInst) {
+                registerDynamicContextsInInstructions(className, paramInst.body());
+            } else if (inst instanceof WithParamInstruction withParam) {
+                registerDynamicContextsInInstructions(className, withParam.body());
+            } else if (inst instanceof MessageInstruction msg) {
+                registerDynamicContextsInInstructions(className, msg.body());
             }
         }
     }

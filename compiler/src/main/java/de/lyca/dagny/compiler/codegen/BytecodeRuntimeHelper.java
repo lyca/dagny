@@ -3133,15 +3133,23 @@ public final class BytecodeRuntimeHelper {
                         if (!pendingText.isEmpty()) {
                             NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
                             if (mergedNode != null) mergedItems.add(mergedNode);
+                            else mergedItems.add(StringValue.of(""));
+                        } else {
+                            mergedItems.add(StringValue.of(""));
                         }
                         pendingText = null;
                     }
                     mergedItems.add(itm);
                 }
             }
-            if (pendingText != null && !pendingText.isEmpty()) {
-                NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
-                if (mergedNode != null) mergedItems.add(mergedNode);
+            if (pendingText != null) {
+                if (!pendingText.isEmpty()) {
+                    NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
+                    if (mergedNode != null) mergedItems.add(mergedNode);
+                    else mergedItems.add(StringValue.of(""));
+                } else {
+                    mergedItems.add(StringValue.of(""));
+                }
             }
 
             Sequence result = Sequence.of(mergedItems.toArray(Item[]::new));
@@ -3625,11 +3633,74 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof CopyInstruction copyInst) {
-                NodeItem elemItem = constructElementFromInstruction(store, contextNode, copyInst);
-                if (elemItem != null) {
-                    resultItems.add(elemItem);
-                } else if (copyInst.children() != null) {
-                    evaluateFunctionInstructions(store, contextNode, copyInst.children(), resultItems);
+                int targetNode = contextNode;
+                NodeStore targetStore = store;
+                if (copyInst.select() != null) {
+                    Sequence targetSeq = evalSequence(store, contextNode, copyInst.select());
+                    if (targetSeq.isEmpty()) {
+                        continue;
+                    }
+                    Item head = targetSeq.head();
+                    if (head instanceof NodeItem ni) {
+                        targetNode = ni.nodeId();
+                        targetStore = ni.nodeStore();
+                    } else {
+                        resultItems.add(head);
+                        continue;
+                    }
+                }
+                byte kind = targetStore != null && targetNode >= 0 ? targetStore.getNodeKind(targetNode) : -1;
+                if (kind == NodeKind.DOCUMENT) {
+                    NodeItem docItem = constructDocumentFromInstruction(targetStore, targetNode, new DocumentInstruction(null, null, copyInst.children()));
+                    if (docItem != null) {
+                        resultItems.add(docItem);
+                    }
+                } else if (kind == NodeKind.ATTRIBUTE) {
+                    FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                    b.startDocument();
+                    int aCode = targetStore.getNameCode(targetNode);
+                    String aPrefix = targetStore.getNamePool().getPrefix(aCode);
+                    String aLocal = targetStore.getNamePool().getLocalName(aCode);
+                    String aUri = targetStore.getNamePool().getUri(aCode);
+                    int aid = b.addRootAttribute(aPrefix, aUri != null ? aUri : "", aLocal, targetStore.getRawValue(targetNode).toString());
+                    b.endDocument();
+                    FlatNodeStore attrStore = b.build();
+                    resultItems.add(NodeItem.of(attrStore, aid));
+                } else if (kind == NodeKind.TEXT) {
+                    NodeItem txt = createSyntheticTextNode(targetStore.getRawValue(targetNode).toString());
+                    if (txt != null) resultItems.add(txt);
+                } else if (kind == NodeKind.COMMENT) {
+                    FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                    b.startDocument();
+                    int cid = b.addComment(targetStore.getRawValue(targetNode).toString());
+                    b.endDocument();
+                    FlatNodeStore cStore = b.build();
+                    resultItems.add(NodeItem.of(cStore, cid));
+                } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+                    FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                    b.startDocument();
+                    int piCode = targetStore.getNameCode(targetNode);
+                    String piTarget = targetStore.getNamePool().getLocalName(piCode);
+                    int piId = b.addProcessingInstruction(piTarget, targetStore.getRawValue(targetNode).toString());
+                    b.endDocument();
+                    FlatNodeStore piStore = b.build();
+                    resultItems.add(NodeItem.of(piStore, piId));
+                } else if (kind == NodeKind.NAMESPACE) {
+                    FlatNodeStoreBuilder b = FlatNodeStore.builder();
+                    b.startDocument();
+                    int nsCode = targetStore.getNameCode(targetNode);
+                    String nsPrefix = targetStore.getNamePool().getLocalName(nsCode);
+                    int nsId = b.addRootNamespace(nsPrefix, targetStore.getRawValue(targetNode).toString());
+                    b.endDocument();
+                    FlatNodeStore nsStore = b.build();
+                    resultItems.add(NodeItem.of(nsStore, nsId));
+                } else {
+                    NodeItem elemItem = constructElementFromInstruction(targetStore, targetNode, copyInst);
+                    if (elemItem != null) {
+                        resultItems.add(elemItem);
+                    } else if (copyInst.children() != null) {
+                        evaluateFunctionInstructions(targetStore, targetNode, copyInst.children(), resultItems);
+                    }
                 }
             } else if (inst instanceof CopyOfInstruction copy) {
                 if (copy.select() != null) {
@@ -3638,13 +3709,6 @@ public final class BytecodeRuntimeHelper {
                     while (it.hasNext()) {
                         resultItems.add(it.next());
                     }
-                }
-            } else if (inst instanceof CopyInstruction copyInst) {
-                NodeItem elemItem = constructElementFromInstruction(store, contextNode, copyInst);
-                if (elemItem != null) {
-                    resultItems.add(elemItem);
-                } else if (copyInst.children() != null) {
-                    evaluateFunctionInstructions(store, contextNode, copyInst.children(), resultItems);
                 }
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null) {
@@ -3670,24 +3734,38 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 resultItems.add(evaluateMapEntryInstruction(store, contextNode, mapEntry));
             } else if (inst instanceof ValueOfInstruction valOf) {
-                Sequence val = evalSequence(store, contextNode, valOf.select());
                 String str;
-                if (val.isEmpty()) {
-                    str = "";
-                } else if (val.size() == 1) {
-                    str = val.head().stringValue();
-                } else {
-                    String sep = valOf.separator() != null ? valOf.separator() : " ";
+                if (valOf.select() != null) {
+                    Sequence val = evalSequence(store, contextNode, valOf.select());
+                    if (val.isEmpty()) {
+                        str = "";
+                    } else if (val.size() == 1) {
+                        str = val.head().stringValue();
+                    } else {
+                        String sep = valOf.separator() != null ? valOf.separator() : " ";
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < val.size(); i++) {
+                            if (i > 0) sb.append(sep);
+                            sb.append(val.itemAt(i).stringValue());
+                        }
+                        str = sb.toString();
+                    }
+                } else if (valOf.body() != null) {
+                    List<Item> bodyItems = new ArrayList<>();
+                    evaluateFunctionInstructions(store, contextNode, valOf.body(), bodyItems);
                     StringBuilder sb = new StringBuilder();
-                    for (int i = 0; i < val.size(); i++) {
-                        if (i > 0) sb.append(sep);
-                        sb.append(val.itemAt(i).stringValue());
+                    for (Item item : bodyItems) {
+                        sb.append(item.stringValue());
                     }
                     str = sb.toString();
+                } else {
+                    str = "";
                 }
                 NodeItem txt = createSyntheticTextNode(str);
                 if (txt != null) {
                     resultItems.add(txt);
+                } else {
+                    resultItems.add(StringValue.of(""));
                 }
             } else if (inst instanceof AttributeInstruction attr) {
                 String aname = evaluateAvt(store, contextNode, attr.nameAvt());
@@ -4103,7 +4181,7 @@ public final class BytecodeRuntimeHelper {
 
         private static void serializeInstructionToXml(NodeStore store, int contextNode, XsltInstruction inst, XmlSerializer s) {
         if (inst instanceof LiteralResultElement lre) {
-            s.startElement(lre.prefix(), lre.localName());
+            s.startElement(lre.prefix(), lre.localName(), lre.uri());
             if (lre.uri() != null && !lre.uri().isEmpty()) {
                 s.namespace(lre.prefix(), lre.uri());
             }
@@ -4146,7 +4224,7 @@ public final class BytecodeRuntimeHelper {
                     nsUri = getCurrentStylesheet().namespaces().get(prefix);
                 }
             }
-            s.startElement(prefix, local);
+            s.startElement(prefix, local, nsUri);
             if (!nsUri.isEmpty()) {
                 s.namespace(prefix, nsUri);
             }
@@ -4210,14 +4288,30 @@ public final class BytecodeRuntimeHelper {
                 }
             }
         } else if (inst instanceof CopyInstruction copyInst) {
-            boolean copyChildren = copyStart(store, contextNode, copyInst.copyNamespaces(), s);
+            int targetNode = contextNode;
+            NodeStore targetStore = store;
+            if (copyInst.select() != null) {
+                Sequence targetSeq = evalSequence(store, contextNode, copyInst.select());
+                if (targetSeq.isEmpty()) {
+                    return;
+                }
+                Item head = targetSeq.head();
+                if (head instanceof NodeItem ni) {
+                    targetNode = ni.nodeId();
+                    targetStore = ni.nodeStore();
+                } else {
+                    s.characters(head.stringValue(), false);
+                    return;
+                }
+            }
+            boolean copyChildren = copyStart(targetStore, targetNode, copyInst.copyNamespaces(), s);
             if (copyChildren) {
                 if (copyInst.children() != null) {
                     for (XsltInstruction child : copyInst.children()) {
-                        serializeInstructionToXml(store, contextNode, child, s);
+                        serializeInstructionToXml(targetStore, targetNode, child, s);
                     }
                 }
-                copyEnd(store, contextNode, s);
+                copyEnd(targetStore, targetNode, s);
             }
         } else if (inst instanceof SequenceInstruction seq) {
             Sequence val;
@@ -4281,6 +4375,8 @@ public final class BytecodeRuntimeHelper {
             }
             NodeStore ns = loadXmlFragment(sw.toString());
             return NodeItem.of(ns, ns.getDocumentNode());
+        } catch (de.lyca.dagny.runtime.error.XsltDynamicError | de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltStaticError e) {
+            throw e;
         } catch (Exception e) {
             return null;
         }
@@ -4297,6 +4393,8 @@ public final class BytecodeRuntimeHelper {
                 elem = ns.getNextSibling(elem);
             }
             return NodeItem.of(ns, elem != -1 ? elem : ns.getDocumentNode());
+        } catch (de.lyca.dagny.runtime.error.XsltDynamicError | de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltStaticError e) {
+            throw e;
         } catch (Exception e) {
             return null;
         }
@@ -4510,6 +4608,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static boolean copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
+        }
         if (contextNode >= 1_000_000_000) {
             Item item = getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
@@ -4519,6 +4620,9 @@ public final class BytecodeRuntimeHelper {
                 serializer.characters(ai.stringValue(), false);
                 return false;
             }
+        }
+        if (store == null || contextNode < 0) {
+            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
         }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
@@ -4576,7 +4680,7 @@ public final class BytecodeRuntimeHelper {
             return false;
         } else if (kind == NodeKind.NAMESPACE) {
             int code = store.getNameCode(contextNode);
-            String prefix = store.getNamePool().getPrefix(code);
+            String prefix = store.getNamePool().getLocalName(code);
             String uri = store.getRawValue(contextNode).toString();
             serializer.namespace(prefix, uri);
             return false;
@@ -4769,7 +4873,8 @@ public final class BytecodeRuntimeHelper {
                 int code = store.getNameCode(nodeId);
                 String local = store.getNamePool().getLocalName(code);
                 String prefix = store.getNamePool().getPrefix(code);
-                serializer.startElement(prefix, local);
+                String elemUri = store.getNamePool().getUri(code);
+                serializer.startElement(prefix, local, elemUri);
 
                 Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
                 if (copyNamespaces) {
@@ -4785,6 +4890,10 @@ public final class BytecodeRuntimeHelper {
                         serializer.namespace(prefix, uri);
                     } else if (prefix != null && inScope.containsKey(prefix)) {
                         serializer.namespace(prefix, inScope.get(prefix));
+                    } else if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty())) {
+                        if (serializer.hasActiveDefaultNamespace()) {
+                            serializer.namespace("", "");
+                        }
                     }
                 }
 
@@ -4825,6 +4934,12 @@ public final class BytecodeRuntimeHelper {
                 int code = store.getNameCode(nodeId);
                 String target = store.getNamePool().getLocalName(code);
                 serializer.processingInstruction(target, store.getRawValue(nodeId));
+            }
+            case NodeKind.NAMESPACE -> {
+                int code = store.getNameCode(nodeId);
+                String prefix = store.getNamePool().getLocalName(code);
+                String uri = store.getRawValue(nodeId).toString();
+                serializer.namespace(prefix, uri);
             }
             default -> {
             }
@@ -5018,6 +5133,12 @@ public final class BytecodeRuntimeHelper {
         }
 
         if (serializer instanceof CaptureSerializer cs && !cs.isInsideTag()) {
+            if (cs.isInsideElement()) {
+                throw new XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+            }
+            if (!cs.hasAsType()) {
+                throw new XsltDynamicError("XTDE0420", "Cannot create attribute node as child of a document node");
+            }
             try {
                 FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
                 int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
@@ -6373,7 +6494,7 @@ public final class BytecodeRuntimeHelper {
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
         String uri = store.getNamePool().getUri(code);
-        serializer.startElement(prefix, local);
+        serializer.startElement(prefix, local, uri);
         if (uri != null && !uri.isEmpty()) {
             serializer.namespace(prefix, uri);
         }

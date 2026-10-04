@@ -3,8 +3,8 @@ package de.lyca.dagny.runtime.serializer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -49,8 +49,11 @@ public class XmlSerializer {
     private final Map<String, String> pendingAttributes = new LinkedHashMap<>();
     private final Deque<String> elementStack = new ArrayDeque<>();
     private final Deque<String> elementPrefixStack = new ArrayDeque<>();
+    private final Deque<String> elementLocalNameStack = new ArrayDeque<>();
     private final Deque<String> elementUriStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
+    private final Deque<Map<String, String>> explicitNsStack = new ArrayDeque<>();
+    private boolean startTagEmitted = false;
     private int indentLevel = 0;
     private int rootElementCount = 0;
     private boolean lastWasStartTag = false;
@@ -70,6 +73,37 @@ public class XmlSerializer {
 
     public boolean isCurrentElementInNoNamespace() {
         return elementUriStack.isEmpty() || elementUriStack.peek().isEmpty();
+    }
+
+    public boolean hasActiveDefaultNamespace() {
+        for (Map<String, String> scope : nsScopeStack) {
+            if (scope.containsKey("")) {
+                return !scope.get("").isEmpty();
+            }
+        }
+        return false;
+    }
+
+    private String generateInventedPrefix(String basePrefix) {
+        String base = (basePrefix == null || basePrefix.isEmpty()) ? "ns" : basePrefix;
+        int i = 0;
+        while (true) {
+            String candidate = base + "_" + i;
+            boolean used = false;
+            for (Map<String, String> scope : nsScopeStack) {
+                if (scope.containsKey(candidate)) {
+                    used = true;
+                    break;
+                }
+            }
+            if (!used && pendingAttributes.containsKey("xmlns:" + candidate)) {
+                used = true;
+            }
+            if (!used) {
+                return candidate;
+            }
+            i++;
+        }
     }
 
     public OutputProperties getProperties() {
@@ -180,7 +214,7 @@ public class XmlSerializer {
         }
         if (!xmlDeclWritten && rootLocal != null) {
             xmlDeclWritten = true;
-            if ("xml".equalsIgnoreCase(properties.method()) || "xhtml".equalsIgnoreCase(properties.method())) {
+            if ("xml".equalsIgnoreCase(properties.method())) {
                 if (!properties.omitXmlDeclaration()) {
                     out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
                     if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
@@ -232,33 +266,26 @@ public class XmlSerializer {
                 headDepth++;
             }
 
-            String qName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
+            String p = prefix != null ? prefix : "";
+            String l = localName != null ? localName : "";
+            String u = uri != null ? uri : "";
+            String qName = !p.isEmpty() ? p + ":" + l : l;
             elementStack.push(qName);
-            elementPrefixStack.push(prefix != null ? prefix : "");
-            elementUriStack.push(uri != null ? uri : "");
+            elementPrefixStack.push(p);
+            elementLocalNameStack.push(l);
+            elementUriStack.push(u);
             nsScopeStack.push(new HashMap<>());
+            explicitNsStack.push(new HashMap<>());
 
             if ("text".equalsIgnoreCase(properties.method())) {
+                insideTag = true;
+                startTagEmitted = true;
+                indentLevel++;
                 return;
             }
 
-            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
-                out.append('\n');
-                for (int i = 0; i < indentLevel; i++) {
-                    out.append("  ");
-                }
-            }
-
-            out.append('<');
-            if (prefix != null && !prefix.isEmpty()) {
-                out.append(prefix).append(':');
-            }
-            out.append(localName);
             insideTag = true;
-            lastWasStartTag = true;
-            lastWasEndTag = false;
-            lastWasText = false;
-            lastWasAtomic = false;
+            startTagEmitted = false;
             indentLevel++;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -291,7 +318,11 @@ public class XmlSerializer {
             return;
         }
         if (!insideTag) {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+            if (elementStack.isEmpty()) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write attribute when no element is open");
+            } else {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+            }
         }
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0850", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
@@ -304,17 +335,60 @@ public class XmlSerializer {
             return;
         }
         if (!insideTag) {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write namespace declaration outside of start tag or after child nodes have been written");
+            if (elementStack.isEmpty()) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write namespace declaration when no element is open");
+            } else {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write namespace declaration outside of start tag or after child nodes have been written");
+            }
         }
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
 
-        if (!elementPrefixStack.isEmpty() && p.equals(elementPrefixStack.peek()) && !elementUriStack.isEmpty() && elementUriStack.peek().isEmpty()) {
-            elementUriStack.pop();
-            elementUriStack.push(u);
+        if (p.isEmpty() && !u.isEmpty() && !elementPrefixStack.isEmpty() && elementPrefixStack.peek().isEmpty() && !elementUriStack.isEmpty() && elementUriStack.peek().isEmpty()) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0440", "Cannot add default namespace with non-empty URI to an element in no namespace");
         }
 
         Map<String, String> currentScope = nsScopeStack.peek();
+        Map<String, String> explicitNs = explicitNsStack.peek();
+
+        if (!elementPrefixStack.isEmpty() && p.equals(elementPrefixStack.peek())) {
+            if (!elementUriStack.isEmpty() && elementUriStack.peek().isEmpty() && !u.isEmpty()) {
+                elementUriStack.pop();
+                elementUriStack.push(u);
+            } else if (!elementUriStack.isEmpty() && !elementUriStack.peek().isEmpty() && !u.equals(elementUriStack.peek())) {
+                String origUri = elementUriStack.peek();
+                String newPrefix = generateInventedPrefix(p);
+                elementPrefixStack.pop();
+                elementPrefixStack.push(newPrefix);
+                String local = !elementLocalNameStack.isEmpty() ? elementLocalNameStack.peek() : "";
+                elementStack.pop();
+                elementStack.push(newPrefix + ":" + local);
+                if (currentScope != null) {
+                    currentScope.remove(p);
+                    currentScope.put(newPrefix, origUri);
+                }
+                if (explicitNs != null) {
+                    explicitNs.remove(p);
+                    explicitNs.put(newPrefix, origUri);
+                }
+                pendingAttributes.remove("xmlns:" + p);
+                pendingAttributes.put("xmlns:" + newPrefix, origUri);
+            }
+        }
+
+        if (explicitNs != null && explicitNs.containsKey(p)) {
+            String existingUri = explicitNs.get(p);
+            if (!existingUri.equals(u)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0430",
+                        "Cannot add namespace with prefix '" + p + "' and URI '" + u +
+                        "' because prefix is already bound to '" + existingUri + "' on this element");
+            }
+            return;
+        }
+        if (explicitNs != null) {
+            explicitNs.put(p, u);
+        }
+
         if (currentScope != null && currentScope.containsKey(p)) {
             String existingUri = currentScope.get(p);
             if (!existingUri.equals(u)) {
@@ -324,6 +398,7 @@ public class XmlSerializer {
             }
             return;
         }
+
         for (Map<String, String> scope : nsScopeStack) {
             if (u.equals(scope.get(p))) {
                 return;
@@ -481,6 +556,12 @@ public class XmlSerializer {
                         elementPrefixStack.pop();
                         elementUriStack.pop();
                     }
+                    if (!elementLocalNameStack.isEmpty()) {
+                        elementLocalNameStack.pop();
+                    }
+                    if (!explicitNsStack.isEmpty()) {
+                        explicitNsStack.pop();
+                    }
                     if (!nsScopeStack.isEmpty()) {
                         nsScopeStack.pop();
                     }
@@ -501,10 +582,16 @@ public class XmlSerializer {
             if (!nsScopeStack.isEmpty()) {
                 nsScopeStack.pop();
             }
+            if (!explicitNsStack.isEmpty()) {
+                explicitNsStack.pop();
+            }
             String currentElem = !elementStack.isEmpty() ? elementStack.pop() : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
             if (!elementPrefixStack.isEmpty()) {
                 elementPrefixStack.pop();
                 elementUriStack.pop();
+            }
+            if (!elementLocalNameStack.isEmpty()) {
+                elementLocalNameStack.pop();
             }
             indentLevel = Math.max(0, indentLevel - 1);
 
@@ -601,8 +688,31 @@ public class XmlSerializer {
         }
     }
 
+    private void emitStartTagHeader() throws IOException {
+        if (!startTagEmitted && insideTag && !elementStack.isEmpty()) {
+            if ("text".equalsIgnoreCase(properties.method())) {
+                startTagEmitted = true;
+                return;
+            }
+            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+                out.append('\n');
+                for (int i = 0; i < indentLevel - 1; i++) {
+                    out.append("  ");
+                }
+            }
+            out.append('<');
+            out.append(elementStack.peek());
+            startTagEmitted = true;
+            lastWasStartTag = true;
+            lastWasEndTag = false;
+            lastWasText = false;
+            lastWasAtomic = false;
+        }
+    }
+
     private void closeStartTagIfNeeded() throws IOException {
         if (insideTag) {
+            emitStartTagHeader();
             if (elementStack.size() == 1 && !properties.isMethodExplicit()) {
                 String rootName = elementStack.peek();
                 String rootLocal = rootName.contains(":") ? rootName.substring(rootName.indexOf(':') + 1) : rootName;
@@ -669,6 +779,7 @@ public class XmlSerializer {
 
     private void closeEmptyElementTag() throws IOException {
         if (insideTag) {
+            emitStartTagHeader();
             if (headDepth > 0) {
                 checkMetaContentType();
             }
