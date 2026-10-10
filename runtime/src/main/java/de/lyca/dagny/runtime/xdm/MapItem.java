@@ -1,5 +1,10 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,17 +13,42 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Represents an XPath 3.1 Map Item (map(*)).
+ * Represents an XPath 3.1 Map Item (map(*)) backed by a persistent Hash Array Mapped Trie (HAMT).
  * A map is also a FunctionItem with arity 1.
  */
 public final class MapItem implements FunctionItem {
 
-    public static final MapItem EMPTY = new MapItem(Collections.emptyMap());
+    public static final MapItem EMPTY = new MapItem(EmptyNode.INSTANCE, 0, Collections.emptyMap());
 
-    private final Map<ItemKey, Sequence> entries;
+    private final HamtNode root;
+    private final int size;
+    private volatile Map<ItemKey, Sequence> cachedEntries;
 
     public MapItem(Map<ItemKey, Sequence> entries) {
-        this.entries = entries != null ? Collections.unmodifiableMap(new LinkedHashMap<>(entries)) : Collections.emptyMap();
+        if (entries == null || entries.isEmpty()) {
+            this.root = EmptyNode.INSTANCE;
+            this.size = 0;
+            this.cachedEntries = Collections.emptyMap();
+        } else {
+            HamtNode r = EmptyNode.INSTANCE;
+            Box<Boolean> added = new Box<>(false);
+            for (Map.Entry<ItemKey, Sequence> e : entries.entrySet()) {
+                r = r.put(e.getKey(), e.getValue(), e.getKey().hashCode(), 0, added);
+            }
+            this.root = r;
+            this.size = entries.size();
+            this.cachedEntries = Collections.unmodifiableMap(new LinkedHashMap<>(entries));
+        }
+    }
+
+    private MapItem(HamtNode root, int size, Map<ItemKey, Sequence> cachedEntries) {
+        this.root = root;
+        this.size = size;
+        this.cachedEntries = cachedEntries;
+    }
+
+    public static Builder builder() {
+        return new Builder();
     }
 
     public static MapItem of(Item key, Sequence value) {
@@ -27,41 +57,60 @@ public final class MapItem implements FunctionItem {
 
     public static MapItem of(Map<Item, Sequence> map) {
         if (map == null || map.isEmpty()) return EMPTY;
-        MapItem result = EMPTY;
+        Builder builder = builder();
         for (Map.Entry<Item, Sequence> entry : map.entrySet()) {
-            result = result.put(entry.getKey(), entry.getValue());
+            builder.put(entry.getKey(), entry.getValue());
         }
-        return result;
+        return builder.build();
     }
-
 
     public Sequence get(Item key) {
         if (key == null) return EmptySequence.INSTANCE;
-        Sequence seq = entries.get(new ItemKey(key));
+        if (key instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+        }
+        ItemKey ik = new ItemKey(key);
+        Sequence seq = root.get(ik, ik.hashCode(), 0);
         return seq != null ? seq : EmptySequence.INSTANCE;
     }
 
     public MapItem put(Item key, Sequence value) {
         if (key == null) {
-            throw new IllegalArgumentException("XPTY0004: Map key cannot be empty/null");
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty/null");
         }
-        Map<ItemKey, Sequence> newEntries = new LinkedHashMap<>(entries);
-        newEntries.put(new ItemKey(key), value != null ? value : EmptySequence.INSTANCE);
-        return new MapItem(newEntries);
+        if (key instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Function items cannot be used as map keys");
+        }
+        ItemKey ik = new ItemKey(key);
+        Box<Boolean> added = new Box<>(false);
+        HamtNode newRoot = root.put(ik, value != null ? value : EmptySequence.INSTANCE, ik.hashCode(), 0, added);
+        int newSize = added.value ? size + 1 : size;
+        return new MapItem(newRoot, newSize, null);
     }
 
     public MapItem remove(Item key) {
-        if (key == null || !entries.containsKey(new ItemKey(key))) {
+        if (key == null || isEmptyMap()) {
             return this;
         }
-        Map<ItemKey, Sequence> newEntries = new LinkedHashMap<>(entries);
-        newEntries.remove(new ItemKey(key));
-        return new MapItem(newEntries);
+        if (key instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+        }
+        ItemKey ik = new ItemKey(key);
+        Box<Boolean> removed = new Box<>(false);
+        HamtNode newRoot = root.remove(ik, ik.hashCode(), 0, removed);
+        if (!removed.value) {
+            return this;
+        }
+        return new MapItem(newRoot, size - 1, null);
     }
 
     public boolean contains(Item key) {
         if (key == null) return false;
-        return entries.containsKey(new ItemKey(key));
+        if (key instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+        }
+        ItemKey ik = new ItemKey(key);
+        return root.get(ik, ik.hashCode(), 0) != null;
     }
 
     @Override
@@ -70,29 +119,30 @@ public final class MapItem implements FunctionItem {
     }
 
     public int mapSize() {
-        return entries.size();
+        return size;
     }
 
     public boolean isEmptyMap() {
-        return entries.isEmpty();
+        return size == 0;
     }
 
     public Set<Item> keys() {
-        Map<Item, Sequence> keyMap = new LinkedHashMap<>();
-        for (ItemKey ik : entries.keySet()) {
-            keyMap.put(ik.item, EmptySequence.INSTANCE);
-        }
-        return Collections.unmodifiableSet(keyMap.keySet());
+        return asMap().keySet();
     }
 
     public Map<ItemKey, Sequence> getEntries() {
-        return entries;
+        if (cachedEntries == null) {
+            Map<ItemKey, Sequence> map = new LinkedHashMap<>();
+            root.collectEntries(map);
+            cachedEntries = Collections.unmodifiableMap(map);
+        }
+        return cachedEntries;
     }
 
     public Map<Item, Sequence> asMap() {
         Map<Item, Sequence> map = new LinkedHashMap<>();
-        for (var entry : entries.entrySet()) {
-            map.put(entry.getKey().item, entry.getValue());
+        for (var entry : getEntries().entrySet()) {
+            map.put(entry.getKey().item(), entry.getValue());
         }
         return Collections.unmodifiableMap(map);
     }
@@ -100,11 +150,17 @@ public final class MapItem implements FunctionItem {
     @Override
     public Sequence invoke(List<Sequence> args) {
         if (args == null || args.size() != 1) {
-            throw new IllegalArgumentException("XPTY0004: Map invocation requires exactly 1 argument (the key)");
+            throw new XsltTypeError("XPTY0004", "Map invocation requires exactly 1 argument (the key)");
         }
         Sequence argSeq = args.get(0);
         if (argSeq == null || argSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
+        }
+        if (argSeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map invocation key cannot contain multiple items");
+        }
+        if (argSeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map invocation key cannot be a function item");
         }
         Sequence atom = XdmCoercion.atomize(argSeq);
         if (atom.isEmpty()) {
@@ -120,48 +176,102 @@ public final class MapItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "A map does not have a string value");
+        throw new XsltTypeError("FOTY0013", "A map does not have a string value");
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        MapItem mapItem = (MapItem) o;
-        return Objects.equals(entries, mapItem.entries);
+        if (!(o instanceof MapItem mapItem)) return false;
+        if (this.size != mapItem.size) return false;
+        return Objects.equals(getEntries(), mapItem.getEntries());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(entries);
+        return Objects.hash(getEntries());
     }
 
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("map {");
         boolean first = true;
-        for (var entry : entries.entrySet()) {
+        for (var entry : getEntries().entrySet()) {
             if (!first) sb.append(", ");
             first = false;
-            sb.append(entry.getKey().item).append(": ").append(entry.getValue());
+            sb.append(entry.getKey().item()).append(": ").append(entry.getValue());
         }
         sb.append("}");
         return sb.toString();
     }
 
     /**
-     * Key wrapper implementing op:same-key equality for XPath 3.1.
+     * Transient builder for bulk MapItem construction (e.g. MapConstructorExpr, map:merge).
+     */
+    public static final class Builder {
+        private final Map<ItemKey, Sequence> entries = new LinkedHashMap<>();
+
+        public Builder put(Item key, Sequence value) {
+            entries.put(new ItemKey(key), value != null ? value : EmptySequence.INSTANCE);
+            return this;
+        }
+
+        public Builder put(ItemKey key, Sequence value) {
+            entries.put(key, value != null ? value : EmptySequence.INSTANCE);
+            return this;
+        }
+
+        public boolean containsKey(Item key) {
+            return entries.containsKey(new ItemKey(key));
+        }
+
+        public boolean containsKey(ItemKey key) {
+            return entries.containsKey(key);
+        }
+
+        public Sequence get(ItemKey key) {
+            return entries.get(key);
+        }
+
+        public Sequence get(Item key) {
+            return entries.get(new ItemKey(key));
+        }
+
+        public int size() {
+            return entries.size();
+        }
+
+        public MapItem build() {
+            if (entries.isEmpty()) return EMPTY;
+            HamtNode root = EmptyNode.INSTANCE;
+            Box<Boolean> added = new Box<>(false);
+            for (var e : entries.entrySet()) {
+                root = root.put(e.getKey(), e.getValue(), e.getKey().hashCode(), 0, added);
+            }
+            return new MapItem(root, entries.size(), Collections.unmodifiableMap(new LinkedHashMap<>(entries)));
+        }
+    }
+
+    /**
+     * Key wrapper implementing op:same-key equality for XPath 3.1 (§17.1.1).
      */
     public static final class ItemKey {
         private final Item item;
+        private final int hash;
 
         public ItemKey(Item item) {
-            Objects.requireNonNull(item, "Key item cannot be null");
+            if (item == null) {
+                throw new XsltTypeError("XPTY0004", "Key item cannot be null");
+            }
+            if (item instanceof FunctionItem) {
+                throw new XsltTypeError("XPTY0004", "Function items cannot be used as map keys");
+            }
             if (item instanceof NodeItem ni) {
                 this.item = UntypedAtomic.of(ni.stringValue());
             } else {
                 this.item = item;
             }
+            this.hash = computeHash(this.item);
         }
 
         public Item item() {
@@ -172,45 +282,413 @@ public final class MapItem implements FunctionItem {
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof ItemKey other)) return false;
-            if (item instanceof AtomicItem a1 && other.item instanceof AtomicItem a2) {
-                // If both numeric, compare exact numeric values (NaN eq NaN per XPath 3.1)
-                if (NumericOperations.isNumeric(a1) && NumericOperations.isNumeric(a2)) {
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
-                    if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
-                    return NumericOperations.compare(a1, a2) == 0;
-                }
-                if (a1 instanceof DateTimeValue dt1 && a2 instanceof DateTimeValue dt2) {
-                    boolean tz1 = dt1.rawString() != null && hasTz(dt1.rawString());
-                    boolean tz2 = dt2.rawString() != null && hasTz(dt2.rawString());
-                    if (tz1 != tz2) return false;
-                } else if (a1 instanceof DateValue d1 && a2 instanceof DateValue d2) {
-                    boolean tz1 = d1.rawString() != null && hasTz(d1.rawString());
-                    boolean tz2 = d2.rawString() != null && hasTz(d2.rawString());
-                    if (tz1 != tz2) return false;
-                } else if (a1 instanceof TimeValue t1 && a2 instanceof TimeValue t2) {
-                    boolean tz1 = t1.rawString() != null && hasTz(t1.rawString());
-                    boolean tz2 = t2.rawString() != null && hasTz(t2.rawString());
-                    if (tz1 != tz2) return false;
-                }
-                return a1.stringValue().equals(a2.stringValue());
-            }
-            return item.equals(other.item);
+            return sameKey(this.item, other.item);
         }
 
         @Override
         public int hashCode() {
-            if (item instanceof AtomicItem a && NumericOperations.isNumeric(a)) {
-                double d = NumericOperations.toPrecisionDouble(a);
-                if (Double.isNaN(d) || d == 0.0) return 0;
-                return Double.hashCode(d);
-            }
-            return item instanceof AtomicItem a ? a.stringValue().hashCode() : item.hashCode();
+            return hash;
         }
 
-        private static boolean hasTz(String s) {
-            return s.endsWith("Z") || s.contains("+") || s.lastIndexOf('-') > 10;
+        @Override
+        public String toString() {
+            return item.toString();
+        }
+
+        public static boolean sameKey(Item i1, Item i2) {
+            if (i1 == i2) return true;
+            if (i1 == null || i2 == null) return false;
+
+            if (i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
+                if (NumericOperations.isNumeric(a1) && NumericOperations.isNumeric(a2)) {
+                    boolean nan1 = isNaN(a1);
+                    boolean nan2 = isNaN(a2);
+                    if (nan1 && nan2) return true;
+                    if (nan1 || nan2) return false;
+
+                    if (isZero(a1) && isZero(a2)) return true;
+                    if (isZero(a1) || isZero(a2)) return false;
+
+                    if (isExactNumeric(a1) && isExactNumeric(a2)) {
+                        return exactNumericCompare(a1, a2) == 0;
+                    }
+
+                    double d1 = NumericOperations.toPrecisionDouble(a1);
+                    double d2 = NumericOperations.toPrecisionDouble(a2);
+                    return d1 == d2;
+                }
+
+                if (isStringLike(a1) && isStringLike(a2)) {
+                    return a1.stringValue().equals(a2.stringValue());
+                }
+
+                if (a1 instanceof DateTimeValue dt1 && a2 instanceof DateTimeValue dt2) {
+                    if ((dt1.offset() == null) != (dt2.offset() == null)) return false;
+                    if (dt1.offset() != null) {
+                        Instant inst1 = dt1.asLocalDateTime().atOffset(dt1.offset()).toInstant();
+                        Instant inst2 = dt2.asLocalDateTime().atOffset(dt2.offset()).toInstant();
+                        return inst1.equals(inst2);
+                    }
+                    return dt1.asLocalDateTime().equals(dt2.asLocalDateTime());
+                }
+
+                if (a1 instanceof DateValue d1 && a2 instanceof DateValue d2) {
+                    if ((d1.offset() == null) != (d2.offset() == null)) return false;
+                    if (d1.offset() != null) {
+                        Instant inst1 = d1.asLocalDate().atStartOfDay().atOffset(d1.offset()).toInstant();
+                        Instant inst2 = d2.asLocalDate().atStartOfDay().atOffset(d2.offset()).toInstant();
+                        return inst1.equals(inst2);
+                    }
+                    return d1.asLocalDate().equals(d2.asLocalDate());
+                }
+
+                if (a1 instanceof TimeValue t1 && a2 instanceof TimeValue t2) {
+                    if ((t1.offset() == null) != (t2.offset() == null)) return false;
+                    if (t1.offset() != null) {
+                        LocalDate epoch = LocalDate.of(1972, 1, 1);
+                        Instant inst1 = epoch.atTime(t1.asLocalTime()).atOffset(t1.offset()).toInstant();
+                        Instant inst2 = epoch.atTime(t2.asLocalTime()).atOffset(t2.offset()).toInstant();
+                        return inst1.equals(inst2);
+                    }
+                    return t1.asLocalTime().equals(t2.asLocalTime());
+                }
+
+                if (a1 instanceof BooleanValue b1 && a2 instanceof BooleanValue b2) {
+                    return b1.asBoolean() == b2.asBoolean();
+                }
+
+                if (a1 instanceof DurationValue dur1 && a2 instanceof DurationValue dur2) {
+                    return dur1.equals(dur2);
+                }
+
+                if (a1.atomicType() == a2.atomicType()) {
+                    return a1.equals(a2);
+                }
+                return false;
+            }
+
+            return i1.equals(i2);
+        }
+
+        private static boolean isNaN(AtomicItem a) {
+            if (a instanceof DoubleValue dv) return Double.isNaN(dv.value());
+            if (a instanceof FloatValue fv) return Float.isNaN(fv.value());
+            return false;
+        }
+
+        private static boolean isZero(AtomicItem a) {
+            if (a instanceof IntegerValue(long x)) return x == 0;
+            if (a instanceof BigIntegerValue bv) return bv.value().signum() == 0;
+            if (a instanceof DecimalValue dv) return dv.value().signum() == 0;
+            if (a instanceof DoubleValue dv) return dv.value() == 0.0;
+            if (a instanceof FloatValue fv) return fv.value() == 0.0f;
+            return false;
+        }
+
+        private static boolean isExactNumeric(AtomicItem a) {
+            return a instanceof IntegerItem || a instanceof DecimalValue;
+        }
+
+        private static int exactNumericCompare(AtomicItem a1, AtomicItem a2) {
+            if (a1 instanceof IntegerValue(long x) && a2 instanceof IntegerValue(long y)) {
+                return Long.compare(x, y);
+            }
+            if (a1 instanceof IntegerItem && a2 instanceof IntegerItem) {
+                return a1.asBigInteger().compareTo(a2.asBigInteger());
+            }
+            return a1.asBigDecimal().compareTo(a2.asBigDecimal());
+        }
+
+        private static boolean isStringLike(Item item) {
+            if (item instanceof AtomicItem ai) {
+                AtomicType t = ai.atomicType();
+                return t == AtomicType.STRING || t == AtomicType.UNTYPED_ATOMIC || t == AtomicType.ANY_URI;
+            }
+            return false;
+        }
+
+        private static int computeHash(Item item) {
+            if (item instanceof AtomicItem a) {
+                if (NumericOperations.isNumeric(a)) {
+                    if (isNaN(a)) return 0x7fc00000;
+                    if (isZero(a)) return 0;
+                    double d = NumericOperations.toPrecisionDouble(a);
+                    if (!Double.isInfinite(d)) {
+                        return Double.hashCode(d);
+                    }
+                    return a.asBigDecimal().stripTrailingZeros().hashCode();
+                }
+
+                if (isStringLike(a)) {
+                    return a.stringValue().hashCode();
+                }
+
+                if (a instanceof DateTimeValue dt) {
+                    if (dt.offset() != null) {
+                        return dt.asLocalDateTime().atOffset(dt.offset()).toInstant().hashCode() ^ 0x5a5a5a5a;
+                    }
+                    return dt.asLocalDateTime().hashCode();
+                }
+
+                if (a instanceof DateValue d) {
+                    if (d.offset() != null) {
+                        return d.asLocalDate().atStartOfDay().atOffset(d.offset()).toInstant().hashCode() ^ 0x3c3c3c3c;
+                    }
+                    return d.asLocalDate().hashCode() ^ 0x3c3c3c3c;
+                }
+
+                if (a instanceof TimeValue t) {
+                    if (t.offset() != null) {
+                        LocalDate epoch = LocalDate.of(1972, 1, 1);
+                        return epoch.atTime(t.asLocalTime()).atOffset(t.offset()).toInstant().hashCode() ^ 0x69696969;
+                    }
+                    return t.asLocalTime().hashCode() ^ 0x69696969;
+                }
+
+                if (a instanceof BooleanValue b) {
+                    return Boolean.hashCode(b.asBoolean());
+                }
+
+                return a.hashCode();
+            }
+            return item.hashCode();
+        }
+    }
+
+    private static final class Box<T> {
+        T value;
+        Box(T value) { this.value = value; }
+    }
+
+    private sealed interface HamtNode permits EmptyNode, LeafNode, BitmapNode, CollisionNode {
+        Sequence get(ItemKey key, int hash, int shift);
+        HamtNode put(ItemKey key, Sequence value, int hash, int shift, Box<Boolean> added);
+        HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed);
+        void collectEntries(Map<ItemKey, Sequence> map);
+    }
+
+    private static final class EmptyNode implements HamtNode {
+        public static final EmptyNode INSTANCE = new EmptyNode();
+
+        @Override
+        public Sequence get(ItemKey key, int hash, int shift) {
+            return null;
+        }
+
+        @Override
+        public HamtNode put(ItemKey key, Sequence value, int hash, int shift, Box<Boolean> added) {
+            added.value = true;
+            return new LeafNode(key, value, hash);
+        }
+
+        @Override
+        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
+            removed.value = false;
+            return this;
+        }
+
+        @Override
+        public void collectEntries(Map<ItemKey, Sequence> map) {
+        }
+    }
+
+    private static final class LeafNode implements HamtNode {
+        final ItemKey key;
+        final Sequence value;
+        final int hash;
+
+        LeafNode(ItemKey key, Sequence value, int hash) {
+            this.key = key;
+            this.value = value;
+            this.hash = hash;
+        }
+
+        @Override
+        public Sequence get(ItemKey key, int hash, int shift) {
+            if (this.hash == hash && this.key.equals(key)) {
+                return this.value;
+            }
+            return null;
+        }
+
+        @Override
+        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
+            if (this.hash == newHash && this.key.equals(newKey)) {
+                added.value = false;
+                if (this.value == newValue) return this;
+                return new LeafNode(newKey, newValue, newHash);
+            }
+            if (this.hash == newHash) {
+                added.value = true;
+                return new CollisionNode(newHash, new LeafNode[]{this, new LeafNode(newKey, newValue, newHash)});
+            }
+            int maskThis = 1 << ((this.hash >>> shift) & 0x1F);
+            BitmapNode bn = new BitmapNode(maskThis, new HamtNode[]{this});
+            return bn.put(newKey, newValue, newHash, shift, added);
+        }
+
+        @Override
+        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
+            if (this.hash == hash && this.key.equals(key)) {
+                removed.value = true;
+                return EmptyNode.INSTANCE;
+            }
+            removed.value = false;
+            return this;
+        }
+
+        @Override
+        public void collectEntries(Map<ItemKey, Sequence> map) {
+            map.put(key, value);
+        }
+    }
+
+    private static final class CollisionNode implements HamtNode {
+        final int hash;
+        final LeafNode[] leaves;
+
+        CollisionNode(int hash, LeafNode[] leaves) {
+            this.hash = hash;
+            this.leaves = leaves;
+        }
+
+        @Override
+        public Sequence get(ItemKey key, int hash, int shift) {
+            if (this.hash != hash) return null;
+            for (LeafNode leaf : leaves) {
+                if (leaf.key.equals(key)) {
+                    return leaf.value;
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
+            if (this.hash == newHash) {
+                for (int i = 0; i < leaves.length; i++) {
+                    if (leaves[i].key.equals(newKey)) {
+                        added.value = false;
+                        if (leaves[i].value == newValue) return this;
+                        LeafNode[] copy = leaves.clone();
+                        copy[i] = new LeafNode(newKey, newValue, newHash);
+                        return new CollisionNode(hash, copy);
+                    }
+                }
+                added.value = true;
+                LeafNode[] newLeaves = new LeafNode[leaves.length + 1];
+                System.arraycopy(leaves, 0, newLeaves, 0, leaves.length);
+                newLeaves[leaves.length] = new LeafNode(newKey, newValue, newHash);
+                return new CollisionNode(hash, newLeaves);
+            }
+            int maskThis = 1 << ((this.hash >>> shift) & 0x1F);
+            BitmapNode bn = new BitmapNode(maskThis, new HamtNode[]{this});
+            return bn.put(newKey, newValue, newHash, shift, added);
+        }
+
+        @Override
+        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
+            if (this.hash != hash) {
+                removed.value = false;
+                return this;
+            }
+            for (int i = 0; i < leaves.length; i++) {
+                if (leaves[i].key.equals(key)) {
+                    removed.value = true;
+                    if (leaves.length == 2) {
+                        return leaves[1 - i];
+                    }
+                    LeafNode[] newLeaves = new LeafNode[leaves.length - 1];
+                    System.arraycopy(leaves, 0, newLeaves, 0, i);
+                    System.arraycopy(leaves, i + 1, newLeaves, i, leaves.length - 1 - i);
+                    return new CollisionNode(hash, newLeaves);
+                }
+            }
+            removed.value = false;
+            return this;
+        }
+
+        @Override
+        public void collectEntries(Map<ItemKey, Sequence> map) {
+            for (LeafNode leaf : leaves) {
+                map.put(leaf.key, leaf.value);
+            }
+        }
+    }
+
+    private static final class BitmapNode implements HamtNode {
+        final int bitmap;
+        final HamtNode[] children;
+
+        BitmapNode(int bitmap, HamtNode[] children) {
+            this.bitmap = bitmap;
+            this.children = children;
+        }
+
+        @Override
+        public Sequence get(ItemKey key, int hash, int shift) {
+            int mask = 1 << ((hash >>> shift) & 0x1F);
+            if ((bitmap & mask) == 0) return null;
+            int index = Integer.bitCount(bitmap & (mask - 1));
+            return children[index].get(key, hash, shift + 5);
+        }
+
+        @Override
+        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
+            int mask = 1 << ((newHash >>> shift) & 0x1F);
+            int index = Integer.bitCount(bitmap & (mask - 1));
+            if ((bitmap & mask) == 0) {
+                added.value = true;
+                HamtNode[] newChildren = new HamtNode[children.length + 1];
+                System.arraycopy(children, 0, newChildren, 0, index);
+                newChildren[index] = new LeafNode(newKey, newValue, newHash);
+                System.arraycopy(children, index, newChildren, index + 1, children.length - index);
+                return new BitmapNode(bitmap | mask, newChildren);
+            }
+            HamtNode child = children[index];
+            HamtNode updated = child.put(newKey, newValue, newHash, shift + 5, added);
+            if (updated == child) return this;
+            HamtNode[] newChildren = children.clone();
+            newChildren[index] = updated;
+            return new BitmapNode(bitmap, newChildren);
+        }
+
+        @Override
+        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
+            int mask = 1 << ((hash >>> shift) & 0x1F);
+            if ((bitmap & mask) == 0) {
+                removed.value = false;
+                return this;
+            }
+            int index = Integer.bitCount(bitmap & (mask - 1));
+            HamtNode child = children[index];
+            HamtNode updated = child.remove(key, hash, shift + 5, removed);
+            if (!removed.value) return this;
+            if (updated == EmptyNode.INSTANCE) {
+                if (children.length == 1) {
+                    return EmptyNode.INSTANCE;
+                }
+                if (children.length == 2 && shift > 0) {
+                    HamtNode other = children[1 - index];
+                    if (other instanceof LeafNode singleLeaf) {
+                        return singleLeaf;
+                    }
+                }
+                HamtNode[] newChildren = new HamtNode[children.length - 1];
+                System.arraycopy(children, 0, newChildren, 0, index);
+                System.arraycopy(children, index + 1, newChildren, index, children.length - index - 1);
+                return new BitmapNode(bitmap & ~mask, newChildren);
+            }
+            HamtNode[] newChildren = children.clone();
+            newChildren[index] = updated;
+            return new BitmapNode(bitmap, newChildren);
+        }
+
+        @Override
+        public void collectEntries(Map<ItemKey, Sequence> map) {
+            for (HamtNode child : children) {
+                child.collectEntries(map);
+            }
         }
     }
 }

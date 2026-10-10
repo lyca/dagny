@@ -481,16 +481,34 @@ public final class XPathEvaluator {
         }
 
         if (node instanceof MapConstructorExpr mapExpr) {
-            Map<MapItem.ItemKey, Sequence> map = new LinkedHashMap<>();
+            MapItem.Builder builder = MapItem.builder();
             for (MapEntry entry : mapExpr.entries()) {
                 Sequence keySeq = eval(entry.key(), ctx);
                 if (keySeq == null || keySeq.isEmpty()) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty");
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map constructor");
+                }
+                if (keySeq.size() > 1) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
+                }
+                if (keySeq.head() instanceof FunctionItem) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map constructor");
+                }
+                Sequence atomKey = XdmCoercion.atomize(keySeq);
+                if (atomKey.size() != 1) {
+                    throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
+                }
+                Item keyItem = atomKey.head();
+                if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
+                }
+                MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
+                if (builder.containsKey(ik)) {
+                    throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
                 }
                 Sequence valSeq = eval(entry.value(), ctx);
-                map.put(new MapItem.ItemKey(keySeq.head()), valSeq != null ? valSeq : Sequence.empty());
+                builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
             }
-            return new MapItem(map);
+            return builder.build();
         }
 
         if (node instanceof LookupExpr lookupExpr) {

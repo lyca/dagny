@@ -148,4 +148,54 @@ public class MapTest {
         String res2 = runInterpreted(stylesheet, xml);
         assertThat(res2).contains("<val>99</val><find>99</find>");
     }
+
+    @Test
+    void testMapConstructorDuplicateKeyThrowsXQDY0137() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="m" select="map { 'a': 1, 'a': 2 }"/>
+                        <out><xsl:value-of select="$m"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
+                .hasMessageContaining("XQDY0137");
+    }
+
+    @Test
+    void testXslMapDuplicateKeyThrowsXTDE3365() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="m">
+                            <xsl:map>
+                                <xsl:map-entry key="'k'" select="1"/>
+                                <xsl:map-entry key="'k'" select="2"/>
+                            </xsl:map>
+                        </xsl:variable>
+                        <out><xsl:value-of select="$m"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
+                .hasMessageContaining("XTDE3365");
+    }
+
+    @Test
+    void testMapConstructorEmptyKeyThrowsXPTY0004() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="m" select="map { (): 1 }"/>
+                        <out><xsl:value-of select="$m"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
+                .hasMessageContaining("XPTY0004");
+    }
 }

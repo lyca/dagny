@@ -1552,18 +1552,17 @@ public final class BuiltInFunctions {
         if (dtSeq == null || dtSeq.isEmpty()) return Sequence.empty();
         Item head = dtSeq.head();
         LocalDateTime ldt;
-        String raw = null;
-        if (head instanceof DateTimeValue dtv) {
-            ldt = dtv.asLocalDateTime();
-            raw = dtv.rawString();
-        } else {
-            raw = head.stringValue().trim();
-            ldt = java.time.format.DateTimeFormatter.ISO_DATE_TIME.parse(raw, LocalDateTime::from);
-        }
-
         boolean hasTz = false;
         int currentOffsetSecs = 0;
-        if (raw != null) {
+        if (head instanceof DateTimeValue dtv) {
+            ldt = dtv.asLocalDateTime();
+            if (dtv.offset() != null) {
+                hasTz = true;
+                currentOffsetSecs = dtv.offset().getTotalSeconds();
+            }
+        } else {
+            String raw = head.stringValue().trim();
+            ldt = java.time.format.DateTimeFormatter.ISO_DATE_TIME.parse(raw, LocalDateTime::from);
             if (raw.endsWith("Z")) {
                 hasTz = true;
                 currentOffsetSecs = 0;
@@ -1579,10 +1578,9 @@ public final class BuiltInFunctions {
 
         if (tzSeq == null || tzSeq.isEmpty()) {
             if (hasTz) {
-                String newRaw = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(ldt);
-                return new DateTimeValue(ldt, newRaw);
+                return DateTimeValue.of(ldt);
             }
-            return head instanceof DateTimeValue ? (DateTimeValue) head : new DateTimeValue(ldt, raw);
+            return head instanceof DateTimeValue ? (DateTimeValue) head : DateTimeValue.of(ldt);
         }
 
         Item tzItem = tzSeq.head();
@@ -1596,11 +1594,7 @@ public final class BuiltInFunctions {
         if (Math.abs(targetSecs) > 14 * 3600 || targetSecs % 60 != 0) {
             throw new XsltDynamicError("FODT0003", "Timezone duration exceeds 14 hours or not whole minutes: " + dur);
         }
-        String tzSign = targetSecs < 0 ? "-" : "+";
-        int absSecs = Math.abs(targetSecs);
-        int tzH = absSecs / 3600;
-        int tzM = (absSecs % 3600) / 60;
-        String tzStr = String.format("%s%02d:%02d", tzSign, tzH, tzM);
+        ZoneOffset newOffset = ZoneOffset.ofTotalSeconds(targetSecs);
 
         LocalDateTime newLdt;
         if (hasTz) {
@@ -1609,26 +1603,26 @@ public final class BuiltInFunctions {
         } else {
             newLdt = ldt;
         }
+        String tzStr = DateValue.formatOffset(newOffset);
         String baseStr = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(newLdt);
-        return new DateTimeValue(newLdt, baseStr + tzStr);
+        return new DateTimeValue(newLdt, newOffset, baseStr + tzStr);
     }
 
     public static Sequence adjustDateToTimezone(Sequence dSeq, Sequence tzSeq) {
         if (dSeq == null || dSeq.isEmpty()) return Sequence.empty();
         Item head = dSeq.head();
         LocalDate ld;
-        String raw = null;
-        if (head instanceof DateValue dv) {
-            ld = dv.asLocalDate();
-            raw = dv.rawString();
-        } else {
-            raw = head.stringValue().trim();
-            ld = java.time.format.DateTimeFormatter.ISO_DATE.parse(raw, LocalDate::from);
-        }
-
         boolean hasTz = false;
         int currentOffsetSecs = 0;
-        if (raw != null) {
+        if (head instanceof DateValue dv) {
+            ld = dv.asLocalDate();
+            if (dv.offset() != null) {
+                hasTz = true;
+                currentOffsetSecs = dv.offset().getTotalSeconds();
+            }
+        } else {
+            String raw = head.stringValue().trim();
+            ld = java.time.format.DateTimeFormatter.ISO_DATE.parse(raw, LocalDate::from);
             if (raw.endsWith("Z")) {
                 hasTz = true;
                 currentOffsetSecs = 0;
@@ -1644,9 +1638,9 @@ public final class BuiltInFunctions {
 
         if (tzSeq == null || tzSeq.isEmpty()) {
             if (hasTz) {
-                return new DateValue(ld, ld.toString());
+                return new DateValue(ld, null, ld.toString());
             }
-            return head instanceof DateValue ? (DateValue) head : new DateValue(ld, raw);
+            return head instanceof DateValue ? (DateValue) head : new DateValue(ld, null, ld.toString());
         }
 
         Item tzItem = tzSeq.head();
@@ -1660,11 +1654,7 @@ public final class BuiltInFunctions {
         if (Math.abs(targetSecs) > 14 * 3600 || targetSecs % 60 != 0) {
             throw new XsltDynamicError("FODT0003", "Timezone duration exceeds 14 hours or not whole minutes: " + dur);
         }
-        String tzSign = targetSecs < 0 ? "-" : "+";
-        int absSecs = Math.abs(targetSecs);
-        int tzH = absSecs / 3600;
-        int tzM = (absSecs % 3600) / 60;
-        String tzStr = String.format("%s%02d:%02d", tzSign, tzH, tzM);
+        ZoneOffset newOffset = ZoneOffset.ofTotalSeconds(targetSecs);
 
         LocalDate newLd;
         if (hasTz) {
@@ -1674,25 +1664,25 @@ public final class BuiltInFunctions {
         } else {
             newLd = ld;
         }
-        return new DateValue(newLd, newLd.toString() + tzStr);
+        String tzStr = DateValue.formatOffset(newOffset);
+        return new DateValue(newLd, newOffset, newLd.toString() + tzStr);
     }
 
     public static Sequence adjustTimeToTimezone(Sequence tSeq, Sequence tzSeq) {
         if (tSeq == null || tSeq.isEmpty()) return Sequence.empty();
         Item head = tSeq.head();
         LocalTime lt;
-        String raw = null;
-        if (head instanceof TimeValue tv) {
-            lt = tv.asLocalTime();
-            raw = tv.rawString();
-        } else {
-            raw = head.stringValue().trim();
-            lt = java.time.format.DateTimeFormatter.ISO_TIME.parse(raw, LocalTime::from);
-        }
-
         boolean hasTz = false;
         int currentOffsetSecs = 0;
-        if (raw != null) {
+        if (head instanceof TimeValue tv) {
+            lt = tv.asLocalTime();
+            if (tv.offset() != null) {
+                hasTz = true;
+                currentOffsetSecs = tv.offset().getTotalSeconds();
+            }
+        } else {
+            String raw = head.stringValue().trim();
+            lt = java.time.format.DateTimeFormatter.ISO_TIME.parse(raw, LocalTime::from);
             if (raw.endsWith("Z")) {
                 hasTz = true;
                 currentOffsetSecs = 0;
@@ -1708,9 +1698,9 @@ public final class BuiltInFunctions {
 
         if (tzSeq == null || tzSeq.isEmpty()) {
             if (hasTz) {
-                return new TimeValue(lt, java.time.format.DateTimeFormatter.ISO_LOCAL_TIME.format(lt));
+                return new TimeValue(lt, null, java.time.format.DateTimeFormatter.ISO_LOCAL_TIME.format(lt));
             }
-            return head instanceof TimeValue ? (TimeValue) head : new TimeValue(lt, raw);
+            return head instanceof TimeValue ? (TimeValue) head : new TimeValue(lt, null, java.time.format.DateTimeFormatter.ISO_LOCAL_TIME.format(lt));
         }
 
         Item tzItem = tzSeq.head();
@@ -1811,7 +1801,15 @@ public final class BuiltInFunctions {
                 }
             }
         }
-        if (raw != null) {
+        ZoneOffset offFallback = null;
+        if (head instanceof DateTimeValue dtv) offFallback = dtv.offset();
+        else if (head instanceof DateValue dv) offFallback = dv.offset();
+        else if (head instanceof TimeValue tv) offFallback = tv.offset();
+
+        if (offFallback != null) {
+            tzOffsetStr = DateValue.formatOffset(offFallback);
+            if ("Z".equals(tzOffsetStr)) tzOffsetStr = "+00:00";
+        } else if (raw != null) {
             if (raw.endsWith("Z")) {
                 tzOffsetStr = "+00:00";
             } else {
@@ -2359,9 +2357,23 @@ public final class BuiltInFunctions {
     // --- Map Functions ---
     public static Sequence mapEntry(Sequence key, Sequence value) {
         if (key == null || key.isEmpty()) {
-            throw new IllegalArgumentException("XPTY0004: Map key cannot be empty");
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:entry");
         }
-        return MapItem.of(key.head(), value != null ? value : EmptySequence.INSTANCE);
+        if (key.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:entry");
+        }
+        if (key.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:entry");
+        }
+        Sequence atomKey = XdmCoercion.atomize(key);
+        if (atomKey.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:entry");
+        }
+        Item keyItem = atomKey.head();
+        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:entry");
+        }
+        return MapItem.of(keyItem, value != null ? value : EmptySequence.INSTANCE);
     }
 
     public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
@@ -2371,17 +2383,41 @@ public final class BuiltInFunctions {
         if (keySeq == null || keySeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        return mapItem.get(keySeq.head());
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be a function item");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            return EmptySequence.INSTANCE;
+        }
+        return mapItem.get(atomKey.head());
     }
 
     public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
         if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected map item in map:put");
+            throw new XsltTypeError("XPTY0004", "Expected map item in map:put");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new IllegalArgumentException("XPTY0004: Map key cannot be empty in map:put");
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:put");
         }
-        return mapItem.put(keySeq.head(), valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:put");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:put");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:put");
+        }
+        Item keyItem = atomKey.head();
+        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:put");
+        }
+        return mapItem.put(keyItem, valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
     }
 
     public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
@@ -2391,7 +2427,17 @@ public final class BuiltInFunctions {
         if (keySeq == null || keySeq.isEmpty()) {
             return BooleanValue.FALSE;
         }
-        return BooleanValue.of(mapItem.contains(keySeq.head()));
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            return BooleanValue.FALSE;
+        }
+        return BooleanValue.of(mapItem.contains(atomKey.head()));
     }
 
     public static Sequence mapRemove(Sequence mapSeq, Sequence keysSeq) {
@@ -2404,7 +2450,14 @@ public final class BuiltInFunctions {
         MapItem current = mapItem;
         SequenceIterator it = keysSeq.iterate();
         while (it.hasNext()) {
-            current = current.remove(it.next());
+            Item key = it.next();
+            if (key instanceof FunctionItem) {
+                throw new XsltTypeError("XPTY0004", "Key in map:remove cannot be a function item");
+            }
+            Sequence atomKey = XdmCoercion.atomize(Sequence.of(key));
+            if (atomKey.size() == 1) {
+                current = current.remove(atomKey.head());
+            }
         }
         return current;
     }
@@ -2442,28 +2495,32 @@ public final class BuiltInFunctions {
                 duplicates = dupSeq.head().stringValue().trim();
             }
         }
-        java.util.Map<MapItem.ItemKey, Sequence> merged = new java.util.LinkedHashMap<>();
+        MapItem.Builder builder = MapItem.builder();
         SequenceIterator it = mapsSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            if (item instanceof MapItem mapItem) {
-                for (var entry : mapItem.getEntries().entrySet()) {
-                    if ("use-last".equals(duplicates)) {
-                        merged.put(entry.getKey(), entry.getValue());
-                    } else if ("combine".equals(duplicates)) {
-                        merged.compute(entry.getKey(), (k, v) -> v == null ? entry.getValue() : Sequence.concat(v, entry.getValue()));
-                    } else if ("reject".equals(duplicates)) {
-                        if (merged.containsKey(entry.getKey())) {
-                            throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
-                        }
-                        merged.put(entry.getKey(), entry.getValue());
-                    } else { // "use-first" (default)
-                        merged.putIfAbsent(entry.getKey(), entry.getValue());
+            if (!(item instanceof MapItem mapItem)) {
+                throw new XsltTypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
+            }
+            for (var entry : mapItem.getEntries().entrySet()) {
+                if ("use-last".equals(duplicates)) {
+                    builder.put(entry.getKey(), entry.getValue());
+                } else if ("combine".equals(duplicates)) {
+                    Sequence existing = builder.get(entry.getKey());
+                    builder.put(entry.getKey(), existing == null ? entry.getValue() : Sequence.concat(existing, entry.getValue()));
+                } else if ("reject".equals(duplicates)) {
+                    if (builder.containsKey(entry.getKey())) {
+                        throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
+                    }
+                    builder.put(entry.getKey(), entry.getValue());
+                } else { // "use-first" (default)
+                    if (!builder.containsKey(entry.getKey())) {
+                        builder.put(entry.getKey(), entry.getValue());
                     }
                 }
             }
         }
-        return new MapItem(merged);
+        return builder.build();
     }
 
     public static Sequence mapForEach(Sequence mapSeq, Sequence actionSeq) {

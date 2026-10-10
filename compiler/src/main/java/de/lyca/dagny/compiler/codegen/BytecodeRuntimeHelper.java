@@ -3273,9 +3273,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static MapItem evaluateMapEntryInstruction(NodeStore store, int contextNode, MapEntryInstruction entry) {
-        Map<MapItem.ItemKey, Sequence> entries = new LinkedHashMap<>();
-        collectMapEntries(store, contextNode, List.of(entry), entries);
-        return new MapItem(entries);
+        MapItem.Builder builder = MapItem.builder();
+        collectMapEntries(store, contextNode, List.of(entry), builder);
+        return builder.build();
     }
 
     public static String serializeJson(Item item) {
@@ -3412,18 +3412,18 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static MapItem evaluateMapInstruction(NodeStore store, int contextNode, MapInstruction mapInst) {
-        Map<MapItem.ItemKey, Sequence> entries = new LinkedHashMap<>();
+        MapItem.Builder builder = MapItem.builder();
         if (mapInst.children() != null) {
-            collectMapEntries(store, contextNode, mapInst.children(), entries);
+            collectMapEntries(store, contextNode, mapInst.children(), builder);
         }
-        return new MapItem(entries);
+        return builder.build();
     }
 
     private static void collectMapEntries(
             NodeStore store,
             int contextNode,
             List<XsltInstruction> instructions,
-            Map<MapItem.ItemKey, Sequence> entries
+            MapItem.Builder builder
     ) {
         if (instructions == null) return;
         for (XsltInstruction child : instructions) {
@@ -3432,7 +3432,25 @@ public final class BytecodeRuntimeHelper {
                         ? XPathEvaluator.eval(entry.keyAst(), store, contextNode, currentVariables())
                         : (entry.key() != null ? evalSequence(store, contextNode, entry.key()) : Sequence.empty());
                 if (keySeq == null || keySeq.isEmpty()) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty");
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty in xsl:map-entry");
+                }
+                if (keySeq.size() > 1) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in xsl:map-entry");
+                }
+                if (keySeq.head() instanceof FunctionItem) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in xsl:map-entry");
+                }
+                Sequence atomKey = XdmCoercion.atomize(keySeq);
+                if (atomKey.size() != 1) {
+                    throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in xsl:map-entry");
+                }
+                Item keyItem = atomKey.head();
+                if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in xsl:map-entry");
+                }
+                MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
+                if (builder.containsKey(ik)) {
+                    throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + keyItem);
                 }
                 Sequence valSeq;
                 if (entry.selectAst() != null) {
@@ -3446,7 +3464,7 @@ public final class BytecodeRuntimeHelper {
                 } else {
                     valSeq = Sequence.empty();
                 }
-                entries.put(new MapItem.ItemKey(keySeq.head()), valSeq);
+                builder.put(ik, valSeq);
             } else if (child instanceof ForEachInstruction fe) {
                 Sequence seq;
                 if (fe.selectAst() != null) {
@@ -3472,7 +3490,7 @@ public final class BytecodeRuntimeHelper {
                     pushIteration(j + 1, count);
                     pushScope();
                     try {
-                        collectMapEntries(currStore, currNode, fe.body(), entries);
+                        collectMapEntries(currStore, currNode, fe.body(), builder);
                     } finally {
                         popScope();
                         popIteration();
@@ -3480,24 +3498,27 @@ public final class BytecodeRuntimeHelper {
                 }
             } else if (child instanceof IfInstruction ifInst) {
                 if (evalEffectiveBooleanValue(store, contextNode, ifInst.test())) {
-                    collectMapEntries(store, contextNode, ifInst.body(), entries);
+                    collectMapEntries(store, contextNode, ifInst.body(), builder);
                 }
             } else if (child instanceof ChooseInstruction choose) {
                 boolean matched = false;
                 for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
                     if (evalEffectiveBooleanValue(store, contextNode, wc.test())) {
-                        collectMapEntries(store, contextNode, wc.body(), entries);
+                        collectMapEntries(store, contextNode, wc.body(), builder);
                         matched = true;
                         break;
                     }
                 }
                 if (!matched && choose.otherwise() != null && !choose.otherwise().isEmpty()) {
-                    collectMapEntries(store, contextNode, choose.otherwise(), entries);
+                    collectMapEntries(store, contextNode, choose.otherwise(), builder);
                 }
             } else if (child instanceof MapInstruction nestedMap) {
                 MapItem nested = evaluateMapInstruction(store, contextNode, nestedMap);
-                for (var e : nested.asMap().entrySet()) {
-                    entries.put(new MapItem.ItemKey(e.getKey()), e.getValue());
+                for (var e : nested.getEntries().entrySet()) {
+                    if (builder.containsKey(e.getKey())) {
+                        throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + e.getKey().item());
+                    }
+                    builder.put(e.getKey(), e.getValue());
                 }
             } else if (child instanceof SequenceInstruction seq) {
                 Sequence s = seq.selectAst() != null
@@ -3507,8 +3528,11 @@ public final class BytecodeRuntimeHelper {
                 while (it.hasNext()) {
                     Item item = it.next();
                     if (item instanceof MapItem m) {
-                        for (var e : m.asMap().entrySet()) {
-                            entries.put(new MapItem.ItemKey(e.getKey()), e.getValue());
+                        for (var e : m.getEntries().entrySet()) {
+                            if (builder.containsKey(e.getKey())) {
+                                throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + e.getKey().item());
+                            }
+                            builder.put(e.getKey(), e.getValue());
                         }
                     } else {
                         throw new XsltTypeError("XTTE3375", "Item in xsl:map sequence constructor is not a map: " + item);
