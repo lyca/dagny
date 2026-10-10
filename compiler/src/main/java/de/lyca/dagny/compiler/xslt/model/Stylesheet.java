@@ -474,6 +474,15 @@ public record Stylesheet(
         );
     }
 
+    public boolean isBackwardsCompatible() {
+        if (version == null) return false;
+        try {
+            return Double.parseDouble(version) < 2.0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public Stylesheet withDecimalFormats(List<DecimalFormatDefinition> dfs) {
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,

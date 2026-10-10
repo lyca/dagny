@@ -26,6 +26,8 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
@@ -2148,10 +2150,14 @@ public final class XsltLoader {
         }
 
         String defaultCollation = getInScopeDefaultCollation(elem);
+        boolean backwardsCompatible = false;
+        try {
+            backwardsCompatible = Double.parseDouble(currentVersion()) < 2.0;
+        } catch (Exception ignored) {}
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri()));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri(), backwardsCompatible));
             }
             return rules;
         }
@@ -2180,7 +2186,7 @@ public final class XsltLoader {
             }
             int ruleDeclId = hasExplicitPriority ? declId : TEMPLATE_DECL_COUNTER.incrementAndGet();
             for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri()));
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, currentXpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, currentBaseUri(), backwardsCompatible));
             }
         }
         return rules;
@@ -4055,7 +4061,18 @@ public final class XsltLoader {
         if (!"abstract".equals(visibility)) {
             validateStaticSequenceType(name, asType, select, selectAst, body, isParam);
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, currentBaseUri());
+        String elemVer = extractVersion(elem);
+        boolean backwardsCompatible = false;
+        if (elemVer != null && !elemVer.isEmpty()) {
+            try {
+                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+            } catch (Exception ignored) {}
+        } else {
+            try {
+                backwardsCompatible = Double.parseDouble(currentVersion()) < 2.0;
+            } catch (Exception ignored) {}
+        }
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, currentBaseUri(), backwardsCompatible);
         } finally {
             if (pushedVarBaseUri) {
                 baseUriStack.get().pop();
@@ -4123,40 +4140,38 @@ public final class XsltLoader {
         }
         if (node instanceof UnaryExpr unary) {
             Sequence operand = inferStaticSequence(unary.operand());
-            if (operand instanceof IntegerValue iv) {
+            if (operand instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
                 if (unary.op() == UnaryOp.MINUS) {
-                    return IntegerValue.of(-iv.asLong());
+                    try {
+                        return NumericOperations.negate(ai);
+                    } catch (Exception ignored) {
+                        return null;
+                    }
                 } else if (unary.op() == UnaryOp.PLUS) {
-                    return iv;
-                }
-            } else if (operand instanceof DoubleValue dv) {
-                if (unary.op() == UnaryOp.MINUS) {
-                    return DoubleValue.of(-dv.asDouble());
-                } else if (unary.op() == UnaryOp.PLUS) {
-                    return dv;
-                }
-            } else if (operand instanceof DecimalValue dec) {
-                if (unary.op() == UnaryOp.MINUS) {
-                    return DecimalValue.of(dec.asBigDecimal().negate());
-                } else if (unary.op() == UnaryOp.PLUS) {
-                    return dec;
+                    return ai;
                 }
             }
         }
         if (node instanceof BinaryExpr binary) {
             Sequence leftSeq = inferStaticSequence(binary.left());
             Sequence rightSeq = inferStaticSequence(binary.right());
-            if (leftSeq instanceof IntegerValue left && rightSeq instanceof IntegerValue right) {
-                return switch (binary.op()) {
-                    case PLUS -> IntegerValue.of(left.asLong() + right.asLong());
-                    case MINUS -> IntegerValue.of(left.asLong() - right.asLong());
-                    case MULTIPLY -> IntegerValue.of(left.asLong() * right.asLong());
-                    case IDIV -> right.asLong() != 0 ? IntegerValue.of(left.asLong() / right.asLong()) : null;
-                    case MOD -> right.asLong() != 0 ? IntegerValue.of(left.asLong() % right.asLong()) : null;
-                    default -> null;
-                };
+            if (leftSeq instanceof AtomicItem left && rightSeq instanceof AtomicItem right &&
+                    NumericOperations.isNumeric(left) && NumericOperations.isNumeric(right)) {
+                try {
+                    return switch (binary.op()) {
+                        case PLUS -> NumericOperations.add(left, right);
+                        case MINUS -> NumericOperations.subtract(left, right);
+                        case MULTIPLY -> NumericOperations.multiply(left, right);
+                        case DIV -> NumericOperations.divide(left, right);
+                        case IDIV -> NumericOperations.integerDivide(left, right);
+                        case MOD -> NumericOperations.mod(left, right);
+                        default -> null;
+                    };
+                } catch (Exception ignored) {
+                    return null;
+                }
             }
-            if (binary.op() == BinaryOp.CONCAT && leftSeq != null && rightSeq != null) {
+            if (binary.op() == BinaryOp.CONCAT && leftSeq != null && rightSeq != null && !leftSeq.isEmpty() && !rightSeq.isEmpty()) {
                 return StringValue.of(leftSeq.head().stringValue() + rightSeq.head().stringValue());
             }
         }
@@ -4259,7 +4274,14 @@ public final class XsltLoader {
 
         Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, getInScopeDefaultCollation(elem), currentBaseUri());
+        Boolean backwardsCompatible = null;
+        String elemVer = extractVersion(elem);
+        if (elemVer != null && !elemVer.isEmpty()) {
+            try {
+                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+            } catch (Exception ignored) {}
+        }
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, getInScopeDefaultCollation(elem), currentBaseUri(), backwardsCompatible);
     }
 
     private NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence) {
@@ -6036,7 +6058,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
                     rewriteOriginalInElement(ovEl, origName);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
-                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri());
+                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri(), target.backwardsCompatible());
                     globalVariables.add(origCopy);
                 }
 
@@ -6205,7 +6227,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (overriddenVars.contains(vi.name())) continue;
             String vis = vi.visibility();
             if ("private".equals(vis)) {
-                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri()));
+                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible()));
                 String vName = vi.name();
                 if (vName.startsWith("Q{") && vName.contains("}")) {
                     usedPackagePrivateVariables.get().peek().add(vName);
@@ -6233,7 +6255,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effectiveVis = applyAccepts(accepts, "variable", vi.name(), 0, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri()));
+                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri(), vi.backwardsCompatible()));
                 }
                 continue;
             }
@@ -6244,7 +6266,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (!acceptedVariables.add(vEq)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
             }
-            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true, vi.baseUri()));
+            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible()));
         }
 
         // Attribute sets:
@@ -7846,7 +7868,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             String effVis = resolveEffectiveVisibility("variable", v.name(), 0, v.visibility(), exposes, rootElem, isPackage);
             if (!effVis.equals(v.visibility())) {
                 variables.set(i, new VariableInstruction(
-                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri()
+                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri(), v.backwardsCompatible()
                 ));
             }
         }

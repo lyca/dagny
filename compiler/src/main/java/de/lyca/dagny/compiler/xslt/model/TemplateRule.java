@@ -22,16 +22,20 @@ public record TemplateRule(
         String contextItemUse,
         String contextItemAs,
         String defaultCollation,
-        String baseUri
+        String baseUri,
+        boolean backwardsCompatible
 ) {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, false);
+    }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, null);
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, null, false);
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, null);
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, null, null, false);
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, null, null);
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, null, null, null, null, false);
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent) {
         this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, 0, asType, xpathDefaultNamespace, visibility, contextItemAbsent);

@@ -154,14 +154,24 @@ public final class XdmCoercion {
                     if (item.atomicType() == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? IntegerValue.ONE : IntegerValue.ZERO;
                     }
-                    if (item instanceof DoubleValue || item instanceof FloatValue || item instanceof DecimalValue) {
+                    if (item instanceof DoubleValue || item instanceof FloatValue) {
                         double d = item.asDouble();
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
                             throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to integer");
                         }
-                        yield IntegerValue.of((long) d);
+                        if (d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                            yield IntegerValue.of((long) d);
+                        }
+                        yield NumericOperations.toIntegerItem(new BigDecimal(d).toBigInteger());
                     }
-                    yield IntegerValue.of(Long.parseLong(str));
+                    if (item instanceof DecimalValue dv) {
+                        yield NumericOperations.toIntegerItem(dv.asBigDecimal().toBigInteger());
+                    }
+                    try {
+                        yield IntegerItem.of(str);
+                    } catch (NumberFormatException e) {
+                        throw new XdmException("FORG0001", "Cannot cast to integer: " + str);
+                    }
                 }
                 case DOUBLE -> {
                     if (item.atomicType() == AtomicType.BOOLEAN) {

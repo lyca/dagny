@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 /**
  * An XDM Atomic Item representing a primitive value (e.g. xs:string, xs:integer, xs:boolean).
@@ -15,6 +16,13 @@ public interface AtomicItem extends Item {
 
     default long asLong() {
         throw new UnsupportedOperationException("Cannot treat " + atomicType() + " as long");
+    }
+
+    default BigInteger asBigInteger() {
+        if (this instanceof IntegerItem ii) {
+            return ii.asBigInteger();
+        }
+        return asBigDecimal().toBigInteger();
     }
 
     default double asDouble() {

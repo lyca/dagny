@@ -704,7 +704,23 @@ public final class BuiltInFunctions {
         }
         Item item = seq.head();
         if (item instanceof IntegerValue iv) {
-            return IntegerValue.of(Math.abs(iv.asLong()));
+            long v = iv.asLong();
+            if (v == Long.MIN_VALUE) {
+                return BigIntegerValue.of(NumericOperations.BIG_LONG_MIN.abs());
+            }
+            return IntegerValue.of(Math.abs(v));
+        }
+        if (item instanceof BigIntegerValue bv) {
+            return NumericOperations.toIntegerItem(bv.value().abs());
+        }
+        if (item instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().abs());
+        }
+        if (item instanceof FloatValue fv) {
+            return FloatValue.of(Math.abs(fv.value()));
+        }
+        if (item instanceof DoubleValue dv) {
+            return DoubleValue.of(Math.abs(dv.value()));
         }
         double d = toDouble(seq);
         return DoubleValue.of(Math.abs(d));
@@ -721,14 +737,22 @@ public final class BuiltInFunctions {
             prec = (int) toDouble(precisionSeq);
         }
         Item head = seq.head();
-        if (head instanceof IntegerValue iv) {
+        if (head instanceof IntegerItem iv) {
             if (prec >= 0) return iv;
-            BigDecimal bd = BigDecimal.valueOf(iv.asLong());
+            BigDecimal bd = new BigDecimal(iv.asBigInteger());
             bd = bd.setScale(prec, java.math.RoundingMode.HALF_UP);
-            return IntegerValue.of(bd.longValue());
+            return NumericOperations.toIntegerItem(bd.toBigInteger());
         }
         if (head instanceof DecimalValue dv) {
             return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_UP));
+        }
+        if (head instanceof FloatValue fv) {
+            float f = fv.value();
+            if (Float.isNaN(f) || Float.isInfinite(f) || f == 0.0f) {
+                return fv;
+            }
+            BigDecimal bd = BigDecimal.valueOf((double) f).setScale(prec, java.math.RoundingMode.HALF_UP);
+            return FloatValue.of(bd.floatValue());
         }
         double d = toDouble(seq);
         if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) {
@@ -740,12 +764,28 @@ public final class BuiltInFunctions {
 
     public static Sequence floor(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (head instanceof IntegerItem) return head;
+        if (head instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.FLOOR));
+        }
+        if (head instanceof FloatValue fv) {
+            return FloatValue.of((float) Math.floor(fv.value()));
+        }
         double d = toDouble(seq);
         return DoubleValue.of(Math.floor(d));
     }
 
     public static Sequence ceiling(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Item head = seq.head();
+        if (head instanceof IntegerItem) return head;
+        if (head instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.CEILING));
+        }
+        if (head instanceof FloatValue fv) {
+            return FloatValue.of((float) Math.ceil(fv.value()));
+        }
         double d = toDouble(seq);
         return DoubleValue.of(Math.ceil(d));
     }
@@ -778,47 +818,37 @@ public final class BuiltInFunctions {
             if (isYM) return DurationValue.ofMonths((int) Math.round((double) totalM / count));
             return DurationValue.ofSeconds(totalS / count);
         }
-        double sum = 0.0;
-        int count = 0;
-        boolean allInt = true;
-        for (int i = 0; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            if (item instanceof IntegerValue iv) {
-                sum += iv.asLong();
-                count++;
-            } else if (item instanceof DecimalValue dv) {
-                sum += dv.asDouble();
-                allInt = false;
-                count++;
-            } else if (item instanceof DoubleValue dv) {
-                if (Double.isNaN(dv.value())) return DoubleValue.NaN;
-                sum += dv.value();
-                allInt = false;
-                count++;
-            } else if (item instanceof FloatValue fv) {
-                if (Float.isNaN(fv.value())) return FloatValue.NaN;
-                sum += fv.value();
-                allInt = false;
-                count++;
-            } else {
-                try {
-                    double d = Double.parseDouble(item.stringValue().trim());
-                    if (Double.isNaN(d)) return DoubleValue.NaN;
-                    sum += d;
-                    allInt = false;
-                    count++;
-                } catch (Exception e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot convert to numeric in fn:avg: " + item);
-                }
+        AtomicItem acc;
+        if (first instanceof UntypedAtomic ua) {
+            try {
+                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
             }
+        } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
+            acc = ai;
+        } else {
+            throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + first);
         }
-        if (count == 0) return Sequence.empty();
-        if (allInt && sum % count == 0) {
-            return IntegerValue.of((long) (sum / count));
-        } else if (allInt) {
-            return DecimalValue.of(BigDecimal.valueOf(sum).divide(BigDecimal.valueOf(count), java.math.MathContext.DECIMAL128));
+
+        int count = atom.size();
+        for (int i = 1; i < count; i++) {
+            Item item = atom.itemAt(i);
+            AtomicItem next;
+            if (item instanceof UntypedAtomic ua) {
+                try {
+                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
+                } catch (NumberFormatException e) {
+                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
+                }
+            } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
+                next = ai;
+            } else {
+                throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + item);
+            }
+            acc = NumericOperations.add(acc, next);
         }
-        return DoubleValue.of(sum / count);
+        return NumericOperations.divide(acc, IntegerValue.of(count));
     }
 
     public static Sequence sum(Sequence seq) {
@@ -830,10 +860,8 @@ public final class BuiltInFunctions {
     }
 
     private static int compareAtomicItems(Item i1, Item i2, Collation collation) {
-        if (isNumeric(i1) && isNumeric(i2)) {
-            double d1 = Double.parseDouble(i1.stringValue());
-            double d2 = Double.parseDouble(i2.stringValue());
-            return Double.compare(d1, d2);
+        if (isNumeric(i1) && isNumeric(i2) && i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
+            return NumericOperations.compare(a1, a2);
         }
         if (i1 instanceof DateTimeValue dt1 && i2 instanceof DateTimeValue dt2) {
             ZoneOffset off1 = dt1.offset();
@@ -881,13 +909,15 @@ public final class BuiltInFunctions {
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
             if (isNumeric(minItem) && isNumeric(item)) {
-                double v1 = Double.parseDouble(item.stringValue());
-                double v2 = Double.parseDouble(minItem.stringValue());
-                if (Double.isNaN(v1) || Double.isNaN(v2)) {
-                    return DoubleValue.NaN;
-                }
-                if (v1 < v2) {
-                    minItem = item;
+                if (minItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
+                    double d1 = NumericOperations.toPrecisionDouble(a1);
+                    double d2 = NumericOperations.toPrecisionDouble(a2);
+                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
+                        return DoubleValue.NaN;
+                    }
+                    if (NumericOperations.compare(a2, a1) < 0) {
+                        minItem = item;
+                    }
                 }
             } else {
                 if (compareAtomicItems(item, minItem, collation) < 0) {
@@ -911,13 +941,15 @@ public final class BuiltInFunctions {
         for (int i = 1; i < atom.size(); i++) {
             Item item = atom.itemAt(i);
             if (isNumeric(maxItem) && isNumeric(item)) {
-                double v1 = Double.parseDouble(item.stringValue());
-                double v2 = Double.parseDouble(maxItem.stringValue());
-                if (Double.isNaN(v1) || Double.isNaN(v2)) {
-                    return DoubleValue.NaN;
-                }
-                if (v1 > v2) {
-                    maxItem = item;
+                if (maxItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
+                    double d1 = NumericOperations.toPrecisionDouble(a1);
+                    double d2 = NumericOperations.toPrecisionDouble(a2);
+                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
+                        return DoubleValue.NaN;
+                    }
+                    if (NumericOperations.compare(a2, a1) > 0) {
+                        maxItem = item;
+                    }
                 }
             } else {
                 if (compareAtomicItems(item, maxItem, collation) > 0) {
@@ -929,7 +961,7 @@ public final class BuiltInFunctions {
     }
 
     private static boolean isNumeric(Item item) {
-        if (item instanceof IntegerValue || item instanceof DecimalValue || item instanceof DoubleValue || item instanceof FloatValue) {
+        if (item instanceof IntegerItem || item instanceof DecimalValue || item instanceof DoubleValue || item instanceof FloatValue) {
             return true;
         }
         try {
@@ -965,24 +997,36 @@ public final class BuiltInFunctions {
             if (isYM) return DurationValue.ofMonths(totalM);
             return DurationValue.ofSeconds(totalS);
         }
-        double sum = 0.0;
-        boolean allInt = true;
-        for (int i = 0; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            String str = item.stringValue().trim();
+        AtomicItem acc;
+        if (first instanceof UntypedAtomic ua) {
             try {
-                double val = Double.parseDouble(str);
-                sum += val;
-                if (str.contains(".") || str.contains("e") || str.contains("E")) {
-                    allInt = false;
-                }
-            } catch (NumberFormatException ignored) {
+                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
             }
+        } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
+            acc = ai;
+        } else {
+            throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + first);
         }
-        if (allInt && sum == (long) sum) {
-            return IntegerValue.of((long) sum);
+
+        for (int i = 1; i < atom.size(); i++) {
+            Item item = atom.itemAt(i);
+            AtomicItem next;
+            if (item instanceof UntypedAtomic ua) {
+                try {
+                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
+                } catch (NumberFormatException e) {
+                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
+                }
+            } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
+                next = ai;
+            } else {
+                throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + item);
+            }
+            acc = NumericOperations.add(acc, next);
         }
-        return DoubleValue.of(sum);
+        return acc;
     }
 
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
@@ -1019,7 +1063,7 @@ public final class BuiltInFunctions {
             d = dv.value();
         } else if (item instanceof FloatValue fv) {
             d = fv.value();
-        } else if (item instanceof IntegerValue iv) {
+        } else if (item instanceof IntegerItem iv) {
             d = iv.asDouble();
         } else if (item instanceof DecimalValue dec) {
             d = dec.asDouble();
@@ -1240,11 +1284,11 @@ public final class BuiltInFunctions {
             prec = (int) toDouble(precisionSeq);
         }
         Item head = val.head();
-        if (head instanceof IntegerValue iv) {
+        if (head instanceof IntegerItem iv) {
             if (prec >= 0) return iv;
-            BigDecimal bd = BigDecimal.valueOf(iv.asLong());
+            BigDecimal bd = new BigDecimal(iv.asBigInteger());
             bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
-            return IntegerValue.of(bd.longValue());
+            return NumericOperations.toIntegerItem(bd.toBigInteger());
         }
         if (head instanceof DecimalValue dv) {
             return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_EVEN));
@@ -2303,7 +2347,7 @@ public final class BuiltInFunctions {
         Item item = seq.head();
         if (item instanceof DoubleValue dv) return dv.value();
         if (item instanceof FloatValue fv) return fv.value();
-        if (item instanceof IntegerValue iv) return iv.asDouble();
+        if (item instanceof IntegerItem iv) return iv.asDouble();
         if (item instanceof DecimalValue dv) return dv.asDouble();
         try {
             return Double.parseDouble(item.stringValue().trim());
@@ -2970,23 +3014,23 @@ public final class BuiltInFunctions {
         if (valueSeq == null || valueSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        long val;
         Item item = valueSeq.head();
-        if (item instanceof IntegerValue iv) {
-            val = iv.asLong();
-        } else {
-            try {
-                val = Long.parseLong(item.stringValue().trim());
-            } catch (Exception e) {
-                val = (long) toDouble(valueSeq);
-            }
-        }
         String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "0";
         try {
             DecimalFormat df = new DecimalFormat(picture, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US));
-            return StringValue.of(df.format(val));
+            if (item instanceof IntegerValue iv) {
+                return StringValue.of(df.format(iv.asLong()));
+            } else if (item instanceof BigIntegerValue bv) {
+                return StringValue.of(df.format(bv.value()));
+            } else {
+                try {
+                    return StringValue.of(df.format(new java.math.BigInteger(item.stringValue().trim())));
+                } catch (Exception e) {
+                    return StringValue.of(df.format((long) toDouble(valueSeq)));
+                }
+            }
         } catch (Exception e) {
-            return StringValue.of(String.valueOf(val));
+            return StringValue.of(item.stringValue());
         }
     }
 

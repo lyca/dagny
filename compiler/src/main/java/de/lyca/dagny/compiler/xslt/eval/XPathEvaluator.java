@@ -287,28 +287,16 @@ public final class XPathEvaluator {
                 }
                 return atom;
             } else { // MINUS
-                if (head instanceof IntegerValue iv) {
-                    return IntegerValue.of(-iv.asLong());
-                } else if (head instanceof DecimalValue dv) {
-                    return DecimalValue.of(dv.asBigDecimal().negate());
-                } else if (head instanceof FloatValue fv) {
-                    return FloatValue.of(-fv.asFloat());
-                } else if (head instanceof DoubleValue dv) {
-                    return DoubleValue.of(-dv.asDouble());
-                } else if (head instanceof UntypedAtomic ua) {
+                if (head instanceof AtomicItem ai) {
                     try {
-                        return DoubleValue.of(-Double.parseDouble(ua.stringValue()));
-                    } catch (NumberFormatException e) {
-                        throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
-                    }
-                } else {
-                    try {
-                        double d = Double.parseDouble(head.stringValue());
-                        return DoubleValue.of(-d);
-                    } catch (NumberFormatException e) {
+                        return NumericOperations.negate(ai);
+                    } catch (XsltTypeError | XsltDynamicError e) {
+                        throw e;
+                    } catch (Exception e) {
                         throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
                     }
                 }
+                throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
             }
         }
 
@@ -1230,7 +1218,11 @@ public final class XPathEvaluator {
         boolean rIsNum = isNumericItem(r);
 
         if (lIsNum && rIsNum) {
-            return numOp.test(((AtomicItem) l).asDouble(), ((AtomicItem) r).asDouble());
+            if (l instanceof DoubleValue || r instanceof DoubleValue || l instanceof FloatValue || r instanceof FloatValue) {
+                return numOp.test(((AtomicItem) l).asDouble(), ((AtomicItem) r).asDouble());
+            }
+            int cmp = NumericOperations.compare((AtomicItem) l, (AtomicItem) r);
+            return numOp.test(cmp, 0);
         }
         if (lIsNum && r instanceof UntypedAtomic) {
             try {
@@ -1253,12 +1245,12 @@ public final class XPathEvaluator {
     }
 
     private static boolean isIntegerItem(Item item) {
-        if (item instanceof IntegerValue) return true;
+        if (item instanceof IntegerItem) return true;
         if (item instanceof StringValue sv) {
             String s = sv.stringValue().trim();
             if (s.isEmpty()) return false;
             try {
-                Long.parseLong(s);
+                new java.math.BigInteger(s);
                 return true;
             } catch (NumberFormatException e) {
                 return false;
@@ -1379,55 +1371,31 @@ public final class XPathEvaluator {
             return DateTimeValue.of(durVal.addToDateTime(dtVal.asLocalDateTime()), dtVal.offset());
         }
 
-        double d1 = Double.parseDouble(l.stringValue());
-        double d2 = Double.parseDouble(r.stringValue());
-        boolean isIdiv = op == BinaryOp.IDIV;
-        boolean isDiv = op == BinaryOp.DIV;
-        if (d2 == 0.0 && (isIdiv || (isDiv && (l instanceof IntegerValue && r instanceof IntegerValue)))) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+        if (BytecodeRuntimeHelper.isCurrentBackwardsCompatible()) {
+            if (l instanceof StringValue sv) {
+                try {
+                    l = DoubleValue.of(Double.parseDouble(sv.stringValue().trim()));
+                } catch (Exception ignored) {}
+            }
+            if (r instanceof StringValue sv) {
+                try {
+                    r = DoubleValue.of(Double.parseDouble(sv.stringValue().trim()));
+                } catch (Exception ignored) {}
+            }
         }
-        double res = switch (op) {
-            case PLUS -> d1 + d2;
-            case MINUS -> d1 - d2;
-            case MULTIPLY -> d1 * d2;
-            case DIV -> d1 / d2;
-            case IDIV -> Math.floor(d1 / d2);
-            case MOD -> d1 % d2;
-            default -> throw new IllegalArgumentException("Unsupported arithmetic op: " + op);
-        };
-        if (isIdiv) {
-            return IntegerValue.of((long) res);
+
+        if (l instanceof AtomicItem al && r instanceof AtomicItem ar) {
+            return switch (op) {
+                case PLUS -> NumericOperations.add(al, ar);
+                case MINUS -> NumericOperations.subtract(al, ar);
+                case MULTIPLY -> NumericOperations.multiply(al, ar);
+                case DIV -> NumericOperations.divide(al, ar);
+                case IDIV -> NumericOperations.integerDivide(al, ar);
+                case MOD -> NumericOperations.mod(al, ar);
+                default -> throw new IllegalArgumentException("Unsupported arithmetic op: " + op);
+            };
         }
-        if (l instanceof UntypedAtomic || r instanceof UntypedAtomic ||
-                l instanceof DoubleValue || r instanceof DoubleValue ||
-                l instanceof FloatValue || r instanceof FloatValue) {
-            return DoubleValue.of(res);
-        }
-        if (!isDiv && (l instanceof IntegerValue || l instanceof DecimalValue) && (r instanceof IntegerValue || r instanceof DecimalValue)) {
-            try {
-                java.math.BigDecimal bdl = new java.math.BigDecimal(l.stringValue().trim());
-                java.math.BigDecimal bdr = new java.math.BigDecimal(r.stringValue().trim());
-                java.math.BigDecimal bdRes = switch (op) {
-                    case PLUS -> bdl.add(bdr);
-                    case MINUS -> bdl.subtract(bdr);
-                    case MULTIPLY -> bdl.multiply(bdr);
-                    case MOD -> bdl.remainder(bdr);
-                    default -> java.math.BigDecimal.valueOf(res);
-                };
-                if (isIntegerItem(l) && isIntegerItem(r) && bdRes.compareTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE)) <= 0 && bdRes.compareTo(java.math.BigDecimal.valueOf(Long.MIN_VALUE)) >= 0) {
-                    return IntegerValue.of(bdRes.longValueExact());
-                }
-                return DecimalValue.of(bdRes);
-            } catch (Exception ignored) {}
-        }
-        if (!isDiv && isIntegerItem(l) && isIntegerItem(r)) {
-            return IntegerValue.of((long) res);
-        }
-        try {
-            return DecimalValue.of(java.math.BigDecimal.valueOf(res));
-        } catch (Exception ignored) {
-            return DoubleValue.of(res);
-        }
+        throw new XsltTypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
     }
 
     private static FunctionItem evalInlineFunction(InlineFunctionExpr inlineFn, DynamicContext ctx) {
@@ -2115,16 +2083,18 @@ public final class XPathEvaluator {
                     SequenceIterator kit = keySeq.iterate();
                     while (kit.hasNext()) {
                         Item k = kit.next();
-                        if (!(k instanceof IntegerValue)) {
+                        if (!(k instanceof IntegerItem)) {
                             throw new XsltTypeError("XPTY0004", "Array lookup index must be an integer, got: " + k.getClass().getSimpleName());
                         }
-                        long idx = ((IntegerValue) k).asLong();
-                        if (idx >= 1 && idx <= arrayItem.arrayLength()) {
-                            Sequence val = arrayItem.get((int) idx);
-                            if (val != null && !val.isEmpty()) {
-                                SequenceIterator vit = val.iterate();
-                                while (vit.hasNext()) {
-                                    builder.add(vit.next());
+                        if (k instanceof IntegerValue iv) {
+                            long idx = iv.asLong();
+                            if (idx >= 1 && idx <= arrayItem.arrayLength()) {
+                                Sequence val = arrayItem.get((int) idx);
+                                if (val != null && !val.isEmpty()) {
+                                    SequenceIterator vit = val.iterate();
+                                    while (vit.hasNext()) {
+                                        builder.add(vit.next());
+                                    }
                                 }
                             }
                         }
@@ -3430,7 +3400,7 @@ public final class XPathEvaluator {
             sb.append("]");
         } else if (item instanceof BooleanValue bv) {
             sb.append(bv.asBoolean() ? "true" : "false");
-        } else if (item instanceof IntegerValue || item instanceof DoubleValue || item instanceof DecimalValue || item instanceof FloatValue) {
+        } else if (item instanceof IntegerItem || item instanceof DoubleValue || item instanceof DecimalValue || item instanceof FloatValue) {
             sb.append(item.stringValue());
         } else {
             escapeJsonString(item.stringValue(), sb);

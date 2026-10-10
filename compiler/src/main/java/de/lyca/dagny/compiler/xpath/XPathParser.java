@@ -857,7 +857,7 @@ public final class XPathParser {
                 return new LiteralExpr(StringValue.of(ctx.NCName().getText()));
             }
             if (ctx.IntegerLiteral() != null) {
-                return new LiteralExpr(IntegerValue.of(Long.parseLong(ctx.IntegerLiteral().getText())));
+                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()));
             }
             if (ctx.STAR() != null) {
                 return de.lyca.dagny.compiler.xpath.ast.WildcardExpr.INSTANCE;
@@ -874,7 +874,7 @@ public final class XPathParser {
         @Override
         public XPathNode visitLiteral(XPath31Parser.LiteralContext ctx) {
             if (ctx.IntegerLiteral() != null) {
-                return new LiteralExpr(IntegerValue.of(Long.parseLong(ctx.IntegerLiteral().getText())));
+                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()));
             }
             if (ctx.DecimalLiteral() != null) {
                 return new LiteralExpr(DecimalValue.of(ctx.DecimalLiteral().getText()));

@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Objects;
 
 /**
@@ -41,8 +42,18 @@ public record DecimalValue(BigDecimal value) implements AtomicItem {
     }
 
     @Override
+    public BigInteger asBigInteger() {
+        return value.toBigInteger();
+    }
+
+    @Override
     public double asDouble() {
         return value.doubleValue();
+    }
+
+    @Override
+    public float asFloat() {
+        return value.floatValue();
     }
 
     @Override

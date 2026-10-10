@@ -14,26 +14,31 @@ public record VariableInstruction(
         String visibility,
         String asTypeStr,
         boolean contextItemAbsent,
-        String baseUri
+        String baseUri,
+        boolean backwardsCompatible
 ) implements XsltInstruction {
 
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri) {
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false);
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, null);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, null, false);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, false, null);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, false, null, false);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility) {
-        this(name, select, selectAst, body, asType, visibility, null, false, null);
+        this(name, select, selectAst, body, asType, visibility, null, false, null, false);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType) {
-        this(name, select, selectAst, body, asType, "private", null, false, null);
+        this(name, select, selectAst, body, asType, "private", null, false, null, false);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(name, select, selectAst, body, null, "private", null, false, null);
+        this(name, select, selectAst, body, null, "private", null, false, null, false);
     }
 }

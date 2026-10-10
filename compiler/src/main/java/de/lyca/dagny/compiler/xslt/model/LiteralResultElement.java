@@ -12,21 +12,26 @@ public record LiteralResultElement(
         Map<String, String> inScopeNamespaces,
         List<XsltInstruction> children,
         String defaultCollation,
-        String baseUri
+        String baseUri,
+        Boolean backwardsCompatible
 ) implements XsltInstruction {
+    public LiteralResultElement(String prefix, String localName, String uri, List<String> useAttributeSets, Map<String, AttributeValueTemplate> attributes, Map<String, String> inScopeNamespaces, List<XsltInstruction> children, String defaultCollation, String baseUri) {
+        this(prefix, localName, uri, useAttributeSets, attributes, inScopeNamespaces, children, defaultCollation, baseUri, null);
+    }
+
     public LiteralResultElement(String prefix, String localName, String uri, List<String> useAttributeSets, Map<String, AttributeValueTemplate> attributes, Map<String, String> inScopeNamespaces, List<XsltInstruction> children, String defaultCollation) {
-        this(prefix, localName, uri, useAttributeSets, attributes, inScopeNamespaces, children, defaultCollation, null);
+        this(prefix, localName, uri, useAttributeSets, attributes, inScopeNamespaces, children, defaultCollation, null, null);
     }
 
     public LiteralResultElement(String prefix, String localName, String uri, List<String> useAttributeSets, Map<String, AttributeValueTemplate> attributes, Map<String, String> inScopeNamespaces, List<XsltInstruction> children) {
-        this(prefix, localName, uri, useAttributeSets, attributes, inScopeNamespaces, children, null, null);
+        this(prefix, localName, uri, useAttributeSets, attributes, inScopeNamespaces, children, null, null, null);
     }
 
     public LiteralResultElement(String prefix, String localName, String uri, List<String> useAttributeSets, Map<String, AttributeValueTemplate> attributes, List<XsltInstruction> children) {
-        this(prefix, localName, uri, useAttributeSets, attributes, Map.of(), children, null, null);
+        this(prefix, localName, uri, useAttributeSets, attributes, Map.of(), children, null, null, null);
     }
 
     public LiteralResultElement(String prefix, String localName, String uri, Map<String, AttributeValueTemplate> attributes, List<XsltInstruction> children) {
-        this(prefix, localName, uri, List.of(), attributes, Map.of(), children, null, null);
+        this(prefix, localName, uri, List.of(), attributes, Map.of(), children, null, null, null);
     }
 }

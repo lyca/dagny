@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-10T14:57:25.468271589Z
-# Total passing test cases: 9533
+# Generated: 2026-10-10T16:32:49.056987242Z
+# Total passing test cases: 9555
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -2025,6 +2025,7 @@ error-FOAR0001b
 error-FODC0002a-ignore
 error-FOER0001a
 error-FORG0001a
+error-FORG0006b
 error-FORX0002a
 error-XPDY0002a
 error-XPDY0002b
@@ -2056,6 +2057,7 @@ error-XPST0008b
 error-XPST0008c
 error-XPST0017a
 error-XPST0017b
+error-XPTY0004c
 error-XPTY0004g
 evaluate-001
 evaluate-002
@@ -3269,6 +3271,7 @@ math-2605
 math-2606
 math-2607
 math-2608
+math-2609
 math-2701
 math-2801
 math-2901
@@ -3284,6 +3287,7 @@ math-3303a
 math-3304
 math-3304a
 math-3305
+math-3305a
 math-3307
 math-3307a
 math-3308
@@ -3292,11 +3296,16 @@ math-3309
 math-3309a
 math-3310
 math-3310a
+math-3311
+math-3313
 math-3314
 math-3315
 math-3316
 math-3317
+math-3318
 math-3319
+math-3401
+math-3402
 math-3501
 merge-002
 merge-003
@@ -6316,6 +6325,10 @@ sf-avg-042
 sf-avg-043
 sf-avg-050
 sf-avg-051
+sf-avg-052
+sf-avg-053
+sf-avg-054
+sf-avg-055
 sf-boolean-001
 sf-boolean-002
 sf-boolean-003
@@ -6567,6 +6580,7 @@ sf-insert-before-001
 sf-insert-before-002
 sf-insert-before-003
 sf-insert-before-010
+sf-insert-before-011
 sf-insert-before-012
 sf-insert-before-013
 sf-insert-before-014
@@ -6881,6 +6895,10 @@ sf-sum-044
 sf-sum-045
 sf-sum-050
 sf-sum-051
+sf-sum-052
+sf-sum-053
+sf-sum-054
+sf-sum-055
 sf-sum-056
 sf-sum-057
 sf-sum-058
@@ -8235,6 +8253,10 @@ sx-except-332
 sx-except-333
 sx-except-334
 sx-except-335
+sx-for-001
+sx-for-002
+sx-for-003
+sx-for-004
 sx-for-005
 sx-gc-eq-003
 sx-gc-eq-004

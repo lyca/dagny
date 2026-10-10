@@ -1,11 +1,12 @@
 package de.lyca.dagny.runtime.xdm;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 /**
  * An XDM xs:integer atomic value backed by a 64-bit long.
  */
-public final class IntegerValue implements AtomicItem {
+public record IntegerValue(long value) implements IntegerItem {
 
     private static final int LOW = -128;
     private static final int HIGH = 127;
@@ -19,12 +20,6 @@ public final class IntegerValue implements AtomicItem {
 
     public static final IntegerValue ZERO = of(0);
     public static final IntegerValue ONE = of(1);
-
-    private final long value;
-
-    private IntegerValue(long value) {
-        this.value = value;
-    }
 
     public static IntegerValue of(long value) {
         if (value >= LOW && value <= HIGH) {
@@ -44,8 +39,18 @@ public final class IntegerValue implements AtomicItem {
     }
 
     @Override
+    public BigInteger asBigInteger() {
+        return BigInteger.valueOf(value);
+    }
+
+    @Override
     public double asDouble() {
         return (double) value;
+    }
+
+    @Override
+    public float asFloat() {
+        return (float) value;
     }
 
     @Override
@@ -56,20 +61,6 @@ public final class IntegerValue implements AtomicItem {
     @Override
     public String stringValue() {
         return Long.toString(value);
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o instanceof IntegerValue that) {
-            return this.value == that.value;
-        }
-        return false;
-    }
-
-    @Override
-    public int hashCode() {
-        return Long.hashCode(value);
     }
 
     @Override

@@ -1601,13 +1601,13 @@ public final class BytecodeRuntimeHelper {
 
     private static boolean isNumeric(Item it) {
         return it instanceof DoubleValue || it instanceof FloatValue
-                || it instanceof IntegerValue || it instanceof DecimalValue;
+                || it instanceof IntegerItem || it instanceof DecimalValue;
     }
 
     private static double toDouble(Item it) {
         if (it instanceof DoubleValue dv) return dv.value();
         if (it instanceof FloatValue fv) return fv.value();
-        if (it instanceof IntegerValue iv) return iv.asDouble();
+        if (it instanceof IntegerItem iv) return iv.asDouble();
         if (it instanceof DecimalValue dec) return dec.asDouble();
         try {
             return Double.parseDouble(it.stringValue().trim());
@@ -2233,6 +2233,18 @@ public final class BytecodeRuntimeHelper {
         Sequence val;
         if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
             val = Sequence.empty();
+        } else if (asTypeStr == null && text != null) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            String bu = currentBaseUri();
+            if (bu != null) {
+                b.setBaseUri(bu);
+            }
+            b.startDocument();
+            if (!text.isEmpty()) {
+                b.addText(text);
+            }
+            b.endDocument();
+            val = Sequence.of(NodeItem.of(b.build(), 0));
         } else {
             val = StringValue.of(text != null ? text : "");
         }
@@ -2575,6 +2587,18 @@ public final class BytecodeRuntimeHelper {
                 val = StringValue.of(text);
             }
 
+        } else if (asTypeStr == null && text != null) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            String bu = currentBaseUri();
+            if (bu != null) {
+                b.setBaseUri(bu);
+            }
+            b.startDocument();
+            if (!text.isEmpty()) {
+                b.addText(text);
+            }
+            b.endDocument();
+            val = Sequence.of(NodeItem.of(b.build(), 0));
         } else {
             val = (text == null || text.isEmpty()) && asTypeStr != null
                     ? Sequence.empty()
@@ -2625,6 +2649,18 @@ public final class BytecodeRuntimeHelper {
         Sequence val;
         if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
             val = Sequence.empty();
+        } else if (asTypeStr == null && text != null) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            String bu = currentBaseUri();
+            if (bu != null) {
+                b.setBaseUri(bu);
+            }
+            b.startDocument();
+            if (!text.isEmpty()) {
+                b.addText(text);
+            }
+            b.endDocument();
+            val = Sequence.of(NodeItem.of(b.build(), 0));
         } else {
             val = StringValue.of(text != null ? text : "");
         }
@@ -3311,7 +3347,7 @@ public final class BytecodeRuntimeHelper {
         if (it instanceof MapItem m) return serializeJson(m, allowDuplicateNames);
         if (it instanceof ArrayItem a) return serializeJson(a, allowDuplicateNames);
         if (it instanceof BooleanValue bv) return bv.asBoolean() ? "true" : "false";
-        if (it instanceof IntegerValue iv) return iv.stringValue();
+        if (it instanceof IntegerItem iv) return iv.stringValue();
         if (it instanceof DoubleValue dv) return dv.stringValue();
         if (it instanceof DecimalValue dec) return dec.stringValue();
         if (it instanceof FloatValue fv) return fv.stringValue();
@@ -4222,15 +4258,24 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             }
-            if (lre.attributes() != null) {
-                for (Map.Entry<String, AttributeValueTemplate> attr : lre.attributes().entrySet()) {
-                    String val = evaluateAvt(store, contextNode, attr.getValue().toPattern());
-                    s.attribute(attr.getKey(), val);
-                }
+            if (lre.backwardsCompatible() != null) {
+                pushBackwardsCompatible(lre.backwardsCompatible());
             }
-            if (lre.children() != null) {
-                for (XsltInstruction child : lre.children()) {
-                    serializeInstructionToXml(store, contextNode, child, s);
+            try {
+                if (lre.attributes() != null) {
+                    for (Map.Entry<String, AttributeValueTemplate> attr : lre.attributes().entrySet()) {
+                        String val = evaluateAvt(store, contextNode, attr.getValue().toPattern());
+                        s.attribute(attr.getKey(), val);
+                    }
+                }
+                if (lre.children() != null) {
+                    for (XsltInstruction child : lre.children()) {
+                        serializeInstructionToXml(store, contextNode, child, s);
+                    }
+                }
+            } finally {
+                if (lre.backwardsCompatible() != null) {
+                    popBackwardsCompatible();
                 }
             }
             s.endElement(lre.prefix(), lre.localName());
@@ -4486,7 +4531,7 @@ public final class BytecodeRuntimeHelper {
             }
             return item;
         }
-        if (item instanceof IntegerValue iv) {
+        if (item instanceof IntegerItem iv) {
             if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
                 return DoubleValue.of(iv.asDouble());
             }
@@ -4509,7 +4554,7 @@ public final class BytecodeRuntimeHelper {
         if (item instanceof DecimalValue dv) {
             if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
                 try {
-                    return IntegerValue.of(dv.asBigDecimal().longValueExact());
+                    return NumericOperations.toIntegerItem(dv.asBigDecimal().toBigIntegerExact());
                 } catch (ArithmeticException e) {
                     return item;
                 }
@@ -6404,8 +6449,8 @@ public final class BytecodeRuntimeHelper {
                 if (d1 == 0.0 && d2 == 0.0) return true;
                 return Double.compare(d1, d2) == 0;
             }
-            if (it1 instanceof IntegerValue iv1 && it2 instanceof IntegerValue iv2) {
-                return iv1.asLong() == iv2.asLong();
+            if (it1 instanceof IntegerItem iv1 && it2 instanceof IntegerItem iv2) {
+                return NumericOperations.compare(iv1, iv2) == 0;
             }
             BigDecimal bd1 = toBigDecimal(it1);
             BigDecimal bd2 = toBigDecimal(it2);
@@ -6457,8 +6502,8 @@ public final class BytecodeRuntimeHelper {
         if (it instanceof DecimalValue dv) {
             return dv.asBigDecimal();
         }
-        if (it instanceof IntegerValue iv) {
-            return BigDecimal.valueOf(iv.asLong());
+        if (it instanceof IntegerItem iv) {
+            return new BigDecimal(iv.asBigInteger());
         }
         try {
             return new BigDecimal(it.stringValue().trim());
@@ -6470,6 +6515,36 @@ public final class BytecodeRuntimeHelper {
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_MULTIPLE_MATCH = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> STYLESHEET_BACKWARDS_COMPATIBLE = new ConcurrentHashMap<>();
+
+    private static final ThreadLocal<Deque<Boolean>> BACKWARDS_COMPATIBLE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+
+    public static void pushBackwardsCompatible(boolean bc) {
+        BACKWARDS_COMPATIBLE_STACK.get().push(bc);
+    }
+
+    public static void popBackwardsCompatible() {
+        Deque<Boolean> stack = BACKWARDS_COMPATIBLE_STACK.get();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static void setInstructionBackwardsCompatible(boolean bc) {
+        pushBackwardsCompatible(bc);
+    }
+
+    public static void clearInstructionBackwardsCompatible() {
+        popBackwardsCompatible();
+    }
+
+    public static boolean isCurrentBackwardsCompatible() {
+        Deque<Boolean> stack = BACKWARDS_COMPATIBLE_STACK.get();
+        if (!stack.isEmpty()) {
+            return stack.peek();
+        }
+        Stylesheet s = CURRENT_STYLESHEET.get();
+        return s != null && s.isBackwardsCompatible();
+    }
 
     public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
         STYLESHEET_BACKWARDS_COMPATIBLE.put(className, backwardsCompatible);
@@ -7077,6 +7152,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void setCurrentStylesheet(de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         CURRENT_STYLESHEET.set(stylesheet);
+        BACKWARDS_COMPATIBLE_STACK.remove();
         if (stylesheet != null) {
             de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.set(stylesheet.baseUri());
             BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
@@ -8211,6 +8287,7 @@ public final class BytecodeRuntimeHelper {
         GROUPING_STACK.remove();
         BuiltInFunctions.CURRENT_GROUP_SUPPLIER.remove();
         BuiltInFunctions.CURRENT_GROUPING_KEY_SUPPLIER.remove();
+        BACKWARDS_COMPATIBLE_STACK.remove();
     }
 
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {

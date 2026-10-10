@@ -252,6 +252,10 @@ public final class BytecodeCompiler {
                         cob.return_();
                         return;
                     }
+                    if (rule.backwardsCompatible()) {
+                        cob.iconst_1();
+                        cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                    }
                     cob.loadConstant(rule.importPrecedence());
                     cob.loadConstant(rule.minImportPrecedence());
                     cob.loadConstant(ruleRank);
@@ -287,6 +291,9 @@ public final class BytecodeCompiler {
                     }
                     cob.aload(3);
                     cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
+                    if (rule.backwardsCompatible()) {
+                        cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     cob.return_();
                 });
             }
@@ -1650,6 +1657,10 @@ public final class BytecodeCompiler {
                         cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         continue;
                     }
+                    if (gv.backwardsCompatible()) {
+                        cob.iconst_1();
+                        cob.invokestatic(cdHelper, "setInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                    }
                     if (gv.baseUri() != null) {
                         cob.loadConstant(gv.baseUri());
                         cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -1704,6 +1715,9 @@ public final class BytecodeCompiler {
                     if (gv.baseUri() != null) {
                         cob.loadConstant(gv.baseUri());
                         cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    }
+                    if (gv.backwardsCompatible()) {
+                        cob.invokestatic(cdHelper, "clearInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
                 }
 
@@ -2461,6 +2475,10 @@ public final class BytecodeCompiler {
 
         for (XsltInstruction inst : instructions) {
             if (inst instanceof VariableInstruction var) {
+                if (var.backwardsCompatible()) {
+                    cob.iconst_1();
+                    cob.invokestatic(cdHelper, "setInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                }
                 if (var.baseUri() != null) {
                     cob.loadConstant(var.baseUri());
                     cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -2530,6 +2548,9 @@ public final class BytecodeCompiler {
                 if (var.baseUri() != null) {
                     cob.loadConstant(var.baseUri());
                     cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                if (var.backwardsCompatible()) {
+                    cob.invokestatic(cdHelper, "clearInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 
             } else if (inst instanceof ParamInstruction param) {
@@ -2782,6 +2803,10 @@ public final class BytecodeCompiler {
                 }
 
             } else if (inst instanceof LiteralResultElement elem) {
+                if (elem.backwardsCompatible() != null) {
+                    cob.loadConstant(elem.backwardsCompatible() ? 1 : 0);
+                    cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                }
                 if (elem.baseUri() != null) {
                     cob.loadConstant(elem.baseUri());
                     cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -2878,6 +2903,9 @@ public final class BytecodeCompiler {
                 if (elem.baseUri() != null) {
                     cob.loadConstant(elem.baseUri());
                     cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                if (elem.backwardsCompatible() != null) {
+                    cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 
             } else if (inst instanceof LiteralText text) {

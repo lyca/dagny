@@ -173,9 +173,13 @@ public final class MapItem implements FunctionItem {
             if (this == o) return true;
             if (!(o instanceof ItemKey other)) return false;
             if (item instanceof AtomicItem a1 && other.item instanceof AtomicItem a2) {
-                // If both numeric, compare double values
-                if (isNumeric(a1) && isNumeric(a2)) {
-                    return Double.compare(asDouble(a1), asDouble(a2)) == 0;
+                // If both numeric, compare exact numeric values (NaN eq NaN per XPath 3.1)
+                if (NumericOperations.isNumeric(a1) && NumericOperations.isNumeric(a2)) {
+                    double d1 = NumericOperations.toPrecisionDouble(a1);
+                    double d2 = NumericOperations.toPrecisionDouble(a2);
+                    if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
+                    if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
+                    return NumericOperations.compare(a1, a2) == 0;
                 }
                 if (a1 instanceof DateTimeValue dt1 && a2 instanceof DateTimeValue dt2) {
                     boolean tz1 = dt1.rawString() != null && hasTz(dt1.rawString());
@@ -197,27 +201,16 @@ public final class MapItem implements FunctionItem {
 
         @Override
         public int hashCode() {
-            if (item instanceof AtomicItem a && isNumeric(a)) {
-                return Double.hashCode(asDouble(a));
+            if (item instanceof AtomicItem a && NumericOperations.isNumeric(a)) {
+                double d = NumericOperations.toPrecisionDouble(a);
+                if (Double.isNaN(d) || d == 0.0) return 0;
+                return Double.hashCode(d);
             }
             return item instanceof AtomicItem a ? a.stringValue().hashCode() : item.hashCode();
         }
 
         private static boolean hasTz(String s) {
             return s.endsWith("Z") || s.contains("+") || s.lastIndexOf('-') > 10;
-        }
-
-        private static boolean isNumeric(AtomicItem a) {
-            return a instanceof IntegerValue || a instanceof DecimalValue ||
-                    a instanceof DoubleValue || a instanceof FloatValue;
-        }
-
-        private static double asDouble(AtomicItem a) {
-            if (a instanceof IntegerValue iv) return iv.asLong();
-            if (a instanceof DecimalValue dv) return dv.value().doubleValue();
-            if (a instanceof DoubleValue dbv) return dbv.value();
-            if (a instanceof FloatValue fv) return fv.value();
-            return 0.0;
         }
     }
 }
