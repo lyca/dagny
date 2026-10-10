@@ -32,6 +32,23 @@ import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
+import org.xml.sax.Attributes;
+import org.xml.sax.Locator;
+import org.xml.sax.helpers.DefaultHandler;
+import org.xml.sax.ext.LexicalHandler;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import org.xml.sax.XMLReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.compiler.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -677,10 +694,7 @@ public final class XsltLoader {
 
         Document doc;
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            doc = builder.parse(source);
+            doc = parseDocumentWithLocation(source, canonicalUri);
             stripCommentsAndPIs(doc);
             doc.normalize();
         } catch (Exception e) {
@@ -1265,7 +1279,7 @@ public final class XsltLoader {
                 } else if ("decimal-format".equals(localName)) {
                     decimalFormats.add(parseDecimalFormat(elem, thisPrecedence));
                 } else if ("import-schema".equals(localName)) {
-                    // Ignored by basic (non-schema-aware) processor
+                    throw new StaticError("XTSE1650", SourceLocation.fromNode(elem), "A non-schema-aware processor does not support xsl:import-schema");
                 } else if ("stylesheet".equals(localName) || "transform".equals(localName) || "package".equals(localName)) {
                     throw new XsltStaticError("XTSE0010", "Nested <xsl:" + localName + "> is not allowed");
                 } else {
@@ -1788,7 +1802,7 @@ public final class XsltLoader {
                 } else if ("decimal-format".equals(localName)) {
                     decimalFormats.add(parseDecimalFormat(elem, precedence));
                 } else if ("import-schema".equals(localName)) {
-                    // Ignored by basic (non-schema-aware) processor
+                    throw new StaticError("XTSE1650", SourceLocation.fromNode(elem), "A non-schema-aware processor does not support xsl:import-schema");
                 } else if ("attribute-set".equals(localName)) {
                     String asName = resolveQName(elem, elem.getAttribute("name").trim());
                     if (acceptedAttributeSets.contains(asName)) {
@@ -7047,9 +7061,6 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             if (e instanceof XsltException xe && xe.errorCode() != null) {
                 throw xe;
             }
-            if (e.getMessage() != null && e.getMessage().contains("XPST0008")) {
-                throw new XsltStaticError("XPST0008", e.getMessage(), e);
-            }
             throw new XsltStaticError("XTSE0550", "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
         }
     }
@@ -8420,4 +8431,93 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         }
     }
 
+    private static List<Element> collectElementsPreOrder(Element root) {
+        List<Element> list = new ArrayList<>();
+        collectElements(root, list);
+        return list;
+    }
+
+    private static void collectElements(Element elem, List<Element> list) {
+        list.add(elem);
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child) {
+                collectElements(child, list);
+            }
+        }
+    }
+
+    private static void attachSourceLocations(Document doc, byte[] bytes, String charContent, String systemId) {
+        if (doc == null || doc.getDocumentElement() == null) return;
+        try {
+            javax.xml.stream.XMLInputFactory xif = javax.xml.stream.XMLInputFactory.newInstance();
+            javax.xml.stream.XMLStreamReader reader;
+            if (charContent != null) {
+                reader = xif.createXMLStreamReader(new StringReader(charContent));
+            } else if (bytes != null) {
+                reader = xif.createXMLStreamReader(new ByteArrayInputStream(bytes));
+            } else {
+                return;
+            }
+
+            List<Element> elements = collectElementsPreOrder(doc.getDocumentElement());
+            int idx = 0;
+            int count = elements.size();
+
+            while (reader.hasNext() && idx < count) {
+                int event = reader.next();
+                if (event == javax.xml.stream.XMLStreamConstants.START_ELEMENT) {
+                    javax.xml.stream.Location loc = reader.getLocation();
+                    Element elem = elements.get(idx++);
+                    if (loc != null) {
+                        elem.setUserData(SourceLocation.USER_DATA_KEY,
+                                SourceLocation.of(systemId, loc.getLineNumber(), loc.getColumnNumber()), null);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Ignore any StAX issues during location tagging
+        }
+    }
+
+    private static Document parseDocumentWithLocation(InputSource source, String systemId) throws Exception {
+        byte[] bytes = null;
+        String charContent = null;
+        if (source.getCharacterStream() != null) {
+            StringBuilder sb = new StringBuilder();
+            char[] buf = new char[4096];
+            int n;
+            java.io.Reader r = source.getCharacterStream();
+            while ((n = r.read(buf)) != -1) {
+                sb.append(buf, 0, n);
+            }
+            charContent = sb.toString();
+        } else if (source.getByteStream() != null) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            InputStream is = source.getByteStream();
+            while ((n = is.read(buf)) != -1) {
+                baos.write(buf, 0, n);
+            }
+            bytes = baos.toByteArray();
+        }
+
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        InputSource is;
+        if (charContent != null) {
+            is = new InputSource(new StringReader(charContent));
+        } else if (bytes != null) {
+            is = new InputSource(new ByteArrayInputStream(bytes));
+        } else {
+            is = source;
+        }
+        if (systemId != null) is.setSystemId(systemId);
+        Document doc = builder.parse(is);
+
+        attachSourceLocations(doc, bytes, charContent, systemId);
+        return doc;
+    }
 }

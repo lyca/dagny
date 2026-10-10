@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.runtime.error.SourceLocation;
+
 /**
  * Common interface for all compiled XSLT instructions.
  */
@@ -51,4 +53,8 @@ public sealed interface XsltInstruction permits
         MergeInstruction,
         SourceDocumentInstruction,
         ForkInstruction {
+
+    default SourceLocation location() {
+        return SourceLocation.UNKNOWN;
+    }
 }

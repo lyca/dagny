@@ -1,6 +1,9 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 
@@ -782,21 +785,23 @@ public final class FunctionRegistry {
             return StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
         });
         register(FN_URI, "error", 0, args -> {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("Q{http://www.w3.org/2005/xqt-errors}FOER0000", "Evaluation of fn:error()");
+            StructuredQName code = StructuredQName.of("err", StructuredQName.ERR_NAMESPACE, "FOER0000");
+            throw new DynamicError(code, SourceLocation.UNKNOWN, "Evaluation of fn:error()");
         });
         register(FN_URI, "error", 1, args -> {
-            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, "Evaluation of fn:error()");
+            StructuredQName code = extractErrorCode(args[0]);
+            throw new DynamicError(code, SourceLocation.UNKNOWN, "Evaluation of fn:error()");
         });
         register(FN_URI, "error", 2, args -> {
-            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+            StructuredQName code = extractErrorCode(args[0]);
             String desc = (args[1] != null && !args[1].isEmpty()) ? args[1].head().stringValue() : "";
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, desc);
+            throw new DynamicError(code, SourceLocation.UNKNOWN, desc);
         });
         register(FN_URI, "error", 3, args -> {
-            String code = (args[0] != null && !args[0].isEmpty()) ? args[0].head().stringValue() : "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+            StructuredQName code = extractErrorCode(args[0]);
             String desc = (args[1] != null && !args[1].isEmpty()) ? args[1].head().stringValue() : "";
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError(code, desc);
+            Sequence errObj = (args[2] != null) ? args[2] : EmptySequence.INSTANCE;
+            throw new DynamicError(code, SourceLocation.UNKNOWN, desc, errObj, null);
         });
         register(XS_URI, "untypedAtomic", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
@@ -806,6 +811,17 @@ public final class FunctionRegistry {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return QNameValue.of(args[0].head().stringValue().trim());
         });
+    }
+
+    private static StructuredQName extractErrorCode(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return StructuredQName.of("err", StructuredQName.ERR_NAMESPACE, "FOER0000");
+        }
+        Item head = arg.head();
+        if (head instanceof QNameValue qv) {
+            return StructuredQName.fromQName(qv);
+        }
+        return StructuredQName.fromErrorCode(head.stringValue());
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

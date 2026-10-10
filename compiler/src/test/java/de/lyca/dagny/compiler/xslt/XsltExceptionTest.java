@@ -17,6 +17,16 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import java.io.StringReader;
 import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
 
 public class XsltExceptionTest {
 
@@ -106,5 +116,81 @@ public class XsltExceptionTest {
                     XsltDynamicError de = (XsltDynamicError) e;
                     assertThat(de.errorCode()).contains("ERR001");
                 });
+    }
+    @Test
+    void testSealedXPathExceptionHierarchyAndExhaustiveSwitch() {
+        XPathException se = new StaticError("XTSE0010", "Static failure");
+        XPathException de = new DynamicError("XTDE0020", "Dynamic failure");
+        XPathException te = new TypeError("XPTY0004", "Type failure");
+
+        assertThat(classify(se)).isEqualTo("static");
+        assertThat(classify(de)).isEqualTo("dynamic");
+        assertThat(classify(te)).isEqualTo("type");
+    }
+
+    private static String classify(XPathException ex) {
+        return switch (ex) {
+            case StaticError s -> "static";
+            case DynamicError d -> "dynamic";
+            case TypeError t -> "type";
+        };
+    }
+
+    @Test
+    void testStructuredQNameParsingsAndEquivalence() {
+        StructuredQName standard = StructuredQName.fromErrorCode("XTSE1650");
+        assertThat(standard.prefix()).isEqualTo("err");
+        assertThat(standard.uri()).isEqualTo("http://www.w3.org/2005/xqt-errors");
+        assertThat(standard.localName()).isEqualTo("XTSE1650");
+        assertThat(standard.eqName()).isEqualTo("Q{http://www.w3.org/2005/xqt-errors}XTSE1650");
+        assertThat(standard.clarkName()).isEqualTo("{http://www.w3.org/2005/xqt-errors}XTSE1650");
+
+        StructuredQName fromClark = StructuredQName.fromErrorCode("{http://www.w3.org/2005/xqt-errors}XTSE1650");
+        assertThat(fromClark).isEqualTo(standard);
+
+        StructuredQName fromEq = StructuredQName.fromErrorCode("Q{http://www.w3.org/2005/xqt-errors}XTSE1650");
+        assertThat(fromEq).isEqualTo(standard);
+
+        QNameValue qv = standard.toQNameValue();
+        assertThat(qv.localName()).isEqualTo("XTSE1650");
+        assertThat(qv.namespaceUri()).isEqualTo("http://www.w3.org/2005/xqt-errors");
+        assertThat(StructuredQName.fromQName(qv)).isEqualTo(standard);
+    }
+
+    @Test
+    void testSourceLocationFormattingAndNodeExtraction() {
+        SourceLocation loc = SourceLocation.of("test.xsl", 15, 3);
+        assertThat(loc.isKnown()).isTrue();
+        assertThat(loc.toString()).isEqualTo("test.xsl:15:3");
+
+        StaticError err = new StaticError(StructuredQName.fromErrorCode("XTSE0010"), loc, "Parse error");
+        assertThat(err.location()).isEqualTo(loc);
+        assertThat(err.getMessage()).contains("test.xsl:15:3: [XTSE0010] Parse error");
+    }
+
+    @Test
+    void testImportSchemaRaisesXTSE1650() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:import-schema namespace="http://example.com/schema"/>
+                    <xsl:template match="/">
+                        <out/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> {
+                    XPathException xe = (XPathException) e;
+                    assertThat(xe.errorCode()).isEqualTo("XTSE1650");
+                });
+    }
+
+    @Test
+    void testDynamicErrorPreservesErrorObject() {
+        Sequence errVal = Sequence.of(StringValue.of("payload"));
+        DynamicError err = new DynamicError(StructuredQName.fromErrorCode("FOER0000"), SourceLocation.UNKNOWN, "Error occurred", errVal, null);
+        assertThat(err.errorObject()).isEqualTo(errVal);
     }
 }

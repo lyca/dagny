@@ -6914,14 +6914,41 @@ public final class BytecodeRuntimeHelper {
         if (msg == null) msg = "";
         String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
         String desc = msg;
+        Sequence errVal = Sequence.empty();
+        Sequence errMod = Sequence.empty();
+        Sequence errLine = Sequence.empty();
+        Sequence errCol = Sequence.empty();
 
-        if (t instanceof XsltException xe && xe.errorCode() != null) {
-            code = xe.errorCode();
+        if (t instanceof XsltException xe) {
+            String rawCode = xe.errorCode();
+            if (rawCode == null && xe.code() != null) rawCode = xe.code().localName();
+            if (rawCode != null) {
+                code = rawCode;
+            }
+            if (xe.errorObject() != null && !xe.errorObject().isEmpty()) {
+                errVal = xe.errorObject();
+            }
+            if (xe.location() != null && xe.location().isKnown()) {
+                if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
+                    errMod = Sequence.of(StringValue.of(xe.location().moduleUri()));
+                }
+                if (xe.location().line() >= 0) {
+                    errLine = Sequence.of(IntegerValue.of(xe.location().line()));
+                }
+                if (xe.location().column() >= 0) {
+                    errCol = Sequence.of(IntegerValue.of(xe.location().column()));
+                }
+            }
             desc = t.getMessage();
-            if (desc != null && desc.startsWith("[" + code + "] ")) {
-                desc = desc.substring(code.length() + 3).trim();
-            } else if (desc != null && desc.startsWith(code + ": ")) {
-                desc = desc.substring(code.length() + 2).trim();
+            if (desc != null && rawCode != null) {
+                if (desc.startsWith("[" + rawCode + "] ")) {
+                    desc = desc.substring(rawCode.length() + 3).trim();
+                } else if (desc.startsWith(rawCode + ": ")) {
+                    desc = desc.substring(rawCode.length() + 2).trim();
+                } else if (desc.contains("[" + rawCode + "] ")) {
+                    int idx = desc.indexOf("[" + rawCode + "] ");
+                    desc = desc.substring(idx + rawCode.length() + 3).trim();
+                }
             }
         } else {
             int colonIdx = msg.indexOf(':');
@@ -6952,10 +6979,10 @@ public final class BytecodeRuntimeHelper {
         for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
             CURRENT_SCOPE.get().set(pfx + "code", qnameSeq);
             CURRENT_SCOPE.get().set(pfx + "description", descSeq);
-            CURRENT_SCOPE.get().set(pfx + "value", Sequence.empty());
-            CURRENT_SCOPE.get().set(pfx + "module", Sequence.empty());
-            CURRENT_SCOPE.get().set(pfx + "line-number", Sequence.empty());
-            CURRENT_SCOPE.get().set(pfx + "column-number", Sequence.empty());
+            CURRENT_SCOPE.get().set(pfx + "value", errVal);
+            CURRENT_SCOPE.get().set(pfx + "module", errMod);
+            CURRENT_SCOPE.get().set(pfx + "line-number", errLine);
+            CURRENT_SCOPE.get().set(pfx + "column-number", errCol);
             CURRENT_SCOPE.get().set(pfx + "additional", Sequence.empty());
         }
         return code;

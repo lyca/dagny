@@ -1,37 +1,71 @@
 package de.lyca.dagny.runtime.error;
 
+import de.lyca.dagny.runtime.xdm.EmptySequence;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
 /**
  * Base exception for all standard XSLT 3.0 and XPath 3.1 errors.
+ * Retained for backwards compatibility; prefer {@link XPathException}.
  */
-public class XsltException extends IllegalArgumentException {
+public abstract class XsltException extends IllegalArgumentException {
 
-    private final String errorCode;
+    protected final StructuredQName code;
+    protected final SourceLocation location;
+    protected final Sequence errorObject;
+
+    public XsltException(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
+        super(formatMessage(code, location, message), cause);
+        this.code = code;
+        this.location = location != null ? location : SourceLocation.UNKNOWN;
+        this.errorObject = errorObject != null ? errorObject : EmptySequence.INSTANCE;
+    }
 
     public XsltException(String errorCode, String message) {
-        super(formatMessage(errorCode, message));
-        this.errorCode = errorCode;
+        this(StructuredQName.fromErrorCode(errorCode), SourceLocation.UNKNOWN, message, EmptySequence.INSTANCE, null);
     }
 
     public XsltException(String errorCode, String message, Throwable cause) {
-        super(formatMessage(errorCode, message), cause);
-        this.errorCode = errorCode;
+        this(StructuredQName.fromErrorCode(errorCode), SourceLocation.UNKNOWN, message, EmptySequence.INSTANCE, cause);
     }
 
-    private static String formatMessage(String errorCode, String message) {
-        if (errorCode == null || errorCode.isEmpty()) {
-            return message != null ? message : "";
+    public static String formatMessage(StructuredQName code, SourceLocation location, String message) {
+        String errCode = code != null && !code.localName().isEmpty() ? code.localName() : (code != null ? code.eqName() : null);
+        StringBuilder sb = new StringBuilder();
+        if (location != null && location.isKnown()) {
+            sb.append(location).append(": ");
         }
-        if (message != null && (message.startsWith("[" + errorCode + "]") || message.startsWith(errorCode + ":"))) {
-            return message;
+        if (errCode != null && !errCode.isEmpty()) {
+            if (message != null && (message.startsWith("[" + errCode + "]") || message.startsWith(errCode + ":"))) {
+                sb.append(message);
+                return sb.toString();
+            }
+            sb.append("[").append(errCode).append("] ");
         }
-        return "[" + errorCode + "] " + (message != null ? message : "");
+        if (message != null) {
+            sb.append(message);
+        }
+        return sb.toString();
+    }
+
+    public StructuredQName code() {
+        return code;
+    }
+
+    public SourceLocation location() {
+        return location;
+    }
+
+    public Sequence errorObject() {
+        return errorObject;
     }
 
     public String errorCode() {
-        return errorCode;
+        if (code == null) return null;
+        if (!code.localName().isEmpty()) return code.localName();
+        return code.eqName();
     }
 
     public String getErrorCode() {
-        return errorCode;
+        return errorCode();
     }
 }

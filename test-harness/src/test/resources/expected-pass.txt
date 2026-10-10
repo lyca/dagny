@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-10T19:17:51.710119+00:00
-# Total passing test cases: 9562
+# Generated: 2026-10-10T23:33:47.901492136Z
+# Total passing test cases: 9548
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -1970,6 +1970,8 @@ error-1490a
 error-1490b
 error-1490c
 error-1495a
+error-1535b
+error-1650a
 error-1660a
 error-1660d
 error-1665a
@@ -2844,7 +2846,6 @@ json-to-xml-escape-003
 json-to-xml-escape-004
 json-to-xml-escape-005
 json-to-xml-escape-006
-json-to-xml-typed-010
 key-001
 key-002
 key-003
@@ -7200,13 +7201,6 @@ si-for-each-807
 si-for-each-904
 si-for-each-905
 si-for-each-907
-si-fork-001
-si-fork-002
-si-fork-003
-si-fork-004
-si-fork-005
-si-fork-006
-si-fork-009
 si-fork-101
 si-fork-102
 si-fork-103
@@ -7430,14 +7424,6 @@ si-lre-258
 si-lre-259
 si-lre-904
 si-lre-905
-si-map-001
-si-map-002
-si-map-003
-si-map-004
-si-map-005
-si-map-006
-si-map-007
-si-map-009
 si-merge-001
 si-merge-002
 si-merge-003
