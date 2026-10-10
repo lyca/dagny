@@ -2919,13 +2919,17 @@ public final class BytecodeCompiler {
                     cob.aconst_null();
                 }
 
+                if (rd.htmlVersion() != null) cob.loadConstant(rd.htmlVersion()); else cob.aconst_null();
+                if (rd.allowDuplicateNames() != null) cob.loadConstant(rd.allowDuplicateNames()); else cob.aconst_null();
+
                 cob.invokestatic(cdHelper, "pushResultDocument",
                         MethodTypeDesc.of(cdXmlSerializer, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
-                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(3); // replace slot 3 with target serializer
 
                 if (rd.children() != null && !rd.children().isEmpty()) {

@@ -342,6 +342,8 @@ public record Stylesheet(
         String outVersion = null;
         String escapeUriAttributes = null;
         String includeContentType = null;
+        String htmlVersion = null;
+        String allowDuplicateNames = null;
 
         for (OutputDefinition def : matching) {
             if (def.cdataSectionElements() != null) {
@@ -362,6 +364,8 @@ public record Stylesheet(
             if (outVersion == null && def.version() != null) outVersion = def.version();
             if (escapeUriAttributes == null && def.escapeUriAttributes() != null) escapeUriAttributes = def.escapeUriAttributes();
             if (includeContentType == null && def.includeContentType() != null) includeContentType = def.includeContentType();
+            if (htmlVersion == null && def.htmlVersion() != null) htmlVersion = def.htmlVersion();
+            if (allowDuplicateNames == null && def.allowDuplicateNames() != null) allowDuplicateNames = def.allowDuplicateNames();
         }
 
         Map<String, String> resolvedCharMap = resolveCharacterMaps(useCharMaps);
@@ -379,6 +383,14 @@ public record Stylesheet(
             String val = includeContentType.trim();
             if ("no".equalsIgnoreCase(val) || "false".equalsIgnoreCase(val) || "0".equals(val)) {
                 incContentType = false;
+            }
+        }
+
+        boolean allowDup = false;
+        if (allowDuplicateNames != null) {
+            String val = allowDuplicateNames.trim();
+            if ("yes".equalsIgnoreCase(val) || "true".equalsIgnoreCase(val) || "1".equals(val)) {
+                allowDup = true;
             }
         }
 
@@ -404,7 +416,9 @@ public record Stylesheet(
                 resolvedCharMap,
                 escapeUri,
                 method != null,
-                incContentType
+                incContentType,
+                htmlVersion,
+                allowDup
         );
     }
 

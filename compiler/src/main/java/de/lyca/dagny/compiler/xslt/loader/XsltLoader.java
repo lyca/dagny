@@ -2465,9 +2465,47 @@ public final class XsltLoader {
         String standalone = elem.hasAttribute("standalone") ? elem.getAttribute("standalone").trim() : null;
         String outputVersion = elem.hasAttribute("output-version") ? elem.getAttribute("output-version").trim() : null;
         String useCharacterMaps = elem.hasAttribute("use-character-maps") ? elem.getAttribute("use-character-maps").trim() : null;
+        String htmlVersion = elem.hasAttribute("html-version") ? elem.getAttribute("html-version").trim() : null;
+        if (htmlVersion != null && !htmlVersion.contains("{")) {
+            try {
+                new java.math.BigDecimal(htmlVersion);
+            } catch (NumberFormatException e) {
+                throw new XsltStaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
+            }
+        }
+        String allowDuplicateNames = elem.hasAttribute("allow-duplicate-names") ? elem.getAttribute("allow-duplicate-names").trim() : null;
+        if (allowDuplicateNames != null && !allowDuplicateNames.contains("{")) {
+            normalizeOutputBoolean(allowDuplicateNames, "allow-duplicate-names");
+        }
+        if (indent != null && !indent.contains("{")) {
+            normalizeOutputBoolean(indent, "indent");
+        }
+        if (omitXmlDecl != null && !omitXmlDecl.contains("{")) {
+            normalizeOutputBoolean(omitXmlDecl, "omit-xml-declaration");
+        }
+        if (byteOrderMark != null && !byteOrderMark.contains("{")) {
+            normalizeOutputBoolean(byteOrderMark, "byte-order-mark");
+        }
+        if (elem.hasAttribute("escape-uri-attributes")) {
+            String eua = elem.getAttribute("escape-uri-attributes").trim();
+            if (!eua.contains("{")) {
+                normalizeOutputBoolean(eua, "escape-uri-attributes");
+            }
+        }
+        if (elem.hasAttribute("include-content-type")) {
+            String ict = elem.getAttribute("include-content-type").trim();
+            if (!ict.contains("{")) {
+                normalizeOutputBoolean(ict, "include-content-type");
+            }
+        }
+        if (doctypePublic != null && !doctypePublic.contains("{")) {
+            if (!de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
+                throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:result-document: " + doctypePublic);
+            }
+        }
         Map<String, String> inScopeNamespaces = getInScopeNamespaces(elem);
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, children);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, children);
     }
 
     private SequenceInstruction parseSequence(Element elem) {
@@ -4668,6 +4706,16 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         }
         String escapeUri = elem.hasAttribute("escape-uri-attributes") ? elem.getAttribute("escape-uri-attributes").trim() : null;
         String includeContentType = elem.hasAttribute("include-content-type") ? elem.getAttribute("include-content-type").trim() : null;
+        String htmlVersion = elem.hasAttribute("html-version") ? elem.getAttribute("html-version").trim() : null;
+        if (htmlVersion != null) {
+            try {
+                new java.math.BigDecimal(htmlVersion);
+            } catch (NumberFormatException e) {
+                throw new XsltStaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
+            }
+        }
+        String allowDuplicateNames = elem.hasAttribute("allow-duplicate-names") ? elem.getAttribute("allow-duplicate-names").trim() : null;
+        allowDuplicateNames = normalizeOutputBoolean(allowDuplicateNames, "allow-duplicate-names");
 
         byteOrderMark = normalizeOutputBoolean(byteOrderMark, "byte-order-mark");
         escapeUri = normalizeOutputBoolean(escapeUri, "escape-uri-attributes");
@@ -4676,8 +4724,12 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         omitXmlDecl = normalizeOutputBoolean(omitXmlDecl, "omit-xml-declaration");
         standalone = normalizeOutputStandalone(standalone);
 
+        if (doctypePublic != null && !de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
+            throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:output: " + doctypePublic);
+        }
+
         if (elem.hasAttribute("undeclare-prefixes")) {
-            String undecl = elem.getAttribute("undeclare-prefixes").trim();
+            String undecl = normalizeOutputBoolean(elem.getAttribute("undeclare-prefixes"), "undeclare-prefixes");
             if ("yes".equals(undecl) && "1.0".equals(ver)) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
             }
@@ -4692,7 +4744,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
         }
 
-        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType);
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames);
     }
 
     private KeyDefinition parseKey(Element elem) {

@@ -3228,19 +3228,28 @@ public final class BytecodeRuntimeHelper {
         return new MapItem(entries);
     }
 
-        public static String serializeJson(Item item) {
+    public static String serializeJson(Item item) {
+        return serializeJson(item, false);
+    }
+
+    public static String serializeJson(Item item, boolean allowDuplicateNames) {
         if (item instanceof MapItem map) {
             StringBuilder sb = new StringBuilder("{");
             boolean first = true;
+            Set<String> seenKeys = new HashSet<>();
             for (var entry : map.asMap().entrySet()) {
+                String keyStr = entry.getKey().stringValue();
+                if (!allowDuplicateNames && !seenKeys.add(keyStr)) {
+                    throw new XsltDynamicError("SERE0022", "Duplicate key in JSON map serialization: " + keyStr);
+                }
                 if (!first) sb.append(",");
                 first = false;
-                sb.append('"').append(escapeJson(entry.getKey().stringValue())).append('"').append(":");
+                sb.append('"').append(escapeJson(keyStr)).append('"').append(":");
                 Sequence val = entry.getValue();
                 if (val == null || val.isEmpty()) {
                     sb.append("null");
                 } else if (val.size() == 1) {
-                    sb.append(serializeJsonItem(val.head()));
+                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
                 } else {
                     sb.append("[");
                     SequenceIterator itSeq = val.iterate();
@@ -3248,7 +3257,7 @@ public final class BytecodeRuntimeHelper {
                     while (itSeq.hasNext()) {
                         if (!firstItem) sb.append(",");
                         firstItem = false;
-                        sb.append(serializeJsonItem(itSeq.next()));
+                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
                     }
                     sb.append("]");
                 }
@@ -3263,7 +3272,7 @@ public final class BytecodeRuntimeHelper {
                 if (val == null || val.isEmpty()) {
                     sb.append("null");
                 } else if (val.size() == 1) {
-                    sb.append(serializeJsonItem(val.head()));
+                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
                 } else {
                     sb.append("[");
                     SequenceIterator itSeq = val.iterate();
@@ -3271,7 +3280,7 @@ public final class BytecodeRuntimeHelper {
                     while (itSeq.hasNext()) {
                         if (!firstItem) sb.append(",");
                         firstItem = false;
-                        sb.append(serializeJsonItem(itSeq.next()));
+                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
                     }
                     sb.append("]");
                 }
@@ -3279,14 +3288,14 @@ public final class BytecodeRuntimeHelper {
             sb.append("]");
             return sb.toString();
         } else {
-            return serializeJsonItem(item);
+            return serializeJsonItem(item, allowDuplicateNames);
         }
     }
 
-    private static String serializeJsonItem(Item it) {
+    private static String serializeJsonItem(Item it, boolean allowDuplicateNames) {
         if (it == null) return "null";
-        if (it instanceof MapItem m) return serializeJson(m);
-        if (it instanceof ArrayItem a) return serializeJson(a);
+        if (it instanceof MapItem m) return serializeJson(m, allowDuplicateNames);
+        if (it instanceof ArrayItem a) return serializeJson(a, allowDuplicateNames);
         if (it instanceof BooleanValue bv) return bv.asBoolean() ? "true" : "false";
         if (it instanceof IntegerValue iv) return iv.stringValue();
         if (it instanceof DoubleValue dv) return dv.stringValue();
@@ -3325,7 +3334,7 @@ public final class BytecodeRuntimeHelper {
             cs.recordItem(mapItem);
         } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-            serializer.characters(serializeJson(mapItem), false);
+            serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
         } else {
             throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
         }
@@ -3346,7 +3355,7 @@ public final class BytecodeRuntimeHelper {
             cs.recordItem(mapItem);
         } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-            serializer.characters(serializeJson(mapItem), false);
+            serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
         } else {
             throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
         }
@@ -4758,7 +4767,7 @@ public final class BytecodeRuntimeHelper {
         } else if (item instanceof ArrayItem arr) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                 "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr), false);
+                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
             } else {
                 Sequence flat = arr.flatten();
                 SequenceIterator fit = flat.iterate();
@@ -4769,7 +4778,7 @@ public final class BytecodeRuntimeHelper {
         } else if (item instanceof MapItem mapItem) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                 "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem), false);
+                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
             } else if (serializer instanceof RecordingXmlSerializer rxs) {
                 rxs.recordItem(mapItem);
             } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
@@ -4805,7 +4814,7 @@ public final class BytecodeRuntimeHelper {
         } else if (item instanceof ArrayItem arr) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                 "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr), false);
+                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
             } else {
                 Sequence flat = arr.flatten();
                 SequenceIterator it = flat.iterate();
@@ -4816,7 +4825,7 @@ public final class BytecodeRuntimeHelper {
         } else if (item instanceof MapItem mapItem) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                 "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem), false);
+                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
             } else if (serializer instanceof RecordingXmlSerializer rxs) {
                 rxs.recordItem(mapItem);
             } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
@@ -7131,6 +7140,39 @@ public final class BytecodeRuntimeHelper {
             String useCharacterMaps,
             String inScopeNsStr
     ) {
+        return pushResultDocument(currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, null, null);
+    }
+
+    private static boolean isValidBoolean(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        return "yes".equalsIgnoreCase(t) || "no".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "false".equalsIgnoreCase(t) || "1".equals(t) || "0".equals(t);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt
+    ) {
         if (currentSerializer instanceof CaptureSerializer || isTemporaryOutputState()) {
             throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
         }
@@ -7182,6 +7224,42 @@ public final class BytecodeRuntimeHelper {
             }
         }
 
+        if (indent != null && !isValidBoolean(indent)) {
+            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for indent: " + indent);
+        }
+        if (omitXmlDecl != null && !isValidBoolean(omitXmlDecl)) {
+            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for omit-xml-declaration: " + omitXmlDecl);
+        }
+        if (byteOrderMark != null && !isValidBoolean(byteOrderMark)) {
+            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for byte-order-mark: " + byteOrderMark);
+        }
+        if (doctypePublic != null && !de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
+            throw new XsltDynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
+        }
+
+        String htmlVersion = evalAvtOpt(store, contextNode, htmlVersionAvt);
+        if (htmlVersion != null) {
+            htmlVersion = htmlVersion.trim();
+            try {
+                new java.math.BigDecimal(htmlVersion);
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
+            }
+        } else {
+            htmlVersion = baseProps.htmlVersion();
+        }
+
+        String allowDuplicateNames = evalAvtOpt(store, contextNode, allowDuplicateNamesAvt);
+        boolean allowDup;
+        if (allowDuplicateNames != null) {
+            if (!isValidBoolean(allowDuplicateNames)) {
+                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for allow-duplicate-names: " + allowDuplicateNames);
+            }
+            allowDup = isTruthy(allowDuplicateNames);
+        } else {
+            allowDup = baseProps.allowDuplicateNames();
+        }
+
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = new de.lyca.dagny.runtime.serializer.OutputProperties(
                 method != null && !method.isBlank() ? method.trim() : baseProps.method(),
                 byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
@@ -7196,7 +7274,10 @@ public final class BytecodeRuntimeHelper {
                 outputVersion != null ? outputVersion.trim() : baseProps.version(),
                 resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet),
                 baseProps.escapeUriAttributes(),
-                method != null || baseProps.isMethodExplicit()
+                method != null || baseProps.isMethodExplicit(),
+                baseProps.includeContentType(),
+                htmlVersion,
+                allowDup
         );
 
         SERIALIZER_STACK.get().push(currentSerializer);

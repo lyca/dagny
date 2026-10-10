@@ -18,20 +18,27 @@ public record ResultDocumentInstruction(
         String outputVersion,
         String useCharacterMaps,
         java.util.Map<String, String> inScopeNamespaces,
+        String htmlVersion,
+        String allowDuplicateNames,
         List<XsltInstruction> children
 ) implements XsltInstruction {
-    public ResultDocumentInstruction(String hrefAvt, String format, String method, String indent, String omitXmlDeclaration, String encoding, String byteOrderMark, String cdataSectionElements, String doctypePublic, String doctypeSystem, String mediaType, String standalone, String outputVersion, String useCharacterMaps, List<XsltInstruction> children) {
-        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, java.util.Map.of(), children);
+    public ResultDocumentInstruction(String hrefAvt, String format, String method, String indent, String omitXmlDeclaration, String encoding, String byteOrderMark, String cdataSectionElements, String doctypePublic, String doctypeSystem, String mediaType, String standalone, String outputVersion, String useCharacterMaps, java.util.Map<String, String> inScopeNamespaces, List<XsltInstruction> children) {
+        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, null, null, children);
     }
+
+    public ResultDocumentInstruction(String hrefAvt, String format, String method, String indent, String omitXmlDeclaration, String encoding, String byteOrderMark, String cdataSectionElements, String doctypePublic, String doctypeSystem, String mediaType, String standalone, String outputVersion, String useCharacterMaps, List<XsltInstruction> children) {
+        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, java.util.Map.of(), null, null, children);
+    }
+
     public ResultDocumentInstruction(String hrefAvt, String format, String method, String indent, String omitXmlDeclaration, String encoding, String byteOrderMark, String cdataSectionElements, String doctypePublic, String doctypeSystem, String mediaType, String standalone, String outputVersion, List<XsltInstruction> children) {
-        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, null, children);
+        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, null, java.util.Map.of(), null, null, children);
     }
 
     public ResultDocumentInstruction(String hrefAvt, String format, String method, String indent, String omitXmlDeclaration, String encoding, List<XsltInstruction> children) {
-        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, null, null, null, null, null, null, null, null, children);
+        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, null, null, null, null, null, null, null, null, java.util.Map.of(), null, null, children);
     }
 
     public ResultDocumentInstruction(String hrefAvt, String format, List<XsltInstruction> children) {
-        this(hrefAvt, format, null, null, null, null, null, null, null, null, null, null, null, null, children);
+        this(hrefAvt, format, null, null, null, null, null, null, null, null, null, null, null, null, java.util.Map.of(), null, null, children);
     }
 }

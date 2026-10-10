@@ -117,8 +117,35 @@ public class XmlSerializer {
         }
     }
 
+    public static boolean isValidPubid(String s) {
+        if (s == null) return true;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) continue;
+            if (c == ' ' || c == '\r' || c == '\n') continue;
+            if ("-'()+,./:=?;!*#@$_%".indexOf(c) >= 0) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isHtml5() {
+        if (properties.htmlVersion() != null) {
+            String v = properties.htmlVersion().trim();
+            return "5".equals(v) || "5.0".equals(v);
+        }
+        if ("html".equalsIgnoreCase(properties.method())) {
+            String v = properties.version();
+            return "5".equals(v) || "5.0".equals(v);
+        }
+        return false;
+    }
+
     private void validateProperties(OutputProperties props) {
         if (props == null) return;
+        if (props.doctypePublic() != null && !isValidPubid(props.doctypePublic())) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0016", "Invalid doctype-public: " + props.doctypePublic());
+        }
         if (props.omitXmlDeclaration()) {
             if (props.standalone() != null && !"omit".equalsIgnoreCase(props.standalone())) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + props.standalone() + "'");
@@ -136,7 +163,9 @@ public class XmlSerializer {
         }
         if ("html".equalsIgnoreCase(props.method())) {
             if (props.doctypeSystem() != null && !props.doctypeSystem().isEmpty() && (props.doctypePublic() == null || props.doctypePublic().isEmpty())) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
+                if (!isHtml5()) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
+                }
             }
             if (props.version() != null && !props.version().isEmpty() && !"1.0".equals(props.version()) && !"4.0".equals(props.version()) && !"4.01".equals(props.version()) && !"5.0".equals(props.version()) && !"5".equals(props.version())) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + props.version());
@@ -178,6 +207,31 @@ public class XmlSerializer {
             return;
         }
 
+        boolean isHtmlMethod = "html".equalsIgnoreCase(properties.method());
+        boolean isXhtmlMethod = "xhtml".equalsIgnoreCase(properties.method());
+
+        if (isHtml5() && properties.doctypePublic() == null && properties.doctypeSystem() == null) {
+            if (isHtmlMethod || (isXhtmlMethod && "html".equalsIgnoreCase(rootLocal))) {
+                out.append("<!DOCTYPE html>\n");
+                return;
+            }
+        }
+
+        if (isXhtmlMethod) {
+            // Per Serialization §7.3: In XHTML, if doctype-system is not specified, doctype-public MUST be ignored
+            if (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty()) {
+                String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
+                out.append("<!DOCTYPE ").append(rootName);
+                if (properties.doctypePublic() != null && !properties.doctypePublic().isEmpty()) {
+                    out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem()).append("\"");
+                } else {
+                    out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
+                }
+                out.append(">\n");
+            }
+            return;
+        }
+
         if ("html".equalsIgnoreCase(rootLocal)) {
             if (properties.doctypePublic() != null || properties.doctypeSystem() != null) {
                 out.append("<!DOCTYPE html");
@@ -212,28 +266,30 @@ public class XmlSerializer {
         if (isTemporaryOutputState()) {
             return;
         }
-        if (!xmlDeclWritten && rootLocal != null) {
-            xmlDeclWritten = true;
-            if ("xml".equalsIgnoreCase(properties.method())) {
-                if (!properties.omitXmlDeclaration()) {
-                    out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
-                    if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
-                        out.append(" standalone=\"").append(properties.standalone()).append("\"");
+        if (!xmlDeclWritten) {
+            if (rootLocal != null || !hasWrittenContent) {
+                xmlDeclWritten = true;
+                if ("xml".equalsIgnoreCase(properties.method())) {
+                    if (!properties.omitXmlDeclaration()) {
+                        out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
+                        if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
+                            out.append(" standalone=\"").append(properties.standalone()).append("\"");
+                        }
+                        out.append("?>");
+                        if (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty()) {
+                            out.append("\n");
+                        }
                     }
-                    out.append("?>");
-                    if ("xml".equalsIgnoreCase(properties.method()) && properties.doctypeSystem() != null) {
-                        out.append("\n");
+                    if (rootLocal != null && properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty()) {
+                        String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
+                        out.append("<!DOCTYPE ").append(rootName);
+                        if (properties.doctypePublic() != null && !properties.doctypePublic().isEmpty()) {
+                            out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem()).append("\"");
+                        } else {
+                            out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
+                        }
+                        out.append(">\n");
                     }
-                }
-                if ("xml".equalsIgnoreCase(properties.method()) && properties.doctypeSystem() != null) {
-                    String rootName = (rootPrefix != null && !rootPrefix.isEmpty()) ? rootPrefix + ":" + rootLocal : rootLocal;
-                    out.append("<!DOCTYPE ").append(rootName);
-                    if (properties.doctypePublic() != null) {
-                        out.append(" PUBLIC \"").append(properties.doctypePublic()).append("\" \"").append(properties.doctypeSystem()).append("\"");
-                    } else {
-                        out.append(" SYSTEM \"").append(properties.doctypeSystem()).append("\"");
-                    }
-                    out.append(">\n");
                 }
             }
         }
@@ -547,7 +603,6 @@ public class XmlSerializer {
             String checkName = (localName != null && !localName.isEmpty()) ? localName : (peekElem != null && peekElem.contains(":") ? peekElem.substring(peekElem.indexOf(':') + 1) : peekElem);
             boolean isHtmlOrXhtml = isHtmlOrXhtml();
             boolean isVoid = isHtmlOrXhtml && checkName != null && isVoidElement(checkName);
-
             if (insideTag) {
                 if (isVoid) {
                     closeEmptyElementTag();
@@ -596,6 +651,7 @@ public class XmlSerializer {
             indentLevel = Math.max(0, indentLevel - 1);
 
             if ("text".equalsIgnoreCase(properties.method())) {
+                insideTag = false;
                 return;
             }
 
@@ -712,6 +768,11 @@ public class XmlSerializer {
 
     private void closeStartTagIfNeeded() throws IOException {
         if (insideTag) {
+            if ("text".equalsIgnoreCase(properties.method())) {
+                insideTag = false;
+                pendingAttributes.clear();
+                return;
+            }
             emitStartTagHeader();
             if (elementStack.size() == 1 && !properties.isMethodExplicit()) {
                 String rootName = elementStack.peek();
@@ -742,7 +803,9 @@ public class XmlSerializer {
                                 properties.characterMaps(),
                                 properties.escapeUriAttributes(),
                                 true,
-                                properties.includeContentType()
+                                properties.includeContentType(),
+                                properties.htmlVersion(),
+                                properties.allowDuplicateNames()
                         );
                     }
                 }
@@ -779,6 +842,11 @@ public class XmlSerializer {
 
     private void closeEmptyElementTag() throws IOException {
         if (insideTag) {
+            if ("text".equalsIgnoreCase(properties.method())) {
+                insideTag = false;
+                pendingAttributes.clear();
+                return;
+            }
             emitStartTagHeader();
             if (headDepth > 0) {
                 checkMetaContentType();
@@ -799,8 +867,10 @@ public class XmlSerializer {
             pendingAttributes.clear();
             if ("html".equalsIgnoreCase(properties.method())) {
                 out.append(">");
-            } else {
+            } else if ("xhtml".equalsIgnoreCase(properties.method())) {
                 out.append(" />");
+            } else {
+                out.append("/>");
             }
             insideTag = false;
 
@@ -892,7 +962,7 @@ public class XmlSerializer {
     private void writeEscapedText(CharSequence text) throws IOException {
         int len = text.length();
         if ("html".equalsIgnoreCase(properties.method())) {
-            boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version());
+            boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version()) || isHtml5();
             for (int i = 0; i < len; i++) {
                 char ch = text.charAt(i);
                 if (ch >= 0x7F && ch <= 0x9F) {

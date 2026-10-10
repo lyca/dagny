@@ -22,8 +22,31 @@ public record OutputProperties(
         Map<String, String> characterMaps,
         boolean escapeUriAttributes,
         boolean isMethodExplicit,
-        boolean includeContentType
+        boolean includeContentType,
+        String htmlVersion,
+        boolean allowDuplicateNames
 ) {
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes,
+            boolean isMethodExplicit,
+            boolean includeContentType
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, null, false);
+    }
+
     public OutputProperties(
             String method,
             boolean byteOrderMark,
@@ -41,7 +64,7 @@ public record OutputProperties(
             boolean isMethodExplicit
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true, null, false);
     }
 
     public OutputProperties(
@@ -60,7 +83,7 @@ public record OutputProperties(
             boolean escapeUriAttributes
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true, null, false);
     }
 
     public OutputProperties(
@@ -78,7 +101,7 @@ public record OutputProperties(
             Map<String, String> characterMaps
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true, null, false);
     }
 
     public static final OutputProperties DEFAULT = new OutputProperties(
@@ -96,7 +119,9 @@ public record OutputProperties(
             Map.of(),
             true,
             false,
-            true
+            true,
+            null,
+            false
     );
 
     public OutputProperties {
@@ -104,5 +129,7 @@ public record OutputProperties(
         if (cdataSectionElements == null) cdataSectionElements = Collections.emptySet();
         if (characterMaps == null) characterMaps = Collections.emptyMap();
         if (encoding == null) encoding = "UTF-8";
+        if (doctypePublic != null && doctypePublic.isEmpty()) doctypePublic = null;
+        if (doctypeSystem != null && doctypeSystem.isEmpty()) doctypeSystem = null;
     }
 }
