@@ -2,6 +2,7 @@ package de.lyca.dagny.harness.w3c;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
@@ -30,14 +31,16 @@ class W3cConformanceTest {
 
     static class StatsTracker {
         private final String filter;
+        private final ExpectedPassManager passManager;
         private final AtomicInteger globalTotal = new AtomicInteger();
         private final AtomicInteger globalPassed = new AtomicInteger();
         private final AtomicInteger globalFailed = new AtomicInteger();
         private final Map<String, Integer> failureReasons = new ConcurrentHashMap<>();
         private final AtomicBoolean summaryPrinted = new AtomicBoolean(false);
 
-        public StatsTracker(String filter) {
+        public StatsTracker(String filter, ExpectedPassManager passManager) {
             this.filter = filter;
+            this.passManager = passManager;
         }
 
         public void record(String testSetName, TestResult result) {
@@ -66,8 +69,31 @@ class W3cConformanceTest {
             double totalPct = (100.0 * pas) / Math.max(1, tot);
             System.out.println("----------------------------------------------------------------------------------");
             System.out.printf("| %-25s | %-7d | %-7d | %-7d | %6.1f%%  |%n",
-                    "TOTAL (" + filter + ")", tot, pas, fai, totalPct);
+                    "TOTAL (" + (filter.isBlank() ? "all" : filter) + ")", tot, pas, fai, totalPct);
             System.out.println("----------------------------------------------------------------------------------");
+
+            if (passManager != null) {
+                List<String> regressions = passManager.getRegressions();
+                if (!regressions.isEmpty()) {
+                    System.out.println("\nREGRESSIONS DETECTED (" + regressions.size() + " cases that previously passed failed):");
+                    regressions.stream().limit(25).forEach(r -> System.out.println("  - " + r));
+                    if (regressions.size() > 25) {
+                        System.out.println("  ... and " + (regressions.size() - 25) + " more regressions.");
+                    }
+                }
+
+                List<String> progressions = passManager.getProgressions();
+                if (!progressions.isEmpty()) {
+                    System.out.println("\nPROGRESSIONS DETECTED (" + progressions.size() + " cases newly passing):");
+                    progressions.stream().limit(15).forEach(p -> System.out.println("  + " + p));
+                    if (progressions.size() > 15) {
+                        System.out.println("  ... and " + (progressions.size() - 15) + " more progressions.");
+                    }
+                    System.out.println("Run with -PupdateExpectedPass=true to update the baseline.");
+                }
+
+                passManager.saveBaselineIfRequested();
+            }
 
             System.out.println("\nTop failure reasons:");
             failureReasons.entrySet().stream()
@@ -97,8 +123,18 @@ class W3cConformanceTest {
             return Stream.empty();
         }
 
-        String filter = System.getProperty("dagny.w3c.filter", "apply-templates");
-        System.out.println("Running W3C Test Suite from: " + suiteDir.getAbsolutePath() + " with filter: " + filter);
+        String filter = System.getProperty("dagny.w3c.filter", "");
+        String suiteName = System.getProperty("dagny.w3c.suiteName", "W3C");
+        String expectedPassFile = System.getProperty("dagny.w3c.expectedPassFile", "expected-pass.txt");
+        boolean updateMode = Boolean.getBoolean("dagny.w3c.recordPassed");
+        boolean strictMode = Boolean.getBoolean("dagny.w3c.strict");
+
+        ExpectedPassManager passManager = new ExpectedPassManager(suiteName, expectedPassFile, updateMode, strictMode);
+
+        System.out.println("Running " + suiteName + " Test Suite from: " + suiteDir.getAbsolutePath()
+                + " with filter: '" + filter + "'"
+                + (passManager.hasBaseline() ? " [Baseline: " + passManager.getExpectedCount() + " expected passes]" : " [No baseline loaded]")
+                + (updateMode ? " [UPDATE BASELINE MODE]" : ""));
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
@@ -133,10 +169,11 @@ class W3cConformanceTest {
         System.out.println("Discovered " + matchingTestSets.size() + " test sets matching filter '" + filter + "'.");
         if (matchingTestSets.isEmpty()) {
             System.out.println("No matching executable test cases found.");
-            return Stream.empty();
+            return Stream.of(DynamicTest.dynamicTest("no-matching-test-sets-found",
+                    () -> System.out.println("No matching test sets found for filter: " + filter)));
         }
 
-        StatsTracker statsTracker = new StatsTracker(filter);
+        StatsTracker statsTracker = new StatsTracker(filter, passManager);
         Runtime.getRuntime().addShutdownHook(new Thread(statsTracker::printOverallSummary));
 
         System.out.println("\n----------------------------------------------------------------------------------");
@@ -144,14 +181,14 @@ class W3cConformanceTest {
         System.out.println("----------------------------------------------------------------------------------");
 
         return matchingTestSets.stream()
-                .map(ts -> createTestSetContainer(suiteDir, ts, loader, runner, statsTracker))
+                .map(ts -> createTestSetContainer(suiteDir, ts, loader, runner, statsTracker, passManager))
                 .filter(Objects::nonNull)
                 .onClose(statsTracker::printOverallSummary);
     }
 
     private DynamicNode createTestSetContainer(File suiteDir, TestSetDescriptor ts,
                                                W3cCatalogLoader loader, W3cTestSuiteRunner runner,
-                                               StatsTracker statsTracker) {
+                                               StatsTracker statsTracker, ExpectedPassManager passManager) {
         File testSetFile = new File(suiteDir, ts.relFile());
         if (!testSetFile.exists()) {
             return null;
@@ -184,6 +221,10 @@ class W3cConformanceTest {
                 setTotal.incrementAndGet();
                 if (result.success()) {
                     setPassed.incrementAndGet();
+                    passManager.recordActualPass(ts.name(), tc.id());
+                    if (passManager.hasBaseline() && !passManager.isExpectedPass(ts.name(), tc.id())) {
+                        passManager.recordProgression(ts.name(), tc.id());
+                    }
                 } else {
                     setFailed.incrementAndGet();
                 }
@@ -205,8 +246,20 @@ class W3cConformanceTest {
                         if (caseFilter.isBlank() && exp.length() > 300) exp = exp.substring(0, 300) + "...";
                         sb.append("\n  Expected: ").append(exp);
                     }
-                    System.err.println("TEST FAILURE DETAILS: " + sb.toString());
-                    Assertions.fail(sb.toString());
+
+                    boolean isExpected = passManager.isExpectedPass(ts.name(), tc.id());
+                    if (passManager.isUpdateMode()) {
+                        Assumptions.assumeTrue(false, "Failed during baseline recording: " + sb.toString());
+                    } else if (passManager.hasBaseline() && isExpected) {
+                        passManager.recordRegression(ts.name(), tc.id(), result.errorMessage());
+                        System.err.println("REGRESSION FAILURE DETAILS: " + sb.toString());
+                        Assertions.fail("REGRESSION: " + sb.toString());
+                    } else if (passManager.hasBaseline() && !passManager.isStrictMode()) {
+                        Assumptions.assumeTrue(false, "Expected failure (known gap): " + sb.toString());
+                    } else {
+                        System.err.println("TEST FAILURE DETAILS: " + sb.toString());
+                        Assertions.fail(sb.toString());
+                    }
                 }
             }));
         }).onClose(() -> {

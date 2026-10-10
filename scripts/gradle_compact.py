@@ -3,6 +3,7 @@
 Runs a Gradle command and filters the output to minimize token consumption:
 - Suppresses repetitive task UP-TO-DATE / SKIPPED lines
 - Preserves W3C table summaries and top failure reasons
+- Preserves regression / progression gates and baseline notifications
 - Preserves compilation errors, test failures, and build status
 """
 import sys
@@ -26,6 +27,8 @@ def main():
     error_lines = []
     summary_lines = []
     in_top_failures = False
+    in_regressions = False
+    in_progressions = False
 
     for line in proc.stdout:
         line_clean = line.rstrip()
@@ -35,6 +38,39 @@ def main():
         if stripped.startswith("|") or "----------------------------------------------------------------------------------" in stripped:
             w3c_table_lines.append(stripped)
             continue
+
+        # Capture baseline messages
+        if stripped.startswith("[ExpectedPassManager]") or "expected passes]" in stripped:
+            w3c_table_lines.append(stripped)
+            continue
+
+        # Capture regression section
+        if stripped.startswith("REGRESSIONS DETECTED"):
+            in_regressions = True
+            w3c_table_lines.append(stripped)
+            continue
+        if in_regressions:
+            if stripped.startswith("- [") or stripped.startswith("... and"):
+                w3c_table_lines.append(stripped)
+                continue
+            elif not stripped:
+                continue
+            else:
+                in_regressions = False
+
+        # Capture progression section
+        if stripped.startswith("PROGRESSIONS DETECTED"):
+            in_progressions = True
+            w3c_table_lines.append(stripped)
+            continue
+        if in_progressions:
+            if stripped.startswith("+ [") or stripped.startswith("... and") or "Run with -PupdateExpectedPass=true" in stripped:
+                w3c_table_lines.append(stripped)
+                continue
+            elif not stripped:
+                continue
+            else:
+                in_progressions = False
 
         # Capture top failure reasons section
         if stripped.startswith("Top failure reasons:"):
@@ -61,7 +97,7 @@ def main():
         # Capture failures / errors
         if any(err_kw in line_clean for err_kw in [
             "FAILED", "FAILURE", "Error:", "error:", "[Fatal Error]", 
-            "Exception", "AssertionFailedError", "> Compilation"
+            "Exception", "AssertionFailedError", "> Compilation", "REGRESSION:"
         ]):
             error_lines.append(line_clean)
             continue

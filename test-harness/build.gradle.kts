@@ -40,39 +40,50 @@ tasks.register<JavaExec>("jmh") {
     )
 }
 
-// --- W3C XSLT 3.0 Test Suite Caching & Runner ---
-val w3cVersion = "master"
-val w3cZipUrl = "https://github.com/w3c/xslt30-test/archive/refs/heads/master.zip"
+// --- W3C XSLT 3.0 & QT3 Test Suite Caching & Runner ---
+// Pinned commit SHA of the official w3c/xslt30-test suite
+val w3cVersion = "fddf1cf920087e791f13315d68dfbe874d97dc56"
+val w3cZipUrl = "https://github.com/w3c/xslt30-test/archive/$w3cVersion.zip"
 val globalW3cCacheDir = File(gradle.gradleUserHomeDir, "caches/dagny/w3c-ts")
 val cachedW3cZipFile = File(globalW3cCacheDir, "xslt30-test-$w3cVersion.zip")
+val legacyCachedW3cZipFile = File(globalW3cCacheDir, "xslt30-test-master.zip")
 val extractedW3cDir = layout.buildDirectory.dir("w3c-test-suite")
+val extractedQt3Dir = layout.buildDirectory.dir("qt3-test-suite")
 
 val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
+    notCompatibleWithConfigurationCache("Downloads external test suite artifact")
+    inputs.property("version", w3cVersion)
     inputs.property("url", w3cZipUrl)
     outputs.file(cachedW3cZipFile)
     val targetFile = cachedW3cZipFile
-    val cacheDir = globalW3cCacheDir
+    val legacyFile = legacyCachedW3cZipFile
     val urlStr = w3cZipUrl
     doLast {
         if (!targetFile.exists()) {
-            cacheDir.mkdirs()
-            println("Downloading W3C XSLT 3.0 Test Suite from $urlStr...")
-            val tempFile = File(cacheDir, "download-${System.currentTimeMillis()}.tmp")
-            val conn = URI(urlStr).toURL().openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            conn.connect()
-            conn.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
+            val parent = targetFile.parentFile
+            parent?.mkdirs()
+            if (legacyFile.exists()) {
+                println("Linking existing cached W3C Test Suite from ${legacyFile.name} to ${targetFile.name}...")
+                legacyFile.copyTo(targetFile, overwrite = true)
+            } else {
+                println("Downloading pinned W3C XSLT 3.0 Test Suite ($w3cVersion) from $urlStr...")
+                val tempFile = File(targetFile.parentFile, "download-${System.currentTimeMillis()}.tmp")
+                val conn = URI(urlStr).toURL().openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connect()
+                conn.inputStream.use { input ->
+                    tempFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
                 }
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                println("Cached W3C Test Suite in ${targetFile.absolutePath} (${targetFile.length() / (1024 * 1024)} MB)")
             }
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-            }
-            println("Cached W3C Test Suite in ${targetFile.absolutePath} (${targetFile.length() / (1024 * 1024)} MB)")
         } else {
-            println("Using cached W3C Test Suite: ${targetFile.absolutePath}")
+            println("Using cached pinned W3C Test Suite ($w3cVersion): ${targetFile.absolutePath}")
         }
     }
 }
@@ -87,6 +98,32 @@ val extractW3cTestSuite = tasks.register<Copy>("extractW3cTestSuite") {
     into(extractedW3cDir)
 }
 
+val extractQt3TestSuite = tasks.register<Copy>("extractQt3TestSuite") {
+    dependsOn(extractW3cTestSuite)
+    from(zipTree(extractedW3cDir.map { it.file("admin/qt3-converted-tests/qt3-xslt.zip") })) {
+        eachFile {
+            if (path.startsWith("qt3-xslt/")) {
+                path = path.substring("qt3-xslt/".length)
+            }
+        }
+        includeEmptyDirs = false
+    }
+    into(extractedQt3Dir)
+}
+
+val updateExpectedPass = providers.gradleProperty("updateExpectedPass")
+    .orElse(providers.gradleProperty("updateBaseline"))
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+val strictFailures = providers.gradleProperty("strictFailures")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+val defaultIgnoreFailures = providers.gradleProperty("ignoreFailures")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 tasks.register<Test>("w3cTest") {
     group = "verification"
     description = "Runs the official W3C XSLT 3.0 Conformance Test Suite from local Gradle cache."
@@ -94,17 +131,56 @@ tasks.register<Test>("w3cTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    ignoreFailures = providers.gradleProperty("ignoreFailures").map { it.toBoolean() }.getOrElse(true)
+    ignoreFailures = defaultIgnoreFailures
     testLogging {
         events("failed")
         showStandardStreams = true
     }
-    systemProperty("dagny.w3c.testSuiteDir", extractedW3cDir.get().asFile.absolutePath)
-    systemProperty("dagny.w3c.filter", providers.gradleProperty("testSet").getOrElse("apply-templates"))
+    val suiteDir = providers.gradleProperty("testSuiteDir").getOrElse(extractedW3cDir.get().asFile.absolutePath)
+    systemProperty("dagny.w3c.testSuiteDir", suiteDir)
+    systemProperty("dagny.w3c.filter", providers.gradleProperty("testSet").getOrElse(""))
     systemProperty("dagny.w3c.caseFilter", providers.gradleProperty("testCase").getOrElse(""))
+    systemProperty("dagny.w3c.suiteName", "W3C")
+    systemProperty("dagny.w3c.expectedPassFile", providers.gradleProperty("expectedPassFile").getOrElse("expected-pass.txt"))
+    systemProperty("dagny.w3c.recordPassed", updateExpectedPass)
+    systemProperty("dagny.w3c.strict", strictFailures)
     filter {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
     maxHeapSize = "8g"
     jvmArgs("-XX:+UseG1GC", "-Xss8m")
+}
+
+tasks.register<Test>("qt3Test") {
+    group = "verification"
+    description = "Runs the official W3C QT3 Test Suite (XPath 3.1 / F&O converted for XSLT 3.0)."
+    dependsOn(extractQt3TestSuite)
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    ignoreFailures = defaultIgnoreFailures
+    testLogging {
+        events("failed")
+        showStandardStreams = true
+    }
+    val suiteDir = providers.gradleProperty("testSuiteDir").getOrElse(extractedQt3Dir.get().asFile.absolutePath)
+    systemProperty("dagny.w3c.testSuiteDir", suiteDir)
+    systemProperty("dagny.w3c.filter", providers.gradleProperty("testSet").getOrElse(""))
+    systemProperty("dagny.w3c.caseFilter", providers.gradleProperty("testCase").getOrElse(""))
+    systemProperty("dagny.w3c.suiteName", "QT3")
+    systemProperty("dagny.w3c.expectedPassFile", providers.gradleProperty("expectedPassFile").getOrElse("expected-pass-qt3.txt"))
+    systemProperty("dagny.w3c.recordPassed", updateExpectedPass)
+    systemProperty("dagny.w3c.strict", strictFailures)
+    filter {
+        includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
+    }
+    maxHeapSize = "8g"
+    jvmArgs("-XX:+UseG1GC", "-Xss8m")
+}
+
+val skipW3cInCheck = providers.gradleProperty("skipW3c").map { it.toBoolean() }.getOrElse(false)
+if (!skipW3cInCheck) {
+    tasks.check {
+        dependsOn(tasks.named("w3cTest"))
+    }
 }
