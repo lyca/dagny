@@ -1435,6 +1435,8 @@ public final class BytecodeCompiler {
                 cob.iload(6);
                 cob.iconst_1(); // ELEMENT
                 cob.if_icmpne(shallowSkipNonContainer);
+                cob.aload(0); cob.aload(1); cob.iload(2); cob.loadConstant("@*"); cob.aload(3); cob.aload(4);
+                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.labelBinding(shallowSkipContainer);
                 cob.aload(0); cob.aload(1); cob.iload(2); cob.aconst_null(); cob.aload(3); cob.aload(4);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
@@ -1513,11 +1515,28 @@ public final class BytecodeCompiler {
                 cob.labelBinding(scNotNs);
                 cob.iload(6);
                 cob.iconst_3(); // TEXT
-                cob.if_icmpne(scEnd);
+                cob.if_icmpne(scNotText);
                 cob.aload(4); cob.aload(1); cob.iload(2);
                 cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                cob.return_();
+
+                cob.labelBinding(scNotText);
+                cob.iload(6);
+                cob.iconst_4(); // COMMENT = 4
+                Label scNotComment = cob.newLabel();
+                cob.if_icmpne(scNotComment);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "commentShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.return_();
+
+                cob.labelBinding(scNotComment);
+                cob.iload(6);
+                cob.iconst_5(); // PI = 5
+                cob.if_icmpne(scEnd);
+                cob.aload(1); cob.iload(2); cob.aload(4);
+                cob.invokestatic(cdHelper, "piShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
                 cob.labelBinding(scEnd);
                 cob.return_();
 
@@ -1726,6 +1745,13 @@ public final class BytecodeCompiler {
                 cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
                 cob.ifne(modeValidated);
 
+                if (stylesheet.defaultMode() != null && !stylesheet.defaultMode().equals("#default")) {
+                    cob.aload(6);
+                    cob.loadConstant(stylesheet.defaultMode());
+                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                    cob.ifne(modeValidated);
+                }
+
                 for (de.lyca.dagny.compiler.xslt.model.ModeDeclaration m : stylesheet.modes()) {
                     String normM = m.name();
                     if (normM == null || normM.isEmpty() || "#unnamed".equals(normM)) {
@@ -1815,7 +1841,7 @@ public final class BytecodeCompiler {
                     cob.aload(0); // this
                     cob.aload(1); // store
                     cob.aload(1); // store
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
                     cob.aload(5); // effective initial mode
                     cob.aload(4); // serializer
                     cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);

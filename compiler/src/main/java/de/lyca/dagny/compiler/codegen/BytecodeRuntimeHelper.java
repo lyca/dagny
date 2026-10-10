@@ -89,6 +89,18 @@ public final class BytecodeRuntimeHelper {
 
     public record AccumulatorValues(Map<Integer, Sequence> before, Map<Integer, Sequence> after) {}
 
+    private static final ThreadLocal<Integer> INITIAL_CONTEXT_NODE = ThreadLocal.withInitial(() -> -1);
+
+    public static void setInitialContextNode(int nodeId) {
+        INITIAL_CONTEXT_NODE.set(nodeId);
+    }
+
+    public static int getInitialContextNode(NodeStore store) {
+        int node = INITIAL_CONTEXT_NODE.get();
+        if (node >= 0) return node;
+        return store != null ? store.getDocumentNode() : -1;
+    }
+
     private static final ThreadLocal<NodeStore> INITIAL_DOCUMENT = new ThreadLocal<>();
 
     public static void setInitialDocument(NodeStore store) {
@@ -3092,6 +3104,7 @@ public final class BytecodeRuntimeHelper {
         VariableScope prevScope = CURRENT_SCOPE.get();
         CURRENT_SCOPE.set(new VariableScope(GLOBAL_SCOPE.get()));
         pushTunnelParams();
+        pushMode("#default");
         TUNNEL_STACK.get().peek().clear();
         try {
             for (int i = 0; i < func.params().size(); i++) {
@@ -3165,6 +3178,7 @@ public final class BytecodeRuntimeHelper {
             }
             return result;
         } finally {
+            popMode();
             popTunnelParams();
             CURRENT_SCOPE.set(prevScope);
         }
@@ -4581,7 +4595,13 @@ public final class BytecodeRuntimeHelper {
                 nodeId = ni.nodeId();
             } else {
                 String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + pattern;
-                XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> XPathParser.parse(pattern, defaultNamespace));
+                XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> {
+                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+                    if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+                        return XPathParser.parse(pattern, defaultNamespace, sheet.namespaces());
+                    }
+                    return XPathParser.parse(pattern, defaultNamespace);
+                });
                 return PatternMatcher.matches(ast, store, nodeId, currentVariables());
             }
         }
@@ -4599,16 +4619,24 @@ public final class BytecodeRuntimeHelper {
             return matchesElement(store, nodeId, defaultNamespace, pattern);
         }
 
-        // Fast-path: single attribute name "@id"
-        if (pattern.startsWith("@") && pattern.length() > 1 && pattern.indexOf('/') == -1 && !pattern.contains("[")) {
+        // Fast-path: single attribute name "@id" without wildcards or prefixes
+        if (pattern.startsWith("@") && pattern.length() > 1 && pattern.indexOf('/') == -1 && !pattern.contains("[") && !pattern.contains("*") && !pattern.contains(":")) {
             if (kind != NodeKind.ATTRIBUTE) return false;
             int code = store.getNameCode(nodeId);
-            return code != -1 && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
+            if (code == -1) return false;
+            String uri = store.getNamePool().getUri(code);
+            return (uri == null || uri.isEmpty()) && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
         }
 
         // General pattern matcher
         String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + pattern;
-        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> XPathParser.parse(pattern, defaultNamespace));
+        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = CURRENT_STYLESHEET.get();
+            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
+                return XPathParser.parse(pattern, defaultNamespace, sheet.namespaces());
+            }
+            return XPathParser.parse(pattern, defaultNamespace);
+        });
         return PatternMatcher.matches(ast, store, nodeId, currentVariables());
     }
 
@@ -6531,6 +6559,16 @@ public final class BytecodeRuntimeHelper {
         serializer.namespace(prefix, uri);
     }
 
+    public static void commentShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        serializer.comment(store.getRawValue(contextNode));
+    }
+
+    public static void piShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String target = store.getNamePool().getLocalName(code);
+        serializer.processingInstruction(target, store.getRawValue(contextNode).toString());
+    }
+
     public static void raiseNoMatchError(String mode, int contextNode) {
         throw new XsltDynamicError("XTDE0555", "No template rule matches node " + contextNode + " in mode " + mode);
     }
@@ -8146,6 +8184,7 @@ public final class BytecodeRuntimeHelper {
         FUNCTION_CACHE.get().clear();
         RULE_RANK_STACK.remove();
         INITIAL_DOCUMENT.remove();
+        INITIAL_CONTEXT_NODE.remove();
         DECLARATION_ID_STACK.remove();
         PRIORITY_STACK.remove();
         ITERATION_STACK.remove();

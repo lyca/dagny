@@ -511,10 +511,11 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
             Sequence res = XPathEvaluator.eval(ast, store, store.getDocumentNode(), Map.of());
             return XdmCoercion.effectiveBooleanValue(res);
         } catch (Exception e) {
+            String cleanOutput = actualOutput.replaceFirst("^<\\?xml[^>]*\\?>\\s*", "");
             try {
                 var b = FlatNodeStore.builder();
                 b.startDocument();
-                b.addText(actualOutput);
+                b.addText(cleanOutput);
                 b.endDocument();
                 FlatNodeStore textStore = b.build();
                 var ast = XPathParser.parse(xpathExpr);
@@ -524,7 +525,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 }
             } catch (Exception ignored) {}
             try {
-                String wrapped = "<_root_>" + actualOutput + "</_root_>";
+                String wrapped = "<_root_>" + cleanOutput + "</_root_>";
                 FlatNodeStore wrappedStore = new XmlTreeLoader().load(new StringReader(wrapped));
                 var ast = XPathParser.parse(xpathExpr);
                 int rootElem = wrappedStore.getFirstChild(wrappedStore.getDocumentNode());

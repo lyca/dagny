@@ -878,7 +878,7 @@ public final class XsltLoader {
             if (XSLT_NS.equals(elem.getNamespaceURI())) {
                 String localName = elem.getLocalName();
                 if ("import".equals(localName)) {
-                    if (seenNonImport) {
+                    if (seenNonImport && Double.parseDouble(currentVersion()) < 3.0) {
                         throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                     }
                     importElements.add(elem);
@@ -1283,10 +1283,11 @@ public final class XsltLoader {
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
         validateWhitespaceRules(whitespaceRules);
-        validatePatternVariables(templates, keys, globalVariables);
         Set<String> visibleTemplates = new HashSet<>(declaredTemplates);
         visibleTemplates.addAll(acceptedTemplates);
         Set<String> visibleFunctions = new HashSet<>(declaredFunctions);
+        visibleFunctions.addAll(acceptedFunctions);
+        validatePatternVariables(templates, keys, globalVariables, visibleFunctions);
         visibleFunctions.addAll(acceptedFunctions);
         Set<String> visibleVariables = new HashSet<>(declaredVariables);
         visibleVariables.addAll(acceptedVariables);
@@ -1454,6 +1455,9 @@ public final class XsltLoader {
                     doc = builder.parse(incSource);
                     stripCommentsAndPIs(doc);
                     doc.normalize();
+                    try {
+                        preprocessNode(doc.getDocumentElement(), staticParameters.isEmpty() ? Collections.emptyMap() : staticParameters, new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder().build(), false, new HashSet<>(), false);
+                    } catch (Exception ignored) {}
                     parsedDocs.put(canonicalUri, doc);
                 } catch (Exception e) {
                     throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
@@ -1474,6 +1478,8 @@ public final class XsltLoader {
             List<Element> importElems = new ArrayList<>();
             List<Element> nestedIncludeElems = new ArrayList<>();
 
+            String incVer = root.getAttribute("version");
+            double incVerVal = incVer.isEmpty() ? Double.parseDouble(currentVersion()) : Double.parseDouble(incVer);
             for (int i = 0; i < children.getLength(); i++) {
                 Node child = children.item(i);
                 if (child.getNodeType() != Node.ELEMENT_NODE) continue;
@@ -1481,7 +1487,7 @@ public final class XsltLoader {
                 if (XSLT_NS.equals(elem.getNamespaceURI())) {
                     String local = elem.getLocalName();
                     if ("import".equals(local)) {
-                        if (seenNonImport) {
+                        if (seenNonImport && incVerVal < 3.0) {
                             throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                         }
                         importElems.add(elem);
@@ -1542,6 +1548,9 @@ public final class XsltLoader {
                 doc = builder.parse(source);
                 stripCommentsAndPIs(doc);
                 doc.normalize();
+                try {
+                    preprocessNode(doc.getDocumentElement(), staticParameters.isEmpty() ? Collections.emptyMap() : staticParameters, new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder().build(), false, new HashSet<>(), false);
+                } catch (Exception ignored) {}
             } catch (Exception e) {
                 throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
             }
@@ -1654,6 +1663,8 @@ public final class XsltLoader {
 
         boolean seenNonImport = false;
         NodeList children = root.getChildNodes();
+        String incVer2 = root.getAttribute("version");
+        double incVerVal2 = incVer2.isEmpty() ? Double.parseDouble(currentVersion()) : Double.parseDouble(incVer2);
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child.getNodeType() != Node.ELEMENT_NODE) continue;
@@ -1664,7 +1675,7 @@ public final class XsltLoader {
                     if (isPackage) {
                         throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
                     }
-                    if (seenNonImport) {
+                    if (seenNonImport && incVerVal2 < 3.0) {
                         throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                     }
                     // Valid xsl:import in included stylesheet was preloaded by preloadIncludedImports
@@ -1822,7 +1833,7 @@ public final class XsltLoader {
         validateNoCircularAttributeSets(attributeSets);
         validateNoCircularCharacterMaps(characterMaps);
         validateCallTemplates(templates, functions);
-        validatePatternVariables(templates, keys, globalVariables);
+        validatePatternVariables(templates, keys, globalVariables, declaredFunctions);
         Stylesheet included = new Stylesheet(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode).withAccumulators(accumulators).withDecimalFormats(decimalFormats);
         TextNodeCompiler.stripWhitespace(included);
         return included;
@@ -2005,8 +2016,8 @@ public final class XsltLoader {
             }
         }
         String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
-        if (match != null && containsUnquotedBrace(match)) {
-            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
+        if (match != null) {
+            validatePatternStaticWhole(match, Double.parseDouble(currentVersion()) >= 3.0, elem);
         }
         String name = elem.hasAttribute("name") ? resolveQName(elem, elem.getAttribute("name")) : null;
         if (name != null && name.startsWith("Q{" + XSLT_NS + "}") && !name.equals("Q{" + XSLT_NS + "}initial-template")) {
@@ -2149,7 +2160,18 @@ public final class XsltLoader {
 
         boolean hasExplicitPriority = elem.hasAttribute("priority");
         for (String subPattern : subPatterns) {
-            XPathNode patternAst = XPathParser.parse(subPattern, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+            XPathNode patternAst;
+            try {
+                patternAst = XPathParser.parse(subPattern, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+            } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+                }
+                throw e;
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+            }
+            validateMatchPatternAst(patternAst, elem);
             double priority;
             if (hasExplicitPriority) {
                 priority = Double.parseDouble(elem.getAttribute("priority").trim());
@@ -7205,7 +7227,143 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
         return false;
     }
 
-    private void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<VariableInstruction> globalVariables) {
+    private void validatePatternStaticWhole(String match, boolean isXslt30, Element elem) {
+        if (containsUnquotedBrace(match)) {
+            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
+        }
+        String trimmed = match.trim();
+        if (trimmed.startsWith("/[") || trimmed.matches("^/\\s*\\[.*")) {
+            throw new XsltStaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
+        }
+        if (trimmed.startsWith("/key(") || trimmed.matches("^/\\s*key\\s*\\(.*")
+                || trimmed.startsWith("/id(") || trimmed.matches("^/\\s*id\\s*\\(.*")
+                || trimmed.startsWith("/doc(") || trimmed.matches("^/\\s*doc\\s*\\(.*")
+                || trimmed.startsWith("/element-with-id(") || trimmed.matches("^/\\s*element-with-id\\s*\\(.*")) {
+            throw new XsltStaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
+        }
+        if (trimmed.equals("/..") || trimmed.startsWith("/../") || trimmed.contains("/..") || trimmed.contains("..")) {
+            throw new XsltStaticError("XTSE0340", "Parent axis '..' is not allowed in match patterns: " + match);
+        }
+        if (trimmed.matches("^\\(\\s*\\.\\[.*\\)\\s*$")) {
+            throw new XsltStaticError("XTSE0340", "Predicate pattern cannot be parenthesized: " + match);
+        }
+        if (trimmed.contains("|") || trimmed.contains("union")) {
+            List<String> branches = splitUnionPatterns(match);
+            if (branches.size() > 1) {
+                for (String b : branches) {
+                    String bt = b.trim();
+                    if (bt.startsWith(".[") || bt.matches("^\\.\\s*\\[.*")) {
+                        throw new XsltStaticError("XTSE0340", "Predicate pattern cannot be combined with union operator: " + match);
+                    }
+                }
+            }
+        }
+        if (!isXslt30) {
+            if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+                throw new XsltStaticError("XTSE0340", "Parenthesized expressions at top level are not allowed in XSLT 2.0 match patterns: " + match);
+            }
+            String outsidePreds = stripPredicates(trimmed);
+            if (outsidePreds.contains("$")) {
+                throw new XsltStaticError("XTSE0340", "Variable references outside predicates are not allowed in XSLT 2.0 patterns: " + match);
+            }
+            if (outsidePreds.matches(".*\\bid\\s*\\([^'\"]+\\).*")) {
+                throw new XsltStaticError("XTSE0340", "Arguments to id() in XSLT 2.0 patterns must be string literals: " + match);
+            }
+        }
+    }
+
+    private static String stripPredicates(String s) {
+        StringBuilder sb = new StringBuilder();
+        int depth = 0;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
+            else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
+            else if (!inSingleQuote && !inDoubleQuote) {
+                if (c == '[') { depth++; continue; }
+                else if (c == ']') { depth--; continue; }
+            }
+            if (depth == 0) sb.append(c);
+        }
+        return sb.toString();
+    }
+
+        private void validateMatchPatternAst(XPathNode patternAst, Element elem) {
+        FunctionCallExpr fnCall = null;
+        if (patternAst instanceof FunctionCallExpr fn) {
+            fnCall = fn;
+        } else if (patternAst instanceof PathExpr path && path.initialExpr() instanceof FunctionCallExpr fn) {
+            fnCall = fn;
+        }
+        if (fnCall != null) {
+            String name = fnCall.localName();
+            if (!Set.of("doc", "id", "element-with-id", "key", "root").contains(name)) {
+                throw new XsltStaticError("XTSE0340", "Function " + name + "() is not permitted at the start of a pattern");
+            }
+            if ("key".equals(name) && fnCall.arguments().size() >= 2) {
+                XPathNode arg2 = fnCall.arguments().get(1);
+                if (!(arg2 instanceof LiteralExpr)) {
+                    throw new XsltStaticError("XTSE0340", "Second argument of key() in match pattern must be a literal: " + patternAst);
+                }
+            }
+        }
+    }
+
+    private void checkPatternFunctions(XPathNode node, Set<String> visibleFunctions) {
+        if (node == null) return;
+        if (node instanceof FunctionCallExpr fn) {
+            String p = fn.prefix();
+            if (p != null && !p.isEmpty()) {
+                if (!Set.of("fn", "xs", "math", "map", "array").contains(p)) {
+                    String local = fn.localName();
+                    String qname = p + ":" + local;
+                    boolean found = false;
+                    for (String vf : visibleFunctions) {
+                        String vLocal = vf.contains("}") ? vf.substring(vf.indexOf("}") + 1) : vf;
+                        if (vLocal.contains("#")) {
+                            vLocal = vLocal.substring(0, vLocal.indexOf("#"));
+                        }
+                        if (vLocal.equals(local) || vf.equals(qname) || vf.startsWith(qname + "#")) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        throw new XsltStaticError("XPST0017", "Unknown function in pattern predicate: " + qname);
+                    }
+                }
+            }
+            for (XPathNode arg : fn.arguments()) checkPatternFunctions(arg, visibleFunctions);
+            return;
+        }
+        if (node instanceof StepExpr step) {
+            for (XPathNode pred : step.predicates()) checkPatternFunctions(pred, visibleFunctions);
+            return;
+        }
+        if (node instanceof FilterExpr filter) {
+            checkPatternFunctions(filter.expr(), visibleFunctions);
+            for (XPathNode pred : filter.predicates()) checkPatternFunctions(pred, visibleFunctions);
+            return;
+        }
+        if (node instanceof PathExpr path) {
+            if (path.initialExpr() != null) checkPatternFunctions(path.initialExpr(), visibleFunctions);
+            for (StepExpr s : path.steps()) checkPatternFunctions(s, visibleFunctions);
+            return;
+        }
+        if (node instanceof BinaryExpr bin) {
+            checkPatternFunctions(bin.left(), visibleFunctions);
+            checkPatternFunctions(bin.right(), visibleFunctions);
+            return;
+        }
+        if (node instanceof UnaryExpr un) {
+            checkPatternFunctions(un.operand(), visibleFunctions);
+            return;
+        }
+    }
+
+    private void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<VariableInstruction> globalVariables, Set<String> visibleFunctions) {
         Set<String> declaredGlobals = new HashSet<>();
         if (globalVariables != null) {
             for (VariableInstruction vi : globalVariables) {
@@ -7220,6 +7378,9 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
             for (TemplateRule tr : templates) {
                 if (tr.patternAst() != null) {
                     checkPatternVariables(tr.patternAst(), declaredGlobals, Set.of());
+                    if (visibleFunctions != null) {
+                        checkPatternFunctions(tr.patternAst(), visibleFunctions);
+                    }
                 }
             }
         }

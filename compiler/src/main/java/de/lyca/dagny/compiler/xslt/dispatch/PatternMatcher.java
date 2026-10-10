@@ -71,8 +71,16 @@ public final class PatternMatcher {
             }
         }
 
-        if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
-            return matches(bin.left(), store, nodeId, vars, current) || matches(bin.right(), store, nodeId, vars, current);
+        if (patternAst instanceof BinaryExpr bin) {
+            if (bin.op() == BinaryOp.UNION) {
+                return matches(bin.left(), store, nodeId, vars, current) || matches(bin.right(), store, nodeId, vars, current);
+            }
+            if (bin.op() == BinaryOp.INTERSECT) {
+                return matches(bin.left(), store, nodeId, vars, current) && matches(bin.right(), store, nodeId, vars, current);
+            }
+            if (bin.op() == BinaryOp.EXCEPT) {
+                return matches(bin.left(), store, nodeId, vars, current) && !matches(bin.right(), store, nodeId, vars, current);
+            }
         }
 
         if (patternAst instanceof VariableRefExpr varRef) {
@@ -99,22 +107,27 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof FilterExpr filter) {
+            if (!matches(filter.expr(), store, nodeId, vars, current)) {
+                return false;
+            }
             int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                    store, nodeId, 1, 1, vars, current, curId, current, true
-            );
-            Sequence seq = XPathEvaluator.eval(filter, ctx);
-            if (seq != null) {
-                SequenceIterator it = seq.iterate();
-                while (it.hasNext()) {
-                    Item item = it.next();
-                    if (item == current || Objects.equals(item, current)) return true;
-                    if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
-                        return true;
+            for (XPathNode pred : filter.predicates()) {
+                Item ctxItem = current != null ? current : (nodeId != NodeStore.NULL_NODE ? NodeItem.of(store, nodeId) : null);
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                        store, nodeId, 1, 1, vars, ctxItem, curId, current, true
+                );
+                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Item head = res != null ? res.head() : null;
+                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    long targetPos = Math.round(ai.asDouble());
+                    if (targetPos != 1) {
+                        return false;
                     }
+                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
+                    return false;
                 }
             }
-            return false;
+            return true;
         }
 
         if (patternAst instanceof FunctionCallExpr fn) {
@@ -136,6 +149,32 @@ public final class PatternMatcher {
             return false;
         }
 
+        if (patternAst instanceof SimpleMapExpr sme) {
+            int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
+            int root = store.getDocumentNode();
+            if (root != NodeStore.NULL_NODE) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                        store, root, 1, 1, vars, NodeItem.of(store, root), curId, current, true
+                );
+                Sequence seq = XPathEvaluator.eval(sme, ctx);
+                if (containsNode(seq, store, nodeId)) {
+                    return true;
+                }
+            }
+            int ancestor = store.getParent(nodeId);
+            while (ancestor != NodeStore.NULL_NODE) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                        store, ancestor, 1, 1, vars, NodeItem.of(store, ancestor), curId, current, true
+                );
+                Sequence seq = XPathEvaluator.eval(sme, ctx);
+                if (containsNode(seq, store, nodeId)) {
+                    return true;
+                }
+                ancestor = store.getParent(ancestor);
+            }
+            return false;
+        }
+
         if (!(current instanceof NodeItem)) {
             return false;
         }
@@ -148,23 +187,21 @@ public final class PatternMatcher {
 
             if (path.initialExpr() != null) {
                 int curId = current instanceof NodeItem ni ? ni.nodeId() : nodeId;
+                int root = store.getDocumentNode();
+                if (root != NodeStore.NULL_NODE) {
+                    XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                            store, root, 1, 1, vars, NodeItem.of(store, root), curId, current, true
+                    );
+                    Sequence seq = XPathEvaluator.eval(path, ctx);
+                    if (containsNode(seq, store, nodeId)) {
+                        return true;
+                    }
+                }
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
                         store, nodeId, 1, 1, vars, NodeItem.of(store, nodeId), curId, current, true
                 );
                 Sequence seq = XPathEvaluator.eval(path, ctx);
-                boolean matched = false;
-                if (seq != null) {
-                    SequenceIterator it = seq.iterate();
-                    while (it.hasNext()) {
-                        Item item = it.next();
-                        if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
-                            matched = true;
-                            break;
-                        }
-                    }
-                }
-
-                return matched;
+                return containsNode(seq, store, nodeId);
             }
 
             if (path.steps().isEmpty()) {
@@ -195,6 +232,18 @@ public final class PatternMatcher {
             return matchesStep(step, store, nodeId, vars, current);
         }
 
+        return false;
+    }
+
+    private static boolean containsNode(Sequence seq, NodeStore store, int nodeId) {
+        if (seq == null) return false;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof NodeItem ni && ni.nodeStore() == store && ni.nodeId() == nodeId) {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -302,7 +351,7 @@ public final class PatternMatcher {
                         store, nodeId, currentPos, total, vars, ctxItem, curId, current, true
                 );
                 Sequence res = XPathEvaluator.eval(pred, ctx);
-                Item head = res.head();
+                Item head = res != null ? res.head() : null;
                 if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     long targetPos = Math.round(ai.asDouble());
                     if (targetPos != currentPos) {
@@ -322,7 +371,7 @@ public final class PatternMatcher {
                             store, candId, pos, total, vars, cItem, curId, current, true
                     );
                     Sequence cRes = XPathEvaluator.eval(pred, cCtx);
-                    Item cHead = cRes.head();
+                    Item cHead = cRes != null ? cRes.head() : null;
                     if (cHead instanceof AtomicItem cAi && isNumeric(cAi.atomicType())) {
                         if (Math.round(cAi.asDouble()) == pos) {
                             nextCandidates.add(candId);

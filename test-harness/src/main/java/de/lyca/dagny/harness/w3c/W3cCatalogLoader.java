@@ -50,7 +50,7 @@ public final class W3cCatalogLoader {
         return builder.parse(is);
     }
 
-    private record SourceRef(File file, String content, String systemId) {}
+    private record SourceRef(File file, String content, String systemId, String select) {}
     private record StylesheetRef(File file, String content, String systemId) {}
 
     private List<W3cTestCase> parseDocument(Document doc, File baseDir) throws Exception {
@@ -312,7 +312,17 @@ public final class W3cCatalogLoader {
             if (initModes.getLength() > 0) {
                 Element imElem = (Element) initModes.item(0);
                 initialMode = imElem.getAttribute("name");
-                if (initialMode.isEmpty()) initialMode = null;
+                if (initialMode.isEmpty()) {
+                    initialMode = null;
+                } else if (initialMode.contains(":") && !initialMode.startsWith("Q{")) {
+                    int colon = initialMode.indexOf(':');
+                    String prefix = initialMode.substring(0, colon);
+                    String local = initialMode.substring(colon + 1);
+                    String uri = imElem.lookupNamespaceURI(prefix);
+                    if (uri != null && !uri.isEmpty()) {
+                        initialMode = "Q{" + uri + "}" + local;
+                    }
+                }
                 if (imElem.hasAttribute("select")) {
                     initialModeSelect = imElem.getAttribute("select").trim();
                 }
@@ -365,9 +375,10 @@ public final class W3cCatalogLoader {
             }
 
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
-                cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
-                        assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall));
+            String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
+            cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
+                    assertion != null ? assertion.expectedDescription() : "", assertion,
+                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect));
             }
         }
 
@@ -408,28 +419,31 @@ public final class W3cCatalogLoader {
             src = (Element) sources.item(0);
         }
 
+        String selectAttr = src.hasAttribute("select") ? src.getAttribute("select").trim() : null;
+        if (selectAttr != null && selectAttr.isEmpty()) selectAttr = null;
+
         String fileAttr = src.getAttribute("file");
         if (!fileAttr.isEmpty() && baseDir != null) {
             File f = new File(baseDir, fileAttr);
             if (f.exists()) {
-                return new SourceRef(f, null, f.toURI().toASCIIString());
+                return new SourceRef(f, null, f.toURI().toASCIIString(), selectAttr);
             }
         }
 
         NodeList contents = src.getElementsByTagName("content");
         if (contents.getLength() > 0) {
-            return new SourceRef(null, contents.item(0).getTextContent().trim(), null);
+            return new SourceRef(null, contents.item(0).getTextContent().trim(), null, selectAttr);
         }
 
-        String selectAttr = src.getAttribute("select");
-        if (!selectAttr.isEmpty()) {
+        if (selectAttr != null) {
             if (selectAttr.contains("parse-xml(") && selectAttr.contains("'")) {
                 int start = selectAttr.indexOf('\'');
                 int end = selectAttr.lastIndexOf('\'');
                 if (start >= 0 && end > start) {
-                    return new SourceRef(null, selectAttr.substring(start + 1, end), null);
+                    return new SourceRef(null, selectAttr.substring(start + 1, end), null, null);
                 }
             }
+            return new SourceRef(null, null, null, selectAttr);
         }
         return null;
     }
@@ -437,7 +451,7 @@ public final class W3cCatalogLoader {
     private SourceRef extractSourceRef(Element tcElem, Map<String, SourceRef> envSources, File baseDir) {
         // Direct child input (legacy)
         String directInput = getChildText(tcElem, "input");
-        if (!directInput.isEmpty()) return new SourceRef(null, directInput, null);
+        if (!directInput.isEmpty()) return new SourceRef(null, directInput, null, null);
 
         // Inline environment or source
         SourceRef inline = extractSourceRef(tcElem, baseDir);

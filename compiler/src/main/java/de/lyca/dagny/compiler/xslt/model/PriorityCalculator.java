@@ -10,11 +10,25 @@ public final class PriorityCalculator {
     private PriorityCalculator() {}
 
     public static double calculateDefaultPriority(XPathNode patternAst) {
-        if (patternAst instanceof VariableRefExpr || patternAst instanceof ContextItemExpr) {
-            return -0.5;
-        }
-        if (patternAst instanceof FilterExpr) {
+        if (patternAst instanceof VariableRefExpr) {
             return 0.5;
+        }
+        if (patternAst instanceof ContextItemExpr) {
+            return -1.0;
+        }
+        if (patternAst instanceof FilterExpr filter) {
+            if (filter.expr() instanceof ContextItemExpr) {
+                return filter.predicates().isEmpty() ? -1.0 : 1.0;
+            }
+            return 0.5;
+        }
+        if (patternAst instanceof BinaryExpr bin) {
+            if (bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT) {
+                return calculateDefaultPriority(bin.left());
+            }
+            if (bin.op() == BinaryOp.UNION) {
+                return Math.max(calculateDefaultPriority(bin.left()), calculateDefaultPriority(bin.right()));
+            }
         }
         if (patternAst instanceof PathExpr path) {
             // Document root pattern: "/"

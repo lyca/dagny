@@ -1,5 +1,8 @@
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
@@ -194,6 +197,24 @@ public final class W3cTestSuiteRunner {
                 streamResult.setSystemId(tc.baseOutputUri());
                 transformer.setParameter("base-output-uri", tc.baseOutputUri());
                 BytecodeRuntimeHelper.setBaseOutputUri(tc.baseOutputUri());
+            }
+
+            if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
+                try {
+                    FlatNodeStore docStore = null;
+                    if (tc.inputFile() != null) {
+                        docStore = new XmlTreeLoader().load(tc.inputFile().toPath());
+                    } else if (tc.inputXml() != null) {
+                        docStore = new XmlTreeLoader().load(new StringReader(tc.inputXml()));
+                    }
+                    if (docStore != null) {
+                        var selAst = XPathParser.parse(tc.sourceSelect());
+                        Sequence selSeq = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
+                        if (selSeq != null && !selSeq.isEmpty() && selSeq.head() instanceof NodeItem ni) {
+                            BytecodeRuntimeHelper.setInitialContextNode(ni.nodeId());
+                        }
+                    }
+                } catch (Exception ignored) {}
             }
 
             transformer.transform(src, streamResult);

@@ -392,7 +392,7 @@ public class IncludeImportTest {
     @Test
     void testImportAfterVariableThrowsXTSE0210() {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:variable name="x" select="1"/>
                     <xsl:import href="sub.xsl"/>
                 </xsl:stylesheet>
@@ -405,7 +405,7 @@ public class IncludeImportTest {
     @Test
     void testImportAfterIncludeThrowsXTSE0210() {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:include href="sub.xsl"/>
                     <xsl:import href="sub2.xsl"/>
                 </xsl:stylesheet>
@@ -420,7 +420,7 @@ public class IncludeImportTest {
     @Test
     void testImportAfterTemplateThrowsXTSE0210() {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/"/>
                     <xsl:import href="sub.xsl"/>
                 </xsl:stylesheet>
@@ -434,7 +434,7 @@ public class IncludeImportTest {
     void testImportAfterDeclarationInIncludedFileThrowsXTSE0210() {
         Map<String, String> moduleMap = new HashMap<>();
         moduleMap.put("inc.xsl", """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:variable name="y" select="2"/>
                     <xsl:import href="sub.xsl"/>
                 </xsl:stylesheet>
