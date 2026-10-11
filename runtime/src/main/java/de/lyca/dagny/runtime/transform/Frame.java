@@ -22,7 +22,9 @@ public final class Frame {
         this.parent = parent;
         this.slots = new Sequence[Math.max(16, initialSlotCapacity)];
         if (initialParams != null && !initialParams.isEmpty()) {
-            this.parameters.putAll(initialParams);
+            for (Map.Entry<String, Sequence> entry : initialParams.entrySet()) {
+                setParam(entry.getKey(), entry.getValue());
+            }
         }
         if (tunnelParams != null) {
             this.tunnelParameters = new HashMap<>(tunnelParams);
@@ -94,6 +96,9 @@ public final class Frame {
     public Sequence getVariable(String name) {
         for (Frame curr = this; curr != null; curr = curr.parent) {
             Sequence val = curr.namedVariables.get(name);
+            if (val == null) {
+                val = curr.parameters.get(name);
+            }
             if (val != null) {
                 return val;
             }
@@ -101,7 +106,11 @@ public final class Frame {
                 if (name.startsWith("Q{") && name.contains("}")) {
                     // explicitly qualified EQName: do not fallback to unqualified local name
                 } else if (name.contains(":")) {
-                    val = curr.namedVariables.get(name.substring(name.indexOf(':') + 1));
+                    String local = name.substring(name.indexOf(':') + 1);
+                    val = curr.namedVariables.get(local);
+                    if (val == null) {
+                        val = curr.parameters.get(local);
+                    }
                     if (val != null) {
                         return val;
                     }
@@ -119,10 +128,53 @@ public final class Frame {
     }
 
     /**
+     * Checks whether a variable is locally defined in this frame.
+     */
+    public boolean hasLocalVariable(String name) {
+        if (namedVariables.containsKey(name)) return true;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                String local = name.substring(name.indexOf('}') + 1);
+                if (namedVariables.containsKey(local)) return true;
+            } else if (name.contains(":")) {
+                String local = name.substring(name.indexOf(':') + 1);
+                if (namedVariables.containsKey(local)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks whether a parameter was passed directly to this frame.
+     */
+    public boolean hasLocalParam(String name) {
+        if (parameters.containsKey(name)) return true;
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                String local = name.substring(name.indexOf('}') + 1);
+                if (parameters.containsKey(local)) return true;
+            } else if (name.contains(":")) {
+                String local = name.substring(name.indexOf(':') + 1);
+                if (parameters.containsKey(local)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Sets a template/function parameter in this frame.
      */
     public void setParam(String name, Sequence value) {
         parameters.put(name, value);
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                String local = name.substring(name.indexOf('}') + 1);
+                parameters.putIfAbsent(local, value);
+            } else if (name.contains(":")) {
+                String local = name.substring(name.indexOf(':') + 1);
+                parameters.putIfAbsent(local, value);
+            }
+        }
     }
 
     /**
@@ -140,10 +192,26 @@ public final class Frame {
     }
 
     /**
+     * Returns an unmodifiable view of all named variables defined directly in this frame.
+     */
+    public Map<String, Sequence> getNamedVariables() {
+        return Map.copyOf(namedVariables);
+    }
+
+    /**
      * Sets a tunnel parameter into the tunnel parameter map.
      */
     public void setTunnelParam(String name, Sequence value) {
         tunnelParameters.put(name, value);
+        if (name != null) {
+            if (name.startsWith("Q{") && name.contains("}")) {
+                String local = name.substring(name.indexOf('}') + 1);
+                tunnelParameters.putIfAbsent(local, value);
+            } else if (name.contains(":")) {
+                String local = name.substring(name.indexOf(':') + 1);
+                tunnelParameters.putIfAbsent(local, value);
+            }
+        }
     }
 
     /**
@@ -161,6 +229,15 @@ public final class Frame {
     }
 
     /**
+     * Clears slots, named variables, and parameters in this frame.
+     */
+    public void clear() {
+        Arrays.fill(slots, null);
+        namedVariables.clear();
+        parameters.clear();
+    }
+
+    /**
      * Returns a snapshot map of all visible named variables across this frame and all parent frames.
      */
     public Map<String, Sequence> allVariables() {
@@ -168,6 +245,7 @@ public final class Frame {
         if (parent != null) {
             result.putAll(parent.allVariables());
         }
+        result.putAll(parameters);
         result.putAll(namedVariables);
         return result;
     }

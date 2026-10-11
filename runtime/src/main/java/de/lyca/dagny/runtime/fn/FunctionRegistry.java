@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.transform.Controller;
+
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.SourceLocation;
@@ -427,11 +429,13 @@ public final class FunctionRegistry {
         register(FN_URI, "base-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "base-uri", 1, args -> BuiltInFunctions.baseUri(args[0]));
         register(FN_URI, "static-base-uri", 0, args -> {
-            String base = de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI != null ? de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.get() : null;
+            Controller c = Controller.current();
+            String base = c != null ? c.baseUri() : null;
             return (base != null && !base.isEmpty()) ? AnyUriValue.of(base) : Sequence.empty();
         });
         register(FN_URI, "resolve-uri", 1, args -> {
-            String base = de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI != null ? de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.get() : null;
+            Controller c = Controller.current();
+            String base = c != null ? c.baseUri() : null;
             if (base == null) throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");
             return BuiltInFunctions.resolveUri(args[0], StringValue.of(base));
         });
@@ -508,7 +512,7 @@ public final class FunctionRegistry {
         register(FN_URI, "function-available", 2, args -> BuiltInFunctions.functionAvailable(args[0], args[1]));
         register(FN_URI, "element-available", 1, args -> BuiltInFunctions.elementAvailable(args[0]));
         register(FN_URI, "type-available", 1, args -> BuiltInFunctions.typeAvailable(args[0]));
-        register(FN_URI, "regex-group", 1, args -> Sequence.empty());
+        register(FN_URI, "regex-group", 1, args -> BuiltInFunctions.regexGroup(args[0]));
 
         // Math functions
         register(MATH_URI, "pi", 0, args -> DoubleValue.of(Math.PI));

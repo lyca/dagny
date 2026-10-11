@@ -43,4 +43,12 @@ public record DynamicContext(
     public DynamicContext withCurrentOutputUri(String newOutputUri) {
         return new DynamicContext(this.currentDateTime, this.implicitTimezone, this.baseUri, newOutputUri);
     }
+
+    public DynamicContext withCurrentDateTime(OffsetDateTime newCurrentDateTime) {
+        return new DynamicContext(newCurrentDateTime, this.implicitTimezone, this.baseUri, this.currentOutputUri);
+    }
+
+    public DynamicContext withImplicitTimezone(ZoneOffset newImplicitTimezone) {
+        return new DynamicContext(this.currentDateTime, newImplicitTimezone, this.baseUri, this.currentOutputUri);
+    }
 }

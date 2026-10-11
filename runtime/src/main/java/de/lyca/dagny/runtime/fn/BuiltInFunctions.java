@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.transform.Controller;
+
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -41,83 +43,90 @@ import java.util.Arrays;
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
  */
 public final class BuiltInFunctions {
-    public static final ThreadLocal<ZoneOffset> IMPLICIT_TIMEZONE = ThreadLocal.withInitial(() -> ZoneOffset.UTC);
-    public static final ThreadLocal<java.time.OffsetDateTime> CURRENT_DATE_TIME = ThreadLocal.withInitial(java.time.OffsetDateTime::now);
+    public static ZoneOffset currentImplicitZoneOffset() {
+        Controller c = Controller.current();
+        return c != null ? c.implicitTimezone() : ZoneOffset.UTC;
+    }
+
+    private static ZoneOffset currentImplicitTimezone() {
+        return currentImplicitZoneOffset();
+    }
 
     public static Sequence currentDateTime() {
-        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        Controller c = Controller.current();
+        java.time.OffsetDateTime now = c != null ? c.currentDateTime() : java.time.OffsetDateTime.now();
         return DateTimeValue.of(now.toLocalDateTime(), now.getOffset());
     }
 
     public static Sequence currentDate() {
-        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        Controller c = Controller.current();
+        java.time.OffsetDateTime now = c != null ? c.currentDateTime() : java.time.OffsetDateTime.now();
         return DateValue.of(now.toLocalDate(), now.getOffset());
     }
 
     public static Sequence currentTime() {
-        java.time.OffsetDateTime now = CURRENT_DATE_TIME.get();
+        Controller c = Controller.current();
+        java.time.OffsetDateTime now = c != null ? c.currentDateTime() : java.time.OffsetDateTime.now();
         return TimeValue.of(now.toLocalTime(), now.getOffset());
     }
 
     public static Sequence implicitTimezone() {
-        ZoneOffset zo = IMPLICIT_TIMEZONE.get();
-        return DurationValue.ofSeconds(zo.getTotalSeconds());
+        return DurationValue.ofSeconds(currentImplicitTimezone().getTotalSeconds());
     }
-
-    public static final ThreadLocal<String> DEFAULT_BASE_URI = new ThreadLocal<>();
-    public static final ThreadLocal<DecimalFormatResolver> DECIMAL_FORMAT_RESOLVER = new ThreadLocal<>();
-    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_OUTPUT_URI_SUPPLIER = new ThreadLocal<>();
 
     public static Sequence currentOutputUri() {
-        var supplier = CURRENT_OUTPUT_URI_SUPPLIER.get();
-        return supplier != null ? supplier.get() : Sequence.empty();
+        Controller c = Controller.current();
+        return c != null ? c.currentOutputUri() : Sequence.empty();
     }
 
-    public static final ThreadLocal<java.util.function.Function<String, Sequence>> CURRENT_MERGE_GROUP_RESOLVER = new ThreadLocal<>();
-    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_MERGE_KEY_SUPPLIER = new ThreadLocal<>();
-
-    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_GROUP_SUPPLIER = new ThreadLocal<>();
-    public static final ThreadLocal<java.util.function.Supplier<Sequence>> CURRENT_GROUPING_KEY_SUPPLIER = new ThreadLocal<>();
-
     public static Sequence currentGroup() {
-        var supplier = CURRENT_GROUP_SUPPLIER.get();
-        if (supplier == null) {
-            throw new XsltDynamicError("XTDE1061", "current-group() called when current group is absent");
+        Controller c = Controller.current();
+        if (c != null) {
+            return c.getCurrentGroup();
         }
-        return supplier.get();
+        throw new XsltDynamicError("XTDE1061", "current-group() called when current group is absent");
     }
 
     public static Sequence currentGroupingKey() {
-        var supplier = CURRENT_GROUPING_KEY_SUPPLIER.get();
-        if (supplier == null) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when current grouping key is absent");
+        Controller c = Controller.current();
+        if (c != null) {
+            return c.getCurrentGroupingKey();
         }
-        return supplier.get();
+        throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when current grouping key is absent");
     }
 
     public static Sequence currentMergeGroup() {
-        var resolver = CURRENT_MERGE_GROUP_RESOLVER.get();
-        if (resolver == null) {
-            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
-        }
-        return resolver.apply(null);
+        return currentMergeGroup((Sequence) null);
     }
 
     public static Sequence currentMergeGroup(Sequence sourceNameSeq) {
-        var resolver = CURRENT_MERGE_GROUP_RESOLVER.get();
-        if (resolver == null) {
-            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+        Controller c = Controller.current();
+        if (c != null) {
+            String sourceName = (sourceNameSeq != null && sourceNameSeq.head() != null) ? sourceNameSeq.head().stringValue() : null;
+            return c.getCurrentMergeGroup(sourceName);
         }
-        String sourceName = (sourceNameSeq != null && sourceNameSeq.head() != null) ? sourceNameSeq.head().stringValue() : "";
-        return resolver.apply(sourceName);
+        throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
     }
 
     public static Sequence currentMergeKey() {
-        var supplier = CURRENT_MERGE_KEY_SUPPLIER.get();
-        if (supplier == null) {
-            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+        Controller c = Controller.current();
+        if (c != null) {
+            return c.getCurrentMergeKey();
         }
-        return supplier.get();
+        throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+    }
+
+    public static Sequence regexGroup(Sequence groupSeq) {
+        if (groupSeq == null || groupSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        int groupNum = (int) Math.round(toDouble(groupSeq));
+        return StringValue.of(regexGroup(groupNum));
+    }
+
+    public static String regexGroup(int groupNumber) {
+        Controller c = Controller.current();
+        return c != null ? c.regexGroup(groupNumber) : "";
     }
 
     private BuiltInFunctions() {}
@@ -866,7 +875,7 @@ public final class BuiltInFunctions {
         if (i1 instanceof DateTimeValue dt1 && i2 instanceof DateTimeValue dt2) {
             ZoneOffset off1 = dt1.offset();
             ZoneOffset off2 = dt2.offset();
-            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            ZoneOffset def = currentImplicitTimezone();
             Instant inst1 = dt1.asLocalDateTime().atOffset(off1 != null ? off1 : def).toInstant();
             Instant inst2 = dt2.asLocalDateTime().atOffset(off2 != null ? off2 : def).toInstant();
             return inst1.compareTo(inst2);
@@ -874,7 +883,7 @@ public final class BuiltInFunctions {
         if (i1 instanceof DateValue dv1 && i2 instanceof DateValue dv2) {
             ZoneOffset off1 = dv1.offset();
             ZoneOffset off2 = dv2.offset();
-            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            ZoneOffset def = currentImplicitTimezone();
             Instant inst1 = dv1.asLocalDate().atStartOfDay().atOffset(off1 != null ? off1 : def).toInstant();
             Instant inst2 = dv2.asLocalDate().atStartOfDay().atOffset(off2 != null ? off2 : def).toInstant();
             return inst1.compareTo(inst2);
@@ -882,7 +891,7 @@ public final class BuiltInFunctions {
         if (i1 instanceof TimeValue tv1 && i2 instanceof TimeValue tv2) {
             ZoneOffset off1 = tv1.offset();
             ZoneOffset off2 = tv2.offset();
-            ZoneOffset def = IMPLICIT_TIMEZONE.get();
+            ZoneOffset def = currentImplicitTimezone();
             LocalDate epoch = LocalDate.of(1972, 1, 1);
             Instant inst1 = epoch.atTime(tv1.asLocalTime()).atOffset(off1 != null ? off1 : def).toInstant();
             Instant inst2 = epoch.atTime(tv2.asLocalTime()).atOffset(off2 != null ? off2 : def).toInstant();
@@ -1031,15 +1040,15 @@ public final class BuiltInFunctions {
 
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
         DecimalFormatSymbolsDefinition symbols = DecimalFormatSymbolsDefinition.DEFAULT;
+        Controller c = Controller.current();
+        DecimalFormatResolver resolver = c != null ? c.getDecimalFormatResolver() : null;
         if (formatName != null && !formatName.isEmpty()) {
             String name = formatName.head().stringValue().trim();
-            DecimalFormatResolver resolver = DECIMAL_FORMAT_RESOLVER.get();
             symbols = resolver != null ? resolver.resolve(name) : null;
             if (symbols == null) {
                 throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
             }
         } else {
-            DecimalFormatResolver resolver = DECIMAL_FORMAT_RESOLVER.get();
             if (resolver != null) {
                 DecimalFormatSymbolsDefinition resolved = resolver.resolve(null);
                 if (resolved != null) {

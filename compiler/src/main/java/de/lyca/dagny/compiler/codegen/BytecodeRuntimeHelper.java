@@ -32,6 +32,9 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.Controller.GroupingContext;
+import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
+import de.lyca.dagny.runtime.transform.Frame;
 import de.lyca.dagny.runtime.transform.AccumulatorValues;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
@@ -80,12 +83,12 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final ThreadLocal<Controller> THREAD_CONTROLLER = ThreadLocal.withInitial(Controller::new);
 
+    static {
+        Controller.setFallbackSupplier(THREAD_CONTROLLER::get);
+    }
+
     public static void setupControllerHooks(Controller controller) {
         if (controller == null) return;
-        controller.setScopeHook(
-                BytecodeRuntimeHelper::pushScope,
-                BytecodeRuntimeHelper::popScope
-        );
         controller.setVariableBinder(new Controller.VariableBinder() {
             @Override
             public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, String select, String asTypeStr) {
@@ -846,77 +849,9 @@ public final class BytecodeRuntimeHelper {
 
     public static void bindAbstractVariable(String name) {
         AbstractVariableSequence seq = new AbstractVariableSequence(name);
-        CURRENT_SCOPE.get().set(name, seq);
+        getController().bindVariable(name, seq);
     }
 
-    public static final class VariableScope {
-        final VariableScope parent;
-        final Map<String, Sequence> variables = new HashMap<>();
-
-        public VariableScope(VariableScope parent) {
-            this.parent = parent;
-        }
-
-        public void set(String name, Sequence value) {
-            variables.put(name, value);
-            if (name != null) {
-                if (name.startsWith("Q{") && name.contains("}")) {
-                    String local = name.substring(name.indexOf('}') + 1);
-                    variables.putIfAbsent(local, value);
-                } else if (name.contains(":")) {
-                    String local = name.substring(name.indexOf(':') + 1);
-                    variables.putIfAbsent(local, value);
-                }
-            }
-        }
-
-        public Sequence get(String name) {
-            for (VariableScope curr = this; curr != null; curr = curr.parent) {
-                Sequence val = curr.variables.get(name);
-                if (val != null) return val;
-                if (name != null) {
-                    if (name.startsWith("Q{") && name.contains("}")) {
-                        // explicitly qualified EQName: do not fallback to unqualified local name
-                    } else if (name.contains(":")) {
-                        val = curr.variables.get(name.substring(name.indexOf(':') + 1));
-                        if (val != null) return val;
-                    }
-                }
-            }
-            return null;
-        }
-
-        public boolean isDefined(String name) {
-            for (VariableScope curr = this; curr != null; curr = curr.parent) {
-                if (curr.variables.containsKey(name)) return true;
-                if (name != null) {
-                    if (name.startsWith("Q{") && name.contains("}")) {
-                        String local = name.substring(name.indexOf('}') + 1);
-                        if (curr.variables.containsKey(local)) return true;
-                    } else if (name.contains(":")) {
-                        String local = name.substring(name.indexOf(':') + 1);
-                        if (curr.variables.containsKey(local)) return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        public Map<String, Sequence> asMap() {
-            Map<String, Sequence> map = new HashMap<>();
-            List<VariableScope> chain = new ArrayList<>();
-            for (VariableScope curr = this; curr != null; curr = curr.parent) {
-                chain.add(curr);
-            }
-            for (int i = chain.size() - 1; i >= 0; i--) {
-                map.putAll(chain.get(i).variables);
-            }
-            return map;
-        }
-    }
-
-    private static final ThreadLocal<VariableScope> GLOBAL_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
-    private static final ThreadLocal<VariableScope> CURRENT_SCOPE = ThreadLocal.withInitial(() -> new VariableScope(null));
     private static final ThreadLocal<Boolean> ASSERTIONS_ENABLED = ThreadLocal.withInitial(() -> Boolean.TRUE);
     private static final ThreadLocal<List<String>> RECORDED_MESSAGES = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<Integer> MESSAGE_DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -948,8 +883,6 @@ public final class BytecodeRuntimeHelper {
     public static List<String> getRecordedMessages() {
         return new ArrayList<>(RECORDED_MESSAGES.get());
     }
-    private static final ThreadLocal<Deque<VariableScope>> PREV_SCOPE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
-    private static final ThreadLocal<Deque<VariableScope>> TEMPLATE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> PENDING_PARAMS_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Map<String, Sequence>>> TUNNEL_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<String>> MODE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
@@ -998,132 +931,56 @@ public final class BytecodeRuntimeHelper {
         return stack.isEmpty() ? 0 : stack.peek().size();
     }
 
-    public record GroupingContext(NodeStore store, int[] group, Sequence key) {}
-    private static final ThreadLocal<Deque<GroupingContext>> GROUPING_STACK = ThreadLocal.withInitial(ArrayDeque::new);
-
     public static void pushGroupingContext(NodeStore store, int[] group, Sequence key) {
-        GROUPING_STACK.get().push(new GroupingContext(store, group, key));
+        getController().pushGroupingContext(store, group, key);
     }
 
     public static void pushGroupingContext(int[] group, Sequence key) {
-        GROUPING_STACK.get().push(new GroupingContext(null, group, key));
+        getController().pushGroupingContext(group, key);
     }
 
     public static void popGroupingContext() {
-        if (!GROUPING_STACK.get().isEmpty()) {
-            GROUPING_STACK.get().pop();
-        }
+        getController().popGroupingContext();
     }
 
     public static Sequence getCurrentGroup() {
-        return getCurrentGroup(null);
+        return getController().getCurrentGroup();
     }
 
     public static Sequence getCurrentGroup(NodeStore store) {
-        Deque<GroupingContext> stack = GROUPING_STACK.get();
-        if (stack.isEmpty()) {
-            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
-        }
-        GroupingContext gc = stack.peek();
-        NodeStore s = store != null ? store : gc.store();
-        int[] nodes = gc.group();
-        if (nodes == null || nodes.length == 0) return Sequence.empty();
-        boolean hasSynthetic = false;
-        for (int n : nodes) {
-            if (n >= 1_000_000_000) {
-                hasSynthetic = true;
-                break;
-            }
-        }
-        if (!hasSynthetic) {
-            return NodeSequence.of(s, nodes, nodes.length);
-        }
-        Item[] items = new Item[nodes.length];
-        for (int i = 0; i < nodes.length; i++) {
-            items[i] = nodes[i] >= 1_000_000_000 ? getSyntheticItem(nodes[i]) : NodeItem.of(s, nodes[i]);
-        }
-        return Sequence.of(items);
+        return getController().getCurrentGroup(store);
     }
 
-    private static final ThreadLocal<Deque<String[]>> REGEX_GROUP_STACK = ThreadLocal.withInitial(ArrayDeque::new);
-
     public static void pushRegexGroups(String[] groups) {
-        REGEX_GROUP_STACK.get().push(groups);
+        getController().pushRegexGroups(groups);
     }
 
     public static void popRegexGroups() {
-        if (!REGEX_GROUP_STACK.get().isEmpty()) {
-            REGEX_GROUP_STACK.get().pop();
-        }
+        getController().popRegexGroups();
     }
 
     public static String regexGroup(int groupNumber) {
-        Deque<String[]> stack = REGEX_GROUP_STACK.get();
-        if (stack.isEmpty()) return "";
-        String[] groups = stack.peek();
-        if (groups == null || groupNumber < 0 || groupNumber >= groups.length) return "";
-        String g = groups[groupNumber];
-        return g != null ? g : "";
+        return getController().regexGroup(groupNumber);
     }
 
     public static Sequence getCurrentGroupingKey() {
-        Deque<GroupingContext> stack = GROUPING_STACK.get();
-        if (stack.isEmpty()) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
-        }
-        Sequence key = stack.peek().key();
-        if (key == null) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
-        }
-        return key;
+        return getController().getCurrentGroupingKey();
     }
-
-    public record MergeGroup(
-            List<Item> allItems,
-            Map<String, List<Item>> sourceItems,
-            Sequence compositeKey,
-            Set<String> validSourceNames
-    ) {
-        public static final MergeGroup ABSENT = new MergeGroup(null, null, null, Set.of());
-    }
-
-    private static final ThreadLocal<Deque<MergeGroup>> MERGE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     public static void pushMergeContext(MergeGroup grp) {
-        MERGE_STACK.get().push(grp);
+        getController().pushMergeContext(grp);
     }
 
     public static void popMergeContext() {
-        if (!MERGE_STACK.get().isEmpty()) {
-            MERGE_STACK.get().pop();
-        }
+        getController().popMergeContext();
     }
 
     public static Sequence getCurrentMergeGroup(String sourceName) {
-        Deque<MergeGroup> stack = MERGE_STACK.get();
-        if (stack.isEmpty() || stack.peek() == MergeGroup.ABSENT || stack.peek().allItems() == null) {
-            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
-        }
-        MergeGroup grp = stack.peek();
-        if (sourceName == null) {
-            return Sequence.of(grp.allItems().toArray(Item[]::new));
-        }
-        if (!grp.validSourceNames().contains(sourceName)) {
-            throw new XsltDynamicError("XTDE3490", "No xsl:merge-source with name '" + sourceName + "' in current merge");
-        }
-        List<Item> items = grp.sourceItems().get(sourceName);
-        if (items == null || items.isEmpty()) {
-            return Sequence.empty();
-        }
-        return Sequence.of(items.toArray(Item[]::new));
+        return getController().getCurrentMergeGroup(sourceName);
     }
 
     public static Sequence getCurrentMergeKey() {
-        Deque<MergeGroup> stack = MERGE_STACK.get();
-        if (stack.isEmpty() || stack.peek() == MergeGroup.ABSENT || stack.peek().compositeKey() == null) {
-            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
-        }
-        return stack.peek().compositeKey();
+        return getController().getCurrentMergeKey();
     }
 
     public static int toContextNode(NodeStore store, Item item) {
@@ -1540,7 +1397,7 @@ public final class BytecodeRuntimeHelper {
         } else if (off1 == null && off2 == null) {
             return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
         } else {
-            java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+            java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
             java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
             java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
             return dt1.asLocalDateTime().atOffset(eff1).toInstant()
@@ -1554,7 +1411,7 @@ public final class BytecodeRuntimeHelper {
         if (off1 == null && off2 == null) {
             return d1.asLocalDate().compareTo(d2.asLocalDate());
         }
-        java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
         java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
         java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
         return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
@@ -1567,7 +1424,7 @@ public final class BytecodeRuntimeHelper {
         if (off1 == null && off2 == null) {
             return t1.asLocalTime().compareTo(t2.asLocalTime());
         }
-        java.time.ZoneOffset defaultTz = BuiltInFunctions.IMPLICIT_TIMEZONE.get();
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
         java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
         java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
         java.time.LocalDate epoch = java.time.LocalDate.of(1972, 1, 1);
@@ -1702,14 +1559,10 @@ public final class BytecodeRuntimeHelper {
         FUNCTION_CACHE.get().clear();
         DEFAULT_COLLATION_STACK.get().clear();
         CollationContext.setDefaultCollation(CollationRegistry.CODEPOINT_URI);
-        VariableScope global = new VariableScope(null);
-        GLOBAL_SCOPE.set(global);
-        CURRENT_SCOPE.set(global);
+        controller.reset();
         for (Map.Entry<String, Sequence> entry : SUPPLIED_PARAMS.get().entrySet()) {
-            global.set(entry.getKey(), entry.getValue());
+            controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
         }
-        PREV_SCOPE_STACK.get().clear();
-        TEMPLATE_STACK.get().clear();
         PENDING_PARAMS_STACK.get().clear();
         TUNNEL_STACK.get().clear();
         TUNNEL_STACK.get().push(new HashMap<>());
@@ -1721,8 +1574,6 @@ public final class BytecodeRuntimeHelper {
         DECLARATION_ID_STACK.get().clear();
         PRIORITY_STACK.get().clear();
         ITERATION_STACK.get().clear();
-        GROUPING_STACK.get().clear();
-        REGEX_GROUP_STACK.get().clear();
         ACTIVE_FUNCTIONS.get().clear();
         CURRENTLY_EVALUATING_VARIABLES.get().clear();
         CURRENTLY_EVALUATING_ACCUMULATORS.get().clear();
@@ -1775,27 +1626,22 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
-        if (controller != null) {
-            controller.pushFrame();
-        }
         enterTemplate(precedence, minPrecedence, ruleRank, declId, priority, asTypeStr);
     }
 
     public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
-        if (TEMPLATE_STACK.get().size() > 500) {
+        Controller ctrl = getController();
+        if (ctrl.frameCount() > 500) {
             throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
         }
-        PREV_SCOPE_STACK.get().push(CURRENT_SCOPE.get());
-        VariableScope scope = new VariableScope(GLOBAL_SCOPE.get());
+        ctrl.pushTemplateFrame(32);
         Deque<Map<String, Sequence>> pendingStack = PENDING_PARAMS_STACK.get();
         if (!pendingStack.isEmpty()) {
             for (Map.Entry<String, Sequence> e : pendingStack.peek().entrySet()) {
-                scope.set(e.getKey(), e.getValue());
+                ctrl.currentFrame().setParam(e.getKey(), e.getValue());
             }
         }
         pendingStack.push(new HashMap<>());
-        TEMPLATE_STACK.get().push(scope);
-        CURRENT_SCOPE.set(scope);
         int effPrec = !PRECEDENCE_STACK.get().isEmpty() ? PRECEDENCE_STACK.get().peek() : precedence;
         int effMinPrec = !MIN_PRECEDENCE_STACK.get().isEmpty() ? MIN_PRECEDENCE_STACK.get().peek() : minPrecedence;
         int effRank = !RULE_RANK_STACK.get().isEmpty() ? RULE_RANK_STACK.get().peek() : -1;
@@ -1806,7 +1652,7 @@ public final class BytecodeRuntimeHelper {
         RULE_RANK_STACK.get().push(ruleRank >= 0 ? ruleRank : effRank);
         DECLARATION_ID_STACK.get().push(ruleRank >= 0 ? declId : effDeclId);
         PRIORITY_STACK.get().push(ruleRank >= 0 ? priority : effPriority);
-        MERGE_STACK.get().push(MergeGroup.ABSENT);
+        ctrl.pushMergeContext(MergeGroup.ABSENT);
 
         SequenceType asType = (asTypeStr != null && !asTypeStr.isBlank())
                 ? SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse)
@@ -1880,9 +1726,6 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void exitTemplate(Controller controller, XmlSerializer serializer) {
-        if (controller != null) {
-            controller.popFrame();
-        }
         exitTemplate(serializer);
     }
 
@@ -1891,10 +1734,9 @@ public final class BytecodeRuntimeHelper {
         if (!pendingStack.isEmpty()) {
             pendingStack.pop();
         }
-        Deque<VariableScope> stack = TEMPLATE_STACK.get();
-        if (!stack.isEmpty()) {
-            stack.pop();
-        }
+        Controller ctrl = getController();
+        ctrl.popFrame();
+        ctrl.popMergeContext();
         Deque<Integer> precStack = PRECEDENCE_STACK.get();
         if (!precStack.isEmpty()) {
             precStack.pop();
@@ -1915,11 +1757,6 @@ public final class BytecodeRuntimeHelper {
         if (!prioStack.isEmpty()) {
             prioStack.pop();
         }
-        if (!MERGE_STACK.get().isEmpty()) {
-            MERGE_STACK.get().pop();
-        }
-        Deque<VariableScope> prevScopes = PREV_SCOPE_STACK.get();
-        CURRENT_SCOPE.set(!prevScopes.isEmpty() ? prevScopes.pop() : (stack.isEmpty() ? GLOBAL_SCOPE.get() : stack.peek()));
 
         Deque<TemplateFrame> frameStack = TEMPLATE_FRAME_STACK.get();
         TemplateFrame frame = !frameStack.isEmpty() ? frameStack.pop() : null;
@@ -2109,15 +1946,11 @@ public final class BytecodeRuntimeHelper {
 
 
     public static void pushScope() {
-        VariableScope child = new VariableScope(CURRENT_SCOPE.get());
-        CURRENT_SCOPE.set(child);
+        getController().pushFrame();
     }
 
     public static void popScope() {
-        VariableScope curr = CURRENT_SCOPE.get();
-        if (curr.parent != null) {
-            CURRENT_SCOPE.set(curr.parent);
-        }
+        getController().popFrame();
     }
 
     public static void pushMode(String mode) {
@@ -2304,18 +2137,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static boolean isParamBound(String name) {
-        VariableScope curr = CURRENT_SCOPE.get();
-        if (curr.variables.containsKey(name)) return true;
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
-                if (curr.variables.containsKey(local)) return true;
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
-                if (curr.variables.containsKey(local)) return true;
-            }
-        }
-        return false;
+        Frame curr = getController().currentFrame();
+        if (curr == null) return false;
+        return curr.hasLocalParam(name) || curr.hasLocalVariable(name);
     }
 
     public static void checkRequiredParam(String name) {
@@ -2437,38 +2261,26 @@ public final class BytecodeRuntimeHelper {
                 if (asTypeStr != null) {
                     seq = validateAndCoerce(name, seq, asTypeStr);
                 }
-                CURRENT_SCOPE.get().set(name, seq);
-                GLOBAL_SCOPE.get().set(name, seq);
-                int colon = name.indexOf(':');
-                if (colon > 0) {
-                    CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
-                    GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
-                }
+                Controller ctrl = getController();
+                ctrl.bindVariable(name, seq);
+                ctrl.globalFrame().setVariable(name, seq);
                 return;
             }
             String text = capturedSerializer.toString();
             if ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)) {
                 Sequence seq = Sequence.empty();
-                CURRENT_SCOPE.get().set(name, seq);
-                GLOBAL_SCOPE.get().set(name, seq);
-                int colon = name.indexOf(':');
-                if (colon > 0) {
-                    CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
-                    GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
-                }
+                Controller ctrl = getController();
+                ctrl.bindVariable(name, seq);
+                ctrl.globalFrame().setVariable(name, seq);
                 return;
             }
             if (asTypeStr == null && text != null) {
                 try {
                     NodeStore ns = loadXmlFragment(text);
                     Sequence seq = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
-                    CURRENT_SCOPE.get().set(name, seq);
-                    GLOBAL_SCOPE.get().set(name, seq);
-                    int colon = name.indexOf(':');
-                    if (colon > 0) {
-                        CURRENT_SCOPE.get().set(name.substring(colon + 1), seq);
-                        GLOBAL_SCOPE.get().set(name.substring(colon + 1), seq);
-                    }
+                    Controller ctrl = getController();
+                    ctrl.bindVariable(name, seq);
+                    ctrl.globalFrame().setVariable(name, seq);
                     return;
                 } catch (Exception ignored) {
                 }
@@ -2484,29 +2296,22 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, String defaultSelect, String asTypeStr) {
-        VariableScope curr = CURRENT_SCOPE.get();
-        String altKey = null;
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                altKey = name.substring(name.indexOf('}') + 1);
-            } else if (name.contains(":")) {
-                altKey = name.substring(name.indexOf(':') + 1);
+        Frame curr = getController().currentFrame();
+        if (curr.hasLocalParam(name) || curr.hasLocalVariable(name)) {
+            Sequence val = curr.getParam(name);
+            if (val == null) {
+                val = curr.getVariable(name);
             }
-        }
-        if (curr.variables.containsKey(name)) {
-            Sequence val = curr.variables.get(name);
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
-        } else if (altKey != null && curr.variables.containsKey(altKey)) {
-            Sequence val = curr.variables.get(altKey);
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
+            curr.setVariable(name, val);
+            curr.setParam(name, val);
         } else {
             Sequence val = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
+            curr.setVariable(name, val);
+            curr.setParam(name, val);
         }
     }
 
@@ -2515,25 +2320,15 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
-        VariableScope curr = CURRENT_SCOPE.get();
-        if (curr.variables.containsKey(name)) {
-            Sequence val = curr.variables.get(name);
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
-            return;
-        }
-        String altKey = null;
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                altKey = name.substring(name.indexOf('}') + 1);
-            } else if (name.contains(":")) {
-                altKey = name.substring(name.indexOf(':') + 1);
+        Frame curr = getController().currentFrame();
+        if (curr.hasLocalParam(name) || curr.hasLocalVariable(name)) {
+            Sequence val = curr.getParam(name);
+            if (val == null) {
+                val = curr.getVariable(name);
             }
-        }
-        if (altKey != null && curr.variables.containsKey(altKey)) {
-            Sequence val = curr.variables.get(altKey);
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
+            curr.setVariable(name, val);
+            curr.setParam(name, val);
             return;
         }
         Sequence captured = LAST_CAPTURED_SEQUENCE.get();
@@ -2638,7 +2433,8 @@ public final class BytecodeRuntimeHelper {
                     : StringValue.of(text);
         }
         val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        curr.set(name, val);
+        curr.setVariable(name, val);
+        curr.setParam(name, val);
     }
 
     public static void pushTunnelParams() {
@@ -2709,7 +2505,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindTunnelParam(NodeStore store, int contextNode, String name, String defaultSelect, String asTypeStr) {
-        VariableScope curr = CURRENT_SCOPE.get();
+        Frame curr = getController().currentFrame();
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
@@ -2722,13 +2518,15 @@ public final class BytecodeRuntimeHelper {
         }
         if (val != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
+            curr.setVariable(name, val);
+            curr.setTunnelParam(name, val);
         } else {
             Sequence defVal = (defaultSelect != null && !defaultSelect.isEmpty())
                     ? evalSequence(store, contextNode, defaultSelect)
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
             defVal = validateAndCoerce(name, defVal, asTypeStr, "XTTE0590");
-            curr.set(name, defVal);
+            curr.setVariable(name, defVal);
+            curr.setTunnelParam(name, defVal);
         }
     }
 
@@ -2737,7 +2535,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) {
-        VariableScope curr = CURRENT_SCOPE.get();
+        Frame curr = getController().currentFrame();
         Deque<Map<String, Sequence>> stack = TUNNEL_STACK.get();
         Map<String, Sequence> active = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
         Sequence val = active.get(name);
@@ -2745,14 +2543,16 @@ public final class BytecodeRuntimeHelper {
         LAST_CAPTURED_SEQUENCE.remove();
         if (val != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            curr.set(name, val);
+            curr.setVariable(name, val);
+            curr.setTunnelParam(name, val);
         } else {
             Sequence defVal = captured != null ? captured
                     : ((text == null || text.isEmpty()) && asTypeStr != null && isAllowsEmpty(asTypeStr, null)
                             ? Sequence.empty()
                             : StringValue.of(text != null ? text : ""));
             defVal = validateAndCoerce(name, defVal, asTypeStr, "XTTE0590");
-            curr.set(name, defVal);
+            curr.setVariable(name, defVal);
+            curr.setTunnelParam(name, defVal);
         }
     }
 
@@ -2769,10 +2569,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select, String asTypeStr) {
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
+        Controller ctrl = controller != null ? controller : getController();
+        boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+        if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
             return;
         }
-        boolean isGlobal = CURRENT_SCOPE.get() == GLOBAL_SCOPE.get();
         if (isGlobal) {
             startEvaluatingVariable(name);
         }
@@ -2784,29 +2585,14 @@ public final class BytecodeRuntimeHelper {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
         } catch (XsltDynamicError e) {
             ErrorSequence errSeq = new ErrorSequence(name, e);
-            CURRENT_SCOPE.get().set(name, errSeq);
-            if (controller != null) {
-                controller.bindVariable(name, errSeq);
-            }
+            ctrl.bindVariable(name, errSeq);
             return;
         } finally {
             if (isGlobal) {
                 finishEvaluatingVariable(name);
             }
         }
-        CURRENT_SCOPE.get().set(name, val);
-        if (controller != null) {
-            controller.bindVariable(name, val);
-        }
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
-            int colon = name.indexOf(':');
-            if (colon > 0) {
-                CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
-                if (controller != null) {
-                    controller.bindVariable(name.substring(colon + 1), val);
-                }
-            }
-        }
+        ctrl.bindVariable(name, val);
     }
 
     public static void bindVariableLiteral(String name, String text) {
@@ -2822,7 +2608,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr) {
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
+        Controller ctrl = controller != null ? controller : getController();
+        boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+        if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
             return;
         }
         Sequence captured = LAST_CAPTURED_SEQUENCE.get();
@@ -2936,45 +2724,26 @@ public final class BytecodeRuntimeHelper {
             val = StringValue.of(text);
         }
         val = validateAndCoerce(name, val, asTypeStr);
-        CURRENT_SCOPE.get().set(name, val);
-        if (controller != null) {
-            controller.bindVariable(name, val);
-        }
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
-            int colon = name.indexOf(':');
-            if (colon > 0) {
-                CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
-                if (controller != null) {
-                    controller.bindVariable(name.substring(colon + 1), val);
-                }
-            }
-        }
+        ctrl.bindVariable(name, val);
     }
 
     public static void bindVariableValue(String name, Sequence val, String asTypeStr) {
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
+        Controller ctrl = getController();
+        if (ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
             return;
         }
         val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
-        CURRENT_SCOPE.get().set(name, val);
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
-            int colon = name.indexOf(':');
-            if (colon > 0) {
-                CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
-            }
-        }
+        ctrl.bindVariable(name, val);
     }
 
     public static Sequence evalSequence(NodeStore store, int contextNode, String expr) {
-
-
         if (expr == null || expr.isEmpty()) return Sequence.empty();
         XPathNode ast = getCompiledXPath(expr);
-        return XPathEvaluator.eval(ast, store, contextNode, currentVariables());
+        return XPathEvaluator.eval(ast, getController(), store, contextNode, currentVariables());
     }
 
     public static Map<String, Sequence> currentVariables() {
-        return CURRENT_SCOPE.get().asMap();
+        return getController().currentVariables();
     }
 
     private static Sequence coerceFunctionSequence(Sequence val, SequenceType asType, String desc, boolean isReturn) {
@@ -3202,8 +2971,8 @@ public final class BytecodeRuntimeHelper {
             }
         }
 
-        VariableScope prevScope = CURRENT_SCOPE.get();
-        CURRENT_SCOPE.set(new VariableScope(GLOBAL_SCOPE.get()));
+        Controller ctrl = getController();
+        ctrl.pushTemplateFrame(func.params().size() + 8);
         pushTunnelParams();
         pushMode("#default");
         TUNNEL_STACK.get().peek().clear();
@@ -3214,15 +2983,11 @@ public final class BytecodeRuntimeHelper {
                 if (param.asType() != null) {
                     val = validateAndCoerceFunctionParam("function " + name + " parameter $" + param.name(), val, param.asType());
                 }
-                CURRENT_SCOPE.get().set(param.name(), val);
-                int colon = param.name().indexOf(':');
-                if (colon > 0) {
-                    CURRENT_SCOPE.get().set(param.name().substring(colon + 1), val);
-                }
+                ctrl.currentFrame().setVariable(param.name(), val);
             }
 
             List<Item> resultItems = new ArrayList<>();
-            MERGE_STACK.get().push(MergeGroup.ABSENT);
+            ctrl.pushMergeContext(MergeGroup.ABSENT);
             try {
                 enterTemporaryOutputState();
                 try {
@@ -3231,9 +2996,7 @@ public final class BytecodeRuntimeHelper {
                     exitTemporaryOutputState();
                 }
             } finally {
-                if (!MERGE_STACK.get().isEmpty()) {
-                    MERGE_STACK.get().pop();
-                }
+                ctrl.popMergeContext();
             }
 
             List<Item> mergedItems = new ArrayList<>();
@@ -3281,7 +3044,7 @@ public final class BytecodeRuntimeHelper {
         } finally {
             popMode();
             popTunnelParams();
-            CURRENT_SCOPE.set(prevScope);
+            ctrl.popFrame();
         }
     }
 
@@ -4102,11 +3865,7 @@ public final class BytecodeRuntimeHelper {
                     if (var.asType() != null) {
                         vSeq = validateAndCoerce(var.name(), vSeq, var.asType().toString());
                     }
-                    CURRENT_SCOPE.get().set(var.name(), vSeq);
-                    int colon = var.name().indexOf(':');
-                    if (colon > 0) {
-                        CURRENT_SCOPE.get().set(var.name().substring(colon + 1), vSeq);
-                    }
+                    getController().bindVariable(var.name(), vSeq);
                 } else {
                     bindVariableLiteral(var.name(), "", var.asType() != null ? var.asType().toString() : null);
                 }
@@ -6250,7 +6009,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     private static void setVariable(String name, Sequence value) {
-        CURRENT_SCOPE.get().set(name, value);
+        getController().bindVariable(name, value);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, String select,
@@ -6929,14 +6688,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariableValue(String name, Sequence val) {
-        if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
+        Controller ctrl = getController();
+        if (ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
             return;
         }
-        CURRENT_SCOPE.get().set(name, val);
-        int colon = name.indexOf(':');
-        if (colon > 0) {
-            CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
-        }
+        ctrl.bindVariable(name, val);
     }
 
     public static void exitIterateBody() {
@@ -7031,13 +6787,13 @@ public final class BytecodeRuntimeHelper {
         Sequence qnameSeq = Sequence.of(qname);
         Sequence descSeq = Sequence.of(StringValue.of(desc));
         for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
-            CURRENT_SCOPE.get().set(pfx + "code", qnameSeq);
-            CURRENT_SCOPE.get().set(pfx + "description", descSeq);
-            CURRENT_SCOPE.get().set(pfx + "value", errVal);
-            CURRENT_SCOPE.get().set(pfx + "module", errMod);
-            CURRENT_SCOPE.get().set(pfx + "line-number", errLine);
-            CURRENT_SCOPE.get().set(pfx + "column-number", errCol);
-            CURRENT_SCOPE.get().set(pfx + "additional", Sequence.empty());
+            getController().bindVariable(pfx + "code", qnameSeq);
+            getController().bindVariable(pfx + "description", descSeq);
+            getController().bindVariable(pfx + "value", errVal);
+            getController().bindVariable(pfx + "module", errMod);
+            getController().bindVariable(pfx + "line-number", errLine);
+            getController().bindVariable(pfx + "column-number", errCol);
+            getController().bindVariable(pfx + "additional", Sequence.empty());
         }
         return code;
     }
@@ -7214,11 +6970,11 @@ public final class BytecodeRuntimeHelper {
         Stylesheet sheet = REGISTERED_STYLESHEETS.get(className);
         CURRENT_STYLESHEET.set(sheet);
         if (sheet != null) {
-            de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.set(sheet.baseUri());
+            getController().pushBaseUri(sheet.baseUri());
             if (sheet.stylesheetStore() != null) {
                 CURRENT_STYLESHEET_STORE.set(sheet.stylesheetStore());
             }
-            BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
+            getController().setDecimalFormatResolver(name -> {
                 var df = sheet.findDecimalFormat(name, sheet.namespaces());
                 return df != null ? df.toSymbolsDefinition() : null;
             });
@@ -7259,16 +7015,17 @@ public final class BytecodeRuntimeHelper {
         CURRENT_STYLESHEET.set(stylesheet);
         BACKWARDS_COMPATIBLE_STACK.remove();
         if (stylesheet != null) {
-            de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.set(stylesheet.baseUri());
-            BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.set(name -> {
+            Controller ctrl = getController();
+            ctrl.pushBaseUri(stylesheet.baseUri());
+            ctrl.setDecimalFormatResolver(name -> {
                 var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
                 return df != null ? df.toSymbolsDefinition() : null;
             });
-            BuiltInFunctions.CURRENT_OUTPUT_URI_SUPPLIER.set(BytecodeRuntimeHelper::currentResultDocument);
-            BuiltInFunctions.CURRENT_MERGE_GROUP_RESOLVER.set(BytecodeRuntimeHelper::getCurrentMergeGroup);
-            BuiltInFunctions.CURRENT_MERGE_KEY_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentMergeKey);
-            BuiltInFunctions.CURRENT_GROUP_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentGroup);
-            BuiltInFunctions.CURRENT_GROUPING_KEY_SUPPLIER.set(BytecodeRuntimeHelper::getCurrentGroupingKey);
+            ctrl.setCurrentOutputUriSupplier(BytecodeRuntimeHelper::currentResultDocument);
+            ctrl.setCurrentMergeGroupResolver(BytecodeRuntimeHelper::getCurrentMergeGroup);
+            ctrl.setCurrentMergeKeySupplier(BytecodeRuntimeHelper::getCurrentMergeKey);
+            ctrl.setCurrentGroupSupplier(BytecodeRuntimeHelper::getCurrentGroup);
+            ctrl.setCurrentGroupingKeySupplier(BytecodeRuntimeHelper::getCurrentGroupingKey);
         }
     }
 
@@ -8110,22 +7867,15 @@ public final class BytecodeRuntimeHelper {
         return CURRENT_STYLESHEET_STORE.get();
     }
 
-    private static final ThreadLocal<Deque<String>> BASE_URI_STACK = ThreadLocal.withInitial(ArrayDeque::new);
-
     public static void pushBaseUri(String uri) {
         if (uri != null && !uri.isEmpty()) {
-            BASE_URI_STACK.get().push(uri);
-            BuiltInFunctions.DEFAULT_BASE_URI.set(uri);
+            getController().pushBaseUri(uri);
         }
     }
 
     public static void popBaseUri(String uri) {
         if (uri != null && !uri.isEmpty()) {
-            Deque<String> stack = BASE_URI_STACK.get();
-            if (!stack.isEmpty()) {
-                stack.pop();
-            }
-            BuiltInFunctions.DEFAULT_BASE_URI.set(stack.isEmpty() ? currentStylesheetBaseUri() : stack.peek());
+            getController().popBaseUri(uri);
         }
     }
 
@@ -8135,9 +7885,9 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static String currentBaseUri() {
-        Deque<String> stack = BASE_URI_STACK.get();
-        if (!stack.isEmpty()) {
-            return stack.peek();
+        String base = getController().baseUri();
+        if (base != null && !base.isEmpty()) {
+            return base;
         }
         return currentStylesheetBaseUri();
     }
@@ -8349,14 +8099,8 @@ public final class BytecodeRuntimeHelper {
         THREAD_CONTROLLER.remove();
         ACTIVE_COMPILED_STYLESHEET.remove();
         CURRENT_STYLESHEET.remove();
-        de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.remove();
-        BASE_URI_STACK.remove();
-        BuiltInFunctions.DECIMAL_FORMAT_RESOLVER.remove();
         CURRENT_STYLESHEET_STORE.remove();
         CURRENT_RESULT_DOCUMENT_HANDLER.remove();
-        GLOBAL_SCOPE.remove();
-        CURRENT_SCOPE.remove();
-        TEMPLATE_STACK.remove();
         PENDING_PARAMS_STACK.remove();
         TUNNEL_STACK.remove();
         MODE_STACK.remove();
@@ -8369,8 +8113,6 @@ public final class BytecodeRuntimeHelper {
         DECLARATION_ID_STACK.remove();
         PRIORITY_STACK.remove();
         ITERATION_STACK.remove();
-        GROUPING_STACK.remove();
-        REGEX_GROUP_STACK.remove();
         ACTIVE_FUNCTIONS.remove();
         RAW_RESULT_SEQUENCE.remove();
         SUPPLIED_PARAMS.remove();
@@ -8383,13 +8125,6 @@ public final class BytecodeRuntimeHelper {
         TEMPORARY_OUTPUT_DEPTH.remove();
         MESSAGE_DEPTH.remove();
         BASE_OUTPUT_URI.remove();
-        BuiltInFunctions.CURRENT_OUTPUT_URI_SUPPLIER.remove();
-        MERGE_STACK.remove();
-        BuiltInFunctions.CURRENT_MERGE_GROUP_RESOLVER.remove();
-        BuiltInFunctions.CURRENT_MERGE_KEY_SUPPLIER.remove();
-        GROUPING_STACK.remove();
-        BuiltInFunctions.CURRENT_GROUP_SUPPLIER.remove();
-        BuiltInFunctions.CURRENT_GROUPING_KEY_SUPPLIER.remove();
         BACKWARDS_COMPATIBLE_STACK.remove();
     }
 
@@ -8562,26 +8297,24 @@ public final class BytecodeRuntimeHelper {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, 1, 1, vars);
             res = XPathEvaluator.eval(rule.selectAst(), ctx);
         } else if (rule.select() != null) {
-            VariableScope prev = CURRENT_SCOPE.get();
-            VariableScope ruleScope = new VariableScope(prev);
-            ruleScope.set("value", currentVal);
-            CURRENT_SCOPE.set(ruleScope);
+            Controller ctrl = getController();
+            ctrl.pushFrame();
+            ctrl.bindVariable("value", currentVal);
             try {
                 res = evalSequence(store, nodeId, rule.select());
             } finally {
-                CURRENT_SCOPE.set(prev);
+                ctrl.popFrame();
             }
         } else if (rule.body() != null && !rule.body().isEmpty()) {
             List<Item> items = new ArrayList<>();
-            VariableScope prev = CURRENT_SCOPE.get();
-            VariableScope ruleScope = new VariableScope(prev);
-            ruleScope.set("value", currentVal);
-            CURRENT_SCOPE.set(ruleScope);
+            Controller ctrl = getController();
+            ctrl.pushFrame();
+            ctrl.bindVariable("value", currentVal);
             try {
                 evaluateFunctionInstructions(store, nodeId, rule.body(), items);
                 res = Sequence.of(items.toArray(new Item[0]));
             } finally {
-                CURRENT_SCOPE.set(prev);
+                ctrl.popFrame();
             }
         } else {
             res = Sequence.empty();

@@ -1,12 +1,20 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Thread-confined execution context for a single XSLT transformation.
@@ -27,6 +37,12 @@ public final class Controller {
      * Java 25 ScopedValue for thread-safe, virtual-thread-compatible dynamic callback resolution.
      */
     public static final ScopedValue<Controller> CURRENT = ScopedValue.newInstance();
+
+    private static volatile Supplier<Controller> fallbackSupplier;
+
+    public static void setFallbackSupplier(Supplier<Controller> supplier) {
+        fallbackSupplier = supplier;
+    }
 
     private static final String NULL_MODE = "\0null";
     private static final TemplateRule NULL_RULE = new TemplateRule() {
@@ -42,10 +58,17 @@ public final class Controller {
      * Returns the currently active Controller bound to this execution scope, or null if none is bound.
      */
     public static Controller current() {
-        return CURRENT.isBound() ? CURRENT.get() : null;
+        if (CURRENT.isBound()) {
+            return CURRENT.get();
+        }
+        if (fallbackSupplier != null) {
+            return fallbackSupplier.get();
+        }
+        return null;
     }
 
     private final Executable exec;
+    private final Frame globalFrame;
     private final Deque<Frame> frames = new ArrayDeque<>();
     private final IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache = new IdentityHashMap<>();
     private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
@@ -62,6 +85,27 @@ public final class Controller {
     private final Deque<IterationContext> iterationStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
+    private final Deque<String> baseUriStack = new ArrayDeque<>();
+    private final Deque<String[]> regexGroupStack = new ArrayDeque<>();
+
+    public record GroupingContext(NodeStore store, int[] group, Sequence key) {}
+    private final Deque<GroupingContext> groupingStack = new ArrayDeque<>();
+    private Supplier<Sequence> currentGroupSupplier;
+    private Supplier<Sequence> currentGroupingKeySupplier;
+
+    public record MergeGroup(            List<Item> allItems,
+            Map<String, List<Item>> sourceItems,
+            Sequence compositeKey,
+            Set<String> validSourceNames
+    ) {
+        public static final MergeGroup ABSENT = new MergeGroup(null, null, null, Set.of());
+    }
+    private final Deque<MergeGroup> mergeStack = new ArrayDeque<>();
+    private Function<String, Sequence> currentMergeGroupResolver;
+    private Supplier<Sequence> currentMergeKeySupplier;
+
+    private Supplier<Sequence> currentOutputUriSupplier;
+    private DecimalFormatResolver decimalFormatResolver;
 
     private Runnable onPushScope;
     private Runnable onPopScope;
@@ -76,7 +120,8 @@ public final class Controller {
         this.exec = exec != null ? exec : Executable.empty();
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
         // Initialize root global frame
-        this.frames.push(new Frame(null, 32));
+        this.globalFrame = new Frame(null, 32);
+        this.frames.push(this.globalFrame);
     }
 
     public Controller(Executable exec) {
@@ -107,6 +152,62 @@ public final class Controller {
 
     public void setDynamicContext(DynamicContext dynamicContext) {
         this.dynamicContext = Objects.requireNonNull(dynamicContext, "dynamicContext must not be null");
+    }
+
+    public OffsetDateTime currentDateTime() {
+        return dynamicContext != null ? dynamicContext.currentDateTime() : OffsetDateTime.now();
+    }
+
+    public ZoneOffset implicitTimezone() {
+        return dynamicContext != null ? dynamicContext.implicitTimezone() : ZoneOffset.UTC;
+    }
+
+    public void pushBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty()) {
+            baseUriStack.push(uri);
+        }
+    }
+
+    public void popBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty() && !baseUriStack.isEmpty()) {
+            baseUriStack.pop();
+        }
+    }
+
+    public String baseUri() {
+        if (!baseUriStack.isEmpty()) {
+            return baseUriStack.peek();
+        }
+        if (dynamicContext != null && dynamicContext.baseUri() != null) {
+            return dynamicContext.baseUri();
+        }
+        return null;
+    }
+
+    public void setCurrentOutputUriSupplier(Supplier<Sequence> supplier) {
+        this.currentOutputUriSupplier = supplier;
+    }
+
+    public Sequence currentOutputUri() {
+        if (currentOutputUriSupplier != null) {
+            return currentOutputUriSupplier.get();
+        }
+        if (dynamicContext != null && dynamicContext.currentOutputUri() != null) {
+            return StringValue.of(dynamicContext.currentOutputUri());
+        }
+        return Sequence.empty();
+    }
+
+    public DecimalFormatResolver decimalFormatResolver() {
+        return decimalFormatResolver;
+    }
+
+    public DecimalFormatResolver getDecimalFormatResolver() {
+        return decimalFormatResolver;
+    }
+
+    public void setDecimalFormatResolver(DecimalFormatResolver resolver) {
+        this.decimalFormatResolver = resolver;
     }
 
     public XmlSerializer serializer() {
@@ -183,7 +284,156 @@ public final class Controller {
         currentlyEvaluatingKeys.remove(keyName);
     }
 
+    // --- Regex Groups ---
+
+    public void pushRegexGroups(String[] groups) {
+        regexGroupStack.push(groups);
+    }
+
+    public void popRegexGroups() {
+        if (!regexGroupStack.isEmpty()) {
+            regexGroupStack.pop();
+        }
+    }
+
+    public String regexGroup(int groupNumber) {
+        if (regexGroupStack.isEmpty()) return "";
+        String[] groups = regexGroupStack.peek();
+        if (groups == null || groupNumber < 0 || groupNumber >= groups.length) return "";
+        String g = groups[groupNumber];
+        return g != null ? g : "";
+    }
+
+    // --- Grouping ---
+
+    public void setCurrentGroupSupplier(Supplier<Sequence> s) {
+        this.currentGroupSupplier = s;
+    }
+
+    public void setCurrentGroupingKeySupplier(Supplier<Sequence> s) {
+        this.currentGroupingKeySupplier = s;
+    }
+
+    public void pushGroupingContext(NodeStore store, int[] group, Sequence key) {
+        groupingStack.push(new GroupingContext(store, group, key));
+    }
+
+    public void pushGroupingContext(int[] group, Sequence key) {
+        groupingStack.push(new GroupingContext(null, group, key));
+    }
+
+    public void popGroupingContext() {
+        if (!groupingStack.isEmpty()) {
+            groupingStack.pop();
+        }
+    }
+
+    public Sequence getCurrentGroup(NodeStore store) {
+        if (currentGroupSupplier != null) {
+            return currentGroupSupplier.get();
+        }
+        if (groupingStack.isEmpty()) {
+            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
+        }
+        GroupingContext gc = groupingStack.peek();
+        NodeStore s = store != null ? store : gc.store();
+        int[] g = gc.group();
+        if (g == null || g.length == 0) return Sequence.empty();
+        boolean hasSynthetic = false;
+        for (int n : g) {
+            if (n >= 1_000_000_000) {
+                hasSynthetic = true;
+                break;
+            }
+        }
+        if (!hasSynthetic && s != null) {
+            return NodeSequence.of(s, g, g.length);
+        }
+        Item[] items = new Item[g.length];
+        for (int i = 0; i < g.length; i++) {
+            items[i] = g[i] >= 1_000_000_000 ? getSyntheticItem(g[i]) : NodeItem.of(s, g[i]);
+        }
+        return Sequence.of(items);
+    }
+
+    public Sequence getCurrentGroup() {
+        return getCurrentGroup(null);
+    }
+
+    public Sequence getCurrentGroupingKey() {
+        if (currentGroupingKeySupplier != null) {
+            return currentGroupingKeySupplier.get();
+        }
+        if (groupingStack.isEmpty()) {
+            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
+        }
+        Sequence key = groupingStack.peek().key();
+        if (key == null) {
+            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
+        }
+        return key;
+    }
+
+    // --- Merge ---
+
+    public void setCurrentMergeGroupResolver(Function<String, Sequence> r) {
+        this.currentMergeGroupResolver = r;
+    }
+
+    public void setCurrentMergeKeySupplier(Supplier<Sequence> s) {
+        this.currentMergeKeySupplier = s;
+    }
+
+    public void pushMergeContext(MergeGroup grp) {
+        mergeStack.push(grp);
+    }
+
+    public void popMergeContext() {
+        if (!mergeStack.isEmpty()) {
+            mergeStack.pop();
+        }
+    }
+
+    public Sequence getCurrentMergeGroup(String sourceName) {
+        if (currentMergeGroupResolver != null) {
+            return currentMergeGroupResolver.apply(sourceName);
+        }
+        if (mergeStack.isEmpty() || mergeStack.peek() == MergeGroup.ABSENT || mergeStack.peek().allItems() == null) {
+            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+        }
+        MergeGroup grp = mergeStack.peek();
+        if (sourceName == null) {
+            return Sequence.of(grp.allItems().toArray(Item[]::new));
+        }
+        if (!grp.validSourceNames().contains(sourceName)) {
+            throw new XsltDynamicError("XTDE3490", "No xsl:merge-source with name '" + sourceName + "' in current merge");
+        }
+        List<Item> items = grp.sourceItems().get(sourceName);
+        if (items == null || items.isEmpty()) {
+            return Sequence.empty();
+        }
+        return Sequence.of(items.toArray(Item[]::new));
+    }
+
+    public Sequence getCurrentMergeGroup() {
+        return getCurrentMergeGroup((String) null);
+    }
+
+    public Sequence getCurrentMergeKey() {
+        if (currentMergeKeySupplier != null) {
+            return currentMergeKeySupplier.get();
+        }
+        if (mergeStack.isEmpty() || mergeStack.peek() == MergeGroup.ABSENT || mergeStack.peek().compositeKey() == null) {
+            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+        }
+        return mergeStack.peek().compositeKey();
+    }
+
     // --- Frame & Variable Stack Operations ---
+
+    public Frame globalFrame() {
+        return globalFrame;
+    }
 
     public Frame currentFrame() {
         return frames.peek();
@@ -191,6 +441,11 @@ public final class Controller {
 
     public int frameCount() {
         return frames.size();
+    }
+
+    public Map<String, Sequence> currentVariables() {
+        Frame f = currentFrame();
+        return f != null ? f.allVariables() : Collections.emptyMap();
     }
 
     public void setScopeHook(Runnable onPush, Runnable onPop) {
@@ -220,6 +475,21 @@ public final class Controller {
         if (onPopScope != null) {
             onPopScope.run();
         }
+    }
+
+    /**
+     * Pushes a new execution frame for a template or function, with globalFrame as its parent.
+     */
+    public Frame pushTemplateFrame(int slotCapacity) {
+        Map<String, Sequence> initialParams = !pendingParamsStack.isEmpty() ? pendingParamsStack.pop() : null;
+        Map<String, Sequence> tunnelParams = !pendingTunnelParamsStack.isEmpty() ? pendingTunnelParamsStack.pop() : null;
+        Frame frame = new Frame(globalFrame, slotCapacity, initialParams, tunnelParams);
+        frames.push(frame);
+        return frame;
+    }
+
+    public Frame pushTemplateFrame() {
+        return pushTemplateFrame(16);
     }
 
     /**
@@ -434,6 +704,28 @@ public final class Controller {
 
     public int toContextNode(NodeStore store, Item item) {
         return transientNodes.toContextNode(store, item);
+    }
+
+    /**
+     * Resets execution frames, mode/rule stacks, and temporary structures for a new transform.
+     */
+    public void reset() {
+        while (frames.size() > 1) {
+            frames.pop();
+        }
+        globalFrame.clear();
+        modeStack.clear();
+        ruleStack.clear();
+        iterationStack.clear();
+        pendingParamsStack.clear();
+        pendingTunnelParamsStack.clear();
+        baseUriStack.clear();
+        regexGroupStack.clear();
+        groupingStack.clear();
+        mergeStack.clear();
+        currentlyEvaluatingKeys.clear();
+        currentMode = null;
+        currentRule = null;
     }
 
     // --- Scoped Execution Helpers ---
