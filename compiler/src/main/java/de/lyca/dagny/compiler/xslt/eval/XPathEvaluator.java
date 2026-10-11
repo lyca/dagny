@@ -312,7 +312,7 @@ public final class XPathEvaluator {
             if (val == null && var.namespaceUri() == null) {
                 val = ctx.vars().get("$" + var.localName());
             }
-            if (val == null && ctx.controller() != null) {
+            if (val == null && ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
                 if (eqName != null) {
                     val = ctx.controller().lookupVariable(eqName);
                 }
@@ -341,7 +341,7 @@ public final class XPathEvaluator {
                     || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + var.localName())) {
                 return Sequence.empty();
             }
-            if (ctx.controller() != null) {
+            if (ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
                 Frame f = ctx.controller().currentFrame();
                 if (f != null && (f.hasVariable(var.name()) || (eqName != null && f.hasVariable(eqName))
                         || (clark != null && f.hasVariable(clark)) || f.hasVariable(var.localName()))) {
@@ -1503,6 +1503,11 @@ public final class XPathEvaluator {
 
     private static FunctionItem evalInlineFunction(InlineFunctionExpr inlineFn, DynamicContext ctx) {
         Map<String, Sequence> capturedVars = new HashMap<>(ctx.vars());
+        if (ctx.controller() != null) {
+            for (Map.Entry<String, Sequence> e : ctx.controller().currentVariables().entrySet()) {
+                capturedVars.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
         return new FunctionItem() {
             @Override
             public Sequence invoke(List<Sequence> args) {
@@ -1632,6 +1637,25 @@ public final class XPathEvaluator {
                 @Override
                 public QNameValue functionName() {
                     return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "current-output-uri");
+                }
+            };
+        }
+
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "regex-group".equals(local) && arity == 1) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    return StringValue.EMPTY;
+                }
+
+                @Override
+                public int arity() {
+                    return 1;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "regex-group");
                 }
             };
         }

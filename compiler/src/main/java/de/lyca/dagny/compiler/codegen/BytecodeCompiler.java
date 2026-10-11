@@ -2029,34 +2029,34 @@ public final class BytecodeCompiler {
 
             clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
-                cob.aconst_null();
                 cob.aload(1);
                 cob.aload(2);
                 cob.aload(3);
                 cob.aload(4);
-                cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
+                cob.invokestatic(cdHelper, "runCompiledStylesheet",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
                 cob.return_();
             });
 
             clb.withMethodBody("transform", transformWithModeType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
-                cob.aconst_null();
                 cob.aload(1);
                 cob.aload(2);
                 cob.aconst_null();
                 cob.aload(3);
-                cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
+                cob.invokestatic(cdHelper, "runCompiledStylesheet",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
                 cob.return_();
             });
 
             clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
-                cob.aconst_null();
                 cob.aload(1);
                 cob.aconst_null();
                 cob.aconst_null();
                 cob.aload(2);
-                cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
+                cob.invokestatic(cdHelper, "runCompiledStylesheet",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
                 cob.return_();
             });
             // Entry point: getWhitespaceFilter()Lde/lyca/dagny/runtime/loader/WhitespaceFilter;

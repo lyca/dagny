@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.*;
 
 import javax.xml.transform.*;
@@ -31,19 +32,33 @@ public final class DagnyTransformer extends Transformer {
     private ErrorListener errorListener;
     private final XmlTreeLoader xmlLoader = new XmlTreeLoader();
     private Sequence lastRawResult;
+    private final Controller controller;
 
     public Sequence getLastRawResult() {
         return lastRawResult;
     }
 
-    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
+    public Controller getController() {
+        return controller;
+    }
+
+    public Controller controller() {
+        return controller;
+    }
+
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
+        this.controller = controller != null ? controller : new Controller();
+    }
+
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
+        this(compiledStylesheet, stylesheet, outputProperties, new Controller());
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties);
+        this(compiledStylesheet, null, outputProperties, new Controller());
     }
 
     public CompiledStylesheet compiledStylesheet() {
@@ -53,119 +68,145 @@ public final class DagnyTransformer extends Transformer {
     @Override
     public void transform(Source xmlSource, Result xmlResult) throws TransformerException {
         try {
-            FlatNodeStore store = loadSourceToStore(xmlSource);
-            BytecodeRuntimeHelper.setInitialDocument(store);
-            Writer writer = getResultWriter(xmlResult);
-            de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-            de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
-            XmlSerializer serializer = new XmlSerializer(writer, effectiveProps);
-            BytecodeRuntimeHelper.setPrimarySerializer(serializer);
-            if (stylesheet != null) {
-                BytecodeRuntimeHelper.setCurrentStylesheet(stylesheet);
-            }
-            if (xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
-                BytecodeRuntimeHelper.setBaseOutputUri(xmlResult.getSystemId());
-            } else if (parameters.get("base-output-uri") instanceof String bou) {
-                BytecodeRuntimeHelper.setBaseOutputUri(bou);
-            }
-
-            Map<String, Sequence> convertedParams = new HashMap<>();
-            for (Map.Entry<String, Object> e : parameters.entrySet()) {
-                convertedParams.put(e.getKey(), toSequence(e.getValue()));
-            }
-            BytecodeRuntimeHelper.setSuppliedParameters(convertedParams);
-
-            String initialTemplate = (String) parameters.get("xsl:initial-template");
-            if (initialTemplate == null) {
-                initialTemplate = (String) parameters.get("initial-template");
-            }
-            String initialMode = (String) parameters.get("xsl:initial-mode");
-            if (initialMode == null) {
-                initialMode = (String) parameters.get("initial-mode");
-            }
-            String initialFunction = (String) parameters.get("xsl:initial-function");
-            if (initialFunction == null) {
-                initialFunction = (String) parameters.get("initial-function");
-            }
-
-            if (initialFunction != null) {
-                compiledStylesheet.transform(store, null, "__dagny_init_globals_only__", serializer);
-
-                Object rawParams = parameters.get("initial-function-params");
-                if (rawParams == null) {
-                    rawParams = parameters.get("xsl:initial-function-params");
-                }
-                List<Sequence> funcArgs = new ArrayList<>();
-                if (rawParams instanceof List<?> list) {
-                    for (Object p : list) {
-                        funcArgs.add(toSequence(p));
-                    }
-                }
-
-                int arity = funcArgs.size();
-                String uri;
-                String local;
-                if (initialFunction.startsWith("Q{")) {
-                    int close = initialFunction.indexOf("}");
-                    uri = initialFunction.substring(2, close);
-                    local = initialFunction.substring(close + 1);
-                } else if (initialFunction.contains(":")) {
-                    int colon = initialFunction.indexOf(":");
-                    String prefix = initialFunction.substring(0, colon);
-                    local = initialFunction.substring(colon + 1);
-                    uri = stylesheet != null && stylesheet.namespaces() != null ? stylesheet.namespaces().get(prefix) : null;
-                } else {
-                    uri = "";
-                    local = initialFunction;
-                }
-
-                de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = BytecodeRuntimeHelper.getFunctionByQName(uri, local, arity);
-                if (func == null) {
-                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
-                }
-                String vis = func.declaredVisibility();
-                if (!"public".equals(vis) && !"final".equals(vis)) {
-                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
-                }
-
-                Sequence result;
+            ScopedValue.where(Controller.CURRENT, controller).run(() -> {
                 try {
-                    result = BytecodeRuntimeHelper.executeFunction(store, -1, func.name(), funcArgs);
-                } catch (de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltDynamicError e) {
-                    if ("XTTE0790".equals(e.errorCode())) {
-                        throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", e.getMessage(), e);
-                    }
-                    throw e;
+                    transformInternal(xmlSource, xmlResult);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                } finally {
+                    BytecodeRuntimeHelper.exportAmbientState(controller);
                 }
-                this.lastRawResult = result;
-                BytecodeRuntimeHelper.setRawResultSequence(result);
-                BytecodeRuntimeHelper.emitSequence(result, serializer);
-                serializer.ensureDocumentEnded();
-                writer.flush();
-                return;
+            });
+        } catch (RuntimeException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (errorListener != null) {
+                try {
+                    errorListener.fatalError(new TransformerException(cause));
+                } catch (TransformerException ignored) {}
             }
-
-            if (xmlSource == null && initialTemplate == null) {
-                if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
-                                           stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
-                                           stylesheet.findTemplateByName("initial-template") != null)) {
-                    initialTemplate = "xsl:initial-template";
-                } else {
-                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
-                }
-            }
-
-            compiledStylesheet.transform(store, initialMode, initialTemplate, serializer);
-            serializer.ensureDocumentEnded();
-            writer.flush();
+            if (cause instanceof TransformerException te) throw te;
+            throw new TransformerException("Transformation failed: " + cause.getMessage(), cause);
         } catch (Exception e) {
             if (errorListener != null) {
                 errorListener.fatalError(new TransformerException(e));
             }
             throw new TransformerException("Transformation failed: " + e.getMessage(), e);
-        } finally {
-            BytecodeRuntimeHelper.cleanupTransform();
         }
+    }
+
+    private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
+        controller.reset();
+        FlatNodeStore store = loadSourceToStore(xmlSource);
+        controller.setInitialDocument(store);
+        int defaultInitNode = store != null ? store.getDocumentNode() : -1;
+        controller.setInitialContextNode(defaultInitNode);
+        BytecodeRuntimeHelper.inheritAmbientState(controller);
+        Writer writer = getResultWriter(xmlResult);
+        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
+        XmlSerializer serializer = new XmlSerializer(writer, effectiveProps);
+        controller.setSerializer(serializer);
+        if (stylesheet != null) {
+            controller.setAttachment("stylesheet", stylesheet);
+        }
+        if (xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
+            controller.setBaseOutputUri(xmlResult.getSystemId());
+        } else if (parameters.get("base-output-uri") instanceof String bou) {
+            controller.setBaseOutputUri(bou);
+        }
+
+        Map<String, Sequence> convertedParams = new HashMap<>();
+        for (Map.Entry<String, Object> e : parameters.entrySet()) {
+            convertedParams.put(e.getKey(), toSequence(e.getValue()));
+        }
+        controller.setSuppliedParameters(convertedParams);
+        for (var entry : convertedParams.entrySet()) {
+            controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
+        }
+
+        String initialTemplate = (String) parameters.get("xsl:initial-template");
+        if (initialTemplate == null) {
+            initialTemplate = (String) parameters.get("initial-template");
+        }
+        String initialMode = (String) parameters.get("xsl:initial-mode");
+        if (initialMode == null) {
+            initialMode = (String) parameters.get("initial-mode");
+        }
+        String initialFunction = (String) parameters.get("xsl:initial-function");
+        if (initialFunction == null) {
+            initialFunction = (String) parameters.get("initial-function");
+        }
+
+        if (initialFunction != null) {
+            compiledStylesheet.transform(controller, store, null, "__dagny_init_globals_only__", serializer);
+
+            Object rawParams = parameters.get("initial-function-params");
+            if (rawParams == null) {
+                rawParams = parameters.get("xsl:initial-function-params");
+            }
+            List<Sequence> funcArgs = new ArrayList<>();
+            if (rawParams instanceof List<?> list) {
+                for (Object p : list) {
+                    funcArgs.add(toSequence(p));
+                }
+            }
+
+            int arity = funcArgs.size();
+            String uri;
+            String local;
+            if (initialFunction.startsWith("Q{")) {
+                int close = initialFunction.indexOf("}");
+                uri = initialFunction.substring(2, close);
+                local = initialFunction.substring(close + 1);
+            } else if (initialFunction.contains(":")) {
+                int colon = initialFunction.indexOf(":");
+                String prefix = initialFunction.substring(0, colon);
+                local = initialFunction.substring(colon + 1);
+                uri = stylesheet != null && stylesheet.namespaces() != null ? stylesheet.namespaces().get(prefix) : null;
+            } else {
+                uri = "";
+                local = initialFunction;
+            }
+
+            de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = BytecodeRuntimeHelper.getFunctionByQName(uri, local, arity);
+            if (func == null) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
+            }
+            String vis = func.declaredVisibility();
+            if (!"public".equals(vis) && !"final".equals(vis)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
+            }
+
+            Sequence result;
+            try {
+                result = BytecodeRuntimeHelper.executeFunction(store, -1, func.name(), funcArgs);
+            } catch (de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltDynamicError e) {
+                if ("XTTE0790".equals(e.errorCode())) {
+                    throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", e.getMessage(), e);
+                }
+                throw e;
+            }
+            this.lastRawResult = result;
+            controller.setRawResultSequence(result);
+            BytecodeRuntimeHelper.emitSequence(result, serializer);
+            serializer.ensureDocumentEnded();
+            writer.flush();
+            return;
+        }
+
+        if (xmlSource == null && initialTemplate == null) {
+            if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
+                                       stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
+                                       stylesheet.findTemplateByName("initial-template") != null)) {
+                initialTemplate = "xsl:initial-template";
+            } else {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
+            }
+        }
+
+        compiledStylesheet.transform(controller, store, initialMode, initialTemplate, serializer);
+        serializer.ensureDocumentEnded();
+        writer.flush();
     }
 
     private Sequence toSequence(Object val) {
@@ -195,7 +236,9 @@ public final class DagnyTransformer extends Transformer {
                 return xmlLoader.load(streamSource.getInputStream(), filter, streamSource.getSystemId());
             }
             if (streamSource.getSystemId() != null) {
-                String sysId = streamSource.getSystemId(); java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId); return xmlLoader.load(path, filter);
+                String sysId = streamSource.getSystemId();
+                java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
+                return xmlLoader.load(path, filter);
             }
             return FlatNodeStore.builder().build();
         }
@@ -271,6 +314,7 @@ public final class DagnyTransformer extends Transformer {
     public ErrorListener getErrorListener() {
         return errorListener;
     }
+
     private de.lyca.dagny.runtime.serializer.OutputProperties resolveOutputProperties(de.lyca.dagny.runtime.serializer.OutputProperties base, Properties p) {
         if (p == null || p.isEmpty()) return base != null ? base : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         if (base == null) base = de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;

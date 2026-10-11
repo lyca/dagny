@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
 
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.util.Comparator;
@@ -66,6 +67,27 @@ public final class XsltTransformer {
     }
 
     public void transform(Stylesheet stylesheet, NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
+        if (!Controller.CURRENT.isBound()) {
+            Controller active = BytecodeRuntimeHelper.getController();
+            if (resultDocumentHandler != null) {
+                active.setResultDocumentHandler(resultDocumentHandler);
+            }
+            final Controller finalActive = active;
+            try {
+                ScopedValue.where(Controller.CURRENT, finalActive).run(() ->
+                        doTransform(stylesheet, store, initialMode, initialTemplate, serializer));
+            } finally {
+                BytecodeRuntimeHelper.clearUnboundController();
+            }
+        } else {
+            if (resultDocumentHandler != null) {
+                Controller.current().setResultDocumentHandler(resultDocumentHandler);
+            }
+            doTransform(stylesheet, store, initialMode, initialTemplate, serializer);
+        }
+    }
+
+    private void doTransform(Stylesheet stylesheet, NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
         BytecodeRuntimeHelper.setCurrentKeys(stylesheet.keys());
         if (stylesheet.functions() != null) {
             for (FunctionDefinition f : stylesheet.functions()) {

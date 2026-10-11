@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -42,6 +43,12 @@ public final class Controller {
 
     public static void setFallbackSupplier(Supplier<Controller> supplier) {
         fallbackSupplier = supplier;
+    }
+
+    private static volatile VariableBinder defaultVariableBinder;
+
+    public static void setDefaultVariableBinder(VariableBinder binder) {
+        defaultVariableBinder = binder;
     }
 
     private static final String NULL_MODE = "\0null";
@@ -85,6 +92,11 @@ public final class Controller {
     private final Deque<IterationContext> iterationStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
+    private final Map<String, Sequence> nextFrameParams = new HashMap<>();
+    private final Map<String, Sequence> nextFrameTunnelParams = new HashMap<>();
+    private final Deque<Map<String, Sequence>> tunnelStack = new ArrayDeque<>();
+    public Deque<Map<String, Sequence>> tunnelStack() { return tunnelStack; }
+
     private final Deque<String> baseUriStack = new ArrayDeque<>();
     private final Deque<String[]> regexGroupStack = new ArrayDeque<>();
 
@@ -93,7 +105,8 @@ public final class Controller {
     private Supplier<Sequence> currentGroupSupplier;
     private Supplier<Sequence> currentGroupingKeySupplier;
 
-    public record MergeGroup(            List<Item> allItems,
+    public record MergeGroup(
+            List<Item> allItems,
             Map<String, List<Item>> sourceItems,
             Sequence compositeKey,
             Set<String> validSourceNames
@@ -104,12 +117,67 @@ public final class Controller {
     private Function<String, Sequence> currentMergeGroupResolver;
     private Supplier<Sequence> currentMergeKeySupplier;
 
+    private String baseOutputUri;
     private Supplier<Sequence> currentOutputUriSupplier;
     private DecimalFormatResolver decimalFormatResolver;
 
     private Runnable onPushScope;
     private Runnable onPopScope;
     private VariableBinder variableBinder;
+
+    // --- Document & Node State ---
+    private final Map<String, NodeStore> documentCache = new HashMap<>();
+    private NodeStore initialDocument;
+    private int initialContextNode = -1;
+    private NodeStore stylesheetStore;
+
+    // --- Accumulator & Variable State ---
+    private final List<AccumulatorDefinition> currentAccumulators = new ArrayList<>();
+    private final Set<String> currentlyEvaluatingVariables = new HashSet<>();
+    private final Set<String> currentlyEvaluatingAccumulators = new HashSet<>();
+    private String currentlyEvaluatingPostDescentAccumulator;
+    private boolean dynamicEvaluation;
+
+    // --- Function & Result State ---
+    private final Map<String, FunctionDefinition> activeFunctions = new HashMap<>();
+    private Sequence rawResultSequence;
+    private Sequence lastCapturedSequence;
+    private final Map<Object, Sequence> functionCache = new HashMap<>();
+
+    // --- Messages & Assertions ---
+    private boolean assertionsEnabled = true;
+    private final List<String> recordedMessages = new ArrayList<>();
+    private int messageDepth;
+
+    // --- Precedence, Ranking & Priorities ---
+    private final Deque<Integer> precedenceStack = new ArrayDeque<>();
+    private final Deque<Integer> minPrecedenceStack = new ArrayDeque<>();
+    private final Deque<Integer> ruleRankStack = new ArrayDeque<>();
+    private final Deque<Integer> declarationIdStack = new ArrayDeque<>();
+    private final Deque<Double> priorityStack = new ArrayDeque<>();
+
+    // --- Collations & Backwards Compatibility ---
+    private final Deque<String> defaultCollationStack = new ArrayDeque<>();
+    private String defaultCollation;
+    private final Deque<Boolean> backwardsCompatibleStack = new ArrayDeque<>();
+
+    // --- Parameters ---
+    private final Map<String, Sequence> suppliedParameters = new HashMap<>();
+
+    // --- Output & Serializers ---
+    private ResultDocumentHandler resultDocumentHandler;
+    private CompiledStylesheet activeCompiledStylesheet;
+    private boolean primaryWrittenByResultDoc;
+    private final Deque<String> resultDocUriStack = new ArrayDeque<>();
+    private final Deque<XmlSerializer> serializerStack = new ArrayDeque<>();
+    private int temporaryOutputDepth;
+
+    // --- Frames & Loop Stacks ---
+    private final Deque<Object> templateFrameStack = new ArrayDeque<>();
+    private final Deque<Object> iterateStack = new ArrayDeque<>();
+
+    // --- Generic Attachments ---
+    private final Map<Object, Object> attachments = new HashMap<>();
 
     public interface VariableBinder {
         void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select, String asTypeStr);
@@ -119,9 +187,11 @@ public final class Controller {
     public Controller(Executable exec, DynamicContext dynamicContext) {
         this.exec = exec != null ? exec : Executable.empty();
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
+        this.variableBinder = defaultVariableBinder;
         // Initialize root global frame
         this.globalFrame = new Frame(null, 32);
         this.frames.push(this.globalFrame);
+        this.tunnelStack.push(new HashMap<>());
     }
 
     public Controller(Executable exec) {
@@ -182,6 +252,14 @@ public final class Controller {
             return dynamicContext.baseUri();
         }
         return null;
+    }
+
+    public void setBaseOutputUri(String uri) {
+        this.baseOutputUri = uri;
+    }
+
+    public String baseOutputUri() {
+        return baseOutputUri;
     }
 
     public void setCurrentOutputUriSupplier(Supplier<Sequence> supplier) {
@@ -245,6 +323,248 @@ public final class Controller {
 
     public TransientNodeRegistry getTransientNodes() {
         return transientNodes;
+    }
+
+    // --- Document & Node State ---
+
+    public Map<String, NodeStore> documentCache() {
+        return documentCache;
+    }
+
+    public NodeStore initialDocument() {
+        return initialDocument;
+    }
+
+    public void setInitialDocument(NodeStore doc) {
+        this.initialDocument = doc;
+    }
+
+    public int initialContextNode() {
+        return initialContextNode;
+    }
+
+    public void setInitialContextNode(int node) {
+        this.initialContextNode = node;
+    }
+
+    public NodeStore stylesheetStore() {
+        return stylesheetStore;
+    }
+
+    public void setStylesheetStore(NodeStore store) {
+        this.stylesheetStore = store;
+    }
+
+    // --- Accumulator & Variable State ---
+
+    public List<AccumulatorDefinition> currentAccumulators() {
+        return currentAccumulators;
+    }
+
+    public void setCurrentAccumulators(List<? extends AccumulatorDefinition> accs) {
+        this.currentAccumulators.clear();
+        if (accs != null) {
+            this.currentAccumulators.addAll(accs);
+        }
+    }
+
+    public Set<String> currentlyEvaluatingVariables() {
+        return currentlyEvaluatingVariables;
+    }
+
+    public Set<String> currentlyEvaluatingAccumulators() {
+        return currentlyEvaluatingAccumulators;
+    }
+
+    public String currentlyEvaluatingPostDescentAccumulator() {
+        return currentlyEvaluatingPostDescentAccumulator;
+    }
+
+    public void setCurrentlyEvaluatingPostDescentAccumulator(String acc) {
+        this.currentlyEvaluatingPostDescentAccumulator = acc;
+    }
+
+    public boolean dynamicEvaluation() {
+        return dynamicEvaluation;
+    }
+
+    public void setDynamicEvaluation(boolean dynamicEvaluation) {
+        this.dynamicEvaluation = dynamicEvaluation;
+    }
+
+    // --- Function & Result State ---
+
+    public Map<String, FunctionDefinition> activeFunctions() {
+        return activeFunctions;
+    }
+
+    public Sequence rawResultSequence() {
+        return rawResultSequence;
+    }
+
+    public void setRawResultSequence(Sequence seq) {
+        this.rawResultSequence = seq;
+    }
+
+    public Sequence lastCapturedSequence() {
+        return lastCapturedSequence;
+    }
+
+    public void setLastCapturedSequence(Sequence seq) {
+        this.lastCapturedSequence = seq;
+    }
+
+    public Map<Object, Sequence> functionCache() {
+        return functionCache;
+    }
+
+    // --- Messages & Assertions ---
+
+    public boolean assertionsEnabled() {
+        return assertionsEnabled;
+    }
+
+    public void setAssertionsEnabled(boolean enabled) {
+        this.assertionsEnabled = enabled;
+    }
+
+    public List<String> recordedMessages() {
+        return recordedMessages;
+    }
+
+    public int messageDepth() {
+        return messageDepth;
+    }
+
+    public void setMessageDepth(int depth) {
+        this.messageDepth = depth;
+    }
+
+    // --- Precedence, Ranking & Priorities ---
+
+    public Deque<Integer> precedenceStack() {
+        return precedenceStack;
+    }
+
+    public Deque<Integer> minPrecedenceStack() {
+        return minPrecedenceStack;
+    }
+
+    public Deque<Integer> ruleRankStack() {
+        return ruleRankStack;
+    }
+
+    public Deque<Integer> declarationIdStack() {
+        return declarationIdStack;
+    }
+
+    public Deque<Double> priorityStack() {
+        return priorityStack;
+    }
+
+    // --- Collations & Backwards Compatibility ---
+
+    public Deque<String> defaultCollationStack() {
+        return defaultCollationStack;
+    }
+
+    public String defaultCollation() {
+        if (!defaultCollationStack.isEmpty()) {
+            return defaultCollationStack.peek();
+        }
+        return defaultCollation;
+    }
+
+    public void setDefaultCollation(String defaultCollation) {
+        this.defaultCollation = defaultCollation;
+    }
+
+    public Deque<Boolean> backwardsCompatibleStack() {
+        return backwardsCompatibleStack;
+    }
+
+    // --- Parameters ---
+
+    public Map<String, Sequence> suppliedParameters() {
+        return suppliedParameters;
+    }
+
+    public void setSuppliedParameters(Map<String, Sequence> params) {
+        this.suppliedParameters.clear();
+        if (params != null) {
+            this.suppliedParameters.putAll(params);
+        }
+    }
+
+    // --- Output & Serializers ---
+
+    public ResultDocumentHandler resultDocumentHandler() {
+        return resultDocumentHandler;
+    }
+
+    public void setResultDocumentHandler(ResultDocumentHandler handler) {
+        this.resultDocumentHandler = handler;
+    }
+
+    public CompiledStylesheet activeCompiledStylesheet() {
+        return activeCompiledStylesheet;
+    }
+
+    public void setActiveCompiledStylesheet(CompiledStylesheet stylesheet) {
+        this.activeCompiledStylesheet = stylesheet;
+    }
+
+    public boolean primaryWrittenByResultDoc() {
+        return primaryWrittenByResultDoc;
+    }
+
+    public void setPrimaryWrittenByResultDoc(boolean written) {
+        this.primaryWrittenByResultDoc = written;
+    }
+
+    public Deque<String> resultDocUriStack() {
+        return resultDocUriStack;
+    }
+
+    public Deque<XmlSerializer> serializerStack() {
+        return serializerStack;
+    }
+
+    public int temporaryOutputDepth() {
+        return temporaryOutputDepth;
+    }
+
+    public void setTemporaryOutputDepth(int depth) {
+        this.temporaryOutputDepth = depth;
+    }
+
+    // --- Frames & Loop Stacks ---
+
+    public Deque<Object> templateFrameStack() {
+        return templateFrameStack;
+    }
+
+    public Deque<Object> iterateStack() {
+        return iterateStack;
+    }
+
+    // --- Generic Attachments ---
+
+    public Map<Object, Object> attachments() {
+        return attachments;
+    }
+
+    @SuppressWarnings("unchecked")
+    public <T> T getAttachment(Object key) {
+        return (T) attachments.get(key);
+    }
+
+    public void setAttachment(Object key, Object value) {
+        if (value == null) {
+            attachments.remove(key);
+        } else {
+            attachments.put(key, value);
+        }
     }
 
     // --- Key Definitions & Evaluation State ---
@@ -460,8 +780,18 @@ public final class Controller {
     /**
      * Pushes a new execution frame/scope, invoking scope hooks if present.
      */
+    public Frame pushScopeFrame(int slotCapacity) {
+        Frame frame = new Frame(frames.peek(), slotCapacity);
+        frames.push(frame);
+        return frame;
+    }
+
+    public Frame pushScopeFrame() {
+        return pushScopeFrame(16);
+    }
+
     public void pushScope() {
-        pushFrame();
+        pushScopeFrame();
         if (onPushScope != null) {
             onPushScope.run();
         }
@@ -481,8 +811,10 @@ public final class Controller {
      * Pushes a new execution frame for a template or function, with globalFrame as its parent.
      */
     public Frame pushTemplateFrame(int slotCapacity) {
-        Map<String, Sequence> initialParams = !pendingParamsStack.isEmpty() ? pendingParamsStack.pop() : null;
-        Map<String, Sequence> tunnelParams = !pendingTunnelParamsStack.isEmpty() ? pendingTunnelParamsStack.pop() : null;
+        Map<String, Sequence> initialParams = !nextFrameParams.isEmpty() ? new HashMap<>(nextFrameParams) : null;
+        nextFrameParams.clear();
+        Map<String, Sequence> tunnelParams = !nextFrameTunnelParams.isEmpty() ? new HashMap<>(nextFrameTunnelParams) : null;
+        nextFrameTunnelParams.clear();
         Frame frame = new Frame(globalFrame, slotCapacity, initialParams, tunnelParams);
         frames.push(frame);
         return frame;
@@ -496,8 +828,10 @@ public final class Controller {
      * Pushes a new execution frame, transferring any pending parameters.
      */
     public Frame pushFrame(int slotCapacity) {
-        Map<String, Sequence> initialParams = !pendingParamsStack.isEmpty() ? pendingParamsStack.pop() : null;
-        Map<String, Sequence> tunnelParams = !pendingTunnelParamsStack.isEmpty() ? pendingTunnelParamsStack.pop() : null;
+        Map<String, Sequence> initialParams = !nextFrameParams.isEmpty() ? new HashMap<>(nextFrameParams) : null;
+        nextFrameParams.clear();
+        Map<String, Sequence> tunnelParams = !nextFrameTunnelParams.isEmpty() ? new HashMap<>(nextFrameTunnelParams) : null;
+        nextFrameTunnelParams.clear();
         Frame frame = new Frame(frames.peek(), slotCapacity, initialParams, tunnelParams);
         frames.push(frame);
         return frame;
@@ -573,17 +907,11 @@ public final class Controller {
     }
 
     public void passParam(String name, Sequence value) {
-        if (pendingParamsStack.isEmpty()) {
-            pendingParamsStack.push(new HashMap<>());
-        }
-        pendingParamsStack.peek().put(name, value);
+        nextFrameParams.put(name, value);
     }
 
     public void passTunnelParam(String name, Sequence value) {
-        if (pendingTunnelParamsStack.isEmpty()) {
-            pendingTunnelParamsStack.push(new HashMap<>());
-        }
-        pendingTunnelParamsStack.peek().put(name, value);
+        nextFrameTunnelParams.put(name, value);
     }
 
     public void pushPendingParams() {
@@ -598,6 +926,14 @@ public final class Controller {
         if (!pendingTunnelParamsStack.isEmpty()) {
             pendingTunnelParamsStack.pop();
         }
+    }
+
+    public Deque<Map<String, Sequence>> pendingParamsStack() {
+        return pendingParamsStack;
+    }
+
+    public Deque<Map<String, Sequence>> pendingTunnelParamsStack() {
+        return pendingTunnelParamsStack;
     }
 
     // --- Template Rules & Mode Management ---
@@ -630,6 +966,10 @@ public final class Controller {
         return prev;
     }
 
+    public Deque<String> modeStack() {
+        return modeStack;
+    }
+
     public TemplateRule currentRule() {
         return currentRule;
     }
@@ -658,6 +998,10 @@ public final class Controller {
         return prev;
     }
 
+    public Deque<TemplateRule> ruleStack() {
+        return ruleStack;
+    }
+
     // --- Focus / Iteration ---
 
     public record IterationContext(int position, int size) {}
@@ -678,6 +1022,10 @@ public final class Controller {
 
     public int currentSize() {
         return !iterationStack.isEmpty() ? iterationStack.peek().size() : 0;
+    }
+
+    public Deque<IterationContext> iterationStack() {
+        return iterationStack;
     }
 
     // --- Synthetic Nodes Delegation ---
@@ -719,13 +1067,50 @@ public final class Controller {
         iterationStack.clear();
         pendingParamsStack.clear();
         pendingTunnelParamsStack.clear();
+        nextFrameParams.clear();
+        nextFrameTunnelParams.clear();
+        tunnelStack.clear();
+        tunnelStack.push(new HashMap<>());
         baseUriStack.clear();
+        baseOutputUri = null;
         regexGroupStack.clear();
         groupingStack.clear();
         mergeStack.clear();
         currentlyEvaluatingKeys.clear();
         currentMode = null;
         currentRule = null;
+        documentCache.clear();
+        currentAccumulators.clear();
+        currentlyEvaluatingVariables.clear();
+        currentlyEvaluatingAccumulators.clear();
+        currentlyEvaluatingPostDescentAccumulator = null;
+        dynamicEvaluation = false;
+        activeFunctions.clear();
+        rawResultSequence = null;
+        lastCapturedSequence = null;
+        functionCache.clear();
+        assertionsEnabled = true;
+        recordedMessages.clear();
+        messageDepth = 0;
+        precedenceStack.clear();
+        minPrecedenceStack.clear();
+        ruleRankStack.clear();
+        declarationIdStack.clear();
+        priorityStack.clear();
+        defaultCollationStack.clear();
+        defaultCollation = null;
+        backwardsCompatibleStack.clear();
+        suppliedParameters.clear();
+        resultDocumentHandler = null;
+        activeCompiledStylesheet = null;
+        primaryWrittenByResultDoc = false;
+        resultDocUriStack.clear();
+        serializerStack.clear();
+        temporaryOutputDepth = 0;
+        stylesheetStore = null;
+        templateFrameStack.clear();
+        iterateStack.clear();
+        attachments.clear();
     }
 
     // --- Scoped Execution Helpers ---

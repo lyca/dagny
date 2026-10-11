@@ -9,32 +9,36 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
  */
 public interface CompiledStylesheet {
 
-    /**
-     * Executes the compiled stylesheet transformation over the given XDM {@link NodeStore}.
-     *
-     * @param store the source document tree
-     * @param serializer the destination XML serializer
-     */
-    void transform(NodeStore store, XmlSerializer serializer);
+    default void transform(NodeStore store, XmlSerializer serializer) {
+        transform(store, null, null, serializer);
+    }
 
     default void transform(Controller controller, NodeStore store, XmlSerializer serializer) {
-        transform(store, serializer);
+        transform(controller, store, null, null, serializer);
     }
 
     default void transform(NodeStore store, String initialMode, XmlSerializer serializer) {
-        transform(store, serializer);
+        transform(store, initialMode, null, serializer);
     }
 
     default void transform(Controller controller, NodeStore store, String initialMode, XmlSerializer serializer) {
-        transform(controller, store, serializer);
+        transform(controller, store, initialMode, null, serializer);
     }
 
     default void transform(NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
-        transform(store, initialMode, serializer);
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            transform(ctrl, store, initialMode, initialTemplate, serializer);
+        } else {
+            Controller fresh = new Controller();
+            ScopedValue.where(Controller.CURRENT, fresh).run(() -> {
+                transform(fresh, store, initialMode, initialTemplate, serializer);
+            });
+        }
     }
 
     default void transform(Controller controller, NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
-        transform(controller, store, initialMode, serializer);
+        transform(store, initialMode, initialTemplate, serializer);
     }
 
     default WhitespaceFilter getWhitespaceFilter() {

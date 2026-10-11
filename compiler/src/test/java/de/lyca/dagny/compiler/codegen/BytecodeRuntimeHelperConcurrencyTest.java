@@ -35,18 +35,22 @@ class BytecodeRuntimeHelperConcurrencyTest {
             futures.add(executor.submit(() -> {
                 startLatch.await();
 
-                BytecodeRuntimeHelper.initTransform();
-                String testStr = "val-" + index;
-                int id = BytecodeRuntimeHelper.registerSyntheticItem(StringValue.of(testStr));
+                new Controller().run(() -> {
+                    BytecodeRuntimeHelper.initTransform();
+                    String testStr = "val-" + index;
+                    int id = BytecodeRuntimeHelper.registerSyntheticItem(StringValue.of(testStr));
 
-                // Small delay to allow interleaved initTransform calls from other threads
-                Thread.sleep(10);
+                    // Small delay to allow interleaved initTransform calls from other threads
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
 
-                Item retrieved = BytecodeRuntimeHelper.getSyntheticItem(id);
-                assertThat(retrieved).isNotNull();
-                assertThat(retrieved.stringValue()).isEqualTo(testStr);
-
-                BytecodeRuntimeHelper.cleanupTransform();
+                    Item retrieved = BytecodeRuntimeHelper.getSyntheticItem(id);
+                    assertThat(retrieved).isNotNull();
+                    assertThat(retrieved.stringValue()).isEqualTo(testStr);
+                });
                 return true;
             }));
         }
