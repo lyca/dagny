@@ -6,11 +6,15 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 /**
@@ -43,8 +47,10 @@ public final class Controller {
 
     private final Executable exec;
     private final Deque<Frame> frames = new ArrayDeque<>();
-    private final IdentityHashMap<NodeStore, AccumulatorValues> accumulatorCache = new IdentityHashMap<>();
+    private final IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache = new IdentityHashMap<>();
     private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
+    private final List<KeyDefinition> currentKeys = new ArrayList<>();
+    private final Set<String> currentlyEvaluatingKeys = new HashSet<>();
     private DynamicContext dynamicContext;
 
     private String currentMode;
@@ -106,12 +112,21 @@ public final class Controller {
         this.serializer = serializer;
     }
 
-    public IdentityHashMap<NodeStore, AccumulatorValues> accumulatorCache() {
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache() {
         return accumulatorCache;
     }
 
-    public IdentityHashMap<NodeStore, AccumulatorValues> getAccumulatorCache() {
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> getAccumulatorCache() {
         return accumulatorCache;
+    }
+
+    public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) {
+        Map<String, AccumulatorValues> storeMap = accumulatorCache.get(store);
+        return storeMap != null ? storeMap.get(qname) : null;
+    }
+
+    public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) {
+        accumulatorCache.computeIfAbsent(store, k -> new HashMap<>()).put(qname, values);
     }
 
     public TransientNodeRegistry transientNodes() {
@@ -120,6 +135,43 @@ public final class Controller {
 
     public TransientNodeRegistry getTransientNodes() {
         return transientNodes;
+    }
+
+    // --- Key Definitions & Evaluation State ---
+
+    public List<KeyDefinition> currentKeys() {
+        return currentKeys;
+    }
+
+    public List<KeyDefinition> getCurrentKeys() {
+        return currentKeys;
+    }
+
+    public void setCurrentKeys(List<? extends KeyDefinition> keys) {
+        this.currentKeys.clear();
+        if (keys != null) {
+            this.currentKeys.addAll(keys);
+        }
+    }
+
+    public Set<String> currentlyEvaluatingKeys() {
+        return currentlyEvaluatingKeys;
+    }
+
+    public Set<String> getCurrentlyEvaluatingKeys() {
+        return currentlyEvaluatingKeys;
+    }
+
+    public boolean isKeyEvaluating(String keyName) {
+        return currentlyEvaluatingKeys.contains(keyName);
+    }
+
+    public void startEvaluatingKey(String keyName) {
+        currentlyEvaluatingKeys.add(keyName);
+    }
+
+    public void finishEvaluatingKey(String keyName) {
+        currentlyEvaluatingKeys.remove(keyName);
     }
 
     // --- Frame & Variable Stack Operations ---
@@ -304,6 +356,10 @@ public final class Controller {
 
     public int registerSyntheticItem(Item item) {
         return transientNodes.register(item);
+    }
+
+    public void putSyntheticItem(int id, Item item) {
+        transientNodes.put(id, item);
     }
 
     public Item getSyntheticItem(int id) {

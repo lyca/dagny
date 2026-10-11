@@ -31,6 +31,16 @@ public final class TransientNodeRegistry {
     }
 
     /**
+     * Puts an Item at a specific synthetic ID.
+     */
+    public void put(int id, Item item) {
+        items.put(id, item);
+        if (id > counter) {
+            counter = id;
+        }
+    }
+
+    /**
      * Retrieves the synthetic Item for the given ID, or null if not found.
      */
     public Item get(int id) {

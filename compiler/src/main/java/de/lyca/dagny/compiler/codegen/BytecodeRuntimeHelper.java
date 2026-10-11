@@ -31,6 +31,8 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.AccumulatorValues;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
@@ -76,18 +78,23 @@ public final class BytecodeRuntimeHelper {
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Controller> THREAD_CONTROLLER = ThreadLocal.withInitial(Controller::new);
+
+    public static Controller getController() {
+        Controller c = Controller.current();
+        if (c != null) {
+            return c;
+        }
+        return THREAD_CONTROLLER.get();
+    }
+
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
-    private static final ThreadLocal<List<KeyDefinition>> CURRENT_KEYS = ThreadLocal.withInitial(ArrayList::new);
-    private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_KEYS = ThreadLocal.withInitial(HashSet::new);
     private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
     private static final ThreadLocal<List<AccumulatorDefinition>> CURRENT_ACCUMULATORS = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_VARIABLES = ThreadLocal.withInitial(HashSet::new);
     private static final ThreadLocal<Set<String>> CURRENTLY_EVALUATING_ACCUMULATORS = ThreadLocal.withInitial(HashSet::new);
     private static final ThreadLocal<String> CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR = new ThreadLocal<>();
-    private static final Map<NodeStore, Map<String, AccumulatorValues>> ACCUMULATOR_CACHE = new ConcurrentHashMap<>();
     private static final ThreadLocal<Map<String, NodeStore>> DOCUMENT_CACHE = ThreadLocal.withInitial(HashMap::new);
-
-    public record AccumulatorValues(Map<Integer, Sequence> before, Map<Integer, Sequence> after) {}
 
     private static final ThreadLocal<Integer> INITIAL_CONTEXT_NODE = ThreadLocal.withInitial(() -> -1);
 
@@ -215,8 +222,7 @@ public final class BytecodeRuntimeHelper {
     public static void initStylesheetKeys(String className) {
         List<KeyDefinition> keys = STYLESHEET_KEYS.get(className);
         if (keys != null) {
-            CURRENT_KEYS.get().clear();
-            CURRENT_KEYS.get().addAll(keys);
+            getController().setCurrentKeys(keys);
         }
     }
 
@@ -230,8 +236,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void setCurrentKeys(List<KeyDefinition> keys) {
         if (keys != null) {
-            CURRENT_KEYS.get().clear();
-            CURRENT_KEYS.get().addAll(keys);
+            getController().setCurrentKeys(keys);
         }
     }
 
@@ -260,12 +265,13 @@ public final class BytecodeRuntimeHelper {
             resolvedKeyName = rawKeyName;
         }
 
-        List<KeyDefinition> keyDefs = CURRENT_KEYS.get();
         List<KeyDefinition> matchingDefs = new ArrayList<>();
-        for (KeyDefinition def : keyDefs) {
-            String defName = def.name();
-            if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
-                matchingDefs.add(def);
+        for (de.lyca.dagny.runtime.transform.KeyDefinition kd : getController().currentKeys()) {
+            if (kd instanceof KeyDefinition def) {
+                String defName = def.name();
+                if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
+                    matchingDefs.add(def);
+                }
             }
         }
         if (matchingDefs.isEmpty()) {
@@ -283,10 +289,10 @@ public final class BytecodeRuntimeHelper {
             rootNode = ni.nodeId();
         }
 
-        if (CURRENTLY_EVALUATING_KEYS.get().contains(resolvedKeyName)) {
+        if (getController().isKeyEvaluating(resolvedKeyName)) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
         }
-        CURRENTLY_EVALUATING_KEYS.get().add(resolvedKeyName);
+        getController().startEvaluatingKey(resolvedKeyName);
         try {
             boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
         Set<Object> searchKeys = new LinkedHashSet<>();
@@ -313,7 +319,7 @@ public final class BytecodeRuntimeHelper {
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
         return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
         } finally {
-            CURRENTLY_EVALUATING_KEYS.get().remove(resolvedKeyName);
+            getController().finishEvaluatingKey(resolvedKeyName);
         }
     }
 
@@ -931,37 +937,20 @@ public final class BytecodeRuntimeHelper {
     private static final ThreadLocal<Deque<Integer>> DECLARATION_ID_STACK = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<Deque<Double>> PRIORITY_STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
-    private static final Map<Integer, Item> SYNTHETIC_ITEMS = new ConcurrentHashMap<>();
-    private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER = new java.util.concurrent.atomic.AtomicInteger(1_000_000_000);
-
     public static Item getSyntheticItem(int id) {
-        return SYNTHETIC_ITEMS.get(id);
+        return getController().getSyntheticItem(id);
     }
 
     public static int registerSyntheticItem(Item item) {
-        int id = SYNTHETIC_COUNTER.incrementAndGet();
-        SYNTHETIC_ITEMS.put(id, item);
-        return id;
+        return getController().registerSyntheticItem(item);
     }
 
     public static NodeStore resolveStore(NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
-            if (synth instanceof NodeItem ni) {
-                return ni.nodeStore();
-            }
-        }
-        return store;
+        return getController().resolveStore(store, contextNode);
     }
 
     public static int resolveNodeId(int contextNode) {
-        if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
-            if (synth instanceof NodeItem ni) {
-                return ni.nodeId();
-            }
-        }
-        return contextNode;
+        return getController().resolveNodeId(contextNode);
     }
 
     public record IterationContext(int position, int size) {}
@@ -1029,7 +1018,7 @@ public final class BytecodeRuntimeHelper {
         }
         Item[] items = new Item[nodes.length];
         for (int i = 0; i < nodes.length; i++) {
-            items[i] = nodes[i] >= 1_000_000_000 ? SYNTHETIC_ITEMS.get(nodes[i]) : NodeItem.of(s, nodes[i]);
+            items[i] = nodes[i] >= 1_000_000_000 ? getSyntheticItem(nodes[i]) : NodeItem.of(s, nodes[i]);
         }
         return Sequence.of(items);
     }
@@ -1116,13 +1105,7 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static int toContextNode(NodeStore store, Item item) {
-        if (item == null) return -1;
-        if (item instanceof NodeItem ni && ni.nodeStore() == store) {
-            return ni.nodeId();
-        }
-        int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-        SYNTHETIC_ITEMS.put(synthId, item);
-        return synthId;
+        return getController().toContextNode(store, item);
     }
 
     public static final class MergeExecutionState {
@@ -1682,7 +1665,11 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void initTransform() {
-        SYNTHETIC_ITEMS.clear();
+        if (!Controller.CURRENT.isBound()) {
+            THREAD_CONTROLLER.set(new Controller());
+        } else {
+            getController().currentlyEvaluatingKeys().clear();
+        }
         FUNCTION_CACHE.get().clear();
         DEFAULT_COLLATION_STACK.get().clear();
         CollationContext.setDefaultCollation(CollationRegistry.CODEPOINT_URI);
@@ -1710,9 +1697,7 @@ public final class BytecodeRuntimeHelper {
         ACTIVE_FUNCTIONS.get().clear();
         CURRENTLY_EVALUATING_VARIABLES.get().clear();
         CURRENTLY_EVALUATING_ACCUMULATORS.get().clear();
-        CURRENTLY_EVALUATING_KEYS.get().clear();
         CURRENTLY_EVALUATING_POST_DESCENT_ACCUMULATOR.remove();
-        ACCUMULATOR_CACHE.clear();
         DOCUMENT_CACHE.get().clear();
         NodeStore initDoc = INITIAL_DOCUMENT.get();
         if (initDoc != null && initDoc.getDocumentUri() != null) {
@@ -3483,9 +3468,7 @@ public final class BytecodeRuntimeHelper {
                         currStore = ni.nodeStore();
                         currNode = ni.nodeId();
                     } else if (item != null) {
-                        int id = SYNTHETIC_COUNTER.incrementAndGet();
-                        SYNTHETIC_ITEMS.put(id, item);
-                        currNode = id;
+                        currNode = registerSyntheticItem(item);
                     }
                     pushIteration(j + 1, count);
                     pushScope();
@@ -4188,7 +4171,7 @@ public final class BytecodeRuntimeHelper {
 
             if ("shallow-copy".equals(onNoMatch)) {
                 if (node >= 1_000_000_000) {
-                    Item itm = SYNTHETIC_ITEMS.get(node);
+                    Item itm = getSyntheticItem(node);
                     if (itm != null) {
                         resultItems.add(itm);
                     }
@@ -4242,7 +4225,7 @@ public final class BytecodeRuntimeHelper {
                 }
             } else {
                 if (node >= 1_000_000_000) {
-                    Item itm = SYNTHETIC_ITEMS.get(node);
+                    Item itm = getSyntheticItem(node);
                     if (itm != null) {
                         resultItems.add(itm);
                     }
@@ -4608,7 +4591,7 @@ public final class BytecodeRuntimeHelper {
 
     public static boolean isArrayItem(int contextNode) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             return synth instanceof ArrayItem;
         }
         return false;
@@ -4616,7 +4599,7 @@ public final class BytecodeRuntimeHelper {
 
     public static boolean isMapItem(int contextNode) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             return synth instanceof MapItem;
         }
         return false;
@@ -4624,7 +4607,7 @@ public final class BytecodeRuntimeHelper {
 
     public static boolean isAtomicItem(int contextNode) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             return synth != null && !(synth instanceof NodeItem) && !(synth instanceof ArrayItem) && !(synth instanceof MapItem) && !(synth instanceof FunctionItem);
         }
         return false;
@@ -4632,7 +4615,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void outputAtomicItem(int contextNode, XmlSerializer serializer) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             if (synth != null) {
                 serializer.characters(synth.stringValue(), false);
             }
@@ -4641,7 +4624,7 @@ public final class BytecodeRuntimeHelper {
 
     public static byte getNodeKind(NodeStore store, int contextNode) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) {
                 return ni.nodeStore().getNodeKind(ni.nodeId());
             }
@@ -4658,7 +4641,7 @@ public final class BytecodeRuntimeHelper {
     public static boolean matchesPattern(NodeStore store, int nodeId, String pattern, String defaultNamespace) {
         if (pattern == null || pattern.isEmpty()) return false;
         if (nodeId >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(nodeId);
+            Item synth = getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();
@@ -5463,7 +5446,7 @@ public final class BytecodeRuntimeHelper {
 
     public static void valueOf(NodeStore store, int contextNode, String expr, boolean disableOutputEscaping, String separator, XmlSerializer serializer) {
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 contextNode = ni.nodeId();
@@ -5870,8 +5853,7 @@ public final class BytecodeRuntimeHelper {
             List<Integer> list = new ArrayList<>();
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
                 if (store != origStore) {
-                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, c));
+                    int synthId = registerSyntheticItem(NodeItem.of(store, c));
                     list.add(synthId);
                 } else {
                     list.add(c);
@@ -5887,8 +5869,7 @@ public final class BytecodeRuntimeHelper {
             List<Integer> list = new ArrayList<>();
             for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
                 if (store != origStore) {
-                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, a));
+                    int synthId = registerSyntheticItem(NodeItem.of(store, a));
                     list.add(synthId);
                 } else {
                     list.add(a);
@@ -5918,8 +5899,7 @@ public final class BytecodeRuntimeHelper {
             if (store != origStore) {
                 List<Integer> list = new ArrayList<>();
                 for (int nid : currentNodes) {
-                    int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-                    SYNTHETIC_ITEMS.put(synthId, NodeItem.of(store, nid));
+                    int synthId = registerSyntheticItem(NodeItem.of(store, nid));
                     list.add(synthId);
                 }
                 return toIntArray(list);
@@ -5937,8 +5917,7 @@ public final class BytecodeRuntimeHelper {
         if (seq instanceof NodeSequence ns) {
             if (ns.nodeStore() != origStore) {
                 ns.forEachNodeId(nid -> {
-                    int id = SYNTHETIC_COUNTER.incrementAndGet();
-                    SYNTHETIC_ITEMS.put(id, NodeItem.of(ns.nodeStore(), nid));
+                    int id = registerSyntheticItem(NodeItem.of(ns.nodeStore(), nid));
                     list.add(id);
                 });
             } else {
@@ -5950,15 +5929,13 @@ public final class BytecodeRuntimeHelper {
                 Item item = it.next();
                 if (item instanceof NodeItem ni) {
                     if (ni.nodeStore() != origStore) {
-                        int id = SYNTHETIC_COUNTER.incrementAndGet();
-                        SYNTHETIC_ITEMS.put(id, ni);
+                        int id = registerSyntheticItem(ni);
                         list.add(id);
                     } else {
                         list.add(ni.nodeId());
                     }
                 } else if (item != null) {
-                    int id = SYNTHETIC_COUNTER.incrementAndGet();
-                    SYNTHETIC_ITEMS.put(id, item);
+                    int id = registerSyntheticItem(item);
                     list.add(id);
                 }
             }
@@ -6747,8 +6724,7 @@ public final class BytecodeRuntimeHelper {
         while (m.find()) {
             if (m.start() > lastEnd) {
                 String nonMatchText = inputStr.substring(lastEnd, m.start());
-                int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-                SYNTHETIC_ITEMS.put(synthId, StringValue.of(nonMatchText));
+                int synthId = registerSyntheticItem(StringValue.of(nonMatchText));
                 segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
             }
             int groupCount = m.groupCount();
@@ -6757,16 +6733,14 @@ public final class BytecodeRuntimeHelper {
                 groups[g] = m.group(g);
             }
             String matchText = m.group(0);
-            int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-            SYNTHETIC_ITEMS.put(synthId, StringValue.of(matchText));
+            int synthId = registerSyntheticItem(StringValue.of(matchText));
             segments.add(new AnalyzeStringSegment(true, matchText, groups, synthId));
             lastEnd = m.end();
         }
 
         if (lastEnd < inputStr.length()) {
             String nonMatchText = inputStr.substring(lastEnd);
-            int synthId = SYNTHETIC_COUNTER.incrementAndGet();
-            SYNTHETIC_ITEMS.put(synthId, StringValue.of(nonMatchText));
+            int synthId = registerSyntheticItem(StringValue.of(nonMatchText));
             segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
         }
 
@@ -7654,7 +7628,7 @@ public final class BytecodeRuntimeHelper {
                     throw new XsltDynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
                 }
                 if (contextNode >= 1_000_000_000) {
-                    Item synth = SYNTHETIC_ITEMS.get(contextNode);
+                    Item synth = getSyntheticItem(contextNode);
                     if (!(synth instanceof NodeItem ni)) {
                         throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
                     }
@@ -8289,10 +8263,10 @@ public final class BytecodeRuntimeHelper {
         COMPILED_PATTERNS.clear();
         EVALUATE_INSTRUCTIONS.clear();
         REGISTERED_MERGE_INSTRUCTIONS.clear();
-        SYNTHETIC_ITEMS.clear();
     }
 
     public static void cleanupTransform() {
+        THREAD_CONTROLLER.remove();
         ACTIVE_COMPILED_STYLESHEET.remove();
         CURRENT_STYLESHEET.remove();
         de.lyca.dagny.runtime.fn.BuiltInFunctions.DEFAULT_BASE_URI.remove();
@@ -8321,8 +8295,6 @@ public final class BytecodeRuntimeHelper {
         RAW_RESULT_SEQUENCE.remove();
         SUPPLIED_PARAMS.remove();
         TEMPLATE_FRAME_STACK.remove();
-        CURRENT_KEYS.remove();
-        CURRENTLY_EVALUATING_KEYS.remove();
         DYNAMIC_EVALUATION.remove();
         PRIMARY_SERIALIZER.remove();
         PRIMARY_WRITTEN_BY_RESULT_DOC.remove();
@@ -8346,7 +8318,7 @@ public final class BytecodeRuntimeHelper {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
         }
         if (contextNode >= 1_000_000_000) {
-            Item synth = SYNTHETIC_ITEMS.get(contextNode);
+            Item synth = getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 contextNode = ni.nodeId();
@@ -8401,8 +8373,8 @@ public final class BytecodeRuntimeHelper {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);
         }
 
-        Map<String, AccumulatorValues> storeMap = ACCUMULATOR_CACHE.computeIfAbsent(store, k -> new ConcurrentHashMap<>());
-        AccumulatorValues cached = storeMap.get(matchedDef.qnameKey());
+        Controller controller = getController();
+        AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());
         if (cached != null) {
             Sequence res = isAfter ? cached.after().get(contextNode) : cached.before().get(contextNode);
             return res != null ? res : Sequence.empty();
@@ -8439,7 +8411,7 @@ public final class BytecodeRuntimeHelper {
             traverseAccumulator(store, root, sortedRules, matchedDef, currentHolder, before, after);
 
             AccumulatorValues av = new AccumulatorValues(before, after);
-            storeMap.put(matchedDef.qnameKey(), av);
+            controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
 
             Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
             return res != null ? res : Sequence.empty();

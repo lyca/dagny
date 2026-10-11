@@ -214,10 +214,71 @@ class ControllerTest {
         assertThat(reg.resolveStore(store1, atomicId)).isSameAs(store1);
         assertThat(reg.resolveNodeId(atomicId)).isEqualTo(atomicId);
 
+        // Put synthetic item at specific ID
+        reg.put(1_000_000_500, StringValue.of("explicit"));
+        assertThat(reg.get(1_000_000_500)).isEqualTo(StringValue.of("explicit"));
+        int nextId = reg.register(StringValue.of("after-explicit"));
+        assertThat(nextId).isGreaterThan(1_000_000_500);
+
         // Clear resets registry
         reg.clear();
         assertThat(reg.size()).isEqualTo(0);
         assertThat(reg.contains(synthId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Key definitions and cycle detection state management on Controller")
+    void testControllerKeyManagement() {
+        Controller c = new Controller();
+        assertThat(c.currentKeys()).isEmpty();
+        assertThat(c.currentlyEvaluatingKeys()).isEmpty();
+
+        KeyDefinition key1 = new KeyDefinition() {
+            @Override public String name() { return "k1"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@id"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+        };
+
+        c.setCurrentKeys(List.of(key1));
+        assertThat(c.currentKeys()).hasSize(1);
+        assertThat(c.currentKeys().get(0).name()).isEqualTo("k1");
+
+        assertThat(c.isKeyEvaluating("k1")).isFalse();
+        c.startEvaluatingKey("k1");
+        assertThat(c.isKeyEvaluating("k1")).isTrue();
+        c.finishEvaluatingKey("k1");
+        assertThat(c.isKeyEvaluating("k1")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Accumulator values caching per NodeStore on Controller")
+    void testControllerAccumulatorCache() {
+        Controller c = new Controller();
+        assertThat(c.accumulatorCache()).isEmpty();
+
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        AccumulatorValues av1 = new AccumulatorValues();
+        av1.before().put(0, StringValue.of("start"));
+        av1.after().put(0, StringValue.of("end"));
+
+        c.putAccumulatorValues(store, "acc1", av1);
+
+        assertThat(c.getAccumulatorValues(store, "acc1")).isSameAs(av1);
+        assertThat(c.getAccumulatorValues(store, "acc2")).isNull();
+
+        AccumulatorValues av2 = new AccumulatorValues();
+        c.putAccumulatorValues(store, "acc2", av2);
+        assertThat(c.getAccumulatorValues(store, "acc2")).isSameAs(av2);
+        assertThat(c.accumulatorCache().get(store)).hasSize(2);
     }
 
     @Test
