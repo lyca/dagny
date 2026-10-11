@@ -12,6 +12,8 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
+import java.lang.invoke.MethodHandles;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -31,19 +33,17 @@ public final class BytecodeCompiler {
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
     private static final ThreadLocal<Integer> NEXT_LOCAL_SLOT = ThreadLocal.withInitial(() -> 20);
     private final ThreadLocal<Map<MergeInstruction, Integer>> currentMergeIndexMap = ThreadLocal.withInitial(IdentityHashMap::new);
-    private final ByteArrayClassLoader classLoader;
-
     public BytecodeCompiler() {
-        this(new ByteArrayClassLoader(BytecodeCompiler.class.getClassLoader()));
-    }
-
-    public BytecodeCompiler(ByteArrayClassLoader classLoader) {
-        this.classLoader = classLoader;
     }
 
     public CompiledStylesheet compile(Stylesheet stylesheet) {
+        StylesheetConstantPool constantPool = new StylesheetConstantPool();
+        return compile(stylesheet, constantPool);
+    }
+
+    public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
         TextNodeCompiler.stripWhitespace(stylesheet);
-        String className = "de.lyca.dagny.generated.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
+        String className = "de.lyca.dagny.compiler.codegen.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
         BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
         BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
         BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
@@ -52,8 +52,11 @@ public final class BytecodeCompiler {
         BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
         registerDynamicContexts(className, stylesheet);
         try {
-            byte[] bytes = generateClassBytes(stylesheet, className);
-            Class<?> clazz = classLoader.defineClass(className, bytes);
+            byte[] bytes = generateClassBytes(stylesheet, className, constantPool);
+            List<Object> constants = constantPool.build();
+            MethodHandles.Lookup lookup = MethodHandles.lookup()
+                    .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
+            Class<?> clazz = lookup.lookupClass();
             Constructor<?> constructor = clazz.getDeclaredConstructor();
             return (CompiledStylesheet) constructor.newInstance();
         } catch (Throwable e) {
@@ -66,6 +69,10 @@ public final class BytecodeCompiler {
     private record PrioritizedRule(TemplateRule rule, int originalIndex, int declarationOrder) {}
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className) {
+        return generateClassBytes(stylesheet, className, new StylesheetConstantPool());
+    }
+
+    public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool) {
         TextNodeCompiler.stripWhitespace(stylesheet);
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
@@ -2334,6 +2341,17 @@ public final class BytecodeCompiler {
         }
     }
 
+    public static void emitLoadConstant(CodeBuilder cob, int index, ClassDesc targetType) {
+        DynamicConstantDesc<Object> condy = DynamicConstantDesc.ofNamed(
+                ConstantDescs.BSM_CLASS_DATA_AT,
+                "_",
+                ConstantDescs.CD_Object,
+                index
+        );
+        cob.ldc(condy);
+        cob.checkcast(targetType);
+    }
+
         private static String escapeXmlAttr(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;")
@@ -4366,13 +4384,4 @@ public final class BytecodeCompiler {
         return result;
     }
 
-    public static final class ByteArrayClassLoader extends ClassLoader {
-        public ByteArrayClassLoader(ClassLoader parent) {
-            super(parent);
-        }
-
-        public Class<?> defineClass(String name, byte[] b) {
-            return defineClass(name, b, 0, b.length);
-        }
-    }
 }
