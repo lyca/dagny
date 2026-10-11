@@ -355,6 +355,11 @@ public final class XsltLoader {
         return XPathParser.parse(expr, defaultNs, currentNamespaces());
     }
 
+    private XPathNode parseXPathWithContext(String expr, Element elem) {
+        if (expr == null || expr.trim().isEmpty()) return null;
+        return XPathParser.parse(expr, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+    }
+
     private SequenceType parseSequenceType(String asStr, Element elem) {
         if (asStr == null || asStr.isBlank()) {
             return null;
@@ -2563,7 +2568,7 @@ public final class XsltLoader {
             }
         }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? parseXPath(select) : null;
+        XPathNode selectAst = select != null ? parseXPathWithContext(select, elem) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE3185", "xsl:sequence cannot have both a select attribute and non-empty content");
@@ -2907,7 +2912,9 @@ public final class XsltLoader {
                 throw e;
             } catch (Exception ignored) {}
         }
-        return new NumberInstruction(value, select, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
+        XPathNode valueAst = value != null ? parseXPath(value) : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
+        return new NumberInstruction(value, valueAst, select, selectAst, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
     }
 
     private AssertInstruction parseAssert(Element elem) {
@@ -2927,13 +2934,15 @@ public final class XsltLoader {
             }
         }
         String test = elem.getAttribute("test").trim();
+        XPathNode testAst = parseXPath(test);
         String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "<xsl:assert> cannot have both 'select' and sequence constructor children");
         }
-        return new AssertInstruction(test, errorCode, select, children);
+        return new AssertInstruction(test, testAst, errorCode, select, selectAst, children);
     }
 
     private WherePopulatedInstruction parseWherePopulated(Element elem) {
@@ -3208,7 +3217,10 @@ public final class XsltLoader {
         if (baseUri == null || baseUri.isEmpty()) {
             baseUri = currentBaseUri();
         }
-        return new MergeSourceDefinition(name, forEachItem, forEachSource, select, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
+        XPathNode forEachItemAst = (forEachItem != null && !forEachItem.isEmpty()) ? parseXPathWithContext(forEachItem, elem) : null;
+        XPathNode forEachSourceAst = (forEachSource != null && !forEachSource.isEmpty()) ? parseXPathWithContext(forEachSource, elem) : null;
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? parseXPathWithContext(select, elem) : null;
+        return new MergeSourceDefinition(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst, select, selectAst, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
     }
 
     private MergeKeyDefinition parseMergeKey(Element elem) {
@@ -3240,7 +3252,8 @@ public final class XsltLoader {
         String dataType = elem.hasAttribute("data-type") ? elem.getAttribute("data-type").trim() : null;
 
         String caseOrder = elem.hasAttribute("case-order") ? elem.getAttribute("case-order").trim() : null;
-        return new MergeKeyDefinition(select, lang, order, collation, dataType, caseOrder, children);
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? parseXPathWithContext(select, elem) : null;
+        return new MergeKeyDefinition(select, selectAst, lang, order, collation, dataType, caseOrder, children);
     }
 
     private OnEmptyInstruction parseOnEmpty(Element elem) {
@@ -3261,6 +3274,7 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         insideConditionalConstructor.set(true);
         List<XsltInstruction> children;
         try {
@@ -3271,7 +3285,7 @@ public final class XsltLoader {
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:on-empty cannot have both a select attribute and non-empty content");
         }
-        return new OnEmptyInstruction(select, children);
+        return new OnEmptyInstruction(select, selectAst, children);
     }
 
     private OnNonEmptyInstruction parseOnNonEmpty(Element elem) {
@@ -3292,6 +3306,7 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         insideConditionalConstructor.set(true);
         List<XsltInstruction> children;
         try {
@@ -3302,7 +3317,7 @@ public final class XsltLoader {
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:on-non-empty cannot have both a select attribute and non-empty content");
         }
-        return new OnNonEmptyInstruction(select, children);
+        return new OnNonEmptyInstruction(select, selectAst, children);
     }
 
     private CommentInstruction parseComment(Element elem) {
@@ -3320,11 +3335,12 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:comment cannot have both a select attribute and non-empty content");
         }
-        return new CommentInstruction(select, children);
+        return new CommentInstruction(select, selectAst, children);
     }
 
     private ProcessingInstructionInstruction parseProcessingInstruction(Element elem) {
@@ -3353,11 +3369,12 @@ public final class XsltLoader {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
         }
-        return new ProcessingInstructionInstruction(name, select, children);
+        return new ProcessingInstructionInstruction(name, select, selectAst, children);
     }
 
     private ElementInstruction parseElement(Element elem) {
@@ -3454,8 +3471,9 @@ public final class XsltLoader {
             }
         }
 
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new AttributeInstruction(INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, children);
+        return new AttributeInstruction(INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children);
     }
 
     private XsltInstruction parseText(Element elem) {
@@ -4283,7 +4301,7 @@ public final class XsltLoader {
                     break;
                 }
             }
-            attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), currentXpathDefaultNamespace()));
+            attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), currentXpathDefaultNamespace(), getInScopeNamespaces(elem)));
         }
 
         Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
@@ -4336,7 +4354,8 @@ public final class XsltLoader {
                 throw new XsltDynamicError("XTDE0920", "Invalid namespace name: " + name);
             }
         }
-        return new NamespaceInstruction(name, select, children);
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? parseXPathWithContext(select, elem) : null;
+        return new NamespaceInstruction(name, select, selectAst, children);
     }
 
     private CharacterMapDefinition parseCharacterMap(Element elem, int precedence) {
@@ -5095,6 +5114,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         }
 
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         String terminate = elem.hasAttribute("terminate") ? elem.getAttribute("terminate").trim() : "no";
         if (!terminate.contains("{")) {
             if (!("yes".equals(terminate) || "no".equals(terminate) || "true".equals(terminate) || "false".equals(terminate) || "1".equals(terminate) || "0".equals(terminate))) {
@@ -5103,11 +5123,12 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
         }
         String errorCode = elem.hasAttribute("error-code") ? elem.getAttribute("error-code").trim() : null;
         List<XsltInstruction> children = parseInstructionList(elem);
-        return new MessageInstruction(select, terminate, errorCode, children);
+        return new MessageInstruction(select, selectAst, terminate, errorCode, children);
     }
 
     private TryCatchInstruction parseTry(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         String rollback = elem.hasAttribute("rollback-output") ? elem.getAttribute("rollback-output").trim() : "yes";
 
         List<XsltInstruction> tryBody = new ArrayList<>();
@@ -5123,8 +5144,9 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
                     inCatch = true;
                     String errors = childElem.hasAttribute("errors") ? childElem.getAttribute("errors").trim() : "*";
                     String catchSelect = childElem.hasAttribute("select") ? childElem.getAttribute("select").trim() : null;
+                    XPathNode catchSelectAst = catchSelect != null ? parseXPath(catchSelect) : null;
                     List<XsltInstruction> catchBody = parseInstructionList(childElem);
-                    catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchBody));
+                    catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchSelectAst, catchBody));
                 } else if (XSLT_NS.equals(childElem.getNamespaceURI()) && "fallback".equals(childElem.getLocalName())) {
                     // xsl:fallback is permitted inside xsl:try (XSLT 3.0 §19.3)
                 } else {
@@ -5142,7 +5164,7 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             throw new XsltStaticError("XTSE3140", "xsl:try must contain at least one xsl:catch clause");
         }
 
-        return new TryCatchInstruction(select, rollback, tryBody, catchClauses);
+        return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses);
     }
 
     private IterateInstruction parseIterate(Element elem) {
@@ -5185,7 +5207,8 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
             }
         }
 
-        return new IterateInstruction(select, params, body, onCompletion);
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
+        return new IterateInstruction(select, selectAst, params, body, onCompletion);
     }
 
     private NextIterationInstruction parseNextIteration(Element elem) {
@@ -5205,14 +5228,16 @@ private OutputDefinition parseOutput(Element elem, int precedence) {
 
     private BreakInstruction parseBreak(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new BreakInstruction(select, body);
+        return new BreakInstruction(select, selectAst, body);
     }
 
     private OnCompletionInstruction parseOnCompletion(Element elem) {
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
+        XPathNode selectAst = select != null ? parseXPath(select) : null;
         List<XsltInstruction> body = parseInstructionList(elem);
-        return new OnCompletionInstruction(select, body);
+        return new OnCompletionInstruction(select, selectAst, body);
     }
 
 
@@ -8238,7 +8263,7 @@ private RawModeDeclaration parseRawMode(Element elem, int importPrecedence) {
 
         String asType = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
         SequenceType asSeqType = asType != null ? parseSequenceType(asType, elem) : null;
-        XPathNode initAst = parseXPath(initialValue);
+        XPathNode initAst = parseXPathWithContext(initialValue, elem);
 
         List<AccumulatorRule> rules = new ArrayList<>();
         NodeList rChildren = elem.getChildNodes();

@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,8 +9,12 @@ import java.util.List;
  */
 public record MessageInstruction(
         String select,
+        XPathNode selectAst,
         String terminateAvt,
         String errorCodeAvt,
         List<XsltInstruction> body
 ) implements XsltInstruction {
+    public MessageInstruction(String select, String terminateAvt, String errorCodeAvt, List<XsltInstruction> body) {
+        this(select, null, terminateAvt, errorCodeAvt, body);
+    }
 }

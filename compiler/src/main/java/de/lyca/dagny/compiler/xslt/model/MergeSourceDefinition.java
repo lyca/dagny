@@ -1,12 +1,16 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import java.util.List;
 
 public record MergeSourceDefinition(
         String name,
         String forEachItem,
+        XPathNode forEachItemAst,
         String forEachSource,
+        XPathNode forEachSourceAst,
         String select,
+        XPathNode selectAst,
         String sortBeforeMerge,
         String streamable,
         String validation,
@@ -21,8 +25,22 @@ public record MergeSourceDefinition(
             String sortBeforeMerge,
             String streamable,
             String validation,
+            List<MergeKeyDefinition> mergeKeys,
+            String baseUri
+    ) {
+        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
+    }
+
+    public MergeSourceDefinition(
+            String name,
+            String forEachItem,
+            String forEachSource,
+            String select,
+            String sortBeforeMerge,
+            String streamable,
+            String validation,
             List<MergeKeyDefinition> mergeKeys
     ) {
-        this(name, forEachItem, forEachSource, select, sortBeforeMerge, streamable, validation, mergeKeys, null);
+        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, null);
     }
 }

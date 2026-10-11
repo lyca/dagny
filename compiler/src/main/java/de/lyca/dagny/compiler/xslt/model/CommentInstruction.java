@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,9 +9,14 @@ import java.util.List;
  */
 public record CommentInstruction(
         String select,
+        XPathNode selectAst,
         List<XsltInstruction> children
 ) implements XsltInstruction {
+    public CommentInstruction(String select, List<XsltInstruction> children) {
+        this(select, null, children);
+    }
+
     public CommentInstruction(String select) {
-        this(select, List.of());
+        this(select, null, List.of());
     }
 }

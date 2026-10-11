@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,9 +9,14 @@ import java.util.List;
  */
 public record OnNonEmptyInstruction(
         String select,
+        XPathNode selectAst,
         List<XsltInstruction> children
 ) implements XsltInstruction {
+    public OnNonEmptyInstruction(String select, List<XsltInstruction> children) {
+        this(select, null, children);
+    }
+
     public OnNonEmptyInstruction(String select) {
-        this(select, List.of());
+        this(select, null, List.of());
     }
 }

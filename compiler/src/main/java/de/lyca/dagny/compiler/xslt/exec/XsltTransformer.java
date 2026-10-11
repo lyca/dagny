@@ -514,14 +514,15 @@ public final class XsltTransformer {
                 BytecodeRuntimeHelper.copyEnd(store, contextNode, serializer);
             }
         } else if (inst instanceof CopyOfInstruction copyOfInst) {
-            BytecodeRuntimeHelper.copyOf(store, contextNode, copyOfInst.select(), copyOfInst.copyNamespaces(), serializer);
+            XPathNode ast = copyOfInst.selectAst() != null ? copyOfInst.selectAst() : (copyOfInst.select() != null ? XPathParser.parse(copyOfInst.select()) : null);
+            BytecodeRuntimeHelper.copyOf(store, contextNode, ast, copyOfInst.copyNamespaces(), serializer);
         } else if (inst instanceof CommentInstruction commentInst) {
             String staticVal = "";
-            String selectVal = commentInst.select();
-            if (selectVal == null && commentInst.children() != null) {
+            XPathNode selectAst = commentInst.selectAst() != null ? commentInst.selectAst() : (commentInst.select() != null ? XPathParser.parse(commentInst.select()) : null);
+            if (selectAst == null && commentInst.children() != null) {
                 for (XsltInstruction c : commentInst.children()) {
                     if (c instanceof ValueOfInstruction voi) {
-                        selectVal = voi.select();
+                        selectAst = voi.selectAst() != null ? voi.selectAst() : (voi.select() != null ? XPathParser.parse(voi.select()) : null);
                         break;
                     } else if (c instanceof LiteralText lt) {
                         staticVal += lt.text();
@@ -530,14 +531,14 @@ public final class XsltTransformer {
                     }
                 }
             }
-            BytecodeRuntimeHelper.comment(serializer, store, contextNode, staticVal, selectVal);
+            BytecodeRuntimeHelper.comment(serializer, store, contextNode, staticVal, selectAst);
         } else if (inst instanceof ProcessingInstructionInstruction piInst) {
             String staticVal = "";
-            String selectVal = piInst.select();
-            if (selectVal == null && piInst.children() != null) {
+            XPathNode selectAst = piInst.selectAst() != null ? piInst.selectAst() : (piInst.select() != null ? XPathParser.parse(piInst.select()) : null);
+            if (selectAst == null && piInst.children() != null) {
                 for (XsltInstruction c : piInst.children()) {
                     if (c instanceof ValueOfInstruction voi) {
-                        selectVal = voi.select();
+                        selectAst = voi.selectAst() != null ? voi.selectAst() : (voi.select() != null ? XPathParser.parse(voi.select()) : null);
                         break;
                     } else if (c instanceof LiteralText lt) {
                         staticVal += lt.text();
@@ -546,7 +547,7 @@ public final class XsltTransformer {
                     }
                 }
             }
-            BytecodeRuntimeHelper.processingInstruction(serializer, store, contextNode, piInst.nameAvt(), staticVal, selectVal);
+            BytecodeRuntimeHelper.processingInstruction(serializer, store, contextNode, piInst.nameAvt(), staticVal, selectAst);
         } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
             de.lyca.dagny.runtime.serializer.RecordingXmlSerializer recorder = new de.lyca.dagny.runtime.serializer.RecordingXmlSerializer();
             boolean hasOnNonEmpty = false;
@@ -620,18 +621,20 @@ public final class XsltTransformer {
             String codeVal = msg.errorCodeAvt() != null ? BytecodeRuntimeHelper.evaluateAvt(store, contextNode, msg.errorCodeAvt()) : null;
             BytecodeRuntimeHelper.emitMessage(message, termVal, codeVal);
         } else if (inst instanceof NumberInstruction num) {
+            XPathNode valAst = num.valueAst() != null ? num.valueAst() : (num.value() != null ? XPathParser.parse(num.value()) : null);
+            XPathNode selAst = num.selectAst() != null ? num.selectAst() : (num.select() != null ? XPathParser.parse(num.select()) : null);
             BytecodeRuntimeHelper.executeNumber(serializer, store, contextNode,
-                    num.value(), num.select(), num.level(), num.count(), num.from(),
+                    valAst, selAst, num.level(), num.count(), num.from(),
                     num.formatAvt(), num.langAvt(), num.letterValueAvt(), num.ordinalAvt(),
                     num.startAtAvt(), num.groupingSeparatorAvt(), num.groupingSizeAvt(),
                     num.backwardsCompatible());
         } else if (inst instanceof AssertInstruction assertInst) {
             String staticVal = "";
-            String selectVal = assertInst.select();
-            if (assertInst.children() != null) {
+            XPathNode selectAst = assertInst.selectAst() != null ? assertInst.selectAst() : (assertInst.select() != null ? XPathParser.parse(assertInst.select()) : null);
+            if (selectAst == null && assertInst.children() != null) {
                 for (XsltInstruction c : assertInst.children()) {
                     if (c instanceof ValueOfInstruction voi) {
-                        selectVal = voi.select();
+                        selectAst = voi.selectAst() != null ? voi.selectAst() : (voi.select() != null ? XPathParser.parse(voi.select()) : null);
                         break;
                     } else if (c instanceof LiteralText lt) {
                         staticVal += lt.text();
@@ -640,7 +643,8 @@ public final class XsltTransformer {
                     }
                 }
             }
-            BytecodeRuntimeHelper.executeAssert(store, contextNode, assertInst.test(), assertInst.errorCodeAvt(), staticVal, selectVal);
+            XPathNode testAst = assertInst.testAst() != null ? assertInst.testAst() : (assertInst.test() != null ? XPathParser.parse(assertInst.test()) : null);
+            BytecodeRuntimeHelper.executeAssert(store, contextNode, testAst, assertInst.errorCodeAvt(), staticVal, selectAst);
         } else if (inst instanceof ResultDocumentInstruction rd) {
             String href = evaluateAvt(AttributeValueTemplate.parse(rd.hrefAvt() != null ? rd.hrefAvt() : ""), store, contextNode, variables);
             OutputProperties baseProps = stylesheet.effectiveOutputProperties(rd.format());

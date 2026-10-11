@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,6 +9,10 @@ import java.util.List;
  */
 public record BreakInstruction(
         String select,
+        XPathNode selectAst,
         List<XsltInstruction> body
 ) implements XsltInstruction {
+    public BreakInstruction(String select, List<XsltInstruction> body) {
+        this(select, null, body);
+    }
 }

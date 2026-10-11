@@ -180,7 +180,7 @@ public final class Controller {
     private final Map<Object, Object> attachments = new HashMap<>();
 
     public interface VariableBinder {
-        void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select, String asTypeStr);
+        void bindVariable(Controller controller, NodeStore store, int contextNode, String name, Object ast, String asTypeStr);
         void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
     }
 
@@ -870,13 +870,13 @@ public final class Controller {
         return currentFrame().getVariable(name);
     }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, String select) {
-        bindVariable(store, contextNode, name, select, null);
+    public void bindVariable(NodeStore store, int contextNode, String name, Object ast) {
+        bindVariable(store, contextNode, name, ast, null);
     }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
+    public void bindVariable(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
         if (variableBinder != null) {
-            variableBinder.bindVariable(this, store, contextNode, name, select, asTypeStr);
+            variableBinder.bindVariable(this, store, contextNode, name, ast, asTypeStr);
         }
     }
 

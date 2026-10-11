@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+
 import java.util.List;
 
 /**
@@ -7,8 +9,12 @@ import java.util.List;
  */
 public record IterateInstruction(
         String select,
+        XPathNode selectAst,
         List<ParamInstruction> params,
         List<XsltInstruction> body,
         OnCompletionInstruction onCompletion
 ) implements XsltInstruction {
+    public IterateInstruction(String select, List<ParamInstruction> params, List<XsltInstruction> body, OnCompletionInstruction onCompletion) {
+        this(select, null, params, body, onCompletion);
+    }
 }

@@ -26,6 +26,10 @@ public final class StylesheetConstantPool {
         return register(pattern);
     }
 
+    public int registerAvt(de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate avt) {
+        return register(avt);
+    }
+
     public int register(Object constant) {
         Objects.requireNonNull(constant, "Constant cannot be null");
         return indexMap.computeIfAbsent(constant, k -> {

@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public record AttributeValueTemplate(List<AvtPart> parts) {
 
@@ -32,10 +33,14 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
     public record ExpressionPart(String expr, XPathNode ast) implements AvtPart {}
 
     public static AttributeValueTemplate parse(String raw) {
-        return parse(raw, null);
+        return parse(raw, null, null);
     }
 
     public static AttributeValueTemplate parse(String raw, String defaultNamespace) {
+        return parse(raw, defaultNamespace, null);
+    }
+
+    public static AttributeValueTemplate parse(String raw, String defaultNamespace, Map<String, String> namespaces) {
         if (raw == null || raw.isEmpty()) {
             return new AttributeValueTemplate(List.of());
         }
@@ -121,7 +126,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         parts.add(new ExpressionPart("", null));
                     } else {
                         try {
-                            XPathNode ast = XPathParser.parse(expr, defaultNamespace);
+                            XPathNode ast = XPathParser.parse(expr, defaultNamespace, namespaces != null ? namespaces : Map.of());
                             parts.add(new ExpressionPart(expr, ast));
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
