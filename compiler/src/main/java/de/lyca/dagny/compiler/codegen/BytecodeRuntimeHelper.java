@@ -80,12 +80,34 @@ public final class BytecodeRuntimeHelper {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final ThreadLocal<Controller> THREAD_CONTROLLER = ThreadLocal.withInitial(Controller::new);
 
+    public static void setupControllerHooks(Controller controller) {
+        if (controller == null) return;
+        controller.setScopeHook(
+                BytecodeRuntimeHelper::pushScope,
+                BytecodeRuntimeHelper::popScope
+        );
+        controller.setVariableBinder(new Controller.VariableBinder() {
+            @Override
+            public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, String select, String asTypeStr) {
+                BytecodeRuntimeHelper.bindVariable(ctrl, store, contextNode, name, select, asTypeStr);
+            }
+
+            @Override
+            public void bindVariableLiteral(Controller ctrl, String name, String text, String asTypeStr) {
+                BytecodeRuntimeHelper.bindVariableLiteral(ctrl, name, text, asTypeStr);
+            }
+        });
+    }
+
     public static Controller getController() {
         Controller c = Controller.current();
         if (c != null) {
+            setupControllerHooks(c);
             return c;
         }
-        return THREAD_CONTROLLER.get();
+        c = THREAD_CONTROLLER.get();
+        setupControllerHooks(c);
+        return c;
     }
 
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
@@ -1664,12 +1686,19 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    public static void initTransform() {
-        if (!Controller.CURRENT.isBound()) {
-            THREAD_CONTROLLER.set(new Controller());
+    public static Controller initTransform(Controller controller) {
+        if (controller == null) {
+            if (!Controller.CURRENT.isBound()) {
+                controller = new Controller();
+                THREAD_CONTROLLER.set(controller);
+            } else {
+                controller = getController();
+            }
         } else {
-            getController().currentlyEvaluatingKeys().clear();
+            THREAD_CONTROLLER.set(controller);
         }
+        controller.currentlyEvaluatingKeys().clear();
+        setupControllerHooks(controller);
         FUNCTION_CACHE.get().clear();
         DEFAULT_COLLATION_STACK.get().clear();
         CollationContext.setDefaultCollation(CollationRegistry.CODEPOINT_URI);
@@ -1703,6 +1732,11 @@ public final class BytecodeRuntimeHelper {
         if (initDoc != null && initDoc.getDocumentUri() != null) {
             registerDocument(initDoc.getDocumentUri(), initDoc);
         }
+        return controller;
+    }
+
+    public static void initTransform() {
+        initTransform(null);
     }
 
     private static final class TemplateFrame {
@@ -1738,6 +1772,13 @@ public final class BytecodeRuntimeHelper {
 
     public static void enterTemplate(int precedence) {
         enterTemplate(precedence, null);
+    }
+
+    public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
+        if (controller != null) {
+            controller.pushFrame();
+        }
+        enterTemplate(precedence, minPrecedence, ruleRank, declId, priority, asTypeStr);
     }
 
     public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
@@ -1836,6 +1877,13 @@ public final class BytecodeRuntimeHelper {
 
     public static void exitTemplate() {
         exitTemplate(null);
+    }
+
+    public static void exitTemplate(Controller controller, XmlSerializer serializer) {
+        if (controller != null) {
+            controller.popFrame();
+        }
+        exitTemplate(serializer);
     }
 
     public static void exitTemplate(XmlSerializer serializer) {
@@ -2709,10 +2757,18 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void bindVariable(NodeStore store, int contextNode, String name, String select) {
-        bindVariable(store, contextNode, name, select, null);
+        bindVariable(getController(), store, contextNode, name, select, null);
     }
 
     public static void bindVariable(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
+        bindVariable(getController(), store, contextNode, name, select, asTypeStr);
+    }
+
+    public static void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select) {
+        bindVariable(controller, store, contextNode, name, select, null);
+    }
+
+    public static void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select, String asTypeStr) {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
@@ -2727,7 +2783,11 @@ public final class BytecodeRuntimeHelper {
                     : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
         } catch (XsltDynamicError e) {
-            CURRENT_SCOPE.get().set(name, new ErrorSequence(name, e));
+            ErrorSequence errSeq = new ErrorSequence(name, e);
+            CURRENT_SCOPE.get().set(name, errSeq);
+            if (controller != null) {
+                controller.bindVariable(name, errSeq);
+            }
             return;
         } finally {
             if (isGlobal) {
@@ -2735,19 +2795,33 @@ public final class BytecodeRuntimeHelper {
             }
         }
         CURRENT_SCOPE.get().set(name, val);
+        if (controller != null) {
+            controller.bindVariable(name, val);
+        }
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
             int colon = name.indexOf(':');
             if (colon > 0) {
                 CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
+                if (controller != null) {
+                    controller.bindVariable(name.substring(colon + 1), val);
+                }
             }
         }
     }
 
     public static void bindVariableLiteral(String name, String text) {
-        bindVariableLiteral(name, text, null);
+        bindVariableLiteral(getController(), name, text, null);
     }
 
     public static void bindVariableLiteral(String name, String text, String asTypeStr) {
+        bindVariableLiteral(getController(), name, text, asTypeStr);
+    }
+
+    public static void bindVariableLiteral(Controller controller, String name, String text) {
+        bindVariableLiteral(controller, name, text, null);
+    }
+
+    public static void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr) {
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get() && CURRENT_SCOPE.get().get(name) != null) {
             return;
         }
@@ -2863,10 +2937,16 @@ public final class BytecodeRuntimeHelper {
         }
         val = validateAndCoerce(name, val, asTypeStr);
         CURRENT_SCOPE.get().set(name, val);
+        if (controller != null) {
+            controller.bindVariable(name, val);
+        }
         if (CURRENT_SCOPE.get() == GLOBAL_SCOPE.get()) {
             int colon = name.indexOf(':');
             if (colon > 0) {
                 CURRENT_SCOPE.get().set(name.substring(colon + 1), val);
+                if (controller != null) {
+                    controller.bindVariable(name.substring(colon + 1), val);
+                }
             }
         }
     }

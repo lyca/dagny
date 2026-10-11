@@ -63,6 +63,15 @@ public final class Controller {
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
 
+    private Runnable onPushScope;
+    private Runnable onPopScope;
+    private VariableBinder variableBinder;
+
+    public interface VariableBinder {
+        void bindVariable(Controller controller, NodeStore store, int contextNode, String name, String select, String asTypeStr);
+        void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
+    }
+
     public Controller(Executable exec, DynamicContext dynamicContext) {
         this.exec = exec != null ? exec : Executable.empty();
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
@@ -184,6 +193,35 @@ public final class Controller {
         return frames.size();
     }
 
+    public void setScopeHook(Runnable onPush, Runnable onPop) {
+        this.onPushScope = onPush;
+        this.onPopScope = onPop;
+    }
+
+    public void setVariableBinder(VariableBinder binder) {
+        this.variableBinder = binder;
+    }
+
+    /**
+     * Pushes a new execution frame/scope, invoking scope hooks if present.
+     */
+    public void pushScope() {
+        pushFrame();
+        if (onPushScope != null) {
+            onPushScope.run();
+        }
+    }
+
+    /**
+     * Pops the current execution frame/scope, invoking scope hooks if present.
+     */
+    public void popScope() {
+        popFrame();
+        if (onPopScope != null) {
+            onPopScope.run();
+        }
+    }
+
     /**
      * Pushes a new execution frame, transferring any pending parameters.
      */
@@ -226,6 +264,26 @@ public final class Controller {
 
     public Sequence lookupVariable(String name) {
         return currentFrame().getVariable(name);
+    }
+
+    public void bindVariable(NodeStore store, int contextNode, String name, String select) {
+        bindVariable(store, contextNode, name, select, null);
+    }
+
+    public void bindVariable(NodeStore store, int contextNode, String name, String select, String asTypeStr) {
+        if (variableBinder != null) {
+            variableBinder.bindVariable(this, store, contextNode, name, select, asTypeStr);
+        }
+    }
+
+    public void bindVariableLiteral(String name, String text) {
+        bindVariableLiteral(name, text, null);
+    }
+
+    public void bindVariableLiteral(String name, String text, String asTypeStr) {
+        if (variableBinder != null) {
+            variableBinder.bindVariableLiteral(this, name, text, asTypeStr);
+        }
     }
 
     public void setParam(String name, Sequence value) {

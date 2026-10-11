@@ -25,7 +25,7 @@ public final class TextNodeCompiler {
      * Compiles a {@link LiteralText} instruction to bytecode.
      */
     public static void compileLiteralText(CodeBuilder cob, LiteralText text) {
-        cob.aload(3);
+        cob.aload(4);
         cob.loadConstant(text.text());
         cob.iconst_0();
         cob.invokestatic(cdHelper, "emitText",
@@ -36,7 +36,7 @@ public final class TextNodeCompiler {
      * Compiles an {@code <xsl:text>} ({@link TextInstruction}) to bytecode.
      */
     public static void compileTextInstruction(CodeBuilder cob, TextInstruction textInst) {
-        cob.aload(3); // serializer
+        cob.aload(4); // serializer
         cob.loadConstant(textInst.text());
         if (textInst.disableOutputEscaping()) {
             cob.iconst_1();
