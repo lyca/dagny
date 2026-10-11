@@ -11,7 +11,7 @@ public record KeyDefinition(
         boolean composite,
         String collation,
         boolean hasSequenceConstructor
-) {
+) implements de.lyca.dagny.runtime.transform.KeyDefinition {
     public KeyDefinition(String name, String match, XPathNode matchAst, String use, XPathNode useAst, boolean composite, String collation) {
         this(name, match, matchAst, use, useAst, composite, collation, false);
     }

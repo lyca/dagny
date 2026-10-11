@@ -28,7 +28,7 @@ public record FunctionDefinition(
         String declaredVisibility,
         boolean cached,
         String newEachTime
-) {
+) implements de.lyca.dagny.runtime.transform.FunctionDefinition {
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe");
     }
@@ -48,6 +48,7 @@ public record FunctionDefinition(
         this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null, visibility);
     }
 
+    @Override
     public int arity() {
         return params.size();
     }

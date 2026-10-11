@@ -1,0 +1,297 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ControllerTest {
+
+    @Test
+    @DisplayName("Executable creates immutable structure with defensive copies and safe defaults")
+    void testExecutableCreationAndDefaults() {
+        StaticContext staticCtx = new StaticContext("http://example.com/base", Map.of("p", "http://p.com"));
+        Executable exec = new Executable(staticCtx, null, null, null, null);
+
+        assertThat(exec.staticContext()).isEqualTo(staticCtx);
+        assertThat(exec.functions()).isEmpty();
+        assertThat(exec.keys()).isEmpty();
+        assertThat(exec.accumulators()).isEmpty();
+        assertThat(exec.rules()).isNotNull();
+
+        Executable empty = Executable.empty();
+        assertThat(empty.staticContext().namespaces()).isEmpty();
+        assertThat(empty.rules().rulesForMode("#default")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Controller frame management: slot-based and named variable binding and scoping")
+    void testControllerFrameAndVariables() {
+        Controller c = new Controller();
+        assertThat(c.frameCount()).isEqualTo(1);
+
+        // Global slot and named variable
+        c.bindVariable(0, IntegerValue.of(100));
+        c.bindVariable("globalVar", StringValue.of("hello"));
+
+        assertThat(c.lookupVariable(0)).isEqualTo(IntegerValue.of(100));
+        assertThat(c.lookupVariable("globalVar")).isEqualTo(StringValue.of("hello"));
+
+        // Push frame with slot capacity
+        c.pushFrame(4);
+        assertThat(c.frameCount()).isEqualTo(2);
+
+        // Child frame sees parent variable
+        assertThat(c.lookupVariable("globalVar")).isEqualTo(StringValue.of("hello"));
+
+        // Shadow variable in child frame
+        c.bindVariable("globalVar", StringValue.of("shadowed"));
+        assertThat(c.lookupVariable("globalVar")).isEqualTo(StringValue.of("shadowed"));
+
+        // Set slot in child frame
+        c.bindVariable(0, IntegerValue.of(200));
+        assertThat(c.lookupVariable(0)).isEqualTo(IntegerValue.of(200));
+
+        // Test slot expansion beyond initial capacity
+        c.bindVariable(10, IntegerValue.of(999));
+        assertThat(c.lookupVariable(10)).isEqualTo(IntegerValue.of(999));
+
+        // Pop frame
+        Frame popped = c.popFrame();
+        assertThat(popped).isNotNull();
+        assertThat(c.frameCount()).isEqualTo(1);
+
+        // Parent frame retains original value
+        assertThat(c.lookupVariable("globalVar")).isEqualTo(StringValue.of("hello"));
+        assertThat(c.lookupVariable(0)).isEqualTo(IntegerValue.of(100));
+
+        // Root frame is not popped
+        c.popFrame();
+        assertThat(c.frameCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Frame parameter and tunnel parameter propagation")
+    void testFrameParameters() {
+        Controller c = new Controller();
+
+        // Pass parameter for upcoming frame
+        c.passParam("p1", IntegerValue.of(42));
+        c.passTunnelParam("tunnel1", StringValue.of("secret"));
+
+        c.pushFrame();
+        assertThat(c.getParam("p1")).isEqualTo(IntegerValue.of(42));
+        assertThat(c.getTunnelParam("tunnel1")).isEqualTo(StringValue.of("secret"));
+
+        // Tunnel parameter propagates automatically to next child frame
+        c.pushFrame();
+        assertThat(c.getParam("p1")).isNull(); // regular param does not propagate
+        assertThat(c.getTunnelParam("tunnel1")).isEqualTo(StringValue.of("secret")); // tunnel propagates
+
+        c.popFrame();
+        c.popFrame();
+    }
+
+    @Test
+    @DisplayName("Mode and Rule stack operations")
+    void testModeAndRuleStack() {
+        Controller c = new Controller();
+        assertThat(c.currentMode()).isNull();
+
+        c.setCurrentMode("#default");
+        assertThat(c.currentMode()).isEqualTo("#default");
+
+        c.pushMode("custom-mode");
+        assertThat(c.currentMode()).isEqualTo("custom-mode");
+
+        String prev = c.popMode();
+        assertThat(prev).isEqualTo("custom-mode");
+        assertThat(c.currentMode()).isEqualTo("#default");
+
+        TemplateRule rule1 = new TemplateRule() {
+            @Override public String name() { return "r1"; }
+            @Override public String mode() { return "#default"; }
+            @Override public double priority() { return 1.0; }
+            @Override public int importPrecedence() { return 0; }
+            @Override public int minImportPrecedence() { return 0; }
+            @Override public int declarationId() { return 1; }
+        };
+
+        c.pushRule(rule1);
+        assertThat(c.currentRule()).isSameAs(rule1);
+
+        TemplateRule poppedRule = c.popRule();
+        assertThat(poppedRule).isSameAs(rule1);
+        assertThat(c.currentRule()).isNull();
+    }
+
+    @Test
+    @DisplayName("Focus / Iteration stack operations")
+    void testFocusIteration() {
+        Controller c = new Controller();
+        assertThat(c.currentPosition()).isEqualTo(0);
+        assertThat(c.currentSize()).isEqualTo(0);
+
+        c.pushIteration(1, 5);
+        assertThat(c.currentPosition()).isEqualTo(1);
+        assertThat(c.currentSize()).isEqualTo(5);
+
+        c.pushIteration(2, 5);
+        assertThat(c.currentPosition()).isEqualTo(2);
+
+        c.popIteration();
+        assertThat(c.currentPosition()).isEqualTo(1);
+        assertThat(c.currentSize()).isEqualTo(5);
+
+        c.popIteration();
+        assertThat(c.currentPosition()).isEqualTo(0);
+        assertThat(c.currentSize()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("TransientNodeRegistry manages collision-free synthetic IDs and store resolution")
+    void testTransientNodeRegistry() {
+        TransientNodeRegistry reg = new TransientNodeRegistry();
+
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        int elem1 = b.startElement("test");
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store1 = b.build();
+
+        FlatNodeStoreBuilder b2 = FlatNodeStore.builder();
+        b2.startDocument();
+        int elem2 = b2.startElement("secondary");
+        b2.endElement();
+        b2.endDocument();
+        FlatNodeStore store2 = b2.build();
+
+        // Native node from store1 returns its own nodeId
+        int nativeId = reg.toContextNode(store1, NodeItem.of(store1, elem1));
+        assertThat(nativeId).isEqualTo(elem1);
+        assertThat(reg.isSynthetic(nativeId)).isFalse();
+
+        // Node from secondary store store2 gets a synthetic ID >= 1_000_000_000
+        int synthId = reg.toContextNode(store1, NodeItem.of(store2, elem2));
+        assertThat(synthId).isGreaterThanOrEqualTo(TransientNodeRegistry.SYNTHETIC_ID_START);
+        assertThat(reg.isSynthetic(synthId)).isTrue();
+        assertThat(reg.contains(synthId)).isTrue();
+        assertThat(reg.get(synthId)).isEqualTo(NodeItem.of(store2, elem2));
+
+        // Atomic item also gets a synthetic ID
+        int atomicId = reg.register(StringValue.of("transient-str"));
+        assertThat(atomicId).isGreaterThan(synthId);
+        assertThat(reg.get(atomicId)).isEqualTo(StringValue.of("transient-str"));
+
+        // Store and Node ID resolution
+        assertThat(reg.resolveStore(store1, nativeId)).isSameAs(store1);
+        assertThat(reg.resolveNodeId(nativeId)).isEqualTo(elem1);
+
+        assertThat(reg.resolveStore(store1, synthId)).isSameAs(store2);
+        assertThat(reg.resolveNodeId(synthId)).isEqualTo(elem2);
+
+        assertThat(reg.resolveStore(store1, atomicId)).isSameAs(store1);
+        assertThat(reg.resolveNodeId(atomicId)).isEqualTo(atomicId);
+
+        // Clear resets registry
+        reg.clear();
+        assertThat(reg.size()).isEqualTo(0);
+        assertThat(reg.contains(synthId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("DynamicContext maintains fixed time and timezone per transformation")
+    void testDynamicContext() {
+        OffsetDateTime fixedTime = OffsetDateTime.of(2026, 10, 11, 12, 0, 0, 0, ZoneOffset.UTC);
+        ZoneOffset tz = ZoneOffset.ofHours(2);
+        DynamicContext ctx = DynamicContext.of(fixedTime, tz, "file:///app/style.xsl");
+
+        assertThat(ctx.currentDateTime()).isEqualTo(fixedTime);
+        assertThat(ctx.implicitTimezone()).isEqualTo(tz);
+        assertThat(ctx.baseUri()).isEqualTo("file:///app/style.xsl");
+
+        DynamicContext updated = ctx.withCurrentOutputUri("file:///app/out.xml");
+        assertThat(updated.currentDateTime()).isEqualTo(fixedTime);
+        assertThat(updated.currentOutputUri()).isEqualTo("file:///app/out.xml");
+    }
+
+    @Test
+    @DisplayName("ScopedValue.CURRENT binds Controller seamlessly in Java 25")
+    void testScopedValueBinding() throws Exception {
+        Controller c = new Controller();
+        c.bindVariable("key", StringValue.of("scopedValueTest"));
+
+        assertThat(Controller.current()).isNull();
+        assertThat(Controller.CURRENT.isBound()).isFalse();
+
+        AtomicReference<String> observed = new AtomicReference<>();
+        c.run(() -> {
+            assertThat(Controller.CURRENT.isBound()).isTrue();
+            assertThat(Controller.current()).isSameAs(c);
+            observed.set(Controller.current().lookupVariable("key").head().stringValue());
+        });
+
+        assertThat(observed.get()).isEqualTo("scopedValueTest");
+        assertThat(Controller.current()).isNull();
+
+        String callResult = c.call(() -> Controller.current().lookupVariable("key").head().stringValue());
+        assertThat(callResult).isEqualTo("scopedValueTest");
+    }
+
+    @Test
+    @DisplayName("Multiple Controller instances on parallel Virtual Threads execute with zero cross-talk")
+    void testParallelControllersOnVirtualThreads() throws Exception {
+        final int THREAD_COUNT = 32;
+        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<Future<String>> futures = new ArrayList<>();
+
+        for (int i = 0; i < THREAD_COUNT; i++) {
+            final int index = i;
+            futures.add(executor.submit(() -> {
+                startLatch.await();
+
+                Controller ctrl = new Controller();
+                ctrl.bindVariable("threadIndex", IntegerValue.of(index));
+                int synthId = ctrl.registerSyntheticItem(StringValue.of("synth-" + index));
+
+                // Verify instance containment and execution
+                ctrl.run(() -> {
+                    Controller cur = Controller.current();
+                    assertThat(cur).isSameAs(ctrl);
+                    assertThat(cur.lookupVariable("threadIndex")).isEqualTo(IntegerValue.of(index));
+                    assertThat(cur.getSyntheticItem(synthId)).isEqualTo(StringValue.of("synth-" + index));
+                });
+
+                return "ok-" + index;
+            }));
+        }
+
+        startLatch.countDown();
+        for (int i = 0; i < THREAD_COUNT; i++) {
+            assertThat(futures.get(i).get(10, TimeUnit.SECONDS)).isEqualTo("ok-" + i);
+        }
+        executor.shutdown();
+    }
+}

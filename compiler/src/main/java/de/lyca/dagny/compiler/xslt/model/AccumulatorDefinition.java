@@ -14,7 +14,7 @@ public record AccumulatorDefinition(
         boolean streamable,
         List<AccumulatorRule> rules,
         int importPrecedence
-) {
+) implements de.lyca.dagny.runtime.transform.AccumulatorDefinition {
     public AccumulatorDefinition {
         rules = rules != null ? List.copyOf(rules) : List.of();
     }
