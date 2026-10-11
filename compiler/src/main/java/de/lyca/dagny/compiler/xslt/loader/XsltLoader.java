@@ -2896,17 +2896,19 @@ public final class XsltLoader {
             backwardsCompatible = Double.parseDouble(currentVersion()) < 2.0;
         } catch (Exception ignored) {}
 
+        XPathNode countAst = null;
         if (count != null) {
             try {
-                XPathNode countAst = XPathParser.parse(count, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+                countAst = XPathParser.parse(count, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
                 checkPatternVariables(countAst, Set.of(), Set.of());
             } catch (XsltStaticError e) {
                 throw e;
             } catch (Exception ignored) {}
         }
+        XPathNode fromAst = null;
         if (from != null) {
             try {
-                XPathNode fromAst = XPathParser.parse(from, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+                fromAst = XPathParser.parse(from, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
                 checkPatternVariables(fromAst, Set.of(), Set.of());
             } catch (XsltStaticError e) {
                 throw e;
@@ -2914,7 +2916,7 @@ public final class XsltLoader {
         }
         XPathNode valueAst = value != null ? parseXPath(value) : null;
         XPathNode selectAst = select != null ? parseXPath(select) : null;
-        return new NumberInstruction(value, valueAst, select, selectAst, level, count, from, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
+        return new NumberInstruction(value, valueAst, select, selectAst, level, count, countAst, from, fromAst, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
     }
 
     private AssertInstruction parseAssert(Element elem) {

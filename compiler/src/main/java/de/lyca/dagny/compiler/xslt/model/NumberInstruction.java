@@ -12,7 +12,9 @@ public record NumberInstruction(
         XPathNode selectAst,
         String level,
         String count,
+        XPathNode countAst,
         String from,
+        XPathNode fromAst,
         String formatAvt,
         String langAvt,
         String letterValueAvt,
@@ -22,6 +24,26 @@ public record NumberInstruction(
         String groupingSizeAvt,
         boolean backwardsCompatible
 ) implements XsltInstruction {
+    public NumberInstruction(
+            String value,
+            XPathNode valueAst,
+            String select,
+            XPathNode selectAst,
+            String level,
+            String count,
+            String from,
+            String formatAvt,
+            String langAvt,
+            String letterValueAvt,
+            String ordinalAvt,
+            String startAtAvt,
+            String groupingSeparatorAvt,
+            String groupingSizeAvt,
+            boolean backwardsCompatible
+    ) {
+        this(value, valueAst, select, selectAst, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
+    }
+
     public NumberInstruction(
             String value,
             String select,
@@ -37,6 +59,6 @@ public record NumberInstruction(
             String groupingSizeAvt,
             boolean backwardsCompatible
     ) {
-        this(value, null, select, null, level, count, from, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
+        this(value, null, select, null, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
     }
 }

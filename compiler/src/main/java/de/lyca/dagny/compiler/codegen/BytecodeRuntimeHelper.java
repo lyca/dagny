@@ -54,18 +54,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Runtime support helper providing high-speed evaluation primitives for compiled bytecode stylesheets.
  */
 public final class BytecodeRuntimeHelper {
-    private static XPathNode getCompiledPattern(String pattern) {
-        if (pattern == null || pattern.isBlank()) return null;
-        return COMPILED_PATTERNS.computeIfAbsent(pattern, p -> {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = getCurrentStylesheet();
-            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
-                return XPathParser.parse(p, null, sheet.namespaces());
-            }
-            return XPathParser.parse(p);
-        });
-    }
 
-    private static final Map<String, XPathNode> COMPILED_PATTERNS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
@@ -654,9 +643,8 @@ public final class BytecodeRuntimeHelper {
             for (AttributeInstruction attr : def.attributes()) {
                 String name = evaluateAvt(store, contextNode, attr.nameAvt());
                 String val;
-                if ((attr.select() != null && !attr.select().isEmpty()) || attr.selectAst() != null) {
-                    XPathNode ast = attr.selectAst() != null ? attr.selectAst() : XPathParser.parse(attr.select());
-                    val = evaluateString(store, contextNode, ast);
+                if (attr.selectAst() != null) {
+                    val = evaluateString(store, contextNode, attr.selectAst());
                 } else if (attr.children() != null && !attr.children().isEmpty()) {
                     StringBuilder sb = new StringBuilder();
                     for (XsltInstruction child : attr.children()) {
@@ -665,8 +653,9 @@ public final class BytecodeRuntimeHelper {
                         } else if (child instanceof TextInstruction ti) {
                             sb.append(ti.text());
                         } else if (child instanceof ValueOfInstruction voi) {
-                            XPathNode ast = voi.selectAst() != null ? voi.selectAst() : (voi.select() != null ? XPathParser.parse(voi.select()) : XPathParser.parse("."));
-                            sb.append(evaluateString(store, contextNode, ast));
+                            if (voi.selectAst() != null) {
+                                sb.append(evaluateString(store, contextNode, voi.selectAst()));
+                            }
                         } else if (child instanceof NextMatchInstruction) {
                             CompiledStylesheet ss = getController().activeCompiledStylesheet();
                             if (ss != null) {
@@ -1131,9 +1120,9 @@ public final class BytecodeRuntimeHelper {
                     || "true".equalsIgnoreCase(src.sortBeforeMerge())
                     || "1".equals(src.sortBeforeMerge());
 
-            XPathNode srcForEachItemAst = src.forEachItemAst() != null ? src.forEachItemAst() : (src.forEachItem() != null ? XPathParser.parse(src.forEachItem()) : null);
-            XPathNode srcForEachSourceAst = src.forEachSourceAst() != null ? src.forEachSourceAst() : (src.forEachSource() != null ? XPathParser.parse(src.forEachSource()) : null);
-            XPathNode srcSelectAst = src.selectAst() != null ? src.selectAst() : (src.select() != null ? XPathParser.parse(src.select()) : null);
+            XPathNode srcForEachItemAst = src.forEachItemAst();
+            XPathNode srcForEachSourceAst = src.forEachSourceAst();
+            XPathNode srcSelectAst = src.selectAst();
 
             if (srcForEachItemAst != null) {
                 Sequence anchors = evalSequence(store, contextNode, srcForEachItemAst);
@@ -1236,13 +1225,13 @@ public final class BytecodeRuntimeHelper {
             for (int k = 0; k < numKeys; k++) {
                 MergeKeyDefinition mk = src.mergeKeys().get(k);
                 Sequence kSeq;
-                XPathNode mkSelectAst = mk.selectAst() != null ? mk.selectAst() : (mk.select() != null ? XPathParser.parse(mk.select()) : null);
+                XPathNode mkSelectAst = mk.selectAst();
                 if (mkSelectAst != null) {
                     kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, mkSelectAst);
                 } else if (mk.children() != null && !mk.children().isEmpty()) {
                     kSeq = evalInstructionsWithFocus(defaultStore, itm, 1, 1, mk.children());
                 } else {
-                    kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, XPathParser.parse("."));
+                    kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, de.lyca.dagny.compiler.xpath.ast.ContextItemExpr.INSTANCE);
                 }
                 kSeq = XdmCoercion.atomize(kSeq);
                 if (kSeq.size() > 1) {
@@ -3234,7 +3223,7 @@ public final class BytecodeRuntimeHelper {
         if (instructions == null) return;
         for (XsltInstruction child : instructions) {
             if (child instanceof MapEntryInstruction entry) {
-                XPathNode keyAst = entry.keyAst() != null ? entry.keyAst() : (entry.key() != null ? XPathParser.parse(entry.key()) : null);
+                XPathNode keyAst = entry.keyAst();
                 Sequence keySeq = keyAst != null
                         ? XPathEvaluator.eval(keyAst, store, contextNode, currentVariables())
                         : Sequence.empty();
@@ -3260,7 +3249,7 @@ public final class BytecodeRuntimeHelper {
                     throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + keyItem);
                 }
                 Sequence valSeq;
-                XPathNode valAst = entry.selectAst() != null ? entry.selectAst() : (entry.select() != null ? XPathParser.parse(entry.select()) : null);
+                XPathNode valAst = entry.selectAst();
                 if (valAst != null) {
                     valSeq = XPathEvaluator.eval(valAst, store, contextNode, currentVariables());
                 } else if (entry.children() != null && !entry.children().isEmpty()) {
@@ -3272,7 +3261,7 @@ public final class BytecodeRuntimeHelper {
                 }
                 builder.put(ik, valSeq);
             } else if (child instanceof ForEachInstruction fe) {
-                XPathNode feSelectAst = fe.selectAst() != null ? fe.selectAst() : (fe.select() != null ? XPathParser.parse(fe.select()) : null);
+                XPathNode feSelectAst = fe.selectAst();
                 Sequence seq = feSelectAst != null
                         ? XPathEvaluator.eval(feSelectAst, store, contextNode, currentVariables())
                         : Sequence.empty();
@@ -3297,14 +3286,14 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (child instanceof IfInstruction ifInst) {
-                XPathNode testAst = ifInst.testAst() != null ? ifInst.testAst() : XPathParser.parse(ifInst.test());
+                XPathNode testAst = ifInst.testAst();
                 if (evalEffectiveBooleanValue(store, contextNode, testAst)) {
                     collectMapEntries(store, contextNode, ifInst.body(), builder);
                 }
             } else if (child instanceof ChooseInstruction choose) {
                 boolean matched = false;
                 for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
-                    XPathNode testAst = wc.testAst() != null ? wc.testAst() : XPathParser.parse(wc.test());
+                    XPathNode testAst = wc.testAst();
                     if (evalEffectiveBooleanValue(store, contextNode, testAst)) {
                         collectMapEntries(store, contextNode, wc.body(), builder);
                         matched = true;
@@ -3323,7 +3312,7 @@ public final class BytecodeRuntimeHelper {
                     builder.put(e.getKey(), e.getValue());
                 }
             } else if (child instanceof SequenceInstruction seq) {
-                XPathNode seqSelectAst = seq.selectAst() != null ? seq.selectAst() : (seq.select() != null ? XPathParser.parse(seq.select()) : null);
+                XPathNode seqSelectAst = seq.selectAst();
                 Sequence s = seqSelectAst != null
                         ? XPathEvaluator.eval(seqSelectAst, store, contextNode, currentVariables())
                         : Sequence.empty();
@@ -3342,7 +3331,7 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (child instanceof VariableInstruction var) {
-                XPathNode selAst = var.selectAst() != null ? var.selectAst() : (var.select() != null ? XPathParser.parse(var.select()) : null);
+                XPathNode selAst = var.selectAst();
                 bindVariable(store, contextNode, var.name(), selAst, var.asType() != null ? var.asType().toString() : null);
             } else if (child instanceof LiteralText lt) {
                 if (!lt.text().isBlank()) {
@@ -3364,28 +3353,30 @@ public final class BytecodeRuntimeHelper {
         for (XsltInstruction inst : instructions) {
             if (inst instanceof ParamInstruction param) {
                 if (param.tunnel()) {
-                    if (param.select() != null || param.selectAst() != null) {
-                        XPathNode selAst = param.selectAst() != null ? param.selectAst() : XPathParser.parse(param.select());
-                        bindTunnelParam(store, contextNode, param.name(), selAst, param.asType() != null ? param.asType().toString() : null);
-                    } else {
+                    if (param.selectAst() != null) {
+                        bindTunnelParam(store, contextNode, param.name(), param.selectAst(), param.asType() != null ? param.asType().toString() : null);
+                    } else if (param.body() != null && !param.body().isEmpty()) {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : param.body()) {
                             if (child instanceof LiteralText lt) sb.append(lt.text());
                             else if (child instanceof TextInstruction ti) sb.append(ti.text());
                         }
                         bindTunnelParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
+                    } else {
+                        bindTunnelParamLiteral(param.name(), "", param.asType() != null ? param.asType().toString() : null);
                     }
                 } else {
-                    if (param.select() != null || param.selectAst() != null) {
-                        XPathNode selAst = param.selectAst() != null ? param.selectAst() : XPathParser.parse(param.select());
-                        bindParam(store, contextNode, param.name(), selAst, param.asType() != null ? param.asType().toString() : null);
-                    } else {
+                    if (param.selectAst() != null) {
+                        bindParam(store, contextNode, param.name(), param.selectAst(), param.asType() != null ? param.asType().toString() : null);
+                    } else if (param.body() != null && !param.body().isEmpty()) {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : param.body()) {
                             if (child instanceof LiteralText lt) sb.append(lt.text());
                             else if (child instanceof TextInstruction ti) sb.append(ti.text());
                         }
                         bindParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
+                    } else {
+                        bindParamLiteral(param.name(), "", param.asType() != null ? param.asType().toString() : null);
                     }
                 }
             } else if (inst instanceof CallTemplateInstruction call) {
@@ -3411,9 +3402,8 @@ public final class BytecodeRuntimeHelper {
                     if (!nonTunnel.isEmpty()) {
                         pushPendingParams();
                         for (WithParamInstruction wp : nonTunnel) {
-                            if (wp.select() != null || wp.selectAst() != null) {
-                                XPathNode selAst = wp.selectAst() != null ? wp.selectAst() : XPathParser.parse(wp.select());
-                                passParam(store, contextNode, wp.name(), selAst, wp.asType() != null ? wp.asType().toString() : null);
+                            if (wp.selectAst() != null) {
+                                passParam(store, contextNode, wp.name(), wp.selectAst(), wp.asType() != null ? wp.asType().toString() : null);
                             } else {
                                 List<Item> pItems = new ArrayList<>();
                                 evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
@@ -3425,9 +3415,8 @@ public final class BytecodeRuntimeHelper {
                     if (!tunnel.isEmpty()) {
                         pushTunnelParams();
                         for (WithParamInstruction wp : tunnel) {
-                            if (wp.select() != null || wp.selectAst() != null) {
-                                XPathNode selAst = wp.selectAst() != null ? wp.selectAst() : XPathParser.parse(wp.select());
-                                passTunnelParam(store, contextNode, wp.name(), selAst, wp.asType() != null ? wp.asType().toString() : null);
+                            if (wp.selectAst() != null) {
+                                passTunnelParam(store, contextNode, wp.name(), wp.selectAst(), wp.asType() != null ? wp.asType().toString() : null);
                             } else {
                                 List<Item> pItems = new ArrayList<>();
                                 evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
@@ -3452,9 +3441,8 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof ApplyTemplatesInstruction apply) {
                 de.lyca.dagny.compiler.xslt.model.Stylesheet ss = getCurrentStylesheet();
                 int[] nodes;
-                if (apply.select() != null || apply.selectAst() != null) {
-                    XPathNode selAst = apply.selectAst() != null ? apply.selectAst() : XPathParser.parse(apply.select());
-                    nodes = selectNodes(store, contextNode, selAst);
+                if (apply.selectAst() != null) {
+                    nodes = selectNodes(store, contextNode, apply.selectAst());
                 } else {
                     List<Integer> chList = new ArrayList<>();
                     int ch = store != null ? store.getFirstChild(contextNode) : -1;
@@ -3488,9 +3476,8 @@ public final class BytecodeRuntimeHelper {
                 if (!nonTunnel.isEmpty()) {
                     pushPendingParams();
                     for (WithParamInstruction wp : nonTunnel) {
-                        if (wp.select() != null || wp.selectAst() != null) {
-                            XPathNode selAst = wp.selectAst() != null ? wp.selectAst() : XPathParser.parse(wp.select());
-                            passParam(store, contextNode, wp.name(), selAst, wp.asType() != null ? wp.asType().toString() : null);
+                        if (wp.selectAst() != null) {
+                            passParam(store, contextNode, wp.name(), wp.selectAst(), wp.asType() != null ? wp.asType().toString() : null);
                         } else {
                             List<Item> pItems = new ArrayList<>();
                             evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
@@ -3502,9 +3489,8 @@ public final class BytecodeRuntimeHelper {
                 if (!tunnel.isEmpty()) {
                     pushTunnelParams();
                     for (WithParamInstruction wp : tunnel) {
-                        if (wp.select() != null || wp.selectAst() != null) {
-                            XPathNode selAst = wp.selectAst() != null ? wp.selectAst() : XPathParser.parse(wp.select());
-                            passTunnelParam(store, contextNode, wp.name(), selAst, wp.asType() != null ? wp.asType().toString() : null);
+                        if (wp.selectAst() != null) {
+                            passTunnelParam(store, contextNode, wp.name(), wp.selectAst(), wp.asType() != null ? wp.asType().toString() : null);
                         } else {
                             List<Item> pItems = new ArrayList<>();
                             evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
@@ -3529,7 +3515,7 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof CopyInstruction copyInst) {
                 int targetNode = contextNode;
                 NodeStore targetStore = store;
-                XPathNode copySelectAst = copyInst.selectAst() != null ? copyInst.selectAst() : (copyInst.select() != null ? XPathParser.parse(copyInst.select()) : null);
+                XPathNode copySelectAst = copyInst.selectAst();
                 if (copySelectAst != null) {
                     Sequence targetSeq = evalSequence(store, contextNode, copySelectAst);
                     if (targetSeq.isEmpty()) {
@@ -3598,7 +3584,7 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof CopyOfInstruction copy) {
-                XPathNode copySelectAst = copy.selectAst() != null ? copy.selectAst() : (copy.select() != null ? XPathParser.parse(copy.select()) : null);
+                XPathNode copySelectAst = copy.selectAst();
                 if (copySelectAst != null) {
                     Sequence val = evalSequence(store, contextNode, copySelectAst);
                     SequenceIterator it = val.iterate();
@@ -3607,7 +3593,7 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof SequenceInstruction seq) {
-                XPathNode seqSelectAst = seq.selectAst() != null ? seq.selectAst() : (seq.select() != null ? XPathParser.parse(seq.select()) : null);
+                XPathNode seqSelectAst = seq.selectAst();
                 if (seqSelectAst != null) {
                     Sequence val = evalSequence(store, contextNode, seqSelectAst);
                     for (int i = 0; i < val.size(); i++) {
@@ -3626,14 +3612,14 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof MapInstruction mapInst) {
                 resultItems.add(evaluateMapInstruction(store, contextNode, mapInst));
             } else if (inst instanceof AnalyzeStringInstruction asi) {
-                XPathNode asiSelectAst = asi.selectAst() != null ? asi.selectAst() : (asi.select() != null ? XPathParser.parse(asi.select()) : null);
+                XPathNode asiSelectAst = asi.selectAst();
                 executeAnalyzeString(store, contextNode, asiSelectAst, asi.regexAvt(), asi.flagsAvt(),
                         asi.matchingSubstring(), asi.nonMatchingSubstring(), null, resultItems);
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 resultItems.add(evaluateMapEntryInstruction(store, contextNode, mapEntry));
             } else if (inst instanceof ValueOfInstruction valOf) {
                 String str;
-                XPathNode valOfSelectAst = valOf.selectAst() != null ? valOf.selectAst() : (valOf.select() != null ? XPathParser.parse(valOf.select()) : null);
+                XPathNode valOfSelectAst = valOf.selectAst();
                 if (valOfSelectAst != null) {
                     Sequence val = evalSequence(store, contextNode, valOfSelectAst);
                     if (val.isEmpty()) {
@@ -3669,7 +3655,7 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof AttributeInstruction attr) {
                 String aname = evaluateAvt(store, contextNode, attr.nameAvt());
                 String aval = "";
-                XPathNode attrSelectAst = attr.selectAst() != null ? attr.selectAst() : (attr.select() != null ? XPathParser.parse(attr.select()) : null);
+                XPathNode attrSelectAst = attr.selectAst();
                 if (attrSelectAst != null) {
                     aval = evaluateString(store, contextNode, attrSelectAst);
                 } else if (attr.children() != null) {
@@ -3707,23 +3693,24 @@ public final class BytecodeRuntimeHelper {
                     resultItems.add(txt);
                 }
             } else if (inst instanceof VariableInstruction var) {
-                if (var.select() != null || var.selectAst() != null) {
-                    XPathNode selAst = var.selectAst() != null ? var.selectAst() : XPathParser.parse(var.select());
-                    bindVariable(store, contextNode, var.name(), selAst, var.asType() != null ? var.asType().toString() : null);
-                } else {
+                if (var.selectAst() != null) {
+                    bindVariable(store, contextNode, var.name(), var.selectAst(), var.asType() != null ? var.asType().toString() : null);
+                } else if (var.body() != null && !var.body().isEmpty()) {
                     List<Item> vItems = new ArrayList<>();
                     evaluateFunctionInstructions(store, contextNode, var.body(), vItems);
                     bindVariableValue(var.name(), Sequence.of(vItems.toArray(Item[]::new)), var.asType() != null ? var.asType().toString() : null);
+                } else {
+                    bindVariableLiteral(var.name(), "", var.asType() != null ? var.asType().toString() : null);
                 }
             } else if (inst instanceof IfInstruction ifInst) {
-                XPathNode testAst = ifInst.testAst() != null ? ifInst.testAst() : XPathParser.parse(ifInst.test());
+                XPathNode testAst = ifInst.testAst();
                 if (evalEffectiveBooleanValue(store, contextNode, testAst)) {
                     evaluateFunctionInstructions(store, contextNode, ifInst.body(), resultItems);
                 }
             } else if (inst instanceof ChooseInstruction choose) {
                 boolean matched = false;
                 for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
-                    XPathNode testAst = wc.testAst() != null ? wc.testAst() : XPathParser.parse(wc.test());
+                    XPathNode testAst = wc.testAst();
                     if (evalEffectiveBooleanValue(store, contextNode, testAst)) {
                         evaluateFunctionInstructions(store, contextNode, wc.body(), resultItems);
                         matched = true;
@@ -3734,11 +3721,11 @@ public final class BytecodeRuntimeHelper {
                     evaluateFunctionInstructions(store, contextNode, choose.otherwise(), resultItems);
                 }
             } else if (inst instanceof ForEachInstruction fe) {
-                XPathNode feSelectAst = fe.selectAst() != null ? fe.selectAst() : (fe.select() != null ? XPathParser.parse(fe.select()) : null);
+                XPathNode feSelectAst = fe.selectAst();
                 int[] nodes = selectNodes(store, contextNode, feSelectAst);
                 if (fe.sorts() != null && !fe.sorts().isEmpty()) {
                     nodes = sortNodes(store, contextNode, nodes,
-                            fe.sorts().stream().map(s -> (XPathNode) (s.selectAst() != null ? s.selectAst() : XPathParser.parse(s.select()))).toArray(XPathNode[]::new),
+                            fe.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new),
                             fe.sorts().stream().map(SortInstruction::order).toArray(String[]::new),
                             fe.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new));
                 }
@@ -3763,16 +3750,16 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof ForEachGroupInstruction feg) {
-                XPathNode fegSelectAst = feg.selectAst() != null ? feg.selectAst() : (feg.select() != null ? XPathParser.parse(feg.select()) : null);
-                XPathNode groupByAst = feg.groupByAst() != null ? feg.groupByAst() : (feg.groupBy() != null ? XPathParser.parse(feg.groupBy()) : null);
-                XPathNode groupAdjacentAst = feg.groupAdjacentAst() != null ? feg.groupAdjacentAst() : (feg.groupAdjacent() != null ? XPathParser.parse(feg.groupAdjacent()) : null);
-                XPathNode groupStartingWithAst = feg.groupStartingWithAst() != null ? feg.groupStartingWithAst() : (feg.groupStartingWith() != null ? XPathParser.parse(feg.groupStartingWith()) : null);
-                XPathNode groupEndingWithAst = feg.groupEndingWithAst() != null ? feg.groupEndingWithAst() : (feg.groupEndingWith() != null ? XPathParser.parse(feg.groupEndingWith()) : null);
+                XPathNode fegSelectAst = feg.selectAst();
+                XPathNode groupByAst = feg.groupByAst();
+                XPathNode groupAdjacentAst = feg.groupAdjacentAst();
+                XPathNode groupStartingWithAst = feg.groupStartingWithAst();
+                XPathNode groupEndingWithAst = feg.groupEndingWithAst();
                 GroupExecutionState state = prepareForEachGroup(
                         store, contextNode, fegSelectAst, groupByAst, groupAdjacentAst,
                         groupStartingWithAst, groupEndingWithAst,
                         feg.collation(), feg.defaultCollation(), feg.composite(),
-                        feg.sorts() != null ? feg.sorts().stream().map(s -> (XPathNode) (s.selectAst() != null ? s.selectAst() : XPathParser.parse(s.select()))).toArray(XPathNode[]::new) : null,
+                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
                 );
@@ -3788,9 +3775,8 @@ public final class BytecodeRuntimeHelper {
                 pushIterateScope();
                 try {
                     for (ParamInstruction p : iter.params()) {
-                        if (p.select() != null || p.selectAst() != null) {
-                            XPathNode pAst = p.selectAst() != null ? p.selectAst() : XPathParser.parse(p.select());
-                            bindIterateParam(store, contextNode, p.name(), pAst);
+                        if (p.selectAst() != null) {
+                            bindIterateParam(store, contextNode, p.name(), p.selectAst());
                         } else if (p.body() != null && !p.body().isEmpty()) {
                             List<Item> pItems = new ArrayList<>();
                             evaluateFunctionInstructions(store, contextNode, p.body(), pItems);
@@ -3804,7 +3790,7 @@ public final class BytecodeRuntimeHelper {
                             bindIterateParamLiteral(p.name(), "");
                         }
                     }
-                    XPathNode iterSelectAst = iter.selectAst() != null ? iter.selectAst() : (iter.select() != null ? XPathParser.parse(iter.select()) : null);
+                    XPathNode iterSelectAst = iter.selectAst();
                     int[] nodes = selectNodes(store, contextNode, iterSelectAst);
                     boolean broken = false;
                     for (int j = 0; j < nodes.length; j++) {
@@ -3826,7 +3812,7 @@ public final class BytecodeRuntimeHelper {
                     if (!broken && iter.onCompletion() != null) {
                         enterIterateBody();
                         try {
-                            XPathNode compSelectAst = iter.onCompletion().selectAst() != null ? iter.onCompletion().selectAst() : (iter.onCompletion().select() != null ? XPathParser.parse(iter.onCompletion().select()) : null);
+                            XPathNode compSelectAst = iter.onCompletion().selectAst();
                             if (compSelectAst != null) {
                                 Sequence s = evalSequence(store, contextNode, compSelectAst);
                                 SequenceIterator sit = s.iterate();
@@ -3846,9 +3832,8 @@ public final class BytecodeRuntimeHelper {
                 }
             } else if (inst instanceof NextIterationInstruction nextIter) {
                 for (WithParamInstruction wp : nextIter.withParams()) {
-                    if (wp.select() != null || wp.selectAst() != null) {
-                        XPathNode wpAst = wp.selectAst() != null ? wp.selectAst() : XPathParser.parse(wp.select());
-                        setNextIterateParam(store, contextNode, wp.name(), wpAst);
+                    if (wp.selectAst() != null) {
+                        setNextIterateParam(store, contextNode, wp.name(), wp.selectAst());
                     } else if (wp.body() != null && !wp.body().isEmpty()) {
                         List<Item> wpItems = new ArrayList<>();
                         evaluateFunctionInstructions(store, contextNode, wp.body(), wpItems);
@@ -3860,9 +3845,8 @@ public final class BytecodeRuntimeHelper {
                     }
                 }
             } else if (inst instanceof VariableInstruction var) {
-                if (var.select() != null || var.selectAst() != null) {
-                    XPathNode selAst = var.selectAst() != null ? var.selectAst() : XPathParser.parse(var.select());
-                    bindVariable(store, contextNode, var.name(), selAst, var.asType() != null ? var.asType().toString() : null);
+                if (var.selectAst() != null) {
+                    bindVariable(store, contextNode, var.name(), var.selectAst(), var.asType() != null ? var.asType().toString() : null);
                 } else if (var.body() != null && !var.body().isEmpty()) {
                     List<Item> vItems = new ArrayList<>();
                     evaluateFunctionInstructions(store, contextNode, var.body(), vItems);
@@ -3875,7 +3859,7 @@ public final class BytecodeRuntimeHelper {
                     bindVariableLiteral(var.name(), "", var.asType() != null ? var.asType().toString() : null);
                 }
             } else if (inst instanceof BreakInstruction brk) {
-                XPathNode brkSelectAst = brk.selectAst() != null ? brk.selectAst() : (brk.select() != null ? XPathParser.parse(brk.select()) : null);
+                XPathNode brkSelectAst = brk.selectAst();
                 if (brkSelectAst != null) {
                     Sequence s = evalSequence(store, contextNode, brkSelectAst);
                     SequenceIterator sit = s.iterate();
@@ -3906,11 +3890,11 @@ public final class BytecodeRuntimeHelper {
             } else if (inst instanceof NumberInstruction num) {
                 java.io.StringWriter sw = new java.io.StringWriter();
                 XmlSerializer xs = new XmlSerializer(sw);
-                XPathNode valAst = num.valueAst() != null ? num.valueAst() : (num.value() != null ? XPathParser.parse(num.value()) : null);
-                XPathNode numSelectAst = num.selectAst() != null ? num.selectAst() : (num.select() != null ? XPathParser.parse(num.select()) : null);
+                XPathNode valAst = num.valueAst();
+                XPathNode numSelectAst = num.selectAst();
                 executeNumber(xs, store, contextNode, valAst, numSelectAst,
                         num.level() != null ? num.level() : "single",
-                        num.count(), num.from(),
+                        num.countAst(), num.fromAst(),
                         num.formatAvt() != null ? num.formatAvt() : "1",
                         num.langAvt(), num.letterValueAvt(), num.ordinalAvt(), num.startAtAvt(),
                         num.groupingSeparatorAvt(), num.groupingSizeAvt(), num.backwardsCompatible());
@@ -4166,9 +4150,8 @@ public final class BytecodeRuntimeHelper {
         } else if (inst instanceof AttributeInstruction attr) {
             String aname = evaluateAvt(store, contextNode, attr.nameAvt());
             String aval = "";
-            if (attr.select() != null || attr.selectAst() != null) {
-                XPathNode attrSelAst = attr.selectAst() != null ? attr.selectAst() : XPathParser.parse(attr.select());
-                aval = evaluateString(store, contextNode, attrSelAst);
+            if (attr.selectAst() != null) {
+                aval = evaluateString(store, contextNode, attr.selectAst());
             } else if (attr.children() != null) {
                 StringBuilder sb = new StringBuilder();
                 List<Item> temp = new ArrayList<>();
@@ -4183,9 +4166,6 @@ public final class BytecodeRuntimeHelper {
             Sequence val;
             if (voi.selectAst() != null) {
                 val = XPathEvaluator.eval(voi.selectAst(), store, contextNode, currentVariables());
-            } else if (voi.select() != null) {
-                XPathNode ast = XPathParser.parse(voi.select());
-                val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
             } else {
                 val = Sequence.empty();
             }
@@ -4213,7 +4193,7 @@ public final class BytecodeRuntimeHelper {
         } else if (inst instanceof CopyInstruction copyInst) {
             int targetNode = contextNode;
             NodeStore targetStore = store;
-            XPathNode copySelectAst = copyInst.selectAst() != null ? copyInst.selectAst() : (copyInst.select() != null ? XPathParser.parse(copyInst.select()) : null);
+            XPathNode copySelectAst = copyInst.selectAst();
             if (copySelectAst != null) {
                 Sequence targetSeq = evalSequence(store, contextNode, copySelectAst);
                 if (targetSeq.isEmpty()) {
@@ -4241,9 +4221,6 @@ public final class BytecodeRuntimeHelper {
             Sequence val;
             if (seq.selectAst() != null) {
                 val = XPathEvaluator.eval(seq.selectAst(), store, contextNode, currentVariables());
-            } else if (seq.select() != null) {
-                XPathNode ast = XPathParser.parse(seq.select());
-                val = XPathEvaluator.eval(ast, store, contextNode, currentVariables());
             } else {
                 val = Sequence.empty();
             }
@@ -4485,65 +4462,6 @@ public final class BytecodeRuntimeHelper {
     public static boolean matchesPattern(NodeStore store, int nodeId, XPathNode pattern) {
         if (pattern == null || store == null || nodeId == NodeStore.NULL_NODE) return false;
         return PatternMatcher.matches(pattern, getController(), store, nodeId, currentVariables());
-    }
-
-    public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
-        if (pattern == null || pattern.isEmpty()) return false;
-        return matchesPattern(store, nodeId, pattern, null);
-    }
-
-    public static boolean matchesPattern(NodeStore store, int nodeId, String pattern, String defaultNamespace) {
-        if (pattern == null || pattern.isEmpty()) return false;
-        if (nodeId >= 1_000_000_000) {
-            Item synth = getSyntheticItem(nodeId);
-            if (synth instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                nodeId = ni.nodeId();
-            } else {
-                String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + pattern;
-                XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> {
-                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = getCurrentStylesheet();
-                    if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
-                        return XPathParser.parse(pattern, defaultNamespace, sheet.namespaces());
-                    }
-                    return XPathParser.parse(pattern, defaultNamespace);
-                });
-                return PatternMatcher.matches(ast, store, nodeId, currentVariables());
-            }
-        }
-        byte kind = store.getNodeKind(nodeId);
-
-        if (pattern.equals("/")) return kind == NodeKind.DOCUMENT;
-        if (pattern.equals("*")) return kind == NodeKind.ELEMENT;
-        if (pattern.equals("node()")) return kind != NodeKind.DOCUMENT && kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE;
-        if (pattern.equals("text()")) return kind == NodeKind.TEXT;
-        if (pattern.equals("@*")) return kind == NodeKind.ATTRIBUTE;
-        if (pattern.equals("attribute()")) return kind == NodeKind.ATTRIBUTE;
-
-        // Fast-path: single element name "book"
-        if (isSimpleNCName(pattern)) {
-            return matchesElement(store, nodeId, defaultNamespace, pattern);
-        }
-
-        // Fast-path: single attribute name "@id" without wildcards or prefixes
-        if (pattern.startsWith("@") && pattern.length() > 1 && pattern.indexOf('/') == -1 && !pattern.contains("[") && !pattern.contains("*") && !pattern.contains(":")) {
-            if (kind != NodeKind.ATTRIBUTE) return false;
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return false;
-            String uri = store.getNamePool().getUri(code);
-            return (uri == null || uri.isEmpty()) && store.getNamePool().getLocalName(code).equals(pattern.substring(1));
-        }
-
-        // General pattern matcher
-        String key = (defaultNamespace != null ? defaultNamespace + "#" : "") + pattern;
-        XPathNode ast = COMPILED_PATTERNS.computeIfAbsent(key, k -> {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = getCurrentStylesheet();
-            if (sheet != null && sheet.namespaces() != null && !sheet.namespaces().isEmpty()) {
-                return XPathParser.parse(pattern, defaultNamespace, sheet.namespaces());
-            }
-            return XPathParser.parse(pattern, defaultNamespace);
-        });
-        return PatternMatcher.matches(ast, store, nodeId, currentVariables());
     }
 
     public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
@@ -5332,7 +5250,7 @@ public final class BytecodeRuntimeHelper {
         if (inst.withParams() != null && !inst.withParams().isEmpty()) {
             for (WithParamInstruction wp : inst.withParams()) {
                 Sequence val = Sequence.empty();
-                XPathNode wpAst = wp.selectAst() != null ? wp.selectAst() : (wp.select() != null ? XPathParser.parse(wp.select()) : null);
+                XPathNode wpAst = wp.selectAst();
                 if (wpAst != null) {
                     val = XPathEvaluator.eval(wpAst, store, contextNode, currentVariables());
                 } else if (wp.body() != null && !wp.body().isEmpty()) {
@@ -6811,12 +6729,6 @@ public final class BytecodeRuntimeHelper {
     public static void registerStylesheet(String className, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
         if (stylesheet != null) {
             REGISTERED_STYLESHEETS.put(className, stylesheet);
-            for (var tr : stylesheet.templates()) {
-                if (tr.patternAst() != null) {
-                    String key = (tr.xpathDefaultNamespace() != null ? tr.xpathDefaultNamespace() + "#" : "") + tr.matchPattern();
-                    COMPILED_PATTERNS.put(key, tr.patternAst());
-                }
-            }
         }
     }
 
@@ -7217,17 +7129,17 @@ public final class BytecodeRuntimeHelper {
 
     public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
                                      XPathNode valueAst, XPathNode selectAst, String level,
-                                     String countPattern, String fromPattern,
+                                     XPathNode countAst, XPathNode fromAst,
                                      String formatAvt, String langAvt, String letterValueAvt,
                                      String ordinalAvt, String startAtAvt,
                                      String groupingSeparatorAvt, String groupingSizeAvt) {
-        executeNumber(serializer, store, contextNode, valueAst, selectAst, level, countPattern, fromPattern,
+        executeNumber(serializer, store, contextNode, valueAst, selectAst, level, countAst, fromAst,
                 formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, false);
     }
 
     public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
                                      XPathNode valueAst, XPathNode selectAst, String level,
-                                     String countPattern, String fromPattern,
+                                     XPathNode countAst, XPathNode fromAst,
                                      String formatAvt, String langAvt, String letterValueAvt,
                                      String ordinalAvt, String startAtAvt,
                                      String groupingSeparatorAvt, String groupingSizeAvt,
@@ -7324,8 +7236,6 @@ public final class BytecodeRuntimeHelper {
             }
 
             String lvl = (level != null && !level.isBlank()) ? level : "single";
-            XPathNode countAst = getCompiledPattern(countPattern);
-            XPathNode fromAst = getCompiledPattern(fromPattern);
 
             if ("single".equals(lvl)) {
                 int fromNode = NodeStore.NULL_NODE;
@@ -7931,7 +7841,6 @@ public final class BytecodeRuntimeHelper {
         STYLESHEET_MODE_ON_NO_MATCH.clear();
         STYLESHEET_MODE_ON_MULTIPLE_MATCH.clear();
         STYLESHEET_BACKWARDS_COMPATIBLE.clear();
-        COMPILED_PATTERNS.clear();
         EVALUATE_INSTRUCTIONS.clear();
         REGISTERED_MERGE_INSTRUCTIONS.clear();
     }
@@ -8023,10 +7932,6 @@ public final class BytecodeRuntimeHelper {
             if (matchedDef.initialValueAst() != null) {
                 XPathEvaluator.DynamicContext initCtx = new XPathEvaluator.DynamicContext(store, root, 1, 1, currentVariables());
                 initialVal = XPathEvaluator.eval(matchedDef.initialValueAst(), initCtx);
-            } else if (matchedDef.initialValueAst() != null) {
-                initialVal = evalSequence(store, root, matchedDef.initialValueAst());
-            } else if (matchedDef.initialValue() != null) {
-                initialVal = evalSequence(store, root, XPathParser.parse(matchedDef.initialValue()));
             } else {
                 initialVal = Sequence.empty();
             }
@@ -8091,8 +7996,7 @@ public final class BytecodeRuntimeHelper {
         for (AccumulatorRule rule : rules) {
             if (phase.equals(rule.phase())) {
                 boolean matches = rule.matchAst() != null
-                        ? PatternMatcher.matches(rule.matchAst(), store, nodeId, vars)
-                        : matchesPattern(store, nodeId, rule.match());
+                        && PatternMatcher.matches(rule.matchAst(), store, nodeId, vars);
                 if (matches) {
                     if (bestRule == null || rule.priority() >= bestPriority) {
                         bestRule = rule;
@@ -8111,24 +8015,6 @@ public final class BytecodeRuntimeHelper {
         if (rule.selectAst() != null) {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, 1, 1, vars);
             res = XPathEvaluator.eval(rule.selectAst(), ctx);
-        } else if (rule.selectAst() != null) {
-            Controller ctrl = getController();
-            ctrl.pushFrame();
-            ctrl.bindVariable("value", currentVal);
-            try {
-                res = evalSequence(store, nodeId, rule.selectAst());
-            } finally {
-                ctrl.popFrame();
-            }
-        } else if (rule.select() != null) {
-            Controller ctrl = getController();
-            ctrl.pushFrame();
-            ctrl.bindVariable("value", currentVal);
-            try {
-                res = evalSequence(store, nodeId, XPathParser.parse(rule.select()));
-            } finally {
-                ctrl.popFrame();
-            }
         } else if (rule.body() != null && !rule.body().isEmpty()) {
             List<Item> items = new ArrayList<>();
             Controller ctrl = getController();

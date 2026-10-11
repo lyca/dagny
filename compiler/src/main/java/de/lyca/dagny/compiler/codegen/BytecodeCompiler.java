@@ -3852,16 +3852,8 @@ public final class BytecodeCompiler {
                 emitXPathNode(cob, constantPool, resolveAst(num.valueAst(), num.value(), stylesheet), cdXPathNode);
                 emitXPathNode(cob, constantPool, resolveAst(num.selectAst(), num.select(), stylesheet), cdXPathNode);
                 cob.loadConstant(num.level() != null ? num.level() : "single");
-                if (num.count() != null) {
-                    cob.loadConstant(num.count());
-                } else {
-                    cob.aconst_null();
-                }
-                if (num.from() != null) {
-                    cob.loadConstant(num.from());
-                } else {
-                    cob.aconst_null();
-                }
+                emitPatternNode(cob, constantPool, resolvePatternAst(num.countAst(), num.count(), null, stylesheet), cdXPathNode);
+                emitPatternNode(cob, constantPool, resolvePatternAst(num.fromAst(), num.from(), null, stylesheet), cdXPathNode);
                 cob.loadConstant(num.formatAvt() != null ? num.formatAvt() : "1");
                 if (num.langAvt() != null) {
                     cob.loadConstant(num.langAvt());
@@ -3898,7 +3890,7 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void,
                                 cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
                                 cdXPathNode, cdXPathNode, ConstantDescs.CD_String,
-                                ConstantDescs.CD_String, ConstantDescs.CD_String,
+                                cdXPathNode, cdXPathNode,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String,
                                 ConstantDescs.CD_String, ConstantDescs.CD_String,

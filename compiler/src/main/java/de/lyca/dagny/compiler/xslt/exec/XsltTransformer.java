@@ -605,7 +605,10 @@ public final class XsltTransformer {
             }
         } else if (inst instanceof MessageInstruction msg) {
             String selectVal = null;
-            if (msg.select() != null) {
+            if (msg.selectAst() != null) {
+                Sequence seq = XPathEvaluator.eval(msg.selectAst(), store, contextNode, variables);
+                selectVal = !seq.isEmpty() ? seq.head().stringValue() : "";
+            } else if (msg.select() != null) {
                 XPathNode ast = XPathParser.parse(msg.select());
                 Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
                 selectVal = !seq.isEmpty() ? seq.head().stringValue() : "";
@@ -623,8 +626,10 @@ public final class XsltTransformer {
         } else if (inst instanceof NumberInstruction num) {
             XPathNode valAst = num.valueAst() != null ? num.valueAst() : (num.value() != null ? XPathParser.parse(num.value()) : null);
             XPathNode selAst = num.selectAst() != null ? num.selectAst() : (num.select() != null ? XPathParser.parse(num.select()) : null);
+            XPathNode cntAst = num.countAst() != null ? num.countAst() : (num.count() != null ? XPathParser.parse(num.count()) : null);
+            XPathNode frmAst = num.fromAst() != null ? num.fromAst() : (num.from() != null ? XPathParser.parse(num.from()) : null);
             BytecodeRuntimeHelper.executeNumber(serializer, store, contextNode,
-                    valAst, selAst, num.level(), num.count(), num.from(),
+                    valAst, selAst, num.level(), cntAst, frmAst,
                     num.formatAvt(), num.langAvt(), num.letterValueAvt(), num.ordinalAvt(),
                     num.startAtAvt(), num.groupingSeparatorAvt(), num.groupingSizeAvt(),
                     num.backwardsCompatible());
@@ -680,7 +685,10 @@ public final class XsltTransformer {
         } else if (inst instanceof NamespaceInstruction nsInst) {
             String prefix = evaluateAvt(AttributeValueTemplate.parse(nsInst.nameAvt()), store, contextNode, variables);
             String uri;
-            if (nsInst.select() != null && !nsInst.select().isEmpty()) {
+            if (nsInst.selectAst() != null) {
+                Sequence seq = XPathEvaluator.eval(nsInst.selectAst(), store, contextNode, variables);
+                uri = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+            } else if (nsInst.select() != null && !nsInst.select().isEmpty()) {
                 XPathNode ast = XPathParser.parse(nsInst.select());
                 Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
                 uri = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
@@ -690,8 +698,8 @@ public final class XsltTransformer {
                     if (child instanceof LiteralText lt) sb.append(lt.text());
                     else if (child instanceof TextInstruction ti) sb.append(ti.text());
                     else if (child instanceof ValueOfInstruction voi) {
-                        XPathNode ast = XPathParser.parse(voi.select());
-                        Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
+                        XPathNode ast = voi.selectAst() != null ? voi.selectAst() : (voi.select() != null ? XPathParser.parse(voi.select()) : null);
+                        Sequence seq = ast != null ? XPathEvaluator.eval(ast, store, contextNode, variables) : Sequence.empty();
                         if (seq != null && !seq.isEmpty()) sb.append(seq.head().stringValue());
                     }
                 }
@@ -703,7 +711,10 @@ public final class XsltTransformer {
         } else if (inst instanceof AttributeInstruction attrInst) {
             String name = evaluateAvt(AttributeValueTemplate.parse(attrInst.nameAvt()), store, contextNode, variables);
             String val;
-            if (attrInst.select() != null && !attrInst.select().isEmpty()) {
+            if (attrInst.selectAst() != null) {
+                Sequence seq = XPathEvaluator.eval(attrInst.selectAst(), store, contextNode, variables);
+                val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+            } else if (attrInst.select() != null && !attrInst.select().isEmpty()) {
                 XPathNode ast = XPathParser.parse(attrInst.select());
                 Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
                 val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
@@ -852,7 +863,10 @@ public final class XsltTransformer {
             for (AttributeInstruction attr : def.attributes()) {
                 String name = evaluateAvt(AttributeValueTemplate.parse(attr.nameAvt()), store, contextNode, variables);
                 String val;
-                if (attr.select() != null && !attr.select().isEmpty()) {
+                if (attr.selectAst() != null) {
+                    Sequence seq = XPathEvaluator.eval(attr.selectAst(), store, contextNode, variables);
+                    val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";
+                } else if (attr.select() != null && !attr.select().isEmpty()) {
                     XPathNode ast = XPathParser.parse(attr.select());
                     Sequence seq = XPathEvaluator.eval(ast, store, contextNode, variables);
                     val = (seq != null && !seq.isEmpty()) ? seq.head().stringValue() : "";

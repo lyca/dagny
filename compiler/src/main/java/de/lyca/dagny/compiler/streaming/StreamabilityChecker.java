@@ -164,7 +164,7 @@ public final class StreamabilityChecker {
     }
 
     public static void checkIterate(IterateInstruction iterate, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode, boolean insideNodeConstructor) {
-        XPathNode selectAst = iterate.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(iterate.select()) : null;
+        XPathNode selectAst = iterate.selectAst() != null ? iterate.selectAst() : (iterate.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(iterate.select()) : null);
         StreamabilityType selectType = analyze(selectAst, contextType, inStreamableContext, inStreamableMode);
         boolean streamableIteration = inStreamableContext || selectType.isStriding() || selectType.isCrawling();
 
@@ -445,7 +445,7 @@ public final class StreamabilityChecker {
                 }
                 case AttributeInstruction attr -> {
                     if (attr.select() != null && !attr.select().isBlank()) {
-                        XPathNode ast = de.lyca.dagny.compiler.xpath.XPathParser.parse(attr.select());
+                        XPathNode ast = attr.selectAst() != null ? attr.selectAst() : de.lyca.dagny.compiler.xpath.XPathParser.parse(attr.select());
                         StreamabilityType aType = analyze(ast, contextType, inStreamableContext, inStreamableMode);
                         if (aType.isConsuming()) {
                             consumingCount++;
@@ -510,7 +510,7 @@ public final class StreamabilityChecker {
                     consumingCount += maxBranchConsuming;
                 }
                 case IterateInstruction iter -> {
-                    XPathNode iterSelectAst = iter.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(iter.select()) : null;
+                    XPathNode iterSelectAst = iter.selectAst() != null ? iter.selectAst() : (iter.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(iter.select()) : null);
                     StreamabilityType iterSelect = analyze(iterSelectAst, contextType, inStreamableContext, inStreamableMode);
                     if (iterSelect.isConsuming()) {
                         consumingCount++;
