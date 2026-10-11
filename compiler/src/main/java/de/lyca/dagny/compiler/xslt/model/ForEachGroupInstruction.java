@@ -12,7 +12,9 @@ public record ForEachGroupInstruction(
         String groupAdjacent,
         XPathNode groupAdjacentAst,
         String groupStartingWith,
+        XPathNode groupStartingWithAst,
         String groupEndingWith,
+        XPathNode groupEndingWithAst,
         String bindGroup,
         String bindGroupingKey,
         String collation,
@@ -30,6 +32,47 @@ public record ForEachGroupInstruction(
             String groupAdjacent,
             XPathNode groupAdjacentAst,
             String groupStartingWith,
+            XPathNode groupStartingWithAst,
+            String groupEndingWith,
+            XPathNode groupEndingWithAst,
+            String bindGroup,
+            String bindGroupingKey,
+            String collation,
+            String defaultCollation,
+            List<SortInstruction> sorts,
+            List<XsltInstruction> body
+    ) {
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, groupStartingWithAst, groupEndingWith, groupEndingWithAst, bindGroup, bindGroupingKey, collation, defaultCollation, false, sorts, body);
+    }
+
+    public ForEachGroupInstruction(
+            String select,
+            XPathNode selectAst,
+            String groupBy,
+            XPathNode groupByAst,
+            String groupAdjacent,
+            XPathNode groupAdjacentAst,
+            String groupStartingWith,
+            String groupEndingWith,
+            String bindGroup,
+            String bindGroupingKey,
+            String collation,
+            String defaultCollation,
+            boolean composite,
+            List<SortInstruction> sorts,
+            List<XsltInstruction> body
+    ) {
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, null, groupEndingWith, null, bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body);
+    }
+
+    public ForEachGroupInstruction(
+            String select,
+            XPathNode selectAst,
+            String groupBy,
+            XPathNode groupByAst,
+            String groupAdjacent,
+            XPathNode groupAdjacentAst,
+            String groupStartingWith,
             String groupEndingWith,
             String bindGroup,
             String bindGroupingKey,
@@ -38,7 +81,7 @@ public record ForEachGroupInstruction(
             List<SortInstruction> sorts,
             List<XsltInstruction> body
     ) {
-        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, collation, defaultCollation, false, sorts, body);
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, null, groupEndingWith, null, bindGroup, bindGroupingKey, collation, defaultCollation, false, sorts, body);
     }
 
     public ForEachGroupInstruction(
@@ -55,7 +98,7 @@ public record ForEachGroupInstruction(
             List<SortInstruction> sorts,
             List<XsltInstruction> body
     ) {
-        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, null, null, false, sorts, body);
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, null, groupEndingWith, null, bindGroup, bindGroupingKey, null, null, false, sorts, body);
     }
 
     public ForEachGroupInstruction(
@@ -68,6 +111,6 @@ public record ForEachGroupInstruction(
             List<SortInstruction> sorts,
             List<XsltInstruction> body
     ) {
-        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, null, null, null, null, null, null, false, sorts, body);
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, null, null, null, null, null, null, null, null, false, sorts, body);
     }
 }

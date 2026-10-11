@@ -448,52 +448,7 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    private static boolean matchesPattern(NodeStore store, int nodeId, XPathNode matchAst) {
-        if (nodeId == store.getDocumentNode()) return false;
-        byte kind = store.getNodeKind(nodeId);
-        if (kind != NodeKind.ELEMENT) return false;
 
-        if (matchAst instanceof StepExpr step) {
-            return matchesStep(store, nodeId, step);
-        } else if (matchAst instanceof PathExpr path) {
-            if (!path.steps().isEmpty()) {
-                StepExpr last = path.steps().get(path.steps().size() - 1);
-                return matchesStep(store, nodeId, last);
-            }
-        }
-        return false;
-    }
-
-    private static boolean matchesStep(NodeStore store, int nodeId, StepExpr step) {
-        NodeTest test = step.nodeTest();
-        if (test instanceof NameTest nt) {
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return false;
-            String local = store.getNamePool().getLocalName(code);
-            if (!nt.localName().equals(local) && !nt.localName().equals("*")) {
-                return false;
-            }
-            String actualUri = store.getNamePool().getUri(code);
-            if (nt.uri() != null) {
-                if (!Objects.equals(nt.uri(), actualUri)) {
-                    return false;
-                }
-            } else if (step.axis() != Axis.ATTRIBUTE) {
-                if (actualUri != null && !actualUri.isEmpty()) {
-                    return false;
-                }
-            }
-        }
-        if (!step.predicates().isEmpty()) {
-            for (XPathNode pred : step.predicates()) {
-                Sequence res = XPathEvaluator.eval(pred, store, nodeId, currentVariables());
-                if (!XdmCoercion.effectiveBooleanValue(res)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
 
     public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
         if (idRefsSeq == null || idRefsSeq.isEmpty()) {
@@ -3811,9 +3766,11 @@ public final class BytecodeRuntimeHelper {
                 XPathNode fegSelectAst = feg.selectAst() != null ? feg.selectAst() : (feg.select() != null ? XPathParser.parse(feg.select()) : null);
                 XPathNode groupByAst = feg.groupByAst() != null ? feg.groupByAst() : (feg.groupBy() != null ? XPathParser.parse(feg.groupBy()) : null);
                 XPathNode groupAdjacentAst = feg.groupAdjacentAst() != null ? feg.groupAdjacentAst() : (feg.groupAdjacent() != null ? XPathParser.parse(feg.groupAdjacent()) : null);
+                XPathNode groupStartingWithAst = feg.groupStartingWithAst() != null ? feg.groupStartingWithAst() : (feg.groupStartingWith() != null ? XPathParser.parse(feg.groupStartingWith()) : null);
+                XPathNode groupEndingWithAst = feg.groupEndingWithAst() != null ? feg.groupEndingWithAst() : (feg.groupEndingWith() != null ? XPathParser.parse(feg.groupEndingWith()) : null);
                 GroupExecutionState state = prepareForEachGroup(
                         store, contextNode, fegSelectAst, groupByAst, groupAdjacentAst,
-                        feg.groupStartingWith(), feg.groupEndingWith(),
+                        groupStartingWithAst, groupEndingWithAst,
                         feg.collation(), feg.defaultCollation(), feg.composite(),
                         feg.sorts() != null ? feg.sorts().stream().map(s -> (XPathNode) (s.selectAst() != null ? s.selectAst() : XPathParser.parse(s.select()))).toArray(XPathNode[]::new) : null,
                         feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
@@ -4030,7 +3987,7 @@ public final class BytecodeRuntimeHelper {
                 if (!modeMatches(tr.mode(), targetMode)) {
                     continue;
                 }
-                if (tr.matchPattern() != null && matchesPattern(store, node, tr.matchPattern())) {
+                if (tr.patternAst() != null && matchesPattern(store, node, tr.patternAst())) {
                     if (target == null || tr.importPrecedence() > target.importPrecedence() ||
                             (tr.importPrecedence() == target.importPrecedence() && tr.priority() > target.priority())) {
                         target = tr;
@@ -4523,6 +4480,11 @@ public final class BytecodeRuntimeHelper {
             return (byte) -1;
         }
         return store.getNodeKind(contextNode);
+    }
+
+    public static boolean matchesPattern(NodeStore store, int nodeId, XPathNode pattern) {
+        if (pattern == null || store == null || nodeId == NodeStore.NULL_NODE) return false;
+        return PatternMatcher.matches(pattern, getController(), store, nodeId, currentVariables());
     }
 
     public static boolean matchesPattern(NodeStore store, int nodeId, String pattern) {
@@ -5910,22 +5872,22 @@ public final class BytecodeRuntimeHelper {
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, XPathNode selectAst,
                                                          XPathNode groupByAst, XPathNode groupAdjacentAst,
-                                                         String groupStartingWith, String groupEndingWith,
+                                                         XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
-        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWith, groupEndingWith, null, null, false, sortSelectAsts, sortOrders, sortDataTypes);
+        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, null, null, false, sortSelectAsts, sortOrders, sortDataTypes);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, XPathNode selectAst,
                                                          XPathNode groupByAst, XPathNode groupAdjacentAst,
-                                                         String groupStartingWith, String groupEndingWith,
+                                                         XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          String collationUri, String defaultCollation,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
-        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWith, groupEndingWith, collationUri, defaultCollation, false, sortSelectAsts, sortOrders, sortDataTypes);
+        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation, false, sortSelectAsts, sortOrders, sortDataTypes);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, XPathNode selectAst,
                                                          XPathNode groupByAst, XPathNode groupAdjacentAst,
-                                                         String groupStartingWith, String groupEndingWith,
+                                                         XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          String collationUri, String defaultCollation,
                                                          boolean composite,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
@@ -6022,21 +5984,21 @@ public final class BytecodeRuntimeHelper {
                 }
                 currentGroup.nodes().add(nodeId);
             }
-        } else if (groupStartingWith != null && !groupStartingWith.isEmpty()) {
+        } else if (groupStartingWithAst != null) {
             GroupRecord currentGroup = null;
             for (int nodeId : nodes) {
-                if (matchesPattern(store, nodeId, groupStartingWith) || currentGroup == null) {
+                if (matchesPattern(store, nodeId, groupStartingWithAst) || currentGroup == null) {
                     currentGroup = new GroupRecord(null, new ArrayList<>());
                     groupList.add(currentGroup);
                 }
                 currentGroup.nodes().add(nodeId);
             }
-        } else if (groupEndingWith != null && !groupEndingWith.isEmpty()) {
+        } else if (groupEndingWithAst != null) {
             GroupRecord currentGroup = new GroupRecord(null, new ArrayList<>());
             groupList.add(currentGroup);
             for (int nodeId : nodes) {
                 currentGroup.nodes().add(nodeId);
-                if (matchesPattern(store, nodeId, groupEndingWith)) {
+                if (matchesPattern(store, nodeId, groupEndingWithAst)) {
                     currentGroup = new GroupRecord(null, new ArrayList<>());
                     groupList.add(currentGroup);
                 }

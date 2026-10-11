@@ -5,12 +5,16 @@ import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
+import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -131,5 +135,108 @@ class StylesheetConstantPoolTest {
         Method getStringMethod = clazz.getMethod("getString");
         Object resolvedString = getStringMethod.invoke(null);
         assertThat(resolvedString).isEqualTo("resolved-string");
+    }
+
+    @Test
+    void testMatchPatternsBoundInConstantPool() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="catalog/*"/>
+                        </out>
+                    </xsl:template>
+                    <xsl:template match="book">
+                        <book-title><xsl:value-of select="title"/></book-title>
+                    </xsl:template>
+                    <xsl:template match="magazine">
+                        <mag-name><xsl:value-of select="name"/></mag-name>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        StylesheetConstantPool pool = new StylesheetConstantPool();
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet, pool);
+
+        assertThat(compiled).isNotNull();
+        List<Object> constants = pool.build();
+        assertThat(constants).isNotEmpty();
+
+        // Verify that patterns were registered in the constant pool
+        boolean hasBookPattern = constants.stream()
+                .filter(c -> c instanceof XPathNode)
+                .map(Object::toString)
+                .anyMatch(s -> s.contains("book"));
+        assertThat(hasBookPattern).isTrue();
+
+        String xml = """
+                <catalog>
+                    <book><title>Dune</title></book>
+                    <magazine><name>Wired</name></magazine>
+                </catalog>
+                """;
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        StringWriter writer = new StringWriter();
+        compiled.transform(xmlStore, new XmlSerializer(writer));
+
+        assertThat(writer.toString())
+                .contains("<book-title>Dune</book-title>")
+                .contains("<mag-name>Wired</mag-name>");
+    }
+
+    @Test
+    void testForEachGroupPatternsBoundInConstantPool() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/doc">
+                        <out>
+                            <xsl:for-each-group select="*" group-starting-with="h2">
+                                <section>
+                                    <xsl:for-each select="current-group()">
+                                        <item><xsl:value-of select="."/></item>
+                                    </xsl:for-each>
+                                </section>
+                            </xsl:for-each-group>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        StylesheetConstantPool pool = new StylesheetConstantPool();
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet, pool);
+
+        assertThat(compiled).isNotNull();
+        List<Object> constants = pool.build();
+
+        // Verify group-starting-with pattern is registered in the constant pool
+        boolean hasH2Pattern = constants.stream()
+                .filter(c -> c instanceof XPathNode)
+                .map(Object::toString)
+                .anyMatch(s -> s.contains("h2"));
+        assertThat(hasH2Pattern).isTrue();
+
+        String xml = """
+                <doc>
+                    <h2>Header 1</h2>
+                    <p>Para 1</p>
+                    <h2>Header 2</h2>
+                    <p>Para 2</p>
+                </doc>
+                """;
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        StringWriter writer = new StringWriter();
+        compiled.transform(xmlStore, new XmlSerializer(writer));
+
+        assertThat(writer.toString())
+                .contains("<section><item>Header 1</item><item>Para 1</item></section>")
+                .contains("<section><item>Header 2</item><item>Para 2</item></section>");
     }
 }

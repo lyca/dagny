@@ -3792,7 +3792,36 @@ public final class XsltLoader {
         String groupAdjacent = elem.hasAttribute("group-adjacent") ? elem.getAttribute("group-adjacent").trim() : null;
         XPathNode groupAdjacentAst = groupAdjacent != null ? parseXPath(groupAdjacent) : null;
         String groupStartingWith = elem.hasAttribute("group-starting-with") ? elem.getAttribute("group-starting-with").trim() : null;
+        XPathNode groupStartingWithAst = null;
+        if (groupStartingWith != null) {
+            try {
+                groupStartingWithAst = XPathParser.parse(groupStartingWith, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+            } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
+                }
+                throw e;
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
+            }
+            
+        }
+
         String groupEndingWith = elem.hasAttribute("group-ending-with") ? elem.getAttribute("group-ending-with").trim() : null;
+        XPathNode groupEndingWithAst = null;
+        if (groupEndingWith != null) {
+            try {
+                groupEndingWithAst = XPathParser.parse(groupEndingWith, currentXpathDefaultNamespace(), getInScopeNamespaces(elem));
+            } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
+                }
+                throw e;
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
+            }
+            
+        }
 
         int groupAttrCount = (groupBy != null ? 1 : 0) + (groupAdjacent != null ? 1 : 0)
                 + (groupStartingWith != null ? 1 : 0) + (groupEndingWith != null ? 1 : 0);
@@ -3844,7 +3873,8 @@ public final class XsltLoader {
         String defaultCollation = getInScopeDefaultCollation(elem);
         return new ForEachGroupInstruction(
                 select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
-                groupStartingWith, groupEndingWith, bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body
+                groupStartingWith, groupStartingWithAst, groupEndingWith, groupEndingWithAst,
+                bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body
         );
     }
 
