@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
       https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# Agent Rules: Dagný
+# Agent Rules: Dágny
 
 **Tech Stack & Architecture**
 - **Java**: Java 25 LTS (OpenJDK 25, preconfigured in `PATH`/`JAVA_HOME`).
@@ -10,6 +10,9 @@
 - **Parser**: ANTLR 4 for XPath 3.1 expressions.
 - **Testing**: JUnit 5 (JUnit Jupiter) + AssertJ. W3C Test-Harness via `@TestFactory` Dynamic Tests.
 - **Build**: Gradle multi-project (`:runtime`, `:compiler`, `:test-harness`, `build-logic`).
+
+**Development Principles & Refactoring**
+- **No Backwards Compatibility Required**: Backwards compatibility for internal/legacy APIs, deprecations, or compatibility shims is explicitly NOT desired. Replace and remove superseded code directly and cleanly instead of preserving legacy classes or bridges.
 
 **W3C & QT3 Test-Harness**
 - **Subproject**: `:test-harness` contains the official test suite runners:
