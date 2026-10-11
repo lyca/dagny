@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-10-10T14:47:50.979905758Z
-# Total passing test cases: 137
+# Generated: 2026-10-11T23:24:26.028872148Z
+# Total passing test cases: 154
 # ----------------------------------------------------------------------------------
 K-ABSFunc-3
 K-ABSFunc-4
@@ -26,8 +26,12 @@ K2-ABSFunc-25
 K2-ABSFunc-26
 K2-ABSFunc-27
 K2-ABSFunc-28
+K2-ABSFunc-29
 K2-ABSFunc-3
+K2-ABSFunc-30
+K2-ABSFunc-31
 K2-ABSFunc-32
+K2-ABSFunc-33
 K2-ABSFunc-34
 K2-ABSFunc-35
 K2-ABSFunc-36
@@ -47,9 +51,16 @@ K2-ABSFunc-6
 K2-ABSFunc-7
 K2-ABSFunc-8
 K2-ABSFunc-9
+cbcl-abs-001
+fn-abs-1
 fn-abs-more-args-001
 fn-abs-more-args-004
 fn-abs-more-args-005
+fn-abs-more-args-006
+fn-abs-more-args-007
+fn-abs-more-args-008
+fn-abs-more-args-011
+fn-abs-more-args-012
 fn-abs-more-args-013
 fn-abs-more-args-014
 fn-abs-more-args-015
@@ -109,6 +120,12 @@ fn-abs-more-args-076
 fn-absdbl1args-1
 fn-absdbl1args-2
 fn-absdbl1args-3
+fn-absdec1args-1
+fn-absdec1args-2
+fn-absdec1args-3
+fn-absflt1args-1
+fn-absflt1args-2
+fn-absflt1args-3
 fn-absint1args-1
 fn-absint1args-2
 fn-absint1args-3

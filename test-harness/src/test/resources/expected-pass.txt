@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-10T23:33:47.901492136Z
-# Total passing test cases: 9548
+# Generated: 2026-10-11T23:31:01.484714345Z
+# Total passing test cases: 9580
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -900,6 +900,7 @@ bug-5601
 bug-5701
 bug-5801
 bug-5802
+bug-5901
 bug-6001
 bug-6101
 built-in-templates-0101
@@ -969,6 +970,7 @@ choose-0102
 choose-0104
 choose-0105
 choose-0201
+choose-0202
 choose-0301
 choose-0401
 choose-0402
@@ -988,6 +990,7 @@ choose-0609
 choose-0701
 choose-0702
 choose-0801
+choose-0901
 choose-1001
 choose-1101
 choose-1201
@@ -995,6 +998,7 @@ choose-1202
 choose-1203
 choose-1301
 choose-1401
+choose-1501
 choose-1601
 choose-1701
 choose-1702
@@ -1095,6 +1099,11 @@ conflict-resolution-0501
 conflict-resolution-0502
 conflict-resolution-0503
 conflict-resolution-0601
+conflict-resolution-0701
+conflict-resolution-0702
+conflict-resolution-0703
+conflict-resolution-0801
+conflict-resolution-0802
 conflict-resolution-0901
 conflict-resolution-1001
 conflict-resolution-1101
@@ -2532,6 +2541,7 @@ function-1033
 function-1034
 function-1035
 function-1101
+function-1201
 function-1301
 function-1401
 function-1501
@@ -2780,12 +2790,14 @@ iterate-018
 iterate-019
 iterate-020
 iterate-021
+iterate-025
 iterate-026
 iterate-027
 iterate-028
 iterate-030
 iterate-032
 iterate-033
+iterate-034
 iterate-035
 iterate-036
 iterate-037
@@ -3598,6 +3610,7 @@ mode-1904
 namespace-0101
 namespace-0201
 namespace-0202
+namespace-0301
 namespace-0401
 namespace-0402
 namespace-0501
@@ -3756,6 +3769,8 @@ namespace-4301
 namespace-4302
 namespace-4401
 namespace-4601
+namespace-4801
+namespace-4901
 namespace-5001
 namespace-5101
 namespace-5201
@@ -3767,6 +3782,7 @@ namespace-5602
 namespace-5701
 namespace-5901
 namespace-5902
+namespace-5903
 namespace-6001
 namespace-6002
 namespace-6003
@@ -4678,6 +4694,7 @@ position-5201
 position-5301
 position-5302
 position-5401
+position-5501
 position-5601
 position-5701
 position-5801
@@ -6147,7 +6164,10 @@ select-2503
 select-2504
 select-2505
 select-2506
+select-2601
+select-2602
 select-2603
+select-2701
 select-2801
 select-2802
 select-2901
@@ -6814,6 +6834,8 @@ sf-snapshot-0101b
 sf-snapshot-0101c
 sf-snapshot-0102
 sf-snapshot-0105
+sf-snapshot-0201
+sf-snapshot-0202
 sf-snapshot-0203
 sf-snapshot-0204
 sf-snapshot-0205
@@ -6999,6 +7021,7 @@ shadow-002
 shadow-003
 shadow-004
 shadow-005
+shadow-006
 shadow-007
 shadow-008
 si-apply-imports-068
@@ -8147,6 +8170,7 @@ sx-comma-032
 sx-comma-033
 sx-comma-034
 sx-comma-035
+sx-comma-036
 sx-comma-040
 sx-comma-041
 sx-comma-042
@@ -8173,6 +8197,7 @@ sx-comma-132
 sx-comma-133
 sx-comma-134
 sx-comma-135
+sx-comma-136
 sx-comma-140
 sx-comma-141
 sx-comma-142
@@ -8202,6 +8227,7 @@ sx-except-032
 sx-except-033
 sx-except-034
 sx-except-035
+sx-except-036
 sx-except-102
 sx-except-110
 sx-except-111
@@ -8222,6 +8248,7 @@ sx-except-132
 sx-except-133
 sx-except-134
 sx-except-135
+sx-except-136
 sx-except-137
 sx-except-138
 sx-except-139
@@ -8813,6 +8840,7 @@ sx-union-031
 sx-union-032
 sx-union-033
 sx-union-034
+sx-union-036
 sx-union-040
 sx-union-041
 sx-union-042
@@ -8838,6 +8866,7 @@ sx-union-132
 sx-union-133
 sx-union-134
 sx-union-135
+sx-union-136
 sx-union-137
 sx-union-138
 sx-union-139
@@ -9520,7 +9549,10 @@ xpath-compat-0401
 xpath-compat-0501
 xpath-compat-0701
 xpath-default-namespace-0101
+xpath-default-namespace-0103
+xpath-default-namespace-0105
 xpath-default-namespace-0106
+xpath-default-namespace-0301
 xpath-default-namespace-0401
 xpath-default-namespace-0901
 xpath-default-namespace-1001
