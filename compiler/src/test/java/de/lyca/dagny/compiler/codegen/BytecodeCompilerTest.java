@@ -758,4 +758,181 @@ class BytecodeCompilerTest {
                 "<entry dept=\"Sales\" rank=\"2\">Bob</entry>"
         );
     }
+
+    @Test
+    void testIndexedDispatchMethodsExistOnGeneratedClass() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">
+                    <xsl:template match=\"a\">Alpha</xsl:template>
+                    <xsl:template match=\"@id\">Id</xsl:template>
+                    <xsl:template match=\"text()\">Text</xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        Class<?> clazz = compiled.getClass();
+
+        // Verify decomposed kind-specific sub-methods exist
+        assertThat(clazz.getDeclaredMethod("applyTemplates_document",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_element",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_attribute",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_text",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_comment",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_pi",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_namespace",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+
+        assertThat(clazz.getDeclaredMethod("applyTemplates_item",
+                de.lyca.dagny.runtime.transform.Controller.class,
+                de.lyca.dagny.runtime.nodestore.NodeStore.class,
+                int.class, String.class,
+                de.lyca.dagny.runtime.serializer.XmlSerializer.class)).isNotNull();
+    }
+
+    @Test
+    void testIndexedElementAndAttributeDispatch() throws Exception {
+        String xml = """
+                <catalog id=\"c1\">
+                    <book id=\"b1\" isbn=\"123\">Programming</book>
+                    <pen id=\"p1\" color=\"blue\">Ink</pen>
+                    <other code=\"x\">Misc</other>
+                </catalog>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">
+                    <xsl:template match=\"/\">
+                        <out><xsl:apply-templates select=\"catalog/* | catalog/@*\"/></out>
+                    </xsl:template>
+
+                    <!-- Element specific lookupswitch cases -->
+                    <xsl:template match=\"book\">
+                        <got-book id=\"{@id}\"><xsl:value-of select=\".\"/></got-book>
+                    </xsl:template>
+
+                    <xsl:template match=\"pen\">
+                        <got-pen color=\"{@color}\"><xsl:value-of select=\".\"/></got-pen>
+                    </xsl:template>
+
+                    <!-- Element wildcard case -->
+                    <xsl:template match=\"*\">
+                        <got-wildcard><xsl:value-of select=\".\"/></got-wildcard>
+                    </xsl:template>
+
+                    <!-- Attribute specific lookupswitch case -->
+                    <xsl:template match=\"@id\">
+                        <attr-id><xsl:value-of select=\".\"/></attr-id>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<got-book id=\"b1\">Programming</got-book>");
+        assertThat(result).contains("<got-pen color=\"blue\">Ink</got-pen>");
+        assertThat(result).contains("<got-wildcard>Misc</got-wildcard>");
+        assertThat(result).contains("<attr-id>c1</attr-id>");
+    }
+
+    @Test
+    void testIndexedAllNodeKindsDispatch() throws Exception {
+        String xml = """
+                <doc>
+                    <!-- a comment -->
+                    <?my-pi info?>
+                    <item id=\"1\">TextContent</item>
+                </doc>
+                """;
+
+        String xslt = """
+                <xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">
+                    <xsl:template match=\"/\">
+                        <res><xsl:apply-templates select=\"doc/node()\"/></res>
+                    </xsl:template>
+
+                    <xsl:template match=\"comment()\">
+                        <c><xsl:value-of select=\".\"/></c>
+                    </xsl:template>
+
+                    <xsl:template match=\"processing-instruction()\">
+                        <pi><xsl:value-of select=\".\"/></pi>
+                    </xsl:template>
+
+                    <xsl:template match=\"item\">
+                        <e><xsl:apply-templates select=\"text()\"/></e>
+                    </xsl:template>
+
+                    <xsl:template match=\"text()\">
+                        <t><xsl:value-of select=\".\"/></t>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<c> a comment </c>");
+        assertThat(result).contains("<pi>info</pi>");
+        assertThat(result).contains("<e><t>TextContent</t></e>");
+    }
 }
