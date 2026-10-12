@@ -17,21 +17,29 @@ public record RuleEntry(
         int importPrecedence,
         double priority,
         int declarationOrder,
-        int conflictGroupId
+        int conflictGroupId,
+        DispatchResult dispatchResult
 ) {
     public RuleEntry {
         Objects.requireNonNull(rule, "rule must not be null");
+        if (dispatchResult == null) {
+            dispatchResult = DispatchResult.userRule(rule);
+        }
+    }
+
+    public RuleEntry(int templateIndex, TemplateRule rule, XPathNode patternAst, int importPrecedence, double priority, int declarationOrder, int conflictGroupId) {
+        this(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, conflictGroupId, null);
     }
 
     public RuleEntry(int templateIndex, TemplateRule rule, XPathNode patternAst, int importPrecedence, double priority, int declarationOrder) {
-        this(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, -1);
+        this(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, -1, null);
     }
 
     public RuleEntry(int templateIndex, TemplateRule rule, int declarationOrder) {
         this(templateIndex, rule, rule != null ? rule.patternAst() : null,
                 rule != null ? rule.importPrecedence() : 0,
                 rule != null ? rule.priority() : 0.0,
-                declarationOrder, -1);
+                declarationOrder, -1, null);
     }
 
     public boolean hasConflict() {
@@ -42,7 +50,7 @@ public record RuleEntry(
         if (this.conflictGroupId == id) {
             return this;
         }
-        return new RuleEntry(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, id);
+        return new RuleEntry(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, id, dispatchResult);
     }
 
     /**

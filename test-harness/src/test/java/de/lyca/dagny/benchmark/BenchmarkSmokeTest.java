@@ -1,5 +1,6 @@
 package de.lyca.dagny.benchmark;
 
+import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,5 +53,22 @@ class BenchmarkSmokeTest {
 
         String saxonOutput = benchmark.saxonTransformerTransform();
         assertThat(saxonOutput).contains("Book 0");
+    }
+
+    @Test
+    void testTemplateDispatchBenchmark() throws Exception {
+        TemplateDispatchBenchmark benchmark = new TemplateDispatchBenchmark();
+        benchmark.setRuleCount(50);
+        benchmark.setup();
+
+        DispatchResult result = benchmark.dispatchNameSpecificElement();
+        assertThat(result).isNotNull();
+        assertThat(result.isBuiltIn()).isFalse();
+        assertThat(result.rule()).isNotNull();
+        assertThat(result.rule().name()).isEqualTo("rule_25");
+
+        String output = benchmark.compiledBytecodeTransform();
+        assertThat(output).contains("<output>");
+        assertThat(output).contains("<out-25>Value 25</out-25>");
     }
 }

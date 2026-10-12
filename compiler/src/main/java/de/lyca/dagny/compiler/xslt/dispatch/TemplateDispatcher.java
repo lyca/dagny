@@ -243,7 +243,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast() || !cand.hasConflict()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -260,7 +260,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -287,7 +287,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -304,7 +304,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -331,7 +331,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast() || !cand.hasConflict()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -348,7 +348,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -383,7 +383,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -400,7 +400,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -429,7 +429,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast() || !cand.hasConflict()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -446,7 +446,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -489,7 +489,7 @@ public final class TemplateDispatcher {
             if (winningEntry == null) {
                 if (matches(cand, store, nodeId)) {
                     if (modeConfig.isUseLast()) {
-                        return DispatchResult.userRule(cand.rule());
+                        return cand.dispatchResult();
                     }
                     winningEntry = cand;
                 }
@@ -506,7 +506,7 @@ public final class TemplateDispatcher {
         }
 
         if (winningEntry != null) {
-            return DispatchResult.userRule(winningEntry.rule());
+            return winningEntry.dispatchResult();
         }
 
         return fallbackBuiltIn(store, nodeId, modeConfig);

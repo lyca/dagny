@@ -4481,7 +4481,7 @@ public final class BytecodeCompiler {
                 cob.return_();
             }
             case NodeKind.ANY -> {
-                emitRuleChain(cob, modeSet.allRules(), thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+                emitRuleChain(cob, modeSet.anyNodeRules(), thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
                 cob.return_();

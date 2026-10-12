@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.nodestore;
 
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -133,6 +134,16 @@ public final class NamePool {
 
     private final ConcurrentHashMap<Long, Integer> qNameToCode = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Integer, QNameEntry> codeToQName = new ConcurrentHashMap<>();
+    private volatile QNameEntry[] qNameArray = new QNameEntry[2048];
+
+    private synchronized void putQNameEntry(int code, QNameEntry entry) {
+        codeToQName.put(code, entry);
+        if (code >= qNameArray.length) {
+            int newCap = Math.max(code + 1024, qNameArray.length * 2);
+            qNameArray = Arrays.copyOf(qNameArray, newCap);
+        }
+        qNameArray[code] = entry;
+    }
     private final AtomicInteger nextDynamicCode = new AtomicInteger(DYNAMIC_BASE);
 
     public record QNameEntry(int prefixCode, int uriCode, int localNameCode, String prefix, String uri, String localName) {
@@ -268,7 +279,7 @@ public final class NamePool {
         int lCode = allocateLocalNameCode(localName);
         long key = packKey(pCode, uCode, lCode);
         qNameToCode.put(key, code);
-        codeToQName.put(code, new QNameEntry(pCode, uCode, lCode, prefix, uri, localName));
+        putQNameEntry(code, new QNameEntry(pCode, uCode, lCode, prefix, uri, localName));
     }
 
     private static long packKey(int prefixCode, int uriCode, int localNameCode) {
@@ -327,7 +338,7 @@ public final class NamePool {
         if (previous != null) {
             return previous;
         }
-        codeToQName.put(newCode, entry);
+        putQNameEntry(newCode, entry);
         return newCode;
     }
 
@@ -336,46 +347,50 @@ public final class NamePool {
     }
 
     public QNameEntry getEntry(int nameCode) {
+        QNameEntry[] arr = this.qNameArray;
+        if (nameCode >= 0 && nameCode < arr.length) {
+            return arr[nameCode];
+        }
         return codeToQName.get(nameCode);
     }
 
     public String getLocalName(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.localName() : null;
     }
 
     public String getUri(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.uri() : null;
     }
 
     public String getPrefix(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.prefix() : null;
     }
 
     public String getQName(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.qName() : null;
     }
 
     public int getLocalNameCode(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.localNameCode() : -1;
     }
 
     public int getUriCode(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.uriCode() : -1;
     }
 
     public int getPrefixCode(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.prefixCode() : -1;
     }
 
     public int getFingerprint(int nameCode) {
-        QNameEntry entry = codeToQName.get(nameCode);
+        QNameEntry entry = getEntry(nameCode);
         return entry != null ? entry.fingerprint() : -1;
     }
 
