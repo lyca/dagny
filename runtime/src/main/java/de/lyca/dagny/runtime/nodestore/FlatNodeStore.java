@@ -303,6 +303,12 @@ public final class FlatNodeStore implements NodeStore {
     }
 
     @Override
+    public int getFingerprint(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getFingerprint(code) : -1;
+    }
+
+    @Override
     public NamePool getNamePool() {
         return namePool;
     }

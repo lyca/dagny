@@ -42,6 +42,11 @@ public interface NodeStore {
 
     int getUriCode(int nodeId);
 
+    default int getFingerprint(int nodeId) {
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? getNamePool().getFingerprint(code) : -1;
+    }
+
     NamePool getNamePool();
 
     default String getLocalName(int nodeId) {

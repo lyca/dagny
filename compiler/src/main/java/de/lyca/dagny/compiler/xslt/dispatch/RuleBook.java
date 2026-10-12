@@ -1,0 +1,151 @@
+package de.lyca.dagny.compiler.xslt.dispatch;
+
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Manages indexed rule sets per mode and provides compile-time '#all' rule merging.
+ */
+public final class RuleBook {
+
+    private final Map<String, ModeRuleSet> modeRuleSets;
+    private final ModeRuleSet defaultModeRuleSet;
+    private final RuleChain allModeRules;
+    private final List<ClassifiedRule> allModeClassifiedRules;
+
+    public RuleBook(Map<String, ModeRuleSet> modeRuleSets, RuleChain allModeRules, List<ClassifiedRule> allModeClassifiedRules) {
+        this.modeRuleSets = new ConcurrentHashMap<>(modeRuleSets != null ? modeRuleSets : Map.of());
+        this.defaultModeRuleSet = this.modeRuleSets.get("#default");
+        this.allModeRules = allModeRules != null ? allModeRules : RuleChain.EMPTY;
+        this.allModeClassifiedRules = allModeClassifiedRules != null ? List.copyOf(allModeClassifiedRules) : List.of();
+    }
+
+    public static RuleBook fromStylesheet(Stylesheet stylesheet) {
+        return fromStylesheet(stylesheet, NamePool.getDefault());
+    }
+
+    public static RuleBook fromStylesheet(Stylesheet stylesheet, NamePool namePool) {
+        Objects.requireNonNull(stylesheet, "stylesheet must not be null");
+        if (namePool == null) {
+            namePool = NamePool.getDefault();
+        }
+
+        List<ClassifiedRule> allModeRules = new ArrayList<>();
+        Map<String, List<ClassifiedRule>> modeRules = new LinkedHashMap<>();
+        int declOrder = 0;
+
+        for (int i = 0; i < stylesheet.templates().size(); i++) {
+            TemplateRule rule = stylesheet.templates().get(i);
+            if (rule.matchPattern() == null && rule.patternAst() == null) {
+                continue;
+            }
+
+            XPathNode ast = rule.patternAst();
+            if (ast == null && rule.matchPattern() != null) {
+                Map<String, String> ns = stylesheet.namespaces();
+                ast = (ns != null && !ns.isEmpty())
+                        ? XPathParser.parse(rule.matchPattern(), rule.xpathDefaultNamespace(), ns)
+                        : XPathParser.parse(rule.matchPattern(), rule.xpathDefaultNamespace());
+            }
+
+            PatternClassification classification = PatternClassifier.classify(ast, namePool);
+            RuleEntry entry = new RuleEntry(
+                    i,
+                    rule,
+                    ast,
+                    rule.importPrecedence(),
+                    rule.priority(),
+                    declOrder++
+            );
+
+            ClassifiedRule cr = new ClassifiedRule(entry, classification);
+
+            if ("#all".equals(rule.mode())) {
+                allModeRules.add(cr);
+            } else {
+                String effMode = (rule.mode() == null || rule.mode().isEmpty()) ? "#default" : rule.mode();
+                modeRules.computeIfAbsent(effMode, k -> new ArrayList<>()).add(cr);
+            }
+        }
+
+        Set<String> allModes = new LinkedHashSet<>();
+        allModes.add("#default");
+        if (stylesheet.modes() != null) {
+            for (ModeDeclaration md : stylesheet.modes()) {
+                String m = md.name();
+                if ("#unnamed".equals(m) || m == null || m.isEmpty()) {
+                    allModes.add("#default");
+                } else {
+                    allModes.add(m);
+                }
+            }
+        }
+        allModes.addAll(modeRules.keySet());
+
+        Map<String, ModeRuleSet> builtModes = new LinkedHashMap<>();
+        for (String modeName : allModes) {
+            ModeRuleSet.Builder builder = ModeRuleSet.builder(modeName);
+            for (ClassifiedRule cr : allModeRules) {
+                builder.addRule(cr.entry(), cr.classification());
+            }
+            List<ClassifiedRule> specific = modeRules.get(modeName);
+            if (specific != null) {
+                for (ClassifiedRule cr : specific) {
+                    builder.addRule(cr.entry(), cr.classification());
+                }
+            }
+            builtModes.put(modeName, builder.build());
+        }
+
+        List<RuleEntry> allModeEntries = new ArrayList<>();
+        for (ClassifiedRule cr : allModeRules) {
+            allModeEntries.add(cr.entry());
+        }
+        allModeEntries.sort(RuleEntry.COMPARATOR);
+
+        return new RuleBook(builtModes, RuleChain.of(allModeEntries), allModeRules);
+    }
+
+    public ModeRuleSet getModeRuleSet(String mode) {
+        if (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) {
+            return defaultModeRuleSet != null ? defaultModeRuleSet : ModeRuleSet.empty("#default");
+        }
+        return modeRuleSets.computeIfAbsent(mode, this::buildFallbackModeRuleSet);
+    }
+
+    private ModeRuleSet buildFallbackModeRuleSet(String mode) {
+        if (allModeClassifiedRules.isEmpty()) {
+            return ModeRuleSet.empty(mode);
+        }
+        ModeRuleSet.Builder builder = ModeRuleSet.builder(mode);
+        for (ClassifiedRule cr : allModeClassifiedRules) {
+            builder.addRule(cr.entry(), cr.classification());
+        }
+        return builder.build();
+    }
+
+    public ModeRuleSet defaultModeRuleSet() {
+        return defaultModeRuleSet != null ? defaultModeRuleSet : ModeRuleSet.empty("#default");
+    }
+
+    public Map<String, ModeRuleSet> modeRuleSets() {
+        return Collections.unmodifiableMap(modeRuleSets);
+    }
+
+    public RuleChain allModeRules() {
+        return allModeRules;
+    }
+
+    public boolean hasAllModeRules() {
+        return !allModeRules.isEmpty();
+    }
+
+    public record ClassifiedRule(RuleEntry entry, PatternClassification classification) {}
+}
