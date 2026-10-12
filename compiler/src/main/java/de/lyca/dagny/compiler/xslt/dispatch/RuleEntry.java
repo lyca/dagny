@@ -39,7 +39,48 @@ public record RuleEntry(
     }
 
     public RuleEntry withConflictGroupId(int id) {
+        if (this.conflictGroupId == id) {
+            return this;
+        }
         return new RuleEntry(templateIndex, rule, patternAst, importPrecedence, priority, declarationOrder, id);
+    }
+
+    /**
+     * Determines whether two rule entries originated from the same template rule declaration
+     * (e.g. split union patterns like match="a | b").
+     */
+    public boolean isSameDeclaration(RuleEntry other) {
+        if (other == null) {
+            return false;
+        }
+        if (this == other) {
+            return true;
+        }
+        if (this.rule == other.rule) {
+            return true;
+        }
+        if (this.rule.declarationId() > 0 && this.rule.declarationId() == other.rule.declarationId()) {
+            return true;
+        }
+        return this.rule.body() != null && this.rule.body() == other.rule.body();
+    }
+
+    /**
+     * Checks if this rule entry can conflict with another rule entry under XTDE0540.
+     * Rules conflict if they both have conflict metadata, share the same conflict group,
+     * and originate from different template declarations.
+     */
+    public boolean conflictsWith(RuleEntry other) {
+        if (other == null) {
+            return false;
+        }
+        if (!this.hasConflict() || !other.hasConflict()) {
+            return false;
+        }
+        if (this.conflictGroupId != other.conflictGroupId) {
+            return false;
+        }
+        return !isSameDeclaration(other);
     }
 
     /**

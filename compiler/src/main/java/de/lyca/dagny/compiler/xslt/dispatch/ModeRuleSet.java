@@ -3,6 +3,7 @@ package de.lyca.dagny.compiler.xslt.dispatch;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Holds indexed rule buckets for a specific XSLT mode.
@@ -176,41 +177,41 @@ public final class ModeRuleSet {
         }
 
         public ModeRuleSet build() {
+            AtomicInteger conflictGroupCounter = new AtomicInteger(0);
+
             Int2ObjectMap<RuleChain> elemMap = new Int2ObjectMap<>(elementBuckets.size());
             for (Map.Entry<Integer, List<RuleEntry>> e : elementBuckets.entrySet()) {
-                e.getValue().sort(RuleEntry.COMPARATOR);
-                elemMap.put(e.getKey(), RuleChain.of(e.getValue()));
+                elemMap.put(e.getKey(), RuleChain.sortAndMarkConflicts(e.getValue(), conflictGroupCounter));
             }
 
             Int2ObjectMap<RuleChain> attrMap = new Int2ObjectMap<>(attributeBuckets.size());
             for (Map.Entry<Integer, List<RuleEntry>> e : attributeBuckets.entrySet()) {
-                e.getValue().sort(RuleEntry.COMPARATOR);
-                attrMap.put(e.getKey(), RuleChain.of(e.getValue()));
+                attrMap.put(e.getKey(), RuleChain.sortAndMarkConflicts(e.getValue(), conflictGroupCounter));
             }
 
-            elementWildcards.sort(RuleEntry.COMPARATOR);
-            attributeWildcards.sort(RuleEntry.COMPARATOR);
-            textRules.sort(RuleEntry.COMPARATOR);
-            documentRules.sort(RuleEntry.COMPARATOR);
-            commentRules.sort(RuleEntry.COMPARATOR);
-            piRules.sort(RuleEntry.COMPARATOR);
-            namespaceRules.sort(RuleEntry.COMPARATOR);
-            anyNodeRules.sort(RuleEntry.COMPARATOR);
-            allRules.sort(RuleEntry.COMPARATOR);
+            RuleChain elemWild = RuleChain.sortAndMarkConflicts(elementWildcards, conflictGroupCounter);
+            RuleChain attrWild = RuleChain.sortAndMarkConflicts(attributeWildcards, conflictGroupCounter);
+            RuleChain text = RuleChain.sortAndMarkConflicts(textRules, conflictGroupCounter);
+            RuleChain doc = RuleChain.sortAndMarkConflicts(documentRules, conflictGroupCounter);
+            RuleChain comment = RuleChain.sortAndMarkConflicts(commentRules, conflictGroupCounter);
+            RuleChain pi = RuleChain.sortAndMarkConflicts(piRules, conflictGroupCounter);
+            RuleChain ns = RuleChain.sortAndMarkConflicts(namespaceRules, conflictGroupCounter);
+            RuleChain any = RuleChain.sortAndMarkConflicts(anyNodeRules, conflictGroupCounter);
+            RuleChain all = RuleChain.sortAndMarkConflicts(allRules, conflictGroupCounter);
 
             return new ModeRuleSet(
                     mode,
                     elemMap,
-                    RuleChain.of(elementWildcards),
+                    elemWild,
                     attrMap,
-                    RuleChain.of(attributeWildcards),
-                    RuleChain.of(textRules),
-                    RuleChain.of(documentRules),
-                    RuleChain.of(commentRules),
-                    RuleChain.of(piRules),
-                    RuleChain.of(namespaceRules),
-                    RuleChain.of(anyNodeRules),
-                    RuleChain.of(allRules)
+                    attrWild,
+                    text,
+                    doc,
+                    comment,
+                    pi,
+                    ns,
+                    any,
+                    all
             );
         }
     }

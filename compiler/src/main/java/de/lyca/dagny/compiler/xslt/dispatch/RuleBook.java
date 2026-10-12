@@ -108,9 +108,9 @@ public final class RuleBook {
         for (ClassifiedRule cr : allModeRules) {
             allModeEntries.add(cr.entry());
         }
-        allModeEntries.sort(RuleEntry.COMPARATOR);
+        RuleChain allModeChain = RuleChain.sortAndMarkConflicts(allModeEntries);
 
-        return new RuleBook(builtModes, RuleChain.of(allModeEntries), allModeRules);
+        return new RuleBook(builtModes, allModeChain, allModeRules);
     }
 
     public ModeRuleSet getModeRuleSet(String mode) {
