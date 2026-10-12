@@ -107,6 +107,7 @@ public final class PrecedenceResolver {
         Set<String> acceptedAttributeSets = new HashSet<>();
         Set<String> acceptedModeNames = new HashSet<>();
         Set<String> declaredModeNames = new HashSet<>(loaded.declaredModeNames());
+        UsedPackagePrivates usedPackagePrivates = new UsedPackagePrivates();
 
         if (isImported) {
             for (Element elem : loaded.otherElements()) {
@@ -217,7 +218,7 @@ public final class PrecedenceResolver {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeDocs, globalContextItemDeclaration);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeDocs, globalContextItemDeclaration, usedPackagePrivates);
                     namespaces.putAll(included.namespaces());
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
@@ -268,7 +269,8 @@ public final class PrecedenceResolver {
                             templates, globalVariables, functions, attributeSets, modes, canonicalUri, declaredFunctionKeys,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, declaredModeNames,
-                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder);
+                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates);
+                    context = context.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets());
                 } else if ("global-context-item".equals(localName)) {
                     globalContextItemCount++;
                     if (globalContextItemCount > 1) {
@@ -523,7 +525,7 @@ public final class PrecedenceResolver {
             }
         }
 
-        packageLinker.validateAndApplyExpose(loaded.root(), exposeDeclarations, templates, functions, globalVariables, attributeSets, modes, loaded.isPackage(), declaredParamNames, acceptedTemplates, acceptedFunctions, acceptedVariables, acceptedAttributeSets, acceptedModeNames);
+        packageLinker.validateAndApplyExpose(loaded.root(), exposeDeclarations, templates, functions, globalVariables, attributeSets, modes, loaded.isPackage(), declaredParamNames, acceptedTemplates, acceptedFunctions, acceptedVariables, acceptedAttributeSets, acceptedModeNames, usedPackagePrivates);
 
         for (int mi = 0; mi < modes.size(); mi++) {
             ModeDeclaration md = modes.get(mi);
@@ -687,7 +689,8 @@ public final class PrecedenceResolver {
             Set<String> acceptedAttributeSets,
             Set<String> acceptedModeNames,
             Map<String, Document> parsedDocs,
-            Map<String, String> globalContextItemDeclaration) throws Exception {
+            Map<String, String> globalContextItemDeclaration,
+            UsedPackagePrivates usedPackagePrivates) throws Exception {
 
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
@@ -762,7 +765,7 @@ public final class PrecedenceResolver {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedDocs, globalContextItemDeclaration);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedDocs, globalContextItemDeclaration, usedPackagePrivates);
                     namespaces.putAll(incStylesheet.namespaces());
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
@@ -784,7 +787,8 @@ public final class PrecedenceResolver {
                             templates, globalVariables, functions, attributeSets, modes, canonicalUri, declaredFunctionKeys,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, loaded.declaredModeNames(),
-                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder);
+                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates);
+                    incContext = incContext.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets());
                 } else if ("character-map".equals(localName)) {
                     characterMaps.add(modelBuilder.parseCharacterMap(elem, precedence, incContext));
                 } else if ("output".equals(localName)) {

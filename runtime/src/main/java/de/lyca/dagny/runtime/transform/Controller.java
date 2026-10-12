@@ -4,11 +4,13 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.time.OffsetDateTime;
@@ -49,6 +51,48 @@ public final class Controller {
 
     public static void setDefaultVariableBinder(VariableBinder binder) {
         defaultVariableBinder = binder;
+    }
+
+    @FunctionalInterface
+    public interface XPathEvaluatorBridge {
+        Sequence evaluate(Object ast, NodeStore store, int contextNode, int position, int last, Map<String, Sequence> variables);
+    }
+
+    @FunctionalInterface
+    public interface PatternMatcherBridge {
+        boolean matches(Object ast, NodeStore store, int contextNode);
+    }
+
+    @FunctionalInterface
+    public interface AvtEvaluator {
+        String evaluate(NodeStore store, int contextNode, String avt);
+    }
+
+    private static volatile XPathEvaluatorBridge defaultXPathEvaluatorBridge;
+    private static volatile PatternMatcherBridge defaultPatternMatcherBridge;
+    private static volatile AvtEvaluator defaultAvtEvaluator;
+
+    public static void setDefaultXPathEvaluatorBridge(XPathEvaluatorBridge bridge) {
+        defaultXPathEvaluatorBridge = bridge;
+    }
+
+    public static void setDefaultPatternMatcherBridge(PatternMatcherBridge bridge) {
+        defaultPatternMatcherBridge = bridge;
+    }
+
+    public static void setDefaultAvtEvaluator(AvtEvaluator evaluator) {
+        defaultAvtEvaluator = evaluator;
+    }
+
+    @FunctionalInterface
+    public interface OutputPropertiesResolver {
+        OutputProperties resolveOutputProperties(Controller controller, String format, Map<String, String> inScopeNs, String useCharacterMaps);
+    }
+
+    private static volatile OutputPropertiesResolver defaultOutputPropertiesResolver;
+
+    public static void setDefaultOutputPropertiesResolver(OutputPropertiesResolver resolver) {
+        defaultOutputPropertiesResolver = resolver;
     }
 
     private static final String NULL_MODE = "\0null";
@@ -124,6 +168,12 @@ public final class Controller {
     private Runnable onPushScope;
     private Runnable onPopScope;
     private VariableBinder variableBinder;
+    private XPathEvaluatorBridge xpathEvaluatorBridge = defaultXPathEvaluatorBridge;
+    private PatternMatcherBridge patternMatcherBridge = defaultPatternMatcherBridge;
+    private AvtEvaluator avtEvaluator = defaultAvtEvaluator;
+    private OutputPropertiesResolver outputPropertiesResolver = defaultOutputPropertiesResolver;
+    private Map<String, String> stylesheetNamespaces;
+    private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
 
     // --- Document & Node State ---
     private final Map<String, NodeStore> documentCache = new HashMap<>();
@@ -173,7 +223,7 @@ public final class Controller {
     private int temporaryOutputDepth;
 
     // --- Frames & Loop Stacks ---
-    private final Deque<Object> templateFrameStack = new ArrayDeque<>();
+    private final Deque<TemplateFrame> templateFrameStack = new ArrayDeque<>();
     private final Deque<Object> iterateStack = new ArrayDeque<>();
 
     // --- Generic Attachments ---
@@ -200,6 +250,88 @@ public final class Controller {
 
     public Controller() {
         this(null, DynamicContext.standard());
+    }
+
+    public void setXPathEvaluatorBridge(XPathEvaluatorBridge bridge) {
+        this.xpathEvaluatorBridge = bridge;
+    }
+
+    public void setPatternMatcherBridge(PatternMatcherBridge bridge) {
+        this.patternMatcherBridge = bridge;
+    }
+
+    public void setAvtEvaluator(AvtEvaluator evaluator) {
+        this.avtEvaluator = evaluator;
+    }
+
+    public void setOutputPropertiesResolver(OutputPropertiesResolver resolver) {
+        this.outputPropertiesResolver = resolver;
+    }
+
+    public OutputProperties resolveOutputProperties(String format, Map<String, String> inScopeNs, String useCharacterMaps) {
+        OutputPropertiesResolver resolver = outputPropertiesResolver != null ? outputPropertiesResolver : defaultOutputPropertiesResolver;
+        if (resolver != null) {
+            return resolver.resolveOutputProperties(this, format, inScopeNs, useCharacterMaps);
+        }
+        return OutputProperties.DEFAULT;
+    }
+
+    public Map<String, String> stylesheetNamespaces() {
+        return stylesheetNamespaces;
+    }
+
+    public void setStylesheetNamespaces(Map<String, String> namespaces) {
+        this.stylesheetNamespaces = namespaces;
+    }
+
+    public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
+        if (ast == null) return Sequence.empty();
+        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
+        if (bridge != null) {
+            return bridge.evaluate(ast, store, contextNode, 1, 1, currentVariables());
+        }
+        return Sequence.empty();
+    }
+
+    public Sequence evalSequenceWithFocus(NodeStore store, int contextNode, int position, int last, Object ast) {
+        if (ast == null) return Sequence.empty();
+        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
+        if (bridge != null) {
+            return bridge.evaluate(ast, store, contextNode, position, last, currentVariables());
+        }
+        return Sequence.empty();
+    }
+
+    public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
+        if (patternAst == null || store == null || contextNode < 0) return false;
+        PatternMatcherBridge bridge = patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge;
+        if (bridge != null) {
+            return bridge.matches(patternAst, store, contextNode);
+        }
+        return false;
+    }
+
+    public String evaluateAvt(NodeStore store, int contextNode, String avt) {
+        if (avt == null || !avt.contains("{")) return avt != null ? avt : "";
+        AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
+        if (eval != null) {
+            return eval.evaluate(store, contextNode, avt);
+        }
+        return avt;
+    }
+
+    public void enterFocusReset() {
+        focusResetStack.push(true);
+    }
+
+    public void exitFocusReset() {
+        if (!focusResetStack.isEmpty()) {
+            focusResetStack.pop();
+        }
+    }
+
+    public boolean isFocusReset() {
+        return !focusResetStack.isEmpty() && focusResetStack.peek();
     }
 
     // --- Executable & Static/Dynamic State ---
@@ -252,6 +384,10 @@ public final class Controller {
             return dynamicContext.baseUri();
         }
         return null;
+    }
+
+    public String currentBaseUri() {
+        return baseUri();
     }
 
     public void setBaseOutputUri(String uri) {
@@ -540,8 +676,67 @@ public final class Controller {
 
     // --- Frames & Loop Stacks ---
 
-    public Deque<Object> templateFrameStack() {
+    public Deque<TemplateFrame> templateFrameStack() {
         return templateFrameStack;
+    }
+
+    public void recordTemplateItems(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
+                }
+                if (frame.outputItems() != null) {
+                    SequenceIterator it = seq.iterate();
+                    while (it.hasNext()) {
+                        frame.outputItems().add(it.next());
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    public void recordTemplateItem(Item item) {
+        if (item == null) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
+                }
+                if (frame.outputItems() != null) {
+                    frame.outputItems().add(item);
+                    break;
+                }
+            }
+        }
+    }
+
+    public void recordTemplateText(CharSequence text, boolean disableOutputEscaping) {
+        if (text == null) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) {
+                    break;
+                }
+                if (frame.outputItems() != null) {
+                    if (disableOutputEscaping) {
+                        frame.setHasDoe(true);
+                    }
+                    frame.outputItems().add(StringValue.of(text.toString()));
+                    break;
+                }
+            }
+        }
+    }
+
+    public boolean isTemplateReturningSequence() {
+        if (!templateFrameStack.isEmpty()) {
+            TemplateFrame frame = templateFrameStack.peek();
+            return frame != null && frame.asType() != null;
+        }
+        return false;
     }
 
     public Deque<Object> iterateStack() {

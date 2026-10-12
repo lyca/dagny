@@ -176,7 +176,7 @@ public record ParseContext(
         return new ParseContext(baseUri, namespaces, xpathDefaultNamespace, defaultMode, expandText, version,
                 importPrecedence, minImportPrecedence, isPackage, extensionNamespaces, templateDepth,
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
-                accs != null ? Map.copyOf(accs) : Map.of(), usedPackagePrivateFunctions,
+                accs != null ? (accs.isEmpty() ? Map.of() : Collections.unmodifiableMap(new HashMap<>(accs))) : Map.of(), usedPackagePrivateFunctions,
                 usedPackagePrivateTemplates, usedPackagePrivateVariables, usedPackagePrivateAttributeSets,
                 defaultCollation);
     }

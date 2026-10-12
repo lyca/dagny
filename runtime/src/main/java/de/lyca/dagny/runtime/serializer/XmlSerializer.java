@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 /**
  * High-performance streaming serializer writing formatted XML, HTML, and text trees
@@ -706,6 +707,18 @@ public class XmlSerializer {
 
     public void resetAtomicState() {
         lastWasAtomic = false;
+    }
+
+
+    public boolean hasAsType() {
+        return false;
+    }
+
+    public void recordSequence(Sequence seq) {
+    }
+
+    public void recordItem(Item item) {
+        item(item);
     }
 
     public void item(Item item) {

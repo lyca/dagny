@@ -32,6 +32,19 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.format.NumberFormatter;
+import de.lyca.dagny.runtime.format.FormatRuntime;
+import de.lyca.dagny.runtime.key.KeyRuntime;
+import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
+import de.lyca.dagny.runtime.transform.CopyRuntime;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.grouping.GroupingRuntime;
+import de.lyca.dagny.runtime.grouping.GroupExecutionState;
+import de.lyca.dagny.runtime.grouping.AnalyzeStringSegment;
+
+import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.transform.TemplateFrame;
+
 import de.lyca.dagny.runtime.transform.Controller.GroupingContext;
 import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
 import de.lyca.dagny.runtime.transform.Frame;
@@ -71,6 +84,24 @@ public final class BytecodeRuntimeHelper {
             public void bindVariableLiteral(Controller ctrl, String name, String text, String asTypeStr) {
                 BytecodeRuntimeHelper.bindVariableLiteral(ctrl, name, text, asTypeStr);
             }
+        });
+        Controller.setDefaultXPathEvaluatorBridge((ast, store, node, pos, last, vars) ->
+                XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(store, node, pos, last, vars != null ? vars : currentVariables())));
+        Controller.setDefaultPatternMatcherBridge((ast, store, node) ->
+                PatternMatcher.matches((XPathNode) ast, store, node, currentVariables()));
+        Controller.setDefaultAvtEvaluator(BytecodeRuntimeHelper::evaluateAvt);
+        Controller.setDefaultOutputPropertiesResolver((ctrl, format, inScopeNs, useCharacterMaps) -> {
+            Stylesheet stylesheet = getCurrentStylesheet();
+            if (format != null && !format.isEmpty() && stylesheet != null) {
+                String resolvedFormat = stylesheet.resolveNamedOutputFormat(format, inScopeNs);
+                if (resolvedFormat == null) {
+                    throw new XsltDynamicError("XTSE1460", "Unknown output format: " + format);
+                }
+                format = resolvedFormat;
+            }
+            OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : OutputProperties.DEFAULT;
+            Map<String, String> mergedCharMaps = resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet);
+            return baseProps.withCharacterMaps(mergedCharMaps);
         });
     }
 
@@ -293,280 +324,21 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static Sequence lookupKey(NodeStore store, int contextNode, Sequence keyNameSeq, Sequence keyValSeq, Sequence topSeq) {
-        if (keyNameSeq == null || keyNameSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-        String rawKeyName = keyNameSeq.head().stringValue().trim();
-        if (!isValidQName(rawKeyName)) {
-            throw new XsltDynamicError("XTDE1260", "Invalid QName in key() function: " + rawKeyName);
-        }
-        de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = getCurrentStylesheet();
+        Stylesheet sheet = getCurrentStylesheet();
         Map<String, String> nsMap = (sheet != null && sheet.namespaces() != null) ? sheet.namespaces() : Map.of();
-        String resolvedKeyName;
-        if (rawKeyName.startsWith("Q{")) {
-            resolvedKeyName = rawKeyName;
-        } else if (rawKeyName.contains(":")) {
-            String prefix = rawKeyName.substring(0, rawKeyName.indexOf(':'));
-            String local = rawKeyName.substring(rawKeyName.indexOf(':') + 1);
-            String uri = nsMap.get(prefix);
-            if (uri == null) {
-                throw new XsltDynamicError("XTDE1260", "Undeclared prefix in key() function: " + prefix);
-            }
-            resolvedKeyName = "Q{" + uri + "}" + local;
-        } else {
-            resolvedKeyName = rawKeyName;
-        }
-
-        List<KeyDefinition> matchingDefs = new ArrayList<>();
-        for (de.lyca.dagny.runtime.transform.KeyDefinition kd : getController().currentKeys()) {
-            if (kd instanceof KeyDefinition def) {
-                String defName = def.name();
-                if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
-                    matchingDefs.add(def);
-                }
-            }
-        }
-        if (matchingDefs.isEmpty()) {
-            throw new XsltDynamicError("XTDE1260", "Key '" + rawKeyName + "' has not been declared in xsl:key");
-        }
-        if (keyValSeq == null || keyValSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        NodeStore targetStore = resolveStore(store, contextNode);
-        int targetNode = resolveNodeId(contextNode);
-        int rootNode = targetStore.getDocumentNode();
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
-        }
-
-        if (getController().isKeyEvaluating(resolvedKeyName)) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
-        }
-        getController().startEvaluatingKey(resolvedKeyName);
-        try {
-            boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
-        Set<Object> searchKeys = new LinkedHashSet<>();
-        Set<List<Object>> compositeSearchKeys = new LinkedHashSet<>();
-        Collation collation = CollationRegistry.getCollation(matchingDefs.get(0).collation());
-
-        if (isComposite) {
-            List<Object> compKey = new ArrayList<>();
-            SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
-            while (valIt.hasNext()) {
-                compKey.add(toKeyItem(valIt.next(), collation));
-            }
-            compositeSearchKeys.add(compKey);
-        } else {
-            SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
-            while (valIt.hasNext()) {
-                searchKeys.add(toKeyItem(valIt.next(), collation));
-            }
-        }
-
-        List<Integer> matchedNodes = new ArrayList<>();
-        collectKeyMatches(targetStore, rootNode, matchingDefs, searchKeys, compositeSearchKeys, matchedNodes);
-
-        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
-        } finally {
-            getController().finishEvaluatingKey(resolvedKeyName);
-        }
+        return KeyRuntime.lookupKey(getController(), store, contextNode, keyNameSeq, keyValSeq, topSeq, nsMap);
     }
 
-    private static Object toKeyItem(Item itm, Collation collation) {
-        if (itm instanceof StringValue || itm instanceof UntypedAtomic || itm instanceof AnyUriValue) {
-            return CollationKeyWrapper.of(itm.stringValue(), collation);
-        }
-        return new MapItem.ItemKey(itm);
-    }
-
-    private static void collectKeyMatches(NodeStore store, int currentNode, List<KeyDefinition> keyDefs,
-                                          Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
-                                          List<Integer> matchedNodes) {
-        // Check attributes if current node is an element
-        if (store.getNodeKind(currentNode) == NodeKind.ELEMENT) {
-            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                checkKeyMatchOnNode(store, a, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
-            }
-        }
-        checkKeyMatchOnNode(store, currentNode, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectKeyMatches(store, child, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
-        }
-    }
-
-    private static void checkKeyMatchOnNode(NodeStore store, int node, List<KeyDefinition> keyDefs,
-                                            Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
-                                            List<Integer> matchedNodes) {
-        for (KeyDefinition def : keyDefs) {
-            if (PatternMatcher.matches(def.matchAst(), store, node, currentVariables())) {
-                if (def.hasSequenceConstructor()) {
-                    continue;
-                }
-                Collation collation = CollationRegistry.getCollation(def.collation());
-                Sequence useSeq = XPathEvaluator.eval(def.useAst(), store, node, currentVariables());
-                if (useSeq != null && !useSeq.isEmpty()) {
-                    if (def.composite()) {
-                        List<Object> nodeCompKey = new ArrayList<>();
-                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                        while (it.hasNext()) {
-                            nodeCompKey.add(toKeyItem(it.next(), collation));
-                        }
-                        if (compositeSearchKeys.contains(nodeCompKey)) {
-                            if (!matchedNodes.contains(node)) {
-                                matchedNodes.add(node);
-                            }
-                        }
-                    } else {
-                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                        while (it.hasNext()) {
-                            Object k = toKeyItem(it.next(), collation);
-                            if (searchKeys.contains(k)) {
-                                if (!matchedNodes.contains(node)) {
-                                    matchedNodes.add(node);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-
-
-    public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        if (idRefsSeq == null || idRefsSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        Set<String> ids = new LinkedHashSet<>();
-        SequenceIterator it = idRefsSeq.iterate();
-        while (it.hasNext()) {
-            String tokenStr = it.next().stringValue();
-            String[] tokens = tokenStr.trim().split("\\s+");
-            for (String t : tokens) {
-                if (!t.isEmpty()) {
-                    ids.add(t);
-                }
-            }
-        }
-        if (ids.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        NodeStore targetStore = resolveStore(store, contextNode);
-        int rootNode;
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
-        } else {
-            int rawNode = resolveNodeId(contextNode);
-            int curr = rawNode;
-            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
-                curr = targetStore.getParent(curr);
-            }
-            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
-        }
-
-        List<Integer> matchedNodes = new ArrayList<>();
-        collectIdMatches(targetStore, rootNode, ids, matchedNodes);
-
-        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
-    }
-
-    private static void collectIdMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
-        byte kind = store.getNodeKind(currentNode);
-        if (kind == NodeKind.ELEMENT) {
-            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                int aCode = store.getNameCode(a);
-                String aName = store.getNamePool().getLocalName(aCode);
-                if ("id".equalsIgnoreCase(aName) || "xml:id".equalsIgnoreCase(aName)) {
-                    String attrVal = store.getRawValue(a).toString().trim();
-                    if (targetIds.contains(attrVal)) {
-                        matchedNodes.add(currentNode);
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdMatches(store, child, targetIds, matchedNodes);
-        }
+    public static Sequence lookupId(NodeStore store, int contextNode, Sequence idSeq, Sequence topSeq) {
+        return KeyRuntime.lookupId(getController(), store, contextNode, idSeq, topSeq);
     }
 
     public static Sequence lookupIdref(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        if (idRefsSeq == null || idRefsSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        Set<String> ids = new LinkedHashSet<>();
-        SequenceIterator it = idRefsSeq.iterate();
-        while (it.hasNext()) {
-            String tokenStr = it.next().stringValue();
-            String[] tokens = tokenStr.trim().split("\\s+");
-            for (String t : tokens) {
-                if (!t.isEmpty()) {
-                    ids.add(t);
-                }
-            }
-        }
-        if (ids.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        NodeStore targetStore = resolveStore(store, contextNode);
-        int rootNode;
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
-        } else {
-            int rawNode = resolveNodeId(contextNode);
-            int curr = rawNode;
-            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
-                curr = targetStore.getParent(curr);
-            }
-            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
-        }
-
-        List<Integer> matchedNodes = new ArrayList<>();
-        collectIdrefMatches(targetStore, rootNode, ids, matchedNodes);
-
-        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
-    }
-
-    private static void collectIdrefMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
-        byte kind = store.getNodeKind(currentNode);
-        if (kind == NodeKind.ELEMENT) {
-            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                int aCode = store.getNameCode(a);
-                String aName = store.getNamePool().getLocalName(aCode);
-                if (!"id".equalsIgnoreCase(aName) && !"xml:id".equalsIgnoreCase(aName)) {
-                    String attrVal = store.getRawValue(a).toString().trim();
-                    for (String token : attrVal.split("\\s+")) {
-                        if (targetIds.contains(token)) {
-                            matchedNodes.add(a);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdrefMatches(store, child, targetIds, matchedNodes);
-        }
+        return KeyRuntime.lookupIdref(getController(), store, contextNode, idRefsSeq, topSeq);
     }
 
     public static Sequence lookupElementWithId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        return lookupId(store, contextNode, idRefsSeq, topSeq);
+        return KeyRuntime.lookupElementWithId(getController(), store, contextNode, idRefsSeq, topSeq);
     }
 
     public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, XPathNode selectAst, String defaultText, XmlSerializer serializer) {
@@ -1560,29 +1332,7 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    private static final class TemplateFrame {
-        private final SequenceType asType;
-        private final List<Item> outputItems;
-        private final boolean barrier;
-        private boolean hasDoe;
 
-        TemplateFrame(SequenceType asType, List<Item> outputItems, boolean barrier) {
-            this.asType = asType;
-            this.outputItems = outputItems;
-            this.barrier = barrier;
-            this.hasDoe = false;
-        }
-
-        TemplateFrame(SequenceType asType, List<Item> outputItems) {
-            this(asType, outputItems, false);
-        }
-
-        public SequenceType asType() { return asType; }
-        public List<Item> outputItems() { return outputItems; }
-        public boolean barrier() { return barrier; }
-        public boolean hasDoe() { return hasDoe; }
-        public void setHasDoe(boolean hasDoe) { this.hasDoe = hasDoe; }
-    }
 
 
 
@@ -3343,7 +3093,7 @@ public final class BytecodeRuntimeHelper {
         }
     }
 
-    private static void evaluateFunctionInstructions(
+    public static void evaluateFunctionInstructions(
             NodeStore store,
             int contextNode,
             List<XsltInstruction> instructions,
@@ -4465,346 +4215,39 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
-        return copyStart(store, contextNode, true, serializer);
+        return CopyRuntime.copyStart(getController(), store, contextNode, true, serializer);
     }
 
     public static boolean copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
-        if (store == null || contextNode < 0) {
-            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
-        }
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                contextNode = ni.nodeId();
-            } else if (item instanceof AtomicItem ai) {
-                serializer.characters(ai.stringValue(), false);
-                return false;
-            }
-        }
-        if (store == null || contextNode < 0) {
-            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
-        }
-        byte kind = store.getNodeKind(contextNode);
-        if (kind == NodeKind.ELEMENT) {
-            int code = store.getNameCode(contextNode);
-            String local = store.getNamePool().getLocalName(code);
-            String prefix = store.getNamePool().getPrefix(code);
-            String elemUri = store.getNamePool().getUri(code);
-            serializer.startElement(prefix, local, elemUri);
-
-            if (serializer instanceof CaptureSerializer cs && cs.hasAsType() && serializer.getElementDepth() == 1) {
-                String base = store.getBaseUri(contextNode);
-                if (base != null && !base.isEmpty()) {
-                    serializer.attribute("xml:base", base);
-                }
-            }
-
-            Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
-            if (copyNamespaces) {
-                if (inScope != null) {
-                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
-                        String p = entry.getKey();
-                        if (!"xml".equals(p)) {
-                            serializer.namespace(p, entry.getValue());
-                        }
-                    }
-                }
-            } else {
-                if (inScope != null && inScope.containsKey(prefix)) {
-                    serializer.namespace(prefix, inScope.get(prefix));
-                } else if (elemUri != null && !elemUri.isEmpty()) {
-                    serializer.namespace(prefix, elemUri);
-                }
-            }
-            return true;
-        } else if (kind == NodeKind.DOCUMENT) {
-            return true;
-        } else if (kind == NodeKind.TEXT) {
-            serializer.characters(store.getRawValue(contextNode), false);
-            return false;
-        } else if (kind == NodeKind.ATTRIBUTE) {
-            int aCode = store.getNameCode(contextNode);
-            String aPrefix = store.getNamePool().getPrefix(aCode);
-            String aLocal = store.getNamePool().getLocalName(aCode);
-            String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-            serializer.attribute(aName, store.getRawValue(contextNode).toString());
-            return false;
-        } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
-            int code = store.getNameCode(contextNode);
-            String target = store.getNamePool().getLocalName(code);
-            String data = store.getRawValue(contextNode).toString();
-            serializer.processingInstruction(target, data);
-            return false;
-        } else if (kind == NodeKind.COMMENT) {
-            serializer.comment(store.getRawValue(contextNode));
-            return false;
-        } else if (kind == NodeKind.NAMESPACE) {
-            int code = store.getNameCode(contextNode);
-            String prefix = store.getNamePool().getLocalName(code);
-            String uri = store.getRawValue(contextNode).toString();
-            serializer.namespace(prefix, uri);
-            return false;
-        }
-        return false;
+        return CopyRuntime.copyStart(getController(), store, contextNode, copyNamespaces, serializer);
     }
 
     public static void copyEnd(NodeStore store, int contextNode, XmlSerializer serializer) {
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                contextNode = ni.nodeId();
-            }
-        }
-        byte kind = store.getNodeKind(contextNode);
-        if (kind == NodeKind.ELEMENT) {
-            serializer.endElement();
-        }
+        CopyRuntime.copyEnd(getController(), store, contextNode, serializer);
     }
 
     public static void copyOf(NodeStore store, int contextNode, XPathNode ast, XmlSerializer serializer) {
-        copyOf(store, contextNode, ast, true, serializer);
+        CopyRuntime.copyOf(getController(), store, contextNode, ast, true, serializer);
     }
 
     public static void copyOf(NodeStore store, int contextNode, XPathNode ast, boolean copyNamespaces, XmlSerializer serializer) {
-        Sequence s = evalSequence(store, contextNode, ast);
-        if (s == null || s.isEmpty()) return;
-        recordTemplateItems(s);
-        if (isTemplateReturningSequence()) {
-            return;
-        }
-        if (serializer instanceof CaptureSerializer cs) {
-            if (cs.hasAsType()) {
-                if (!cs.isInsideElement()) {
-                    List<Item> copiedItems = new ArrayList<>();
-                    SequenceIterator it = s.iterate();
-                    while (it.hasNext()) {
-                        Item item = it.next();
-                        if (item instanceof NodeItem ni) {
-                            byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
-                            if (kind == NodeKind.ELEMENT) {
-                                copiedItems.add(NodeItem.of(createRootlessElementStore(ni.nodeStore(), ni.nodeId()), 0));
-                            } else if (kind == NodeKind.DOCUMENT) {
-                                copiedItems.add(NodeItem.of(createDocumentCopyStore(ni.nodeStore(), ni.nodeId()), 0));
-                            } else {
-                                copiedItems.add(item);
-                            }
-                        } else {
-                            copiedItems.add(item);
-                        }
-                    }
-                    cs.recordSequence(Sequence.of(copiedItems.toArray(Item[]::new)));
-                    return;
-                }
-                if (s.head() instanceof NodeItem ni) {
-                    byte k = ni.nodeStore().getNodeKind(ni.nodeId());
-                    if (k == NodeKind.ATTRIBUTE) {
-                        cs.recordSequence(s);
-                        return;
-                    }
-                }
-            }
-        }
-        SequenceIterator it = s.iterate();
-        while (it.hasNext()) {
-            emitCopyOfItem(it.next(), copyNamespaces, serializer);
-        }
-    }
-
-    private static void emitCopyOfItem(Item item, boolean copyNamespaces, XmlSerializer serializer) {
-        if (item instanceof NodeItem ni) {
-            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
-            serializer.resetAtomicState();
-        } else if (item instanceof ArrayItem arr) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
-            } else {
-                Sequence flat = arr.flatten();
-                SequenceIterator fit = flat.iterate();
-                while (fit.hasNext()) {
-                    emitCopyOfItem(fit.next(), copyNamespaces, serializer);
-                }
-            }
-        } else if (item instanceof MapItem mapItem) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
-            } else if (serializer instanceof RecordingXmlSerializer rxs) {
-                rxs.recordItem(mapItem);
-            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
-                cs.recordItem(mapItem);
-            } else {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
-            }
-        } else if (item instanceof FunctionItem fi) {
-            if (serializer instanceof RecordingXmlSerializer rxs) {
-                rxs.recordItem(fi);
-            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
-                cs.recordItem(fi);
-            } else {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
-            }
-        } else {
-            serializer.atomicValue(item.stringValue());
-        }
+        CopyRuntime.copyOf(getController(), store, contextNode, ast, copyNamespaces, serializer);
     }
 
     public static void emitSequence(Sequence s, XmlSerializer serializer) {
-        if (s == null || s.isEmpty()) return;
-        SequenceIterator it = s.iterate();
-        while (it.hasNext()) {
-            emitSequenceItem(it.next(), serializer);
-        }
+        CopyRuntime.emitSequence(s, serializer);
     }
 
     public static void emitSequenceItem(Item item, XmlSerializer serializer) {
-        if (item instanceof NodeItem ni) {
-            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
-            serializer.resetAtomicState();
-        } else if (item instanceof ArrayItem arr) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
-            } else {
-                Sequence flat = arr.flatten();
-                SequenceIterator it = flat.iterate();
-                while (it.hasNext()) {
-                    emitSequenceItem(it.next(), serializer);
-                }
-            }
-        } else if (item instanceof MapItem mapItem) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
-            } else if (serializer instanceof RecordingXmlSerializer rxs) {
-                rxs.recordItem(mapItem);
-            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
-                cs.recordItem(mapItem);
-            } else {
-                throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
-            }
-        } else if (item instanceof FunctionItem fi) {
-            if (serializer instanceof RecordingXmlSerializer rxs) {
-                rxs.recordItem(fi);
-            } else if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
-                cs.recordItem(fi);
-            } else {
-                throw new XsltDynamicError("XTDE0450", "Cannot output a function or map item in an element or document sequence constructor");
-            }
-        } else {
-            serializer.atomicValue(item.stringValue());
-        }
-    }
-
-    public static void sequence(NodeStore store, int contextNode, XPathNode ast, XmlSerializer serializer) {
-        if (ast == null) return;
-        Sequence s = evalSequence(store, contextNode, ast);
-        if (s == null || s.isEmpty()) return;
-        recordTemplateItems(s);
-        if (isTemplateReturningSequence()) {
-            return;
-        }
-        if (serializer instanceof CaptureSerializer cs) {
-            if (cs.hasAsType()) {
-                cs.recordSequence(s);
-                return;
-            }
-        }
-        SequenceIterator it = s.iterate();
-        while (it.hasNext()) {
-            emitSequenceItem(it.next(), serializer);
-        }
+        CopyRuntime.emitSequenceItem(item, serializer);
     }
 
     public static void serializeNodeSubtree(NodeStore store, int nodeId, XmlSerializer serializer) {
-        serializeNodeSubtree(store, nodeId, true, serializer);
+        CopyRuntime.serializeNodeSubtree(store, nodeId, true, serializer);
     }
 
     public static void serializeNodeSubtree(NodeStore store, int nodeId, boolean copyNamespaces, XmlSerializer serializer) {
-        byte kind = store.getNodeKind(nodeId);
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
-                }
-            }
-            case NodeKind.ELEMENT -> {
-                int code = store.getNameCode(nodeId);
-                String local = store.getNamePool().getLocalName(code);
-                String prefix = store.getNamePool().getPrefix(code);
-                String elemUri = store.getNamePool().getUri(code);
-                serializer.startElement(prefix, local, elemUri);
-
-                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-                if (copyNamespaces) {
-                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
-                        String p = entry.getKey();
-                        if (!"xml".equals(p)) {
-                            serializer.namespace(p, entry.getValue());
-                        }
-                    }
-                } else {
-                    String uri = store.getNamePool().getUri(code);
-                    if (uri != null && !uri.isEmpty()) {
-                        serializer.namespace(prefix, uri);
-                    } else if (prefix != null && inScope.containsKey(prefix)) {
-                        serializer.namespace(prefix, inScope.get(prefix));
-                    } else if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty())) {
-                        if (serializer.hasActiveDefaultNamespace()) {
-                            serializer.namespace("", "");
-                        }
-                    }
-                }
-
-                for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
-                    int aCode = store.getNameCode(a);
-                    String aLocal = store.getNamePool().getLocalName(aCode);
-                    String aPrefix = store.getNamePool().getPrefix(aCode);
-                    String aUri = store.getNamePool().getUri(aCode);
-                    if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
-                        if (aUri != null && !aUri.isEmpty()) {
-                            serializer.namespace(aPrefix, aUri);
-                        }
-                    }
-                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                    serializer.attribute(aName, store.getRawValue(a).toString());
-                }
-
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
-                }
-
-                serializer.endElement(prefix, local);
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int aCode = store.getNameCode(nodeId);
-                String aLocal = store.getNamePool().getLocalName(aCode);
-                String aPrefix = store.getNamePool().getPrefix(aCode);
-                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                serializer.attribute(aName, store.getRawValue(nodeId).toString());
-            }
-            case NodeKind.TEXT -> {
-                serializer.characters(store.getRawValue(nodeId), false);
-            }
-            case NodeKind.COMMENT -> {
-                serializer.comment(store.getRawValue(nodeId));
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int code = store.getNameCode(nodeId);
-                String target = store.getNamePool().getLocalName(code);
-                serializer.processingInstruction(target, store.getRawValue(nodeId));
-            }
-            case NodeKind.NAMESPACE -> {
-                int code = store.getNameCode(nodeId);
-                String prefix = store.getNamePool().getLocalName(code);
-                String uri = store.getRawValue(nodeId).toString();
-                serializer.namespace(prefix, uri);
-            }
-            default -> {
-            }
-        }
+        CopyRuntime.serializeNodeSubtree(store, nodeId, copyNamespaces, serializer);
     }
 
     public static class DynamicElementContext {
@@ -5742,47 +5185,7 @@ public final class BytecodeRuntimeHelper {
         return arr;
     }
 
-    public record GroupRecord(Sequence keySeq, List<Integer> nodes) {}
 
-    public static final class GroupExecutionState {
-        private final NodeStore store;
-        private final List<GroupRecord> groups;
-
-        public GroupExecutionState(NodeStore store, List<GroupRecord> groups) {
-            this.store = store;
-            this.groups = groups != null ? groups : List.of();
-        }
-
-        public int groupCount() {
-            return groups.size();
-        }
-
-        public int getGroupInitialNode(int index) {
-            if (index < 0 || index >= groups.size()) return -1;
-            List<Integer> list = groups.get(index).nodes();
-            return list.isEmpty() ? -1 : list.get(0);
-        }
-
-        public void enterGroup(int index, String bindGroup, String bindGroupingKey) {
-            GroupRecord grp = groups.get(index);
-            int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
-            pushGroupingContext(store, nodeArr, grp.keySeq());
-            pushIteration(index + 1, groups.size());
-            pushScope();
-            if (bindGroup != null && !bindGroup.isEmpty()) {
-                setVariable(bindGroup, NodeSequence.of(store, nodeArr, nodeArr.length));
-            }
-            if (bindGroupingKey != null && !bindGroupingKey.isEmpty()) {
-                setVariable(bindGroupingKey, grp.keySeq() != null ? grp.keySeq() : Sequence.empty());
-            }
-        }
-
-        public void exitGroup() {
-            popScope();
-            popIteration();
-            popGroupingContext();
-        }
-    }
 
     private static void setVariable(String name, Sequence value) {
         getController().bindVariable(name, value);
@@ -5792,7 +5195,7 @@ public final class BytecodeRuntimeHelper {
                                                          XPathNode groupByAst, XPathNode groupAdjacentAst,
                                                          XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
-        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, null, null, false, sortSelectAsts, sortOrders, sortDataTypes);
+        return GroupingRuntime.prepareForEachGroup(getController(), store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, null, null, false, sortSelectAsts, sortOrders, sortDataTypes);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, XPathNode selectAst,
@@ -5800,7 +5203,7 @@ public final class BytecodeRuntimeHelper {
                                                          XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          String collationUri, String defaultCollation,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
-        return prepareForEachGroup(store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation, false, sortSelectAsts, sortOrders, sortDataTypes);
+        return GroupingRuntime.prepareForEachGroup(getController(), store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation, false, sortSelectAsts, sortOrders, sortDataTypes);
     }
 
     public static GroupExecutionState prepareForEachGroup(NodeStore store, int contextNode, XPathNode selectAst,
@@ -5809,319 +5212,7 @@ public final class BytecodeRuntimeHelper {
                                                          String collationUri, String defaultCollation,
                                                          boolean composite,
                                                          XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
-        int[] nodes = selectNodes(store, contextNode, selectAst);
-        if (nodes == null || nodes.length == 0) {
-            return new GroupExecutionState(store, List.of());
-        }
-
-        String[] resolvedOrders = null;
-        String[] resolvedDataTypes = null;
-        if (sortSelectAsts != null && sortSelectAsts.length > 0) {
-            resolvedOrders = new String[sortSelectAsts.length];
-            resolvedDataTypes = new String[sortSelectAsts.length];
-            for (int k = 0; k < sortSelectAsts.length; k++) {
-                String ord = (sortOrders != null && k < sortOrders.length && sortOrders[k] != null) ? sortOrders[k] : "ascending";
-                if (ord.contains("{")) {
-                    ord = evaluateAvt(store, contextNode, ord);
-                }
-                resolvedOrders[k] = ord;
-
-                String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null) ? sortDataTypes[k] : "text";
-                if (dt.contains("{")) {
-                    dt = evaluateAvt(store, contextNode, dt);
-                }
-                resolvedDataTypes[k] = dt;
-            }
-        }
-
-        if (collationUri != null && collationUri.contains("{")) {
-            collationUri = evaluateAvt(store, contextNode, collationUri);
-        }
-        Collation collation = CollationRegistry.getCollation(collationUri != null ? collationUri : defaultCollation);
-
-        List<GroupRecord> groupList = new ArrayList<>();
-        Map<String, Sequence> vars = currentVariables();
-
-        if (groupByAst != null) {
-            for (int i = 0; i < nodes.length; i++) {
-                int nodeId = nodes[i];
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
-                Sequence keySeq = XPathEvaluator.eval(groupByAst, ctx);
-                keySeq = XdmCoercion.atomize(keySeq);
-                if (composite) {
-                    GroupRecord target = null;
-                    for (GroupRecord grp : groupList) {
-                        if (groupingKeysMatch(grp.keySeq(), keySeq, collation)) {
-                            target = grp;
-                            break;
-                        }
-                    }
-                    if (target == null) {
-                        target = new GroupRecord(keySeq, new ArrayList<>());
-                        groupList.add(target);
-                    }
-                    target.nodes().add(nodeId);
-                } else {
-                    if (keySeq.isEmpty()) {
-                        continue;
-                    }
-                    SequenceIterator it = keySeq.iterate();
-                    while (it.hasNext()) {
-                        Item item = it.next();
-                        Sequence singleKey = Sequence.of(item);
-                        GroupRecord target = null;
-                        for (GroupRecord grp : groupList) {
-                            if (groupingKeysMatch(grp.keySeq(), singleKey, collation)) {
-                                target = grp;
-                                break;
-                            }
-                        }
-                        if (target == null) {
-                            target = new GroupRecord(singleKey, new ArrayList<>());
-                            groupList.add(target);
-                        }
-                        target.nodes().add(nodeId);
-                    }
-                }
-            }
-        } else if (groupAdjacentAst != null) {
-            GroupRecord currentGroup = null;
-            for (int i = 0; i < nodes.length; i++) {
-                int nodeId = nodes[i];
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, i + 1, nodes.length, vars);
-                Sequence keySeq = XPathEvaluator.eval(groupAdjacentAst, ctx);
-                keySeq = XdmCoercion.atomize(keySeq);
-                if (!composite) {
-                    if (keySeq.isEmpty() || keySeq.size() > 1) {
-                        throw new XsltDynamicError("XTTE1100", "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got " + keySeq.size());
-                    }
-                }
-                if (currentGroup == null || !groupingKeysMatch(currentGroup.keySeq(), keySeq, collation)) {
-                    currentGroup = new GroupRecord(keySeq, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-                currentGroup.nodes().add(nodeId);
-            }
-        } else if (groupStartingWithAst != null) {
-            GroupRecord currentGroup = null;
-            for (int nodeId : nodes) {
-                if (matchesPattern(store, nodeId, groupStartingWithAst) || currentGroup == null) {
-                    currentGroup = new GroupRecord(null, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-                currentGroup.nodes().add(nodeId);
-            }
-        } else if (groupEndingWithAst != null) {
-            GroupRecord currentGroup = new GroupRecord(null, new ArrayList<>());
-            groupList.add(currentGroup);
-            for (int nodeId : nodes) {
-                currentGroup.nodes().add(nodeId);
-                if (matchesPattern(store, nodeId, groupEndingWithAst)) {
-                    currentGroup = new GroupRecord(null, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-            }
-            if (currentGroup.nodes().isEmpty()) {
-                groupList.remove(groupList.size() - 1);
-            }
-        } else {
-            List<Integer> all = new ArrayList<>(nodes.length);
-            for (int n : nodes) all.add(n);
-            groupList.add(new GroupRecord(null, all));
-        }
-
-        // Sorting groups if xsl:sort was supplied
-        if (sortSelectAsts != null && sortSelectAsts.length > 0 && groupList.size() > 1) {
-            int numKeys = sortSelectAsts.length;
-            int n = groupList.size();
-            Object[][] keys = new Object[n][numKeys];
-
-            for (int i = 0; i < n; i++) {
-                GroupRecord grp = groupList.get(i);
-                int initNode = grp.nodes().get(0);
-                int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
-                pushGroupingContext(store, nodeArr, grp.keySeq());
-                pushIteration(i + 1, n);
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, initNode, i + 1, n, vars);
-                for (int k = 0; k < numKeys; k++) {
-                    XPathNode sortAst = sortSelectAsts[k];
-                    Sequence sortSeq = sortAst != null ? XPathEvaluator.eval(sortAst, ctx) : Sequence.empty();
-                    Item head = sortSeq.head();
-                    String rawStr = head != null ? head.stringValue() : "";
-                    String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : "text";
-                    if ("number".equalsIgnoreCase(dataType)) {
-                        try {
-                            keys[i][k] = Double.parseDouble(rawStr.trim());
-                        } catch (Exception e) {
-                            keys[i][k] = Double.NaN;
-                        }
-                    } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
-                        keys[i][k] = head;
-                    } else {
-                        keys[i][k] = rawStr;
-                    }
-                }
-                popIteration();
-                popGroupingContext();
-            }
-
-            Integer[] indices = new Integer[n];
-            for (int i = 0; i < n; i++) indices[i] = i;
-
-            final String[] finalOrders = resolvedOrders;
-            Arrays.sort(indices, (i1, i2) -> {
-                for (int k = 0; k < numKeys; k++) {
-                    String order = finalOrders != null && k < finalOrders.length ? finalOrders[k] : "ascending";
-                    boolean descending = "descending".equalsIgnoreCase(order);
-                    Object v1 = keys[i1][k];
-                    Object v2 = keys[i2][k];
-                    int cmp = 0;
-                    if (v1 instanceof Double d1 && v2 instanceof Double d2) {
-                        if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
-                        else if (Double.isNaN(d1)) cmp = -1;
-                        else if (Double.isNaN(d2)) cmp = 1;
-                        else cmp = Double.compare(d1, d2);
-                    } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
-                        cmp = compareDateTimeValues(dt1, dt2);
-                    } else if (v1 instanceof DateValue dv1 && v2 instanceof DateValue dv2) {
-                        cmp = compareDateValues(dv1, dv2);
-                    } else if (v1 instanceof TimeValue tv1 && v2 instanceof TimeValue tv2) {
-                        cmp = compareTimeValues(tv1, tv2);
-                    } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
-                        cmp = compareDurations(dur1, dur2, "XTDE1030");
-                    } else {
-                        String s1 = v1 != null ? v1.toString() : "";
-                        String s2 = v2 != null ? v2.toString() : "";
-                        cmp = s1.compareTo(s2);
-                    }
-                    if (cmp != 0) {
-                        return descending ? -cmp : cmp;
-                    }
-                }
-                return Integer.compare(i1, i2);
-            });
-
-            List<GroupRecord> sortedList = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) {
-                sortedList.add(groupList.get(indices[i]));
-            }
-            groupList = sortedList;
-        }
-
-        return new GroupExecutionState(store, groupList);
-    }
-
-    private static boolean groupingKeysMatch(Sequence k1, Sequence k2, Collation collation) {
-        if (k1 == null || k2 == null) return false;
-        if (k1.size() != k2.size()) return false;
-        for (int i = 0; i < k1.size(); i++) {
-            if (!groupingItemsMatch(k1.itemAt(i), k2.itemAt(i), collation)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean groupingItemsMatch(Item it1, Item it2, Collation collation) {
-        if (it1 == it2) return true;
-        if (it1 == null || it2 == null) return false;
-
-        // Double / Float
-        if ((it1 instanceof DoubleValue || it1 instanceof FloatValue) && (it2 instanceof DoubleValue || it2 instanceof FloatValue)) {
-            double d1 = toDouble(it1);
-            double d2 = toDouble(it2);
-            if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
-            if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
-            if (d1 == 0.0 && d2 == 0.0) return true;
-            return Double.compare(d1, d2) == 0;
-        }
-
-        // Numeric
-        if (isNumeric(it1) && isNumeric(it2)) {
-            if (it1 instanceof DoubleValue || it1 instanceof FloatValue || it2 instanceof DoubleValue || it2 instanceof FloatValue) {
-                if (it1 instanceof FloatValue && !(it2 instanceof DoubleValue)) {
-                    float f1 = (float) toDouble(it1);
-                    float f2 = (float) toDouble(it2);
-                    if (Float.isNaN(f1) && Float.isNaN(f2)) return true;
-                    if (Float.isNaN(f1) || Float.isNaN(f2)) return false;
-                    if (f1 == 0.0f && f2 == 0.0f) return true;
-                    return Float.compare(f1, f2) == 0;
-                } else if (it2 instanceof FloatValue && !(it1 instanceof DoubleValue)) {
-                    float f1 = (float) toDouble(it1);
-                    float f2 = (float) toDouble(it2);
-                    if (Float.isNaN(f1) && Float.isNaN(f2)) return true;
-                    if (Float.isNaN(f1) || Float.isNaN(f2)) return false;
-                    if (f1 == 0.0f && f2 == 0.0f) return true;
-                    return Float.compare(f1, f2) == 0;
-                }
-                double d1 = toDouble(it1);
-                double d2 = toDouble(it2);
-                if (Double.isNaN(d1) && Double.isNaN(d2)) return true;
-                if (Double.isNaN(d1) || Double.isNaN(d2)) return false;
-                if (d1 == 0.0 && d2 == 0.0) return true;
-                return Double.compare(d1, d2) == 0;
-            }
-            if (it1 instanceof IntegerItem iv1 && it2 instanceof IntegerItem iv2) {
-                return NumericOperations.compare(iv1, iv2) == 0;
-            }
-            BigDecimal bd1 = toBigDecimal(it1);
-            BigDecimal bd2 = toBigDecimal(it2);
-            return bd1 != null && bd2 != null && bd1.compareTo(bd2) == 0;
-        }
-
-        // Strings / UntypedAtomic
-        if (isStringOrUntyped(it1) && isStringOrUntyped(it2)) {
-            String s1 = it1.stringValue();
-            String s2 = it2.stringValue();
-            if (collation != null) {
-                return collation.compare(s1, s2) == 0;
-            }
-            return s1.equals(s2);
-        }
-
-        // Booleans
-        if (it1 instanceof BooleanValue bv1 && it2 instanceof BooleanValue bv2) {
-            return bv1.asBoolean() == bv2.asBoolean();
-        }
-
-        // Temporal
-        if (it1 instanceof DateTimeValue dt1 && it2 instanceof DateTimeValue dt2) {
-            return compareDateTimeValues(dt1, dt2) == 0;
-        }
-        if (it1 instanceof DateValue dv1 && it2 instanceof DateValue dv2) {
-            return compareDateValues(dv1, dv2) == 0;
-        }
-        if (it1 instanceof TimeValue tv1 && it2 instanceof TimeValue tv2) {
-            return compareTimeValues(tv1, tv2) == 0;
-        }
-        if (it1 instanceof DurationValue dur1 && it2 instanceof DurationValue dur2) {
-            return compareDurations(dur1, dur2, "XTDE1030") == 0;
-        }
-
-        // QNames
-        if (it1 instanceof QNameValue qn1 && it2 instanceof QNameValue qn2) {
-            return Objects.equals(qn1.namespaceUri(), qn2.namespaceUri()) && Objects.equals(qn1.localName(), qn2.localName());
-        }
-
-        return false;
-    }
-
-    private static boolean isStringOrUntyped(Item it) {
-        return it instanceof StringValue || it instanceof UntypedAtomic;
-    }
-
-    private static BigDecimal toBigDecimal(Item it) {
-        if (it instanceof DecimalValue dv) {
-            return dv.asBigDecimal();
-        }
-        if (it instanceof IntegerItem iv) {
-            return new BigDecimal(iv.asBigInteger());
-        }
-        try {
-            return new BigDecimal(it.stringValue().trim());
-        } catch (Exception e) {
-            return null;
-        }
+        return GroupingRuntime.prepareForEachGroup(getController(), store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation, composite, sortSelectAsts, sortOrders, sortDataTypes);
     }
 
     private static final ConcurrentHashMap<String, Map<String, String>> STYLESHEET_MODE_ON_NO_MATCH = new ConcurrentHashMap<>();
@@ -6214,46 +5305,27 @@ public final class BytecodeRuntimeHelper {
     }
 
     public static void startElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        int code = store.getNameCode(contextNode);
-        String local = store.getNamePool().getLocalName(code);
-        String prefix = store.getNamePool().getPrefix(code);
-        String uri = store.getNamePool().getUri(code);
-        serializer.startElement(prefix, local, uri);
-        if (uri != null && !uri.isEmpty()) {
-            serializer.namespace(prefix, uri);
-        }
+        CopyRuntime.startElementShallowCopy(store, contextNode, serializer);
     }
 
     public static void endElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        int code = store.getNameCode(contextNode);
-        String local = store.getNamePool().getLocalName(code);
-        String prefix = store.getNamePool().getPrefix(code);
-        serializer.endElement(prefix, local);
+        CopyRuntime.endElementShallowCopy(store, contextNode, serializer);
     }
 
     public static void attributeShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        int code = store.getNameCode(contextNode);
-        String local = store.getNamePool().getLocalName(code);
-        String prefix = store.getNamePool().getPrefix(code);
-        String fullName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + local : local;
-        serializer.attribute(fullName, store.getRawValue(contextNode).toString());
+        CopyRuntime.attributeShallowCopy(store, contextNode, serializer);
     }
 
     public static void namespaceShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        int code = store.getNameCode(contextNode);
-        String prefix = store.getNamePool().getLocalName(code);
-        String uri = store.getRawValue(contextNode).toString();
-        serializer.namespace(prefix, uri);
+        CopyRuntime.namespaceShallowCopy(store, contextNode, serializer);
     }
 
     public static void commentShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        serializer.comment(store.getRawValue(contextNode));
+        CopyRuntime.commentShallowCopy(store, contextNode, serializer);
     }
 
     public static void piShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
-        int code = store.getNameCode(contextNode);
-        String target = store.getNamePool().getLocalName(code);
-        serializer.processingInstruction(target, store.getRawValue(contextNode).toString());
+        CopyRuntime.piShallowCopy(store, contextNode, serializer);
     }
 
     public static void raiseNoMatchError(String mode, int contextNode) {
@@ -6270,7 +5342,6 @@ public final class BytecodeRuntimeHelper {
         return selectMsg + " " + bodyMsg;
     }
 
-    public record AnalyzeStringSegment(boolean isMatch, String text, String[] groups, int synthId) {}
 
     public static List<AnalyzeStringSegment> prepareAnalyzeStringSegments(
             NodeStore store,
@@ -6279,83 +5350,7 @@ public final class BytecodeRuntimeHelper {
             String regexAvt,
             String flagsAvt
     ) {
-        if (selectAst == null) {
-            return Collections.emptyList();
-        }
-        Sequence seq = evalSequence(store, contextNode, selectAst);
-        if (seq == null || seq.isEmpty()) {
-            return Collections.emptyList();
-        }
-        if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
-        }
-        String inputStr = seq.head().stringValue();
-
-        String regexStr = evaluateAvt(store, contextNode, regexAvt != null ? regexAvt : "");
-        String flagsStr = (flagsAvt != null && !flagsAvt.isEmpty()) ? evaluateAvt(store, contextNode, flagsAvt) : "";
-
-        if (regexStr.isEmpty()) {
-            throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex must not be zero-length");
-        }
-
-        int patternFlags = 0;
-        boolean quote = false;
-        for (int i = 0; i < flagsStr.length(); i++) {
-            char f = flagsStr.charAt(i);
-            switch (f) {
-                case 's' -> patternFlags |= Pattern.DOTALL;
-                case 'm' -> patternFlags |= Pattern.MULTILINE;
-                case 'i' -> {
-                    patternFlags |= Pattern.CASE_INSENSITIVE;
-                    patternFlags |= Pattern.UNICODE_CASE;
-                }
-                case 'x' -> patternFlags |= Pattern.COMMENTS;
-                case 'q' -> quote = true;
-                default -> throw new XsltDynamicError("XTDE1145", "Invalid regex flag: '" + f + "'");
-            }
-        }
-
-        Pattern pattern;
-        try {
-            String translated = de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator.translate(regexStr, patternFlags);
-            if (quote) {
-                pattern = Pattern.compile(Pattern.quote(translated), patternFlags | Pattern.UNIX_LINES);
-            } else {
-                pattern = Pattern.compile(translated, patternFlags | Pattern.UNIX_LINES);
-            }
-        } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regexStr, e);
-        }
-
-        Matcher m = pattern.matcher(inputStr);
-
-        List<AnalyzeStringSegment> segments = new ArrayList<>();
-        int lastEnd = 0;
-
-        while (m.find()) {
-            if (m.start() > lastEnd) {
-                String nonMatchText = inputStr.substring(lastEnd, m.start());
-                int synthId = registerSyntheticItem(StringValue.of(nonMatchText));
-                segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
-            }
-            int groupCount = m.groupCount();
-            String[] groups = new String[groupCount + 1];
-            for (int g = 0; g <= groupCount; g++) {
-                groups[g] = m.group(g);
-            }
-            String matchText = m.group(0);
-            int synthId = registerSyntheticItem(StringValue.of(matchText));
-            segments.add(new AnalyzeStringSegment(true, matchText, groups, synthId));
-            lastEnd = m.end();
-        }
-
-        if (lastEnd < inputStr.length()) {
-            String nonMatchText = inputStr.substring(lastEnd);
-            int synthId = registerSyntheticItem(StringValue.of(nonMatchText));
-            segments.add(new AnalyzeStringSegment(false, nonMatchText, new String[0], synthId));
-        }
-
-        return segments;
+        return GroupingRuntime.prepareAnalyzeStringSegments(getController(), store, contextNode, selectAst, regexAvt, flagsAvt);
     }
 
     public static void executeAnalyzeString(
@@ -6872,15 +5867,9 @@ public final class BytecodeRuntimeHelper {
             String useCharacterMaps,
             String inScopeNsStr
     ) {
-        return pushResultDocument(currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+        return DocumentRuntime.pushResultDocument(getController(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
                 omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
                 mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, null, null);
-    }
-
-    private static boolean isValidBoolean(String s) {
-        if (s == null) return false;
-        String t = s.trim();
-        return "yes".equalsIgnoreCase(t) || "no".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "false".equalsIgnoreCase(t) || "1".equals(t) || "0".equals(t);
     }
 
     public static XmlSerializer pushResultDocument(
@@ -6905,214 +5894,17 @@ public final class BytecodeRuntimeHelper {
             String htmlVersionAvt,
             String allowDuplicateNamesAvt
     ) {
-        if (currentSerializer instanceof CaptureSerializer || isTemporaryOutputState()) {
-            throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
-        }
-
-        String href = evalAvtOpt(store, contextNode, hrefAvt);
-        if (href != null) href = href.trim();
-
-        String format = evalAvtOpt(store, contextNode, formatAvt);
-        if (format != null) format = format.trim();
-
-        Map<String, String> inScopeNs = new HashMap<>();
-        if (inScopeNsStr != null && !inScopeNsStr.isBlank()) {
-            for (String pair : inScopeNsStr.split(" ")) {
-                int eq = pair.indexOf('=');
-                if (eq > 0) {
-                    inScopeNs.put(pair.substring(0, eq), pair.substring(eq + 1));
-                }
-            }
-        }
-
-        de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet = getCurrentStylesheet();
-        if (format != null && !format.isEmpty() && stylesheet != null) {
-            String resolvedFormat = stylesheet.resolveNamedOutputFormat(format, inScopeNs);
-            if (resolvedFormat == null) {
-                throw new XsltDynamicError("XTSE1460", "Unknown output format: " + format);
-            }
-            format = resolvedFormat;
-        }
-
-        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-
-        String method = evalAvtOpt(store, contextNode, methodAvt);
-        String indent = evalAvtOpt(store, contextNode, indentAvt);
-        String omitXmlDecl = evalAvtOpt(store, contextNode, omitXmlDeclAvt);
-        String encoding = evalAvtOpt(store, contextNode, encodingAvt);
-        String byteOrderMark = evalAvtOpt(store, contextNode, byteOrderMarkAvt);
-        String cdataElementsStr = evalAvtOpt(store, contextNode, cdataSectionElementsAvt);
-        String doctypePublic = evalAvtOpt(store, contextNode, doctypePublicAvt);
-        String doctypeSystem = evalAvtOpt(store, contextNode, doctypeSystemAvt);
-        String mediaType = evalAvtOpt(store, contextNode, mediaTypeAvt);
-        String standalone = evalAvtOpt(store, contextNode, standaloneAvt);
-        String outputVersion = evalAvtOpt(store, contextNode, outputVersionAvt);
-
-        Set<String> cdataElements = baseProps.cdataSectionElements();
-        if (cdataElementsStr != null && !cdataElementsStr.isBlank()) {
-            cdataElements = new HashSet<>(cdataElements);
-            for (String qn : cdataElementsStr.trim().split("\s+")) {
-                if (!qn.isEmpty()) cdataElements.add(qn);
-            }
-        }
-
-        if (indent != null && !isValidBoolean(indent)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for indent: " + indent);
-        }
-        if (omitXmlDecl != null && !isValidBoolean(omitXmlDecl)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for omit-xml-declaration: " + omitXmlDecl);
-        }
-        if (byteOrderMark != null && !isValidBoolean(byteOrderMark)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for byte-order-mark: " + byteOrderMark);
-        }
-        if (doctypePublic != null && !de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
-        }
-
-        String htmlVersion = evalAvtOpt(store, contextNode, htmlVersionAvt);
-        if (htmlVersion != null) {
-            htmlVersion = htmlVersion.trim();
-            try {
-                new java.math.BigDecimal(htmlVersion);
-            } catch (NumberFormatException e) {
-                throw new XsltDynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
-            }
-        } else {
-            htmlVersion = baseProps.htmlVersion();
-        }
-
-        String allowDuplicateNames = evalAvtOpt(store, contextNode, allowDuplicateNamesAvt);
-        boolean allowDup;
-        if (allowDuplicateNames != null) {
-            if (!isValidBoolean(allowDuplicateNames)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for allow-duplicate-names: " + allowDuplicateNames);
-            }
-            allowDup = isTruthy(allowDuplicateNames);
-        } else {
-            allowDup = baseProps.allowDuplicateNames();
-        }
-
-        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = new de.lyca.dagny.runtime.serializer.OutputProperties(
-                method != null && !method.isBlank() ? method.trim() : baseProps.method(),
-                byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
-                cdataElements,
-                doctypePublic != null ? doctypePublic : baseProps.doctypePublic(),
-                doctypeSystem != null ? doctypeSystem : baseProps.doctypeSystem(),
-                encoding != null && !encoding.isBlank() ? encoding.trim() : baseProps.encoding(),
-                indent != null ? isTruthy(indent) : baseProps.indent(),
-                mediaType != null ? mediaType.trim() : baseProps.mediaType(),
-                omitXmlDecl != null ? isTruthy(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
-                standalone != null ? normalizeStandalone(standalone.trim()) : baseProps.standalone(),
-                outputVersion != null ? outputVersion.trim() : baseProps.version(),
-                resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet),
-                baseProps.escapeUriAttributes(),
-                method != null || baseProps.isMethodExplicit(),
-                baseProps.includeContentType(),
-                htmlVersion,
-                allowDup
-        );
-
-        getController().serializerStack().push(currentSerializer);
-
-        if (href == null || href.isEmpty()) {
-            XmlSerializer primary = getController().serializer();
-            if (primary == null) {
-                primary = currentSerializer;
-            }
-            if (Boolean.TRUE.equals(getController().primaryWrittenByResultDoc()) || (primary != null && primary.hasWrittenContent())) {
-                throw new XsltDynamicError("XTDE1490", "Primary result destination has already received output or an xsl:result-document instruction has already written to it");
-            }
-            getController().setPrimaryWrittenByResultDoc(true);
-            if (primary != null) {
-                primary.setProperties(effectiveProps);
-            }
-            getController().resultDocUriStack().push("");
-            return primary;
-        } else {
-            de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = getController().resultDocumentHandler();
-            if (handler == null) {
-                handler = new de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler();
-                getController().setResultDocumentHandler(handler);
-            }
-            try {
-                String effectiveUri = href;
-                if (href != null && !href.isEmpty()) {
-                    try {
-                        java.net.URI u = java.net.URI.create(href);
-                        if (!u.isAbsolute()) {
-                            String base = getController().baseOutputUri();
-                            if (base != null && !base.isEmpty()) {
-                                effectiveUri = java.net.URI.create(base).resolve(u).toString();
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-                XmlSerializer secondary = handler.openResultDocument(effectiveUri, effectiveProps);
-                getController().resultDocUriStack().push(effectiveUri);
-                return secondary;
-            } catch (java.io.IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        }
-    }
-
-    private static boolean isTruthy(String s) {
-        if (s == null) return false;
-        String t = s.trim();
-        return "yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t);
+        return DocumentRuntime.pushResultDocument(getController(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt, allowDuplicateNamesAvt);
     }
 
     public static XmlSerializer popResultDocument(XmlSerializer currentSerializer, NodeStore store, int contextNode, String hrefAvt) {
-        String uri = !getController().resultDocUriStack().isEmpty() ? getController().resultDocUriStack().pop() : "";
-        if (uri != null && !uri.isEmpty()) {
-            de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = getController().resultDocumentHandler();
-            if (handler != null) {
-                try {
-                    handler.closeResultDocument(uri, currentSerializer);
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-        } else {
-            if (currentSerializer != null) {
-                currentSerializer.ensureDocumentEnded();
-            }
-        }
-        return !getController().serializerStack().isEmpty() ? getController().serializerStack().pop() : currentSerializer;
+        return DocumentRuntime.popResultDocument(getController(), currentSerializer, store, contextNode, hrefAvt);
     }
 
     public static XmlSerializer openResultDocument(NodeStore store, int contextNode, String hrefAvt, String format, String method, String indent, String omitXmlDecl, String encoding) {
-        String href = evaluateAvt(store, contextNode, hrefAvt);
-        de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet = getCurrentStylesheet();
-        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-
-        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = new de.lyca.dagny.runtime.serializer.OutputProperties(
-                method != null ? method : baseProps.method(),
-                baseProps.byteOrderMark(),
-                baseProps.cdataSectionElements(),
-                baseProps.doctypePublic(),
-                baseProps.doctypeSystem(),
-                encoding != null ? encoding : baseProps.encoding(),
-                indent != null ? "yes".equalsIgnoreCase(indent) : baseProps.indent(),
-                baseProps.mediaType(),
-                omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
-                baseProps.standalone(),
-                baseProps.version(),
-                baseProps.characterMaps(),
-                baseProps.escapeUriAttributes(),
-                method != null || baseProps.isMethodExplicit()
-        );
-
-        de.lyca.dagny.runtime.serializer.ResultDocumentHandler handler = getController().resultDocumentHandler();
-        if (handler == null) {
-            handler = new de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler();
-            getController().setResultDocumentHandler(handler);
-        }
-        try {
-            return handler.openResultDocument(href, effectiveProps);
-        } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
-        }
+        return DocumentRuntime.openResultDocument(getController(), store, contextNode, hrefAvt, format, method, indent, omitXmlDecl, encoding);
     }
 
     public static void closeResultDocument(NodeStore store, int contextNode, String hrefAvt, XmlSerializer serializer) {
@@ -7125,6 +5917,10 @@ public final class BytecodeRuntimeHelper {
                 throw new java.io.UncheckedIOException(e);
             }
         }
+    }
+
+    public static void sequence(NodeStore store, int contextNode, XPathNode ast, XmlSerializer serializer) {
+        CopyRuntime.sequence(getController(), store, contextNode, ast, serializer);
     }
 
     public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
@@ -7144,676 +5940,45 @@ public final class BytecodeRuntimeHelper {
                                      String ordinalAvt, String startAtAvt,
                                      String groupingSeparatorAvt, String groupingSizeAvt,
                                      boolean backwardsCompatible) {
-        String lang = (langAvt != null && !langAvt.isBlank()) ? evaluateAvt(store, contextNode, langAvt) : null;
-        if (lang != null && !lang.isEmpty() && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
-            throw new XsltDynamicError("XTDE0030", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
-        }
-
-        String startAt = (startAtAvt != null && !startAtAvt.isBlank()) ? evaluateAvt(store, contextNode, startAtAvt) : null;
-        if (startAt != null && !startAt.isBlank()) {
-            String[] tokens = startAt.trim().split("\\s+");
-            for (String tok : tokens) {
-                if (!tok.matches("^[+-]?\\d+$")) {
-                    throw new XsltDynamicError("XTDE0030", "Attribute 'start-at' on <xsl:number> must be a whitespace-separated list of integers: " + startAt);
-                }
-            }
-        }
-
-        String letterValue = (letterValueAvt != null && !letterValueAvt.isBlank()) ? evaluateAvt(store, contextNode, letterValueAvt) : null;
-        String ordinal = (ordinalAvt != null && !ordinalAvt.isBlank()) ? evaluateAvt(store, contextNode, ordinalAvt) : null;
-        String format = (formatAvt != null && !formatAvt.isBlank()) ? evaluateAvt(store, contextNode, formatAvt) : "1";
-        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSeparatorAvt) : null;
-        String groupingSize = (groupingSizeAvt != null && !groupingSizeAvt.isBlank()) ? evaluateAvt(store, contextNode, groupingSizeAvt) : null;
-
-        List<BigInteger> numbers = new ArrayList<>();
-        Map<String, Sequence> vars = currentVariables();
-
-        if (valueAst != null) {
-            Sequence seq = XPathEvaluator.eval(valueAst, store, contextNode, vars);
-            if (backwardsCompatible) {
-                if (seq.isEmpty()) {
-                    serializer.characters("NaN", false);
-                    recordTemplateText("NaN");
-                    return;
-                }
-                for (int i = 0; i < seq.size(); i++) {
-                    Item item = seq.itemAt(i);
-                    double d = Double.NaN;
-                    try {
-                        d = Double.parseDouble(item.stringValue().trim());
-                    } catch (Exception ignored) {}
-                    if (Double.isNaN(d) || Double.isInfinite(d) || Math.round(d) < 0) {
-                        serializer.characters("NaN", false);
-                        recordTemplateText("NaN");
-                        return;
-                    }
-                    numbers.add(BigInteger.valueOf(Math.round(d)));
-                }
-            } else {
-                for (int i = 0; i < seq.size(); i++) {
-                    Item item = seq.itemAt(i);
-                    String s = item.stringValue().trim();
-                    try {
-                        BigDecimal bd = new BigDecimal(s);
-                        BigInteger bi = bd.setScale(0, RoundingMode.HALF_UP).toBigInteger();
-                        if (bi.compareTo(BigInteger.ZERO) < 0) {
-                            throw new XsltDynamicError("XTDE0980", "Number in xsl:number value must not be negative, found: " + s);
-                        }
-                        numbers.add(bi);
-                    } catch (NumberFormatException e) {
-                        throw new XsltDynamicError("XTDE0980", "Cannot convert value to number in xsl:number: " + s);
-                    }
-                }
-            }
-        } else {
-            int targetNode = contextNode;
-            if (selectAst != null) {
-                Sequence seq = XPathEvaluator.eval(selectAst, store, contextNode, vars);
-                if (seq.size() != 1 || !(seq.head() instanceof NodeItem ni)) {
-                    throw new XsltDynamicError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
-                }
-                store = ni.nodeStore();
-                targetNode = ni.nodeId();
-            } else {
-                if (contextNode < 0 || store == null) {
-                    throw new XsltDynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
-                }
-                if (contextNode >= 1_000_000_000) {
-                    Item synth = getSyntheticItem(contextNode);
-                    if (!(synth instanceof NodeItem ni)) {
-                        throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
-                    }
-                    store = ni.nodeStore();
-                    targetNode = ni.nodeId();
-                } else {
-                    NodeStore resStore = resolveStore(store, targetNode);
-                    targetNode = resolveNodeId(targetNode);
-                    store = resStore;
-                }
-            }
-            if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || targetNode >= 1_000_000_000) {
-                throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number");
-            }
-
-            String lvl = (level != null && !level.isBlank()) ? level : "single";
-
-            if ("single".equals(lvl)) {
-                int fromNode = NodeStore.NULL_NODE;
-                if (fromAst != null) {
-                    for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
-                        if (PatternMatcher.matches(fromAst, store, p, vars)) {
-                            fromNode = p;
-                            break;
-                        }
-                    }
-                }
-                int c = NodeStore.NULL_NODE;
-                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
-                    if (matchesCountPattern(countAst, targetNode, curr, store, vars)) {
-                        c = curr;
-                        break;
-                    }
-                }
-                if (c != NodeStore.NULL_NODE) {
-                    long count = 1;
-                    for (int sib = store.getPrevSibling(c); sib != NodeStore.NULL_NODE; sib = store.getPrevSibling(sib)) {
-                        if (matchesCountPattern(countAst, targetNode, sib, store, vars)) {
-                            count++;
-                        }
-                    }
-                    numbers.add(BigInteger.valueOf(count));
-                }
-            } else if ("multiple".equals(lvl)) {
-                int fromNode = NodeStore.NULL_NODE;
-                if (fromAst != null) {
-                    for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
-                        if (PatternMatcher.matches(fromAst, store, p, vars)) {
-                            fromNode = p;
-                            break;
-                        }
-                    }
-                }
-                List<Integer> matched = new ArrayList<>();
-                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
-                    if (matchesCountPattern(countAst, targetNode, curr, store, vars)) {
-                        matched.add(curr);
-                    }
-                }
-                java.util.Collections.reverse(matched);
-                for (int m : matched) {
-                    long count = 1;
-                    for (int sib = store.getPrevSibling(m); sib != NodeStore.NULL_NODE; sib = store.getPrevSibling(sib)) {
-                        if (matchesCountPattern(countAst, targetNode, sib, store, vars)) {
-                            count++;
-                        }
-                    }
-                    numbers.add(BigInteger.valueOf(count));
-                }
-            } else if ("any".equals(lvl)) {
-                int effectiveTarget = targetNode;
-                if (store.getNodeKind(targetNode) == NodeKind.ATTRIBUTE) {
-                    int p = store.getParent(targetNode);
-                    if (p != NodeStore.NULL_NODE) {
-                        effectiveTarget = p;
-                    }
-                }
-                int fromNode = NodeStore.NULL_NODE;
-                if (fromAst != null) {
-                    for (int node = effectiveTarget; node >= 0; node--) {
-                        if (PatternMatcher.matches(fromAst, store, node, vars)) {
-                            fromNode = node;
-                            break;
-                        }
-                    }
-                }
-                int start = fromNode != NodeStore.NULL_NODE ? fromNode + 1 : 0;
-                long count = 0;
-                for (int node = start; node <= effectiveTarget; node++) {
-                    byte kind = store.getNodeKind(node);
-                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
-                        if (matchesCountPattern(countAst, targetNode, node, store, vars)) {
-                            count++;
-                        }
-                    }
-                }
-                if (effectiveTarget != targetNode && matchesCountPattern(countAst, targetNode, targetNode, store, vars)) {
-                    count++;
-                }
-                if (count > 0) {
-                    numbers.add(BigInteger.valueOf(count));
-                }
-            }
-        }
-
-        String formatted = NumberFormatter.formatNumbers(numbers, format, startAt, lang, letterValue, ordinal, groupingSep, groupingSize);
-        if (!formatted.isEmpty()) {
-            serializer.characters(formatted, false);
-            recordTemplateText(formatted);
-        }
-    }
-
-    private static boolean matchesCountPattern(XPathNode countAst, int targetNode, int candidateNode, NodeStore store, Map<String, Sequence> vars) {
-        if (countAst != null) {
-            return PatternMatcher.matches(countAst, store, candidateNode, vars);
-        }
-        int refNode = targetNode;
-        if (store.getNodeKind(refNode) == NodeKind.ATTRIBUTE) {
-            int p = store.getParent(refNode);
-            if (p != NodeStore.NULL_NODE) {
-                refNode = p;
-            }
-        }
-        if (store.getNodeKind(candidateNode) != store.getNodeKind(refNode)) {
-            return false;
-        }
-        return store.getNameCode(refNode) == store.getNameCode(candidateNode);
+        FormatRuntime.executeNumber(serializer, store, contextNode, valueAst, selectAst, level,
+                countAst, fromAst, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt,
+                groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
     }
 
     public static Sequence unparsedText(String href, String encoding) {
-        if (href == null) return Sequence.empty();
-        String content = readUnparsedText(href, encoding);
-        return StringValue.of(content);
+        return DocumentRuntime.unparsedText(getController(), href, encoding);
     }
 
     public static Sequence unparsedTextLines(String href, String encoding) {
-        if (href == null) return Sequence.empty();
-        String content = readUnparsedText(href, encoding);
-        if (content.isEmpty()) {
-            return Sequence.empty();
-        }
-        // Split on \r\n | \r | \n
-        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
-        // Per W3C spec: If the input ends with a newline, the trailing empty string is omitted
-        if (lines.length > 0 && lines[lines.length - 1].isEmpty() && (content.endsWith("\n") || content.endsWith("\r"))) {
-            lines = java.util.Arrays.copyOf(lines, lines.length - 1);
-        }
-        Item[] items = new Item[lines.length];
-        for (int i = 0; i < lines.length; i++) {
-            items[i] = StringValue.of(lines[i]);
-        }
-        return Sequence.of(items);
+        return DocumentRuntime.unparsedTextLines(getController(), href, encoding);
     }
 
     public static Sequence unparsedTextAvailable(String href, String encoding) {
-        if (href == null) return BooleanValue.FALSE;
-        try {
-            readUnparsedText(href, encoding);
-            return BooleanValue.TRUE;
-        } catch (Throwable t) {
-            return BooleanValue.FALSE;
-        }
+        return DocumentRuntime.unparsedTextAvailable(getController(), href, encoding);
     }
-
-    private static String readUnparsedText(String href, String encoding) {
-        if (href.contains("#")) {
-            throw new XsltDynamicError("FOUT1170", "href contains fragment identifier: " + href);
-        }
-        java.net.URI uri;
-        try {
-            java.net.URI rawUri = java.net.URI.create(href);
-            if (!rawUri.isAbsolute()) {
-                String base = null;
-                Stylesheet sheet = getCurrentStylesheet();
-                if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
-                    base = sheet.baseUri();
-                }
-                if (base != null) {
-                    uri = java.net.URI.create(base).resolve(rawUri);
-                } else {
-                    uri = rawUri;
-                }
-            } else {
-                uri = rawUri;
-            }
-        } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Invalid URI: " + href, e);
-        }
-
-        java.nio.charset.Charset charset = java.nio.charset.StandardCharsets.UTF_8;
-        if (encoding != null && !encoding.isBlank()) {
-            try {
-                charset = java.nio.charset.Charset.forName(encoding);
-            } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported encoding: " + encoding, e);
-            }
-        }
-
-        byte[] rawBytes;
-        try {
-            if (uri.getScheme() != null && (uri.getScheme().equalsIgnoreCase("http") || uri.getScheme().equalsIgnoreCase("https"))) {
-                // Return empty dummy if network unreachable
-                try (java.io.InputStream in = uri.toURL().openStream()) {
-                    rawBytes = in.readAllBytes();
-                } catch (Exception e) {
-                    throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + uri, e);
-                }
-            } else {
-                java.io.File file;
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    file = new java.io.File(uri);
-                } else {
-                    file = new java.io.File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                }
-                if (!file.exists() || !file.canRead()) {
-                    throw new XsltDynamicError("FOUT1170", "File not found or cannot be read: " + file.getAbsolutePath());
-                }
-                rawBytes = java.nio.file.Files.readAllBytes(file.toPath());
-            }
-        } catch (XsltDynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
-        }
-
-        // Determine charset if not specified, check BOM or XML declaration
-        if (encoding == null || encoding.isBlank()) {
-            if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFE && rawBytes[1] == (byte) 0xFF) {
-                charset = java.nio.charset.StandardCharsets.UTF_16BE;
-            } else if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFF && rawBytes[1] == (byte) 0xFE) {
-                charset = java.nio.charset.StandardCharsets.UTF_16LE;
-            } else if (rawBytes.length >= 3 && rawBytes[0] == (byte) 0xEF && rawBytes[1] == (byte) 0xBB && rawBytes[2] == (byte) 0xBF) {
-                charset = java.nio.charset.StandardCharsets.UTF_8;
-            } else {
-                String prefix = new String(rawBytes, 0, Math.min(rawBytes.length, 200), java.nio.charset.StandardCharsets.ISO_8859_1);
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<\\?xml[^>]+encoding=[\"\']([^\"\']+)[\"\']").matcher(prefix);
-                if (m.find()) {
-                    try {
-                        charset = java.nio.charset.Charset.forName(m.group(1));
-                    } catch (Exception ignored) {
-                        charset = java.nio.charset.StandardCharsets.UTF_8;
-                    }
-                } else {
-                    charset = java.nio.charset.StandardCharsets.UTF_8;
-                }
-            }
-        }
-
-        java.nio.charset.CharsetDecoder decoder = charset.newDecoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
-
-        String text;
-        try {
-            text = decoder.decode(java.nio.ByteBuffer.wrap(rawBytes)).toString();
-        } catch (java.nio.charset.CharacterCodingException e) {
-            throw new XsltDynamicError("FOUT1190", "Character decoding error with charset " + charset.name(), e);
-        }
-
-        // Strip BOM if present
-        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
-            text = text.substring(1);
-        }
-
-                // Check for XML 1.0 illegal characters, including NUL (\u0000)
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch == 0) {
-                throw new XsltDynamicError("FOUT1190", "String contains NUL character");
-            }
-            if (ch < 0x20 && ch != 0x9 && ch != 0xA && ch != 0xD) {
-                throw new XsltDynamicError("FOUT1190", "Illegal XML character: code point " + (int) ch);
-            }
-        }
-
-        return text;
-    }
-
 
     public static NodeStore loadSourceDocument(String href) {
-        return loadSourceDocument(null, -1, href, null);
+        return DocumentRuntime.loadSourceDocument(getController(), null, -1, href, null);
     }
 
     public static NodeStore loadSourceDocument(NodeStore currentStore, int currentContextNode, String hrefAvt, String baseUri) {
-        String href = evaluateAvt(currentStore, currentContextNode, hrefAvt);
-        if (href == null || href.isEmpty()) {
-            throw new XsltDynamicError("FODC0002", "Empty href for xsl:source-document");
-        }
-        if (href.contains("\\")) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
-        }
-        if (href.contains("#")) {
-            throw new XsltDynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
-        }
-        java.net.URI uri;
-        try {
-            java.net.URI rawUri = new java.net.URI(href);
-            if (!rawUri.isAbsolute()) {
-                if (baseUri != null && !baseUri.isEmpty()) {
-                    java.net.URI base = new java.net.URI(baseUri);
-                    uri = base.resolve(rawUri);
-                } else {
-                    Stylesheet sheet = getCurrentStylesheet();
-                    if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
-                        uri = new java.net.URI(sheet.baseUri()).resolve(rawUri);
-                    } else {
-                        uri = rawUri;
-                    }
-                }
-            } else {
-                uri = rawUri;
-            }
-        } catch (XsltDynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI: " + href, e);
-        }
-
-        String earlyUriKey = uri.toString();
-        NodeStore earlyCachedDoc = getController().documentCache().get(earlyUriKey);
-        if (earlyCachedDoc == null) {
-            earlyCachedDoc = getController().documentCache().get(uri.toASCIIString());
-        }
-        if (earlyCachedDoc == null) {
-            for (Map.Entry<String, NodeStore> entry : getController().documentCache().entrySet()) {
-                try {
-                    if (java.nio.file.Paths.get(uri).equals(java.nio.file.Paths.get(new java.net.URI(entry.getKey())))) {
-                        earlyCachedDoc = entry.getValue();
-                        break;
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-        if (earlyCachedDoc != null) {
-            return earlyCachedDoc;
-        }
-
-        java.nio.file.Path filePath = null;
-        java.io.InputStream in = null;
-        String systemId = uri.toString();
-        try {
-            if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
-                java.io.File file;
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    file = new java.io.File(uri);
-                } else {
-                    file = new java.io.File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                }
-                if (!file.exists() || !file.canRead() || file.isDirectory()) {
-                    throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
-                }
-                filePath = file.toPath();
-                systemId = file.toURI().toASCIIString();
-            } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
-                in = uri.toURL().openStream();
-            } else {
-                throw new XsltDynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
-            }
-        } catch (XsltDynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
-        }
-
-        String uriKey = uri.toString();
-        NodeStore cachedDoc = getController().documentCache().get(uriKey);
-        if (cachedDoc != null) {
-            return cachedDoc;
-        }
-
-        Stylesheet sheet = getCurrentStylesheet();
-        de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
-        XmlTreeLoader loader = new XmlTreeLoader();
-        try {
-            NodeStore loadedDoc;
-            if (filePath != null) {
-                loadedDoc = loader.load(filePath, filter);
-            } else {
-                try (java.io.InputStream stream = in) {
-                    loadedDoc = loader.load(stream, filter, systemId);
-                }
-            }
-            getController().documentCache().put(uriKey, loadedDoc);
-            return loadedDoc;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Failed to parse document: " + href, e);
-        }
-    }
-
-
-
-    public static void setCurrentStylesheetStore(FlatNodeStore store) {
-        getController().setStylesheetStore(store);
-    }
-
-    public static FlatNodeStore getCurrentStylesheetStore() {
-        return (FlatNodeStore) getController().stylesheetStore();
-    }
-
-    public static void pushBaseUri(String uri) {
-        if (uri != null && !uri.isEmpty()) {
-            getController().pushBaseUri(uri);
-        }
-    }
-
-    public static void popBaseUri(String uri) {
-        if (uri != null && !uri.isEmpty()) {
-            getController().popBaseUri(uri);
-        }
-    }
-
-    private static String currentStylesheetBaseUri() {
-        Stylesheet sheet = getCurrentStylesheet();
-        return (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) ? sheet.baseUri() : null;
-    }
-
-    public static String currentBaseUri() {
-        String base = getController().baseUri();
-        if (base != null && !base.isEmpty()) {
-            return base;
-        }
-        return currentStylesheetBaseUri();
+        return DocumentRuntime.loadSourceDocument(getController(), currentStore, currentContextNode, hrefAvt, baseUri);
     }
 
     public static Sequence doc(String uri, NodeStore currentStore) {
-        if (uri == null) return Sequence.empty();
-        try {
-            java.net.URI baseUri = null;
-            String curBase = currentBaseUri();
-            if (curBase != null && !curBase.isEmpty()) {
-                baseUri = new java.net.URI(curBase);
-            } else {
-                Stylesheet sheet = getCurrentStylesheet();
-                if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
-                    baseUri = new java.net.URI(sheet.baseUri());
-                }
-            }
-            java.net.URI targetUri;
-            if (uri.isEmpty()) {
-                if (baseUri != null) {
-                    targetUri = baseUri;
-                } else {
-                    FlatNodeStore sheetStore = (FlatNodeStore) getController().stylesheetStore();
-                    if (sheetStore != null) {
-                        return NodeItem.of(sheetStore, sheetStore.getDocumentNode());
-                    }
-                    if (currentStore instanceof FlatNodeStore fns) {
-                        return NodeItem.of(fns, fns.getDocumentNode());
-                    }
-                    return Sequence.empty();
-                }
-            } else {
-                targetUri = baseUri != null ? baseUri.resolve(uri) : new java.net.URI(uri);
-            }
-            if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
-                if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {
-                    return NodeItem.of(fns, fns.getDocumentNode());
-                }
-                try {
-                    if (java.nio.file.Paths.get(targetUri).equals(java.nio.file.Paths.get(new java.net.URI(fns.getDocumentUri())))) {
-                        return NodeItem.of(fns, fns.getDocumentNode());
-                    }
-                } catch (Exception ignored) {}
-            }
-            String cacheKey = targetUri.toString();
-            NodeStore cached = getController().documentCache().get(cacheKey);
-            if (cached == null) {
-                cached = getController().documentCache().get(targetUri.toASCIIString());
-            }
-            if (cached == null) {
-                for (Map.Entry<String, NodeStore> entry : getController().documentCache().entrySet()) {
-                    try {
-                        if (java.nio.file.Paths.get(targetUri).equals(java.nio.file.Paths.get(new java.net.URI(entry.getKey())))) {
-                            cached = entry.getValue();
-                            break;
-                        }
-                    } catch (Exception ignored) {}
-                }
-            }
-            if (cached instanceof FlatNodeStore fns) {
-                return NodeItem.of(fns, fns.getDocumentNode());
-            }
-            java.nio.file.Path path;
-            FlatNodeStore loaded;
-            Stylesheet sheet = getCurrentStylesheet();
-            de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
-            if ("file".equalsIgnoreCase(targetUri.getScheme())) {
-                path = java.nio.file.Path.of(targetUri);
-                loaded = new XmlTreeLoader().load(path, filter);
-            } else if (targetUri.getScheme() == null) {
-                path = java.nio.file.Path.of(targetUri.getPath());
-                loaded = new XmlTreeLoader().load(path, filter);
-            } else {
-                loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), filter, targetUri.toString());
-            }
-            getController().documentCache().put(cacheKey, loaded);
-            return NodeItem.of(loaded, loaded.getDocumentNode());
-        } catch (Exception e) {
-            return Sequence.empty();
-        }
+        return DocumentRuntime.doc(getController(), uri, currentStore);
     }
 
     public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
-        Stylesheet sheet = getCurrentStylesheet();
-        de.lyca.dagny.runtime.loader.WhitespaceFilter filter = sheet != null ? sheet.createWhitespaceFilter() : null;
-        String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
-        try {
-            return new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(xml), filter, null, currentBaseUri());
-        } catch (Exception e) {
-            String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
-            NodeStore wrapStore = new de.lyca.dagny.runtime.loader.XmlTreeLoader().load(new java.io.StringReader(wrapped), filter, null, currentBaseUri());
-            int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
-            while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
-                wrapElem = wrapStore.getNextSibling(wrapElem);
-            }
-            if (wrapElem == -1) return wrapStore;
-
-            FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(wrapStore.getNamePool());
-            if (currentBaseUri() != null) {
-                builder.setBaseUri(currentBaseUri());
-            }
-            builder.startDocument();
-            for (int child = wrapStore.getFirstChild(wrapElem); child != -1; child = wrapStore.getNextSibling(child)) {
-                copyNodeToBuilder(wrapStore, child, builder);
-            }
-            builder.endDocument();
-            return builder.build();
-        }
+        return DocumentRuntime.loadXmlFragment(getController(), xmlFragment);
     }
 
     public static NodeStore createRootlessElementStore(NodeStore src, int elemNodeId) {
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        String baseUri = currentBaseUri();
-        if (baseUri == null || baseUri.isEmpty()) {
-            baseUri = src.getBaseUri(elemNodeId);
-        }
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-        }
-        int code = src.getNameCode(elemNodeId);
-        int rootElem = builder.startRootElement(code);
-        Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
-        if (ns != null && !ns.isEmpty()) {
-            builder.setElementNamespaces(rootElem, ns);
-        }
-        for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
-            builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
-        }
-        for (int c = src.getFirstChild(elemNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder);
-        }
-        builder.endElement();
-        return builder.build();
+        return CopyRuntime.createRootlessElementStore(getController(), src, elemNodeId);
     }
 
     public static NodeStore createDocumentCopyStore(NodeStore src, int docNodeId) {
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        String baseUri = currentBaseUri();
-        if (baseUri == null || baseUri.isEmpty()) {
-            baseUri = src.getBaseUri(docNodeId);
-        }
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-        }
-        builder.startDocument();
-        for (int c = src.getFirstChild(docNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder);
-        }
-        builder.endDocument();
-        return builder.build();
-    }
-
-    private static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
-        byte kind = src.getNodeKind(nodeId);
-        switch (kind) {
-            case NodeKind.ELEMENT -> {
-                int code = src.getNameCode(nodeId);
-                int elemId = dst.startElement(code);
-                Map<String, String> ns = src.getInScopeNamespaces(nodeId);
-                if (ns != null && !ns.isEmpty()) {
-                    dst.setElementNamespaces(elemId, ns);
-                }
-                for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
-                    dst.addAttribute(src.getNameCode(a), src.getRawValue(a));
-                }
-                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
-                    copyNodeToBuilder(src, c, dst);
-                }
-                dst.endElement();
-            }
-            case NodeKind.TEXT -> dst.addText(src.getRawValue(nodeId));
-            case NodeKind.COMMENT -> dst.addComment(src.getRawValue(nodeId));
-            case NodeKind.PROCESSING_INSTRUCTION -> dst.addProcessingInstruction(src.getNameCode(nodeId), src.getRawValue(nodeId));
-        }
+        return CopyRuntime.createDocumentCopyStore(getController(), src, docNodeId);
     }
 
     public static void unregisterStylesheet(String className) {
@@ -7850,190 +6015,40 @@ public final class BytecodeRuntimeHelper {
         clearUnboundController();
     }
 
+    public static void setCurrentStylesheetStore(FlatNodeStore store) {
+        getController().setStylesheetStore(store);
+    }
+
+    public static FlatNodeStore getCurrentStylesheetStore() {
+        return (FlatNodeStore) getController().stylesheetStore();
+    }
+
+    public static void pushBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty()) {
+            getController().pushBaseUri(uri);
+        }
+    }
+
+    public static void popBaseUri(String uri) {
+        if (uri != null && !uri.isEmpty()) {
+            getController().popBaseUri(uri);
+        }
+    }
+
+    private static String currentStylesheetBaseUri() {
+        Stylesheet sheet = getCurrentStylesheet();
+        return (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) ? sheet.baseUri() : null;
+    }
+
+    public static String currentBaseUri() {
+        String base = getController().baseUri();
+        if (base != null && !base.isEmpty()) {
+            return base;
+        }
+        return currentStylesheetBaseUri();
+    }
+
     public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {
-        if (store == null) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
-        }
-        if (contextNode >= 1_000_000_000) {
-            Item synth = getSyntheticItem(contextNode);
-            if (synth instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                contextNode = ni.nodeId();
-            }
-        }
-        if (contextNode < 0) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
-        }
-
-        @SuppressWarnings("unchecked") List<AccumulatorDefinition> accList = (List<AccumulatorDefinition>) (List<?>) getController().currentAccumulators();
-        if (accList.isEmpty()) {
-            throw new XsltDynamicError("XTDE3340", "No accumulators declared in stylesheet");
-        }
-
-        AccumulatorDefinition matchedDef = null;
-        int maxPrec = -1;
-        for (AccumulatorDefinition def : accList) {
-            boolean matches = def.name().equals(accName) || def.qnameKey().equals(accName);
-            if (!matches) {
-                if (accName.contains(":")) {
-                    String local = accName.substring(accName.indexOf(':') + 1);
-                    if (def.name().equals(local) || def.qnameKey().endsWith("}" + local)) {
-                        matches = true;
-                    }
-                } else if (def.name().contains(":")) {
-                    String local = def.name().substring(def.name().indexOf(':') + 1);
-                    if (local.equals(accName)) {
-                        matches = true;
-                    }
-                }
-            }
-            if (matches) {
-                if (matchedDef == null || def.importPrecedence() > maxPrec) {
-                    matchedDef = def;
-                    maxPrec = def.importPrecedence();
-                }
-            }
-        }
-
-        if (matchedDef == null) {
-            throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
-        }
-
-        String postDescentAcc = getController().currentlyEvaluatingPostDescentAccumulator();
-        if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
-            throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
-        }
-
-
-
-        if (getController().currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);
-        }
-
-        Controller controller = getController();
-        AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());
-        if (cached != null) {
-            Sequence res = isAfter ? cached.after().get(contextNode) : cached.before().get(contextNode);
-            return res != null ? res : Sequence.empty();
-        }
-
-        getController().currentlyEvaluatingAccumulators().add(matchedDef.qnameKey());
-        try {
-            Map<Integer, Sequence> before = new HashMap<>();
-            Map<Integer, Sequence> after = new HashMap<>();
-
-            int docNode = store.getDocumentNode();
-            int root = docNode >= 0 ? docNode : contextNode;
-            while (store.getParent(root) >= 0) {
-                root = store.getParent(root);
-            }
-
-            Sequence initialVal;
-            if (matchedDef.initialValueAst() != null) {
-                XPathEvaluator.DynamicContext initCtx = new XPathEvaluator.DynamicContext(store, root, 1, 1, currentVariables());
-                initialVal = XPathEvaluator.eval(matchedDef.initialValueAst(), initCtx);
-            } else {
-                initialVal = Sequence.empty();
-            }
-            if (matchedDef.asSequenceType() != null) {
-                initialVal = validateAndCoerce(matchedDef.name(), initialVal, matchedDef.asType(), "XPTY0004");
-            }
-
-            List<AccumulatorRule> sortedRules = new ArrayList<>(matchedDef.rules());
-            sortedRules.sort((r1, r2) -> Double.compare(r2.priority(), r1.priority()));
-
-            Sequence[] currentHolder = new Sequence[]{initialVal};
-            traverseAccumulator(store, root, sortedRules, matchedDef, currentHolder, before, after);
-
-            AccumulatorValues av = new AccumulatorValues(before, after);
-            controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
-
-            Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
-            return res != null ? res : Sequence.empty();
-        } finally {
-            getController().currentlyEvaluatingAccumulators().remove(matchedDef.qnameKey());
-        }
+        return AccumulatorRuntime.evaluateAccumulator(getController(), store, contextNode, accName, isAfter);
     }
-
-    private static void traverseAccumulator(NodeStore store, int node, List<AccumulatorRule> sortedRules,
-                                            AccumulatorDefinition def, Sequence[] currentHolder,
-                                            Map<Integer, Sequence> before, Map<Integer, Sequence> after) {
-        if (node < 0) return;
-
-        // 1. Start-tag phase
-        AccumulatorRule startRule = findMatchingAccumulatorRule(store, node, "start-tag", sortedRules);
-        if (startRule != null) {
-            currentHolder[0] = evaluateAccumulatorRule(store, node, startRule, currentHolder[0], def);
-        }
-        before.put(node, currentHolder[0]);
-
-        // Per XSLT 3.0 §19.1: Attribute and namespace nodes are not visited during accumulator traversal.
-
-        // 2. Children
-        int child = store.getFirstChild(node);
-        while (child != -1) {
-            traverseAccumulator(store, child, sortedRules, def, currentHolder, before, after);
-            child = store.getNextSibling(child);
-        }
-
-        // 3. End-tag phase
-        AccumulatorRule endRule = findMatchingAccumulatorRule(store, node, "end-tag", sortedRules);
-        if (endRule != null) {
-            getController().setCurrentlyEvaluatingPostDescentAccumulator(def.name());
-            try {
-                currentHolder[0] = evaluateAccumulatorRule(store, node, endRule, currentHolder[0], def);
-            } finally {
-                getController().setCurrentlyEvaluatingPostDescentAccumulator(null);
-            }
-        }
-        after.put(node, currentHolder[0]);
-    }
-
-    private static AccumulatorRule findMatchingAccumulatorRule(NodeStore store, int nodeId, String phase, List<AccumulatorRule> rules) {
-        AccumulatorRule bestRule = null;
-        double bestPriority = Double.NEGATIVE_INFINITY;
-        Map<String, Sequence> vars = currentVariables();
-        for (AccumulatorRule rule : rules) {
-            if (phase.equals(rule.phase())) {
-                boolean matches = rule.matchAst() != null
-                        && PatternMatcher.matches(rule.matchAst(), store, nodeId, vars);
-                if (matches) {
-                    if (bestRule == null || rule.priority() >= bestPriority) {
-                        bestRule = rule;
-                        bestPriority = rule.priority();
-                    }
-                }
-            }
-        }
-        return bestRule;
-    }
-
-    private static Sequence evaluateAccumulatorRule(NodeStore store, int nodeId, AccumulatorRule rule, Sequence currentVal, AccumulatorDefinition def) {
-        Map<String, Sequence> vars = new HashMap<>(currentVariables());
-        vars.put("value", currentVal);
-        Sequence res;
-        if (rule.selectAst() != null) {
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, 1, 1, vars);
-            res = XPathEvaluator.eval(rule.selectAst(), ctx);
-        } else if (rule.body() != null && !rule.body().isEmpty()) {
-            List<Item> items = new ArrayList<>();
-            Controller ctrl = getController();
-            ctrl.pushFrame();
-            ctrl.bindVariable("value", currentVal);
-            try {
-                evaluateFunctionInstructions(store, nodeId, rule.body(), items);
-                res = Sequence.of(items.toArray(new Item[0]));
-            } finally {
-                ctrl.popFrame();
-            }
-        } else {
-            res = Sequence.empty();
-        }
-
-        if (def.asSequenceType() != null) {
-            res = validateAndCoerce(def.name(), res, def.asType(), "XPTY0004");
-        }
-        return res;
-    }
-
 }

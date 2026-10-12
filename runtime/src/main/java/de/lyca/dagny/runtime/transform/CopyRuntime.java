@@ -1,0 +1,611 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.xdm.ArrayItem;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Runtime execution logic for shallow copy (xsl:copy) and deep copy (xsl:copy-of).
+ */
+public final class CopyRuntime {
+
+    private CopyRuntime() {}
+
+    // --- Shallow Copy Methods ---
+
+    public static void startElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        String uri = store.getNamePool().getUri(code);
+        serializer.startElement(prefix, local, uri);
+        if (uri != null && !uri.isEmpty()) {
+            serializer.namespace(prefix, uri);
+        }
+    }
+
+    public static void endElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        serializer.endElement(prefix, local);
+    }
+
+    public static void attributeShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String local = store.getNamePool().getLocalName(code);
+        String prefix = store.getNamePool().getPrefix(code);
+        String fullName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + local : local;
+        serializer.attribute(fullName, store.getRawValue(contextNode).toString());
+    }
+
+    public static void namespaceShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String prefix = store.getNamePool().getLocalName(code);
+        String uri = store.getRawValue(contextNode).toString();
+        serializer.namespace(prefix, uri);
+    }
+
+    public static void commentShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        serializer.comment(store.getRawValue(contextNode));
+    }
+
+    public static void piShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        int code = store.getNameCode(contextNode);
+        String target = store.getNamePool().getLocalName(code);
+        serializer.processingInstruction(target, store.getRawValue(contextNode).toString());
+    }
+
+    // --- Deep Copy (xsl:copy / xsl:copy-of) Methods ---
+
+    public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
+        return copyStart(Controller.current(), store, contextNode, true, serializer);
+    }
+
+    public static boolean copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        return copyStart(Controller.current(), store, contextNode, copyNamespaces, serializer);
+    }
+
+    public static boolean copyStart(Controller ctrl, NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
+        }
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        if (contextNode >= 1_000_000_000 && ctrl != null) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            } else if (item instanceof AtomicItem ai) {
+                serializer.characters(ai.stringValue(), false);
+                return false;
+            }
+        }
+        if (store == null || contextNode < 0) {
+            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
+        }
+        byte kind = store.getNodeKind(contextNode);
+        if (kind == NodeKind.ELEMENT) {
+            int code = store.getNameCode(contextNode);
+            String local = store.getNamePool().getLocalName(code);
+            String prefix = store.getNamePool().getPrefix(code);
+            String elemUri = store.getNamePool().getUri(code);
+            serializer.startElement(prefix, local, elemUri);
+
+            if (serializer.hasAsType() && serializer.getElementDepth() == 1) {
+                String base = store.getBaseUri(contextNode);
+                if (base != null && !base.isEmpty()) {
+                    serializer.attribute("xml:base", base);
+                }
+            }
+
+            Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
+            if (copyNamespaces) {
+                if (inScope != null) {
+                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                        String p = entry.getKey();
+                        if (!"xml".equals(p)) {
+                            serializer.namespace(p, entry.getValue());
+                        }
+                    }
+                }
+            } else {
+                if (inScope != null && inScope.containsKey(prefix)) {
+                    serializer.namespace(prefix, inScope.get(prefix));
+                } else if (elemUri != null && !elemUri.isEmpty()) {
+                    serializer.namespace(prefix, elemUri);
+                }
+            }
+            return true;
+        } else if (kind == NodeKind.DOCUMENT) {
+            return true;
+        } else if (kind == NodeKind.TEXT) {
+            serializer.characters(store.getRawValue(contextNode), false);
+            return false;
+        } else if (kind == NodeKind.ATTRIBUTE) {
+            int aCode = store.getNameCode(contextNode);
+            String aPrefix = store.getNamePool().getPrefix(aCode);
+            String aLocal = store.getNamePool().getLocalName(aCode);
+            String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+            serializer.attribute(aName, store.getRawValue(contextNode).toString());
+            return false;
+        } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            int code = store.getNameCode(contextNode);
+            String target = store.getNamePool().getLocalName(code);
+            String data = store.getRawValue(contextNode).toString();
+            serializer.processingInstruction(target, data);
+            return false;
+        } else if (kind == NodeKind.COMMENT) {
+            serializer.comment(store.getRawValue(contextNode));
+            return false;
+        } else if (kind == NodeKind.NAMESPACE) {
+            int code = store.getNameCode(contextNode);
+            String prefix = store.getNamePool().getLocalName(code);
+            String uri = store.getRawValue(contextNode).toString();
+            serializer.namespace(prefix, uri);
+            return false;
+        }
+        return false;
+    }
+
+    public static void copyEnd(NodeStore store, int contextNode, XmlSerializer serializer) {
+        copyEnd(Controller.current(), store, contextNode, serializer);
+    }
+
+    public static void copyEnd(Controller ctrl, NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        if (contextNode >= 1_000_000_000 && ctrl != null) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            }
+        }
+        byte kind = store.getNodeKind(contextNode);
+        if (kind == NodeKind.ELEMENT) {
+            serializer.endElement();
+        }
+    }
+
+    public static void copyOf(NodeStore store, int contextNode, Object ast, XmlSerializer serializer) {
+        copyOf(Controller.current(), store, contextNode, ast, true, serializer);
+    }
+
+    public static void copyOf(NodeStore store, int contextNode, Object ast, boolean copyNamespaces, XmlSerializer serializer) {
+        copyOf(Controller.current(), store, contextNode, ast, copyNamespaces, serializer);
+    }
+
+    public static void copyOf(Controller ctrl, NodeStore store, int contextNode, Object ast, boolean copyNamespaces, XmlSerializer serializer) {
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        Sequence s = ctrl != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
+        if (s == null || s.isEmpty()) return;
+        if (ctrl != null) {
+            ctrl.recordTemplateItems(s);
+            if (ctrl.isTemplateReturningSequence()) {
+                return;
+            }
+        }
+        if (serializer.hasAsType()) {
+            if (!serializer.isInsideElement()) {
+                List<Item> copiedItems = new ArrayList<>();
+                SequenceIterator it = s.iterate();
+                while (it.hasNext()) {
+                    Item item = it.next();
+                    if (item instanceof NodeItem ni) {
+                        byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
+                        if (kind == NodeKind.ELEMENT) {
+                            copiedItems.add(NodeItem.of(createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId()), 0));
+                        } else if (kind == NodeKind.DOCUMENT) {
+                            copiedItems.add(NodeItem.of(createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId()), 0));
+                        } else {
+                            copiedItems.add(item);
+                        }
+                    } else {
+                        copiedItems.add(item);
+                    }
+                }
+                serializer.recordSequence(Sequence.of(copiedItems.toArray(Item[]::new)));
+                return;
+            }
+            if (s.head() instanceof NodeItem ni) {
+                byte k = ni.nodeStore().getNodeKind(ni.nodeId());
+                if (k == NodeKind.ATTRIBUTE) {
+                    serializer.recordSequence(s);
+                    return;
+                }
+            }
+        }
+        SequenceIterator it = s.iterate();
+        while (it.hasNext()) {
+            emitCopyOfItem(it.next(), copyNamespaces, serializer);
+        }
+    }
+
+    public static void emitCopyOfItem(Item item, boolean copyNamespaces, XmlSerializer serializer) {
+        if (item instanceof NodeItem ni) {
+            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+            serializer.resetAtomicState();
+        } else if (item instanceof ArrayItem arr) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
+            } else {
+                Sequence flat = arr.flatten();
+                SequenceIterator fit = flat.iterate();
+                while (fit.hasNext()) {
+                    emitCopyOfItem(fit.next(), copyNamespaces, serializer);
+                }
+            }
+        } else if (item instanceof MapItem mapItem) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
+            } else if (serializer.hasAsType()) {
+                serializer.recordItem(mapItem);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else if (item instanceof FunctionItem fi) {
+            if (serializer.hasAsType()) {
+                serializer.recordItem(fi);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else {
+            serializer.atomicValue(item.stringValue());
+        }
+    }
+
+    public static void sequence(NodeStore store, int contextNode, Object ast, XmlSerializer serializer) {
+        sequence(Controller.current(), store, contextNode, ast, serializer);
+    }
+
+    public static void sequence(Controller ctrl, NodeStore store, int contextNode, Object ast, XmlSerializer serializer) {
+        if (ast == null) return;
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        Sequence s = ctrl != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
+        if (s == null || s.isEmpty()) return;
+        if (ctrl != null) {
+            ctrl.recordTemplateItems(s);
+            if (ctrl.isTemplateReturningSequence()) {
+                return;
+            }
+        }
+        if (serializer.hasAsType()) {
+            serializer.recordSequence(s);
+            return;
+        }
+        SequenceIterator it = s.iterate();
+        while (it.hasNext()) {
+            emitSequenceItem(it.next(), serializer);
+        }
+    }
+
+    public static void emitSequence(Sequence s, XmlSerializer serializer) {
+        if (s == null || s.isEmpty()) return;
+        SequenceIterator it = s.iterate();
+        while (it.hasNext()) {
+            emitSequenceItem(it.next(), serializer);
+        }
+    }
+
+    public static void emitSequenceItem(Item item, XmlSerializer serializer) {
+        if (item instanceof NodeItem ni) {
+            serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
+            serializer.resetAtomicState();
+        } else if (item instanceof ArrayItem arr) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
+            } else {
+                Sequence flat = arr.flatten();
+                SequenceIterator it = flat.iterate();
+                while (it.hasNext()) {
+                    emitSequenceItem(it.next(), serializer);
+                }
+            }
+        } else if (item instanceof MapItem mapItem) {
+            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
+            } else if (serializer.hasAsType()) {
+                serializer.recordItem(mapItem);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else if (item instanceof FunctionItem fi) {
+            if (serializer.hasAsType()) {
+                serializer.recordItem(fi);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            }
+        } else {
+            serializer.atomicValue(item.stringValue());
+        }
+    }
+
+    public static void serializeNodeSubtree(NodeStore store, int nodeId, XmlSerializer serializer) {
+        serializeNodeSubtree(store, nodeId, true, serializer);
+    }
+
+    public static void serializeNodeSubtree(NodeStore store, int nodeId, boolean copyNamespaces, XmlSerializer serializer) {
+        byte kind = store.getNodeKind(nodeId);
+        switch (kind) {
+            case NodeKind.DOCUMENT -> {
+                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
+                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
+                }
+            }
+            case NodeKind.ELEMENT -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String prefix = store.getNamePool().getPrefix(code);
+                String elemUri = store.getNamePool().getUri(code);
+                serializer.startElement(prefix, local, elemUri);
+
+                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
+                if (copyNamespaces) {
+                    if (inScope != null) {
+                        for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                            String p = entry.getKey();
+                            if (!"xml".equals(p)) {
+                                serializer.namespace(p, entry.getValue());
+                            }
+                        }
+                    }
+                } else {
+                    String uri = store.getNamePool().getUri(code);
+                    if (uri != null && !uri.isEmpty()) {
+                        serializer.namespace(prefix, uri);
+                    } else if (prefix != null && inScope.containsKey(prefix)) {
+                        serializer.namespace(prefix, inScope.get(prefix));
+                    } else if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty())) {
+                        if (serializer.hasActiveDefaultNamespace()) {
+                            serializer.namespace("", "");
+                        }
+                    }
+                }
+
+                for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
+                    int aCode = store.getNameCode(a);
+                    String aLocal = store.getNamePool().getLocalName(aCode);
+                    String aPrefix = store.getNamePool().getPrefix(aCode);
+                    String aUri = store.getNamePool().getUri(aCode);
+                    if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
+                        if (aUri != null && !aUri.isEmpty()) {
+                            serializer.namespace(aPrefix, aUri);
+                        }
+                    }
+                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+                    serializer.attribute(aName, store.getRawValue(a).toString());
+                }
+
+                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
+                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
+                }
+
+                serializer.endElement(prefix, local);
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int aCode = store.getNameCode(nodeId);
+                String aLocal = store.getNamePool().getLocalName(aCode);
+                String aPrefix = store.getNamePool().getPrefix(aCode);
+                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+                serializer.attribute(aName, store.getRawValue(nodeId).toString());
+            }
+            case NodeKind.TEXT -> {
+                serializer.characters(store.getRawValue(nodeId), false);
+            }
+            case NodeKind.COMMENT -> {
+                serializer.comment(store.getRawValue(nodeId));
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int code = store.getNameCode(nodeId);
+                String target = store.getNamePool().getLocalName(code);
+                serializer.processingInstruction(target, store.getRawValue(nodeId));
+            }
+            case NodeKind.NAMESPACE -> {
+                int code = store.getNameCode(nodeId);
+                String prefix = store.getNamePool().getLocalName(code);
+                String uri = store.getRawValue(nodeId).toString();
+                serializer.namespace(prefix, uri);
+            }
+            default -> {}
+        }
+    }
+
+    public static NodeStore createRootlessElementStore(NodeStore src, int elemNodeId) {
+        return createRootlessElementStore(Controller.current(), src, elemNodeId);
+    }
+
+    public static NodeStore createRootlessElementStore(Controller ctrl, NodeStore src, int elemNodeId) {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
+        String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(elemNodeId);
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+        }
+        int code = src.getNameCode(elemNodeId);
+        int rootElem = builder.startRootElement(code);
+        Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
+        if (ns != null && !ns.isEmpty()) {
+            builder.setElementNamespaces(rootElem, ns);
+        }
+        for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
+            builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
+        }
+        for (int c = src.getFirstChild(elemNodeId); c != -1; c = src.getNextSibling(c)) {
+            copyNodeToBuilder(src, c, builder);
+        }
+        builder.endElement();
+        return builder.build();
+    }
+
+    public static NodeStore createDocumentCopyStore(NodeStore src, int docNodeId) {
+        return createDocumentCopyStore(Controller.current(), src, docNodeId);
+    }
+
+    public static NodeStore createDocumentCopyStore(Controller ctrl, NodeStore src, int docNodeId) {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
+        String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(docNodeId);
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+        }
+        builder.startDocument();
+        for (int c = src.getFirstChild(docNodeId); c != -1; c = src.getNextSibling(c)) {
+            copyNodeToBuilder(src, c, builder);
+        }
+        builder.endDocument();
+        return builder.build();
+    }
+
+    public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
+        byte kind = src.getNodeKind(nodeId);
+        switch (kind) {
+            case NodeKind.ELEMENT -> {
+                int code = src.getNameCode(nodeId);
+                int elemId = dst.startElement(code);
+                Map<String, String> ns = src.getInScopeNamespaces(nodeId);
+                if (ns != null && !ns.isEmpty()) {
+                    dst.setElementNamespaces(elemId, ns);
+                }
+                for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
+                    dst.addAttribute(src.getNameCode(a), src.getRawValue(a));
+                }
+                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
+                    copyNodeToBuilder(src, c, dst);
+                }
+                dst.endElement();
+            }
+            case NodeKind.TEXT -> dst.addText(src.getRawValue(nodeId));
+            case NodeKind.COMMENT -> dst.addComment(src.getRawValue(nodeId));
+            case NodeKind.PROCESSING_INSTRUCTION -> dst.addProcessingInstruction(src.getNameCode(nodeId), src.getRawValue(nodeId));
+        }
+    }
+
+    public static String serializeJson(Item item) {
+        return serializeJson(item, false);
+    }
+
+    public static String serializeJson(Item item, boolean allowDuplicateNames) {
+        if (item instanceof MapItem map) {
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            Set<String> seenKeys = new HashSet<>();
+            for (var entry : map.asMap().entrySet()) {
+                String keyStr = entry.getKey().stringValue();
+                if (!allowDuplicateNames && !seenKeys.add(keyStr)) {
+                    throw new XsltDynamicError("SERE0022", "Duplicate key in JSON map serialization: " + keyStr);
+                }
+                if (!first) sb.append(",");
+                first = false;
+                sb.append('"').append(escapeJson(keyStr)).append('"').append(":");
+                Sequence val = entry.getValue();
+                if (val == null || val.isEmpty()) {
+                    sb.append("null");
+                } else if (val.size() == 1) {
+                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
+                } else {
+                    sb.append("[");
+                    SequenceIterator itSeq = val.iterate();
+                    boolean firstItem = true;
+                    while (itSeq.hasNext()) {
+                        if (!firstItem) sb.append(",");
+                        firstItem = false;
+                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("}");
+            return sb.toString();
+        } else if (item instanceof ArrayItem arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 1; i <= arr.arrayLength(); i++) {
+                if (i > 1) sb.append(",");
+                Sequence val = arr.get(i);
+                if (val == null || val.isEmpty()) {
+                    sb.append("null");
+                } else if (val.size() == 1) {
+                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
+                } else {
+                    sb.append("[");
+                    SequenceIterator itSeq = val.iterate();
+                    boolean firstItem = true;
+                    while (itSeq.hasNext()) {
+                        if (!firstItem) sb.append(",");
+                        firstItem = false;
+                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
+                    }
+                    sb.append("]");
+                }
+            }
+            sb.append("]");
+            return sb.toString();
+        } else {
+            return serializeJsonItem(item, allowDuplicateNames);
+        }
+    }
+
+    private static String serializeJsonItem(Item it, boolean allowDuplicateNames) {
+        if (it == null) return "null";
+        if (it instanceof MapItem m) return serializeJson(m, allowDuplicateNames);
+        if (it instanceof ArrayItem a) return serializeJson(a, allowDuplicateNames);
+        if (it instanceof BooleanValue bv) return bv.asBoolean() ? "true" : "false";
+        if (it instanceof IntegerItem iv) return iv.stringValue();
+        if (it instanceof DoubleValue dv) return dv.stringValue();
+        if (it instanceof DecimalValue dec) return dec.stringValue();
+        if (it instanceof FloatValue fv) return fv.stringValue();
+        return '"' + escapeJson(it.stringValue()) + '"';
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"') sb.append("\\\"");
+            else if (c == '\\') sb.append("\\\\");
+            else if (c == '\b') sb.append("\\b");
+            else if (c == '\f') sb.append("\\f");
+            else if (c == '\n') sb.append("\\n");
+            else if (c == '\r') sb.append("\\r");
+            else if (c == '\t') sb.append("\\t");
+            else if (c < 0x20) {
+                sb.append(String.format("\\u%04x", (int) c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+}

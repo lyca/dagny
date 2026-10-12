@@ -1,5 +1,8 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
 /**
  * Common runtime interface for XSLT key definitions (xsl:key).
  */
@@ -34,4 +37,12 @@ public interface KeyDefinition {
      * Whether the key uses a sequence constructor rather than a use attribute.
      */
     boolean hasSequenceConstructor();
+
+    default boolean matches(NodeStore store, int node, Controller ctrl) {
+        return false;
+    }
+
+    default Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
+        return Sequence.empty();
+    }
 }

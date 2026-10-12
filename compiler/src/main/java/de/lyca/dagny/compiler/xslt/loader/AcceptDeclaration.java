@@ -67,8 +67,7 @@ public record AcceptDeclaration(String component, String names, String visibilit
         }
         if (pat.startsWith("*:")) {
             String local = pat.substring(2);
-            String targetLocal = target.contains(":") ? target.substring(target.lastIndexOf(':') + 1)
-                    : (target.contains("}") ? target.substring(target.lastIndexOf('}') + 1) : target);
+            String targetLocal = LoaderUtils.extractLocalName(target);
             return local.equals(targetLocal);
         }
         return pat.equals(target);

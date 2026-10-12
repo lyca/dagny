@@ -55,7 +55,8 @@ public final class PackageLinker {
                                   Set<String> declaredTemplates, Set<String> declaredVariables,
                                   Set<String> declaredAttributeSets, Set<String> declaredModeNames,
                                   boolean isSecondaryPackage, Set<String> packageLoadingStack,
-                                  InstructionBuilder instructionBuilder, ModelBuilder modelBuilder) {
+                                  InstructionBuilder instructionBuilder, ModelBuilder modelBuilder,
+                                  UsedPackagePrivates usedPackagePrivates) {
         if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
         }
@@ -231,8 +232,8 @@ public final class PackageLinker {
             }
             String qname = LoaderUtils.resolveQName(ovEl, rawName);
             for (AcceptDeclaration ad : accepts) {
-                if ((ad.matches(ovComp, qname, arity) && ad.getPriority(ovComp, qname, arity) == 0.0)
-                        || (ad.matches(ovComp, rawName, arity) && ad.getPriority(ovComp, rawName, arity) == 0.0)) {
+                if ((ad.matches(ovComp, qname, arity) && ad.getPriority(ovComp, qname, arity) >= 0.0)
+                        || (ad.matches(ovComp, rawName, arity) && ad.getPriority(ovComp, rawName, arity) >= 0.0)) {
                     throw new XsltStaticError("XTSE3051", "Component overridden in xsl:override cannot be explicitly named in xsl:accept: " + rawName);
                 }
             }
@@ -527,11 +528,13 @@ public final class PackageLinker {
             String vis = fd.visibility();
             if ("private".equals(vis)) {
                 functions.add(fd);
-                String local = LoaderUtils.extractLocalName(fd.name());
-                if (fd.namespaceUri() != null && !fd.namespaceUri().isEmpty()) {
-                    acceptedFunctions.add("Q{" + fd.namespaceUri() + "}" + local + "#" + arity);
-                } else {
-                    acceptedFunctions.add(local + "#" + arity);
+                if (usedPackagePrivates != null) {
+                    String local = LoaderUtils.extractLocalName(fd.name());
+                    if (fd.namespaceUri() != null && !fd.namespaceUri().isEmpty()) {
+                        usedPackagePrivates.functions().add("Q{" + fd.namespaceUri() + "}" + local + "#" + arity);
+                    } else {
+                        usedPackagePrivates.functions().add(local + "#" + arity);
+                    }
                 }
                 continue;
             }
@@ -565,10 +568,10 @@ public final class PackageLinker {
                 String vis = tr.visibility();
                 if ("private".equals(vis)) {
                     templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
-                    if (tr.name() != null) {
+                    if (tr.name() != null && usedPackagePrivates != null) {
                         if (tr.name().startsWith("Q{") && tr.name().contains("}")) {
-                            acceptedTemplates.add(tr.name());
-                            acceptedTemplates.add(tr.name().substring(tr.name().indexOf('}') + 1));
+                            usedPackagePrivates.templates().add(tr.name());
+                            usedPackagePrivates.templates().add(tr.name().substring(tr.name().indexOf('}') + 1));
                         } else {
                             int colon = tr.name().indexOf(':');
                             if (colon > 0) {
@@ -576,11 +579,11 @@ public final class PackageLinker {
                                 String local = tr.name().substring(colon + 1);
                                 String uri = elem.lookupNamespaceURI(pfx);
                                 if (uri != null && !uri.isEmpty()) {
-                                    acceptedTemplates.add("Q{" + uri + "}" + local);
+                                    usedPackagePrivates.templates().add("Q{" + uri + "}" + local);
                                 }
-                                acceptedTemplates.add(local);
+                                usedPackagePrivates.templates().add(local);
                             } else {
-                                acceptedTemplates.add(tr.name());
+                                usedPackagePrivates.templates().add(tr.name());
                             }
                         }
                     }
@@ -627,22 +630,24 @@ public final class PackageLinker {
             String vis = vi.visibility();
             if ("private".equals(vis)) {
                 globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible()));
-                String vName = vi.name();
-                if (vName.startsWith("Q{") && vName.contains("}")) {
-                    acceptedVariables.add(vName);
-                    acceptedVariables.add(vName.substring(vName.indexOf('}') + 1));
-                } else {
-                    int colon = vName.indexOf(':');
-                    if (colon > 0) {
-                        String pfx = vName.substring(0, colon);
-                        String local = vName.substring(colon + 1);
-                        String uri = elem.lookupNamespaceURI(pfx);
-                        if (uri != null && !uri.isEmpty()) {
-                            acceptedVariables.add("Q{" + uri + "}" + local);
-                        }
-                        acceptedVariables.add(local);
+                if (usedPackagePrivates != null) {
+                    String vName = vi.name();
+                    if (vName.startsWith("Q{") && vName.contains("}")) {
+                        usedPackagePrivates.variables().add(vName);
+                        usedPackagePrivates.variables().add(vName.substring(vName.indexOf('}') + 1));
                     } else {
-                        acceptedVariables.add(vName);
+                        int colon = vName.indexOf(':');
+                        if (colon > 0) {
+                            String pfx = vName.substring(0, colon);
+                            String local = vName.substring(colon + 1);
+                            String uri = elem.lookupNamespaceURI(pfx);
+                            if (uri != null && !uri.isEmpty()) {
+                                usedPackagePrivates.variables().add("Q{" + uri + "}" + local);
+                            }
+                            usedPackagePrivates.variables().add(local);
+                        } else {
+                            usedPackagePrivates.variables().add(vName);
+                        }
                     }
                 }
                 continue;
@@ -685,22 +690,24 @@ public final class PackageLinker {
             }
             if ("private".equals(vis)) {
                 attributeSets.add(new AttributeSetDefinition(pkgScopePrefix + asd.name(), rewrittenUses, asd.attributes(), asd.importPrecedence(), asd.visibility()));
-                String asName = asd.name();
-                if (asName.startsWith("Q{") && asName.contains("}")) {
-                    acceptedAttributeSets.add(asName);
-                    acceptedAttributeSets.add(asName.substring(asName.indexOf('}') + 1));
-                } else {
-                    int colon = asName.indexOf(':');
-                    if (colon > 0) {
-                        String pfx = asName.substring(0, colon);
-                        String local = asName.substring(colon + 1);
-                        String uri = elem.lookupNamespaceURI(pfx);
-                        if (uri != null && !uri.isEmpty()) {
-                            acceptedAttributeSets.add("Q{" + uri + "}" + local);
-                        }
-                        acceptedAttributeSets.add(local);
+                if (usedPackagePrivates != null) {
+                    String asName = asd.name();
+                    if (asName.startsWith("Q{") && asName.contains("}")) {
+                        usedPackagePrivates.attributeSets().add(asName);
+                        usedPackagePrivates.attributeSets().add(asName.substring(asName.indexOf('}') + 1));
                     } else {
-                        acceptedAttributeSets.add(asName);
+                        int colon = asName.indexOf(':');
+                        if (colon > 0) {
+                            String pfx = asName.substring(0, colon);
+                            String local = asName.substring(colon + 1);
+                            String uri = elem.lookupNamespaceURI(pfx);
+                            if (uri != null && !uri.isEmpty()) {
+                                usedPackagePrivates.attributeSets().add("Q{" + uri + "}" + local);
+                            }
+                            usedPackagePrivates.attributeSets().add(local);
+                        } else {
+                            usedPackagePrivates.attributeSets().add(asName);
+                        }
                     }
                 }
                 continue;
@@ -1153,13 +1160,17 @@ public final class PackageLinker {
             Set<String> acceptedFunctions,
             Set<String> acceptedVariables,
             Set<String> acceptedAttributeSets,
-            Set<String> acceptedModeNames
+            Set<String> acceptedModeNames,
+            UsedPackagePrivates usedPackagePrivates
     ) {
         // 1. First apply and validate visibility on all declared components.
         // This ensures XTSE3010 and XTSE3025 errors take precedence over unreferenced expose tokens.
         for (int i = 0; i < templates.size(); i++) {
             TemplateRule rule = templates.get(i);
             if (rule.name() == null || rule.matchPattern() != null || acceptedTemplates.contains(rule.name())) {
+                continue;
+            }
+            if (usedPackagePrivates != null && (usedPackagePrivates.templates().contains(rule.name()) || usedPackagePrivates.templates().contains(LoaderUtils.extractLocalName(rule.name())))) {
                 continue;
             }
             
@@ -1251,7 +1262,7 @@ public final class PackageLinker {
                     String resolvedName = resolveComponentName(rootElem, tok);
                     for (TemplateRule t : templates) {
                         if (t.name() != null && t.matchPattern() == null && !acceptedTemplates.contains(t.name())) {
-                            boolean isPrivateUsed = false;
+                            boolean isPrivateUsed = usedPackagePrivates != null && (usedPackagePrivates.templates().contains(t.name()) || usedPackagePrivates.templates().contains(LoaderUtils.extractLocalName(t.name())));
                             if (!isPrivateUsed && !isMaskedTemplate(t, templates)) {
                                 if (componentNameMatches(t.name(), resolvedName, tok)) {
                                     found = true;

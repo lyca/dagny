@@ -45,6 +45,10 @@ public interface CompiledStylesheet {
         return null;
     }
 
+    default String baseUri() {
+        return null;
+    }
+
     default void nextMatch(NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
     }
 

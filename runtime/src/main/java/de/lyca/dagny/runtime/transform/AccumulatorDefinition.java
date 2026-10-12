@@ -1,5 +1,8 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
 /**
  * Common runtime interface for XSLT accumulator definitions (xsl:accumulator).
  */
@@ -29,4 +32,16 @@ public interface AccumulatorDefinition {
      * Import precedence of the defining module.
      */
     int importPrecedence();
+
+    default Sequence evaluateInitialValue(NodeStore store, int root, Controller ctrl) {
+        return Sequence.empty();
+    }
+
+    default Sequence evaluateStartTag(NodeStore store, int node, Sequence currentVal, Controller ctrl) {
+        return currentVal;
+    }
+
+    default Sequence evaluateEndTag(NodeStore store, int node, Sequence currentVal, Controller ctrl) {
+        return currentVal;
+    }
 }

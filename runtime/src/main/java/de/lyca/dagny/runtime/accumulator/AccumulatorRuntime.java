@@ -1,0 +1,193 @@
+package de.lyca.dagny.runtime.accumulator;
+
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
+import de.lyca.dagny.runtime.transform.AccumulatorValues;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Runtime execution and tree traversal logic for accumulators (xsl:accumulator, accumulator-before, accumulator-after).
+ */
+public final class AccumulatorRuntime {
+
+    private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
+
+    private AccumulatorRuntime() {}
+
+    public static void registerStylesheetAccumulators(String className, List<? extends AccumulatorDefinition> accumulators) {
+        if (className != null && accumulators != null) {
+            STYLESHEET_ACCUMULATORS.put(className, List.copyOf(accumulators));
+        }
+    }
+
+    public static void initStylesheetAccumulators(String className) {
+        initStylesheetAccumulators(className, Controller.current());
+    }
+
+    public static void initStylesheetAccumulators(String className, Controller ctrl) {
+        if (ctrl == null) return;
+        List<AccumulatorDefinition> accs = STYLESHEET_ACCUMULATORS.get(className);
+        if (accs != null) {
+            ctrl.setCurrentAccumulators(accs);
+        }
+    }
+
+    public static void unregisterStylesheet(String className) {
+        if (className != null) {
+            STYLESHEET_ACCUMULATORS.remove(className);
+        }
+    }
+
+    public static void clearAll() {
+        STYLESHEET_ACCUMULATORS.clear();
+    }
+
+    public static Sequence evaluateAccumulator(NodeStore store, int contextNode, String accName, boolean isAfter) {
+        return getAccumulatorValue(Controller.current(), store, contextNode, accName, isAfter);
+    }
+
+    public static Sequence evaluateAccumulator(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
+        return getAccumulatorValue(controller, store, contextNode, accName, isAfter);
+    }
+
+    public static Sequence getAccumulatorValue(NodeStore store, int contextNode, String accName, boolean isAfter) {
+        return getAccumulatorValue(Controller.current(), store, contextNode, accName, isAfter);
+    }
+
+    public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
+        if (store == null) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+        }
+        if (controller != null && contextNode >= 1_000_000_000) {
+            Item synth = controller.getSyntheticItem(contextNode);
+            if (synth instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            }
+        }
+        if (contextNode < 0) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+        }
+
+        List<AccumulatorDefinition> accList = controller != null ? controller.currentAccumulators() : List.of();
+        if (accList.isEmpty()) {
+            throw new XsltDynamicError("XTDE3340", "No accumulators declared in stylesheet");
+        }
+
+        AccumulatorDefinition matchedDef = null;
+        int maxPrec = -1;
+        for (AccumulatorDefinition def : accList) {
+            boolean matches = def.name().equals(accName) || def.qnameKey().equals(accName);
+            if (!matches) {
+                if (accName.contains(":")) {
+                    String local = accName.substring(accName.indexOf(':') + 1);
+                    if (def.name().equals(local) || def.qnameKey().endsWith("}" + local)) {
+                        matches = true;
+                    }
+                } else if (def.name().contains(":")) {
+                    String local = def.name().substring(def.name().indexOf(':') + 1);
+                    if (local.equals(accName)) {
+                        matches = true;
+                    }
+                }
+            }
+            if (matches) {
+                if (matchedDef == null || def.importPrecedence() > maxPrec) {
+                    matchedDef = def;
+                    maxPrec = def.importPrecedence();
+                }
+            }
+        }
+
+        if (matchedDef == null) {
+            throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
+        }
+
+        if (controller != null) {
+            String postDescentAcc = controller.currentlyEvaluatingPostDescentAccumulator();
+            if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
+                throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
+            }
+
+            if (controller.currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
+                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);
+            }
+
+            AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());
+            if (cached != null) {
+                Sequence res = isAfter ? cached.after().get(contextNode) : cached.before().get(contextNode);
+                return res != null ? res : Sequence.empty();
+            }
+
+            controller.currentlyEvaluatingAccumulators().add(matchedDef.qnameKey());
+        }
+
+        try {
+            Map<Integer, Sequence> before = new HashMap<>();
+            Map<Integer, Sequence> after = new HashMap<>();
+
+            int docNode = store.getDocumentNode();
+            int root = docNode >= 0 ? docNode : contextNode;
+            while (store.getParent(root) >= 0) {
+                root = store.getParent(root);
+            }
+
+            Sequence initialVal = matchedDef.evaluateInitialValue(store, root, controller);
+            Sequence[] currentHolder = new Sequence[]{initialVal};
+            traverseAccumulator(controller, store, root, matchedDef, currentHolder, before, after);
+
+            AccumulatorValues av = new AccumulatorValues(before, after);
+            if (controller != null) {
+                controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
+            }
+
+            Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
+            return res != null ? res : Sequence.empty();
+        } finally {
+            if (controller != null) {
+                controller.currentlyEvaluatingAccumulators().remove(matchedDef.qnameKey());
+            }
+        }
+    }
+
+    private static void traverseAccumulator(Controller controller, NodeStore store, int node,
+                                            AccumulatorDefinition def, Sequence[] currentHolder,
+                                            Map<Integer, Sequence> before, Map<Integer, Sequence> after) {
+        if (node < 0) return;
+
+        // 1. Start-tag phase
+        currentHolder[0] = def.evaluateStartTag(store, node, currentHolder[0], controller);
+        before.put(node, currentHolder[0]);
+
+        // Per XSLT 3.0 §19.1: Attribute and namespace nodes are not visited during accumulator traversal.
+
+        // 2. Children
+        int child = store.getFirstChild(node);
+        while (child != -1) {
+            traverseAccumulator(controller, store, child, def, currentHolder, before, after);
+            child = store.getNextSibling(child);
+        }
+
+        // 3. End-tag phase
+        if (controller != null) {
+            controller.setCurrentlyEvaluatingPostDescentAccumulator(def.name());
+        }
+        try {
+            currentHolder[0] = def.evaluateEndTag(store, node, currentHolder[0], controller);
+        } finally {
+            if (controller != null) {
+                controller.setCurrentlyEvaluatingPostDescentAccumulator(null);
+            }
+        }
+        after.put(node, currentHolder[0]);
+    }
+}

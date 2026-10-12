@@ -104,6 +104,15 @@ public record OutputProperties(
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true, null, false);
     }
 
+    public OutputProperties withCharacterMaps(Map<String, String> characterMaps) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames
+        );
+    }
+
     public static final OutputProperties DEFAULT = new OutputProperties(
             "xml",
             false,
