@@ -3,7 +3,6 @@ package de.lyca.dagny.compiler.xpath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -24,16 +23,6 @@ public class ArrayTest {
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
-        return writer.toString();
-    }
-
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
         return writer.toString();
     }
 
@@ -63,12 +52,6 @@ public class ArrayTest {
         assertThat(res1).contains("<sq-second>second</sq-second>");
         assertThat(res1).contains("<curly-size>3</curly-size>");
         assertThat(res1).contains("<curly-third>3</curly-third>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<sq-first>first</sq-first>");
-        assertThat(res2).contains("<sq-second>second</sq-second>");
-        assertThat(res2).contains("<curly-size>3</curly-size>");
-        assertThat(res2).contains("<curly-third>3</curly-third>");
     }
 
     @Test
@@ -99,12 +82,6 @@ public class ArrayTest {
         assertThat(res1).contains("<head>a</head>");
         assertThat(res1).contains("<sub-first>b</sub-first>");
         assertThat(res1).contains("<rev-first>d</rev-first>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<size>4</size>");
-        assertThat(res2).contains("<head>a</head>");
-        assertThat(res2).contains("<sub-first>b</sub-first>");
-        assertThat(res2).contains("<rev-first>d</rev-first>");
     }
 
     @Test
@@ -131,10 +108,5 @@ public class ArrayTest {
         assertThat(res1).contains("<flat>10 20 30 40 50</flat>");
         assertThat(res1).contains("<join-size>3</join-size>");
         assertThat(res1).contains("<join-all>x y z</join-all>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<flat>10 20 30 40 50</flat>");
-        assertThat(res2).contains("<join-size>3</join-size>");
-        assertThat(res2).contains("<join-all>x y z</join-all>");
     }
 }

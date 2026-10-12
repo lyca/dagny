@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -85,7 +84,7 @@ class EvaluateInstructionTest {
     }
 
     @Test
-    void testEvaluateInterpretedMode() throws Exception {
+    void testEvaluateWithMultipleParameters() throws Exception {
         String xml = "<root><a val='10'/><b val='20'/></root>";
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -100,14 +99,7 @@ class EvaluateInstructionTest {
                 </xsl:stylesheet>
                 """;
 
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        String result = transformer.transform(stylesheet, xmlStore);
+        String result = transform(xml, xslt);
         assertThat(result).contains("<out>30</out>");
     }
 

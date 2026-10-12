@@ -3,7 +3,6 @@ package de.lyca.dagny.compiler.xslt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -23,15 +22,6 @@ public class NamespaceTest {
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
-        return writer.toString();
-    }
-
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
         return writer.toString();
     }
 
@@ -60,12 +50,6 @@ public class NamespaceTest {
         assertThat(res1).contains("<xsl:template");
         assertThat(res1).contains("<out>generated</out>");
         assertThat(res1).doesNotContain("<axsl:");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<xsl:stylesheet");
-        assertThat(res2).contains("<xsl:template");
-        assertThat(res2).contains("<out>generated</out>");
-        assertThat(res2).doesNotContain("<axsl:");
     }
 
     @Test
@@ -89,11 +73,6 @@ public class NamespaceTest {
         assertThat(res1).contains("xmlns:custom=\"http://example.com/ns\"");
         assertThat(res1).contains("xmlns:dyn=\"http://example.org/dynamic\"");
         assertThat(res1).contains("<child>content</child>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("xmlns:custom=\"http://example.com/ns\"");
-        assertThat(res2).contains("xmlns:dyn=\"http://example.org/dynamic\"");
-        assertThat(res2).contains("<child>content</child>");
     }
 
     @Test
@@ -114,9 +93,6 @@ public class NamespaceTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("xmlns=\"http://example.org/default\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("xmlns=\"http://example.org/default\"");
     }
 
     @Test
@@ -162,11 +138,5 @@ public class NamespaceTest {
         assertThat(res1).contains("xmlns:ns1=\"http://ns1.example.org\"");
         assertThat(res1).contains("attr=\"val\"");
         assertThat(res1).contains("<child>data</child>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<dynamic-root");
-        assertThat(res2).contains("xmlns:ns1=\"http://ns1.example.org\"");
-        assertThat(res2).contains("attr=\"val\"");
-        assertThat(res2).contains("<child>data</child>");
     }
 }

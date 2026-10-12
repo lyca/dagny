@@ -1,17 +1,28 @@
 package de.lyca.dagny.compiler.xslt;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
+import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
+import java.io.StringWriter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class XsltTransformerTest {
+
+    private String transform(Stylesheet stylesheet, FlatNodeStore xmlStore) throws Exception {
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        compiled.transform(xmlStore, serializer);
+        return writer.toString();
+    }
 
     @Test
     void testBasicTransformation() throws Exception {
@@ -35,7 +46,7 @@ class XsltTransformerTest {
                     </xsl:template>
 
                     <xsl:template match="book">
-                        <div class="book-card" data-id="{@id}">
+                        <div class=\"book-card\" data-id=\"{@id}\">
                             <h1><xsl:value-of select="title"/></h1>
                             <p><xsl:value-of select="author"/></p>
                         </div>
@@ -49,8 +60,7 @@ class XsltTransformerTest {
         XsltLoader xsltLoader = new XsltLoader();
         Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
 
-        XsltTransformer transformer = new XsltTransformer();
-        String result = transformer.transform(stylesheet, xmlStore);
+        String result = transform(stylesheet, xmlStore);
 
         assertThat(result).contains("<html>");
         assertThat(result).contains("<div class=\"book-card\" data-id=\"42\">");
@@ -90,8 +100,7 @@ class XsltTransformerTest {
         XsltLoader xsltLoader = new XsltLoader();
         Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
 
-        XsltTransformer transformer = new XsltTransformer();
-        String result = transformer.transform(stylesheet, xmlStore);
+        String result = transform(stylesheet, xmlStore);
 
         assertThat(result).contains("<li>Apple: Affordable</li>");
         assertThat(result).doesNotContain("Banana"); // stock="0"
@@ -123,8 +132,7 @@ class XsltTransformerTest {
         XsltLoader xsltLoader = new XsltLoader();
         Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
 
-        XsltTransformer transformer = new XsltTransformer();
-        String result = transformer.transform(stylesheet, xmlStore);
+        String result = transform(stylesheet, xmlStore);
 
         assertThat(result).contains("<span>FoundMe</span>");
     }

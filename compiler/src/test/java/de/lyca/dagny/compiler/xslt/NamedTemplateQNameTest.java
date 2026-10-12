@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -30,16 +29,6 @@ class NamedTemplateQNameTest {
         return writer.toString();
     }
 
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
-        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
-
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        new XsltTransformer().transform(stylesheet, xmlStore, serializer);
-        return writer.toString();
-    }
-
     @Test
     void testCallTemplateWithDifferentPrefixesSameNamespace() throws Exception {
         String xml = "<doc><val>hello</val></doc>";
@@ -64,9 +53,6 @@ class NamedTemplateQNameTest {
 
         String resCompiled = transformCompiled(xml, xslt);
         assertThat(resCompiled).contains("<res>world</res>");
-
-        String resInterpreted = transformInterpreted(xml, xslt);
-        assertThat(resInterpreted).contains("<res>world</res>");
     }
 
     @Test
@@ -92,9 +78,6 @@ class NamedTemplateQNameTest {
 
         String resCompiled = transformCompiled(xml, xslt);
         assertThat(resCompiled).contains("<res>eq-val</res>");
-
-        String resInterpreted = transformInterpreted(xml, xslt);
-        assertThat(resInterpreted).contains("<res>eq-val</res>");
     }
 
     @Test

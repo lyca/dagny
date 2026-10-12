@@ -3,7 +3,6 @@ package de.lyca.dagny.compiler.xpath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -27,16 +26,6 @@ public class ArrowTest {
         return writer.toString();
     }
 
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
-        return writer.toString();
-    }
-
     @Test
     void testArrowOperatorChaining() throws Exception {
         String xslt = """
@@ -57,10 +46,6 @@ public class ArrowTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<res>HELLO WORLD</res>");
         assertThat(res1).contains("<sub>bcd</sub>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<res>HELLO WORLD</res>");
-        assertThat(res2).contains("<sub>bcd</sub>");
     }
 
     @Test
@@ -80,9 +65,6 @@ public class ArrowTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<cat>Hello, World!</cat>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<cat>Hello, World!</cat>");
     }
 
     @Test
@@ -104,9 +86,5 @@ public class ArrowTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<nums>2 4 6</nums>");
         assertThat(res1).contains("<strs>ABC DEF</strs>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<nums>2 4 6</nums>");
-        assertThat(res2).contains("<strs>ABC DEF</strs>");
     }
 }

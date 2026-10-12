@@ -4,7 +4,6 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
@@ -45,16 +44,6 @@ public class IncludeImportTest {
         return stripXmlDecl(writer.toString());
     }
 
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        NodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
-        return stripXmlDecl(writer.toString());
-    }
-
     @Test
     public void testIncludeWithURIResolver() throws Exception {
         Map<String, String> moduleMap = new HashMap<>();
@@ -83,11 +72,9 @@ public class IncludeImportTest {
 
         Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
         String resultBytecode = runTransform(stylesheet, XML);
-        String resultInterpreted = runInterpreted(stylesheet, XML);
 
         String expected = "<out><included>[Hello]</included><included>[World]</included></out>";
         assertEquals(expected, resultBytecode);
-        assertEquals(expected, resultInterpreted);
     }
 
     @Test
@@ -123,11 +110,9 @@ public class IncludeImportTest {
 
         Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
         String resultBytecode = runTransform(stylesheet, XML);
-        String resultInterpreted = runInterpreted(stylesheet, XML);
 
         String expected = "<out><overridden-item>Hello</overridden-item><overridden-item>World</overridden-item></out>";
         assertEquals(expected, resultBytecode);
-        assertEquals(expected, resultInterpreted);
     }
 
     @Test
@@ -161,11 +146,9 @@ public class IncludeImportTest {
 
         Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
         String resultBytecode = runTransform(stylesheet, XML);
-        String resultInterpreted = runInterpreted(stylesheet, XML);
 
         String expected = "<out><wrapper><original-value>Hello</original-value></wrapper><wrapper><original-value>World</original-value></wrapper></out>";
         assertEquals(expected, resultBytecode);
-        assertEquals(expected, resultInterpreted);
     }
 
     @Test
@@ -208,11 +191,9 @@ public class IncludeImportTest {
 
         Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
         String resultBytecode = runTransform(stylesheet, XML);
-        String resultInterpreted = runInterpreted(stylesheet, XML);
 
         String expected = "<out><level3><level2><level1>Hello</level1></level2></level3><level3><level2><level1>World</level1></level2></level3></out>";
         assertEquals(expected, resultBytecode);
-        assertEquals(expected, resultInterpreted);
     }
 
     @Test
@@ -497,9 +478,6 @@ public class IncludeImportTest {
         String expected = "<out><included>[A]</included><extra-imported>B</extra-imported></out>";
 
         String bytecodeRes = runTransform(stylesheet, xml);
-        String interpretedRes = runInterpreted(stylesheet, xml);
-
         assertEquals(expected, bytecodeRes);
-        assertEquals(expected, interpretedRes);
     }
 }

@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -34,12 +33,6 @@ class FunctionTypeValidationTest {
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(store, serializer);
         return writer.toString();
-    }
-
-    private String runInterpreted(String xml, String xslt) throws Exception {
-        Stylesheet stylesheet = loadStylesheet(xslt);
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        return new XsltTransformer().transform(stylesheet, store);
     }
 
     // --- XTSE0760: xsl:param in xsl:function must not specify default value or tunnel='yes' ---
@@ -256,9 +249,6 @@ class FunctionTypeValidationTest {
                 """;
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out>15</out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out>15</out>");
     }
 
     @Test
@@ -299,9 +289,6 @@ class FunctionTypeValidationTest {
                 """;
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out>42</out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out>42</out>");
     }
 
     @Test

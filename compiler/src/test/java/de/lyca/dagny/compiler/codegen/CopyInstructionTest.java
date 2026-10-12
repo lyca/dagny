@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -33,7 +32,6 @@ class CopyInstructionTest {
 
         String expected = "<item><extra></extra></item>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -52,7 +50,6 @@ class CopyInstructionTest {
 
         String expected = "<item id=\"123\" code=\"abc\"><extra></extra></item>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -69,7 +66,6 @@ class CopyInstructionTest {
                 """;
 
         assertThat(transformCompiled(xml, xslt)).doesNotContain("<ignored");
-        assertThat(transformInterpreted(xml, xslt)).doesNotContain("<ignored");
     }
 
     @Test
@@ -87,7 +83,6 @@ class CopyInstructionTest {
 
         String expected = "<result><book isbn=\"978-3\"><title>Advanced Compilers</title><author>Aho</author></book></result>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -217,21 +212,6 @@ class CopyInstructionTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }

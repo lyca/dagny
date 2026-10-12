@@ -2,7 +2,6 @@ package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -51,7 +50,7 @@ class TreatExprTest {
     }
 
     @Test
-    void testInStylesheetCompiledAndInterpreted() throws Exception {
+    void testInStylesheetCompiled() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                     <xsl:template match="/">
@@ -72,9 +71,5 @@ class TreatExprTest {
         compiled.transform(store, new XmlSerializer(sw));
         String compiledOut = sw.toString();
         assertThat(compiledOut).contains("<a>42</a>");
-
-        // Interpreted
-        String interpOut = new XsltTransformer().transform(stylesheet, store);
-        assertThat(interpOut).contains("<a>42</a>");
     }
 }

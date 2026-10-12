@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -34,16 +33,6 @@ public class AttributeSetTest {
         return writer.toString();
     }
 
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
-        return writer.toString();
-    }
-
     @Test
     void testBasicLiteralResultElementUseAttributeSets() throws Exception {
         String xslt = """
@@ -66,10 +55,6 @@ public class AttributeSetTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("class=\"btn primary\"");
         assertThat(res1).contains("role=\"button\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("class=\"btn primary\"");
-        assertThat(res2).contains("role=\"button\"");
     }
 
     @Test
@@ -104,12 +89,6 @@ public class AttributeSetTest {
         assertThat(res1).contains("data-active=\"true\"");
         assertThat(res1).contains("class=\"custom\"");
         assertThat(res1).contains("tabindex=\"0\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("id=\"elem-1\"");
-        assertThat(res2).contains("data-active=\"true\"");
-        assertThat(res2).contains("class=\"custom\"");
-        assertThat(res2).contains("tabindex=\"0\"");
     }
 
     @Test
@@ -140,10 +119,6 @@ public class AttributeSetTest {
         assertThat(res1).contains("title=\"Overridden Title\"");
         assertThat(res1).doesNotContain("color=\"red\"");
         assertThat(res1).doesNotContain("title=\"Initial Title\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("color=\"blue\"");
-        assertThat(res2).contains("title=\"Overridden Title\"");
     }
 
     @Test
@@ -172,10 +147,6 @@ public class AttributeSetTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<item data-id=\"100\" data-code=\"code-ABC\">");
         assertThat(res1).contains("<item data-id=\"200\" data-code=\"code-XYZ\">");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<item data-id=\"100\" data-code=\"code-ABC\">");
-        assertThat(res2).contains("<item data-id=\"200\" data-code=\"code-XYZ\">");
     }
 
     @Test
@@ -200,9 +171,6 @@ public class AttributeSetTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<my-element flag=\"yes\"><root flag=\"yes\">copied</root></my-element>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<my-element flag=\"yes\"><root flag=\"yes\">copied</root></my-element>");
     }
 
     @Test
@@ -270,10 +238,5 @@ public class AttributeSetTest {
         assertThat(res1).contains("color=\"green\""); // Overridden by higher precedence
         assertThat(res1).contains("font=\"Arial\"");   // Inherited from imported
         assertThat(res1).contains("size=\"12pt\"");    // Added by main
-
-        String res2 = runInterpreted(stylesheet, "<root/>");
-        assertThat(res2).contains("color=\"green\"");
-        assertThat(res2).contains("font=\"Arial\"");
-        assertThat(res2).contains("size=\"12pt\"");
     }
 }

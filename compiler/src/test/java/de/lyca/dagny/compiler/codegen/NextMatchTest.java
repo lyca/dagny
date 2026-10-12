@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -50,9 +49,6 @@ class NextMatchTest {
 
         String compiledResult = transformCompiled(xml, xslt);
         assertThat(compiledResult).contains("<out><special><item-wrapper><generic>Hello</generic></item-wrapper></special></out>");
-
-        String interpretedResult = transformInterpreted(xml, xslt);
-        assertThat(interpretedResult).contains("<out><special><item-wrapper><generic>Hello</generic></item-wrapper></special></out>");
     }
 
     @Test
@@ -86,9 +82,6 @@ class NextMatchTest {
 
         String compiledResult = transformCompiled(xml, xslt);
         assertThat(compiledResult).contains("<out><first><second bonus=\"extra-data\">Hello</second></first></out>");
-
-        String interpretedResult = transformInterpreted(xml, xslt);
-        assertThat(interpretedResult).contains("<out><first><second bonus=\"extra-data\">Hello</second></first></out>");
     }
 
     @Test
@@ -114,9 +107,6 @@ class NextMatchTest {
 
         String compiledResult = transformCompiled(xml, xslt);
         assertThat(compiledResult).contains("<out><wrap>TextContent</wrap></out>");
-
-        String interpretedResult = transformInterpreted(xml, xslt);
-        assertThat(interpretedResult).contains("<out><wrap>TextContent</wrap></out>");
     }
 
     private static String transformCompiled(String xml, String xslt) throws Exception {
@@ -132,21 +122,6 @@ class NextMatchTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }

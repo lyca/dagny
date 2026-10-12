@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -31,7 +30,6 @@ class ExpandTextTest {
 
         String expected = "<out>Item ID is 42 and text is Hello World. Literal braces: {escaped}</out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -55,11 +53,6 @@ class ExpandTextTest {
         assertThat(compiled).contains("<enabled>Expanded: 10</enabled>");
         assertThat(compiled).contains("<disabled>Not expanded: {@id}</disabled>");
         assertThat(compiled).contains("<again>Re-expanded: 10</again>");
-
-        String interpreted = transformInterpreted(xml, xslt);
-        assertThat(interpreted).contains("<enabled>Expanded: 10</enabled>");
-        assertThat(interpreted).contains("<disabled>Not expanded: {@id}</disabled>");
-        assertThat(interpreted).contains("<again>Re-expanded: 10</again>");
     }
 
     @Test
@@ -78,9 +71,6 @@ class ExpandTextTest {
 
         String compiled = transformCompiled(xml, xslt);
         assertThat(compiled).contains("Result: 14!Literal: {number(.) * 2}!");
-
-        String interpreted = transformInterpreted(xml, xslt);
-        assertThat(interpreted).contains("Result: 14!Literal: {number(.) * 2}!");
     }
 
     @Test
@@ -96,7 +86,6 @@ class ExpandTextTest {
 
         // CDATA should remain unexpanded as {42 * 2}
         assertThat(transformCompiled(xml, xslt)).contains("<out>{42 * 2}</out>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<out>{42 * 2}</out>");
     }
 
     @Test
@@ -158,7 +147,6 @@ class ExpandTextTest {
 
         String expected = "<out>Empty: </out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -176,7 +164,6 @@ class ExpandTextTest {
 
         String expected = "<out>Goodbye Mars!</out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -212,21 +199,6 @@ class ExpandTextTest {
         return writer.toString();
     }
 
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
-
-        return writer.toString();
-    }
-
     @Test
     void testCommentOnlyTvtEvaluatesToEmpty() throws Exception {
         String xml = "<root/>";
@@ -240,7 +212,6 @@ class ExpandTextTest {
 
         String expected = "<out></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test

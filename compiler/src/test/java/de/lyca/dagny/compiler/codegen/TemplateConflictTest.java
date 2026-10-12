@@ -1,8 +1,9 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
+import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -43,10 +44,6 @@ class TemplateConflictTest {
         assertThatThrownBy(() -> transformCompiled(xml, xslt))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTDE0540");
-
-        assertThatThrownBy(() -> transformInterpreted(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTDE0540");
     }
 
     @Test
@@ -73,13 +70,10 @@ class TemplateConflictTest {
 
         String compiledResult = transformCompiled(xml, xslt);
         assertThat(compiledResult).contains("<out><second>Resolved</second></out>");
-
-        String interpretedResult = transformInterpreted(xml, xslt);
-        assertThat(interpretedResult).contains("<out><second>Resolved</second></out>");
     }
 
     @Test
-    void testAmbiguousNextMatchRaisesXTDE0540() {
+    void testAmbiguousNextMatchRaisesXTDE0540() throws Exception {
         String xml = "<root><item type=\"special\">Ambiguous</item></root>";
 
         String xslt = """
@@ -103,8 +97,14 @@ class TemplateConflictTest {
                 </xsl:stylesheet>
                 """;
 
-        // Interpreted mode checks dispatcher.dispatchNextMatch
-        assertThatThrownBy(() -> transformInterpreted(xml, xslt))
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        TemplateDispatcher dispatcher = new TemplateDispatcher(stylesheet);
+        int rootNode = xmlStore.getFirstChild(xmlStore.getDocumentNode());
+        int itemNode = xmlStore.getFirstChild(rootNode);
+        TemplateRule specialRule = stylesheet.templates().get(1);
+
+        assertThatThrownBy(() -> dispatcher.dispatchNextMatch(xmlStore, itemNode, null, specialRule))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
@@ -126,7 +126,6 @@ class TemplateConflictTest {
                 """;
 
         assertThat(transformCompiled(xml, xslt)).contains("<matched>Union</matched>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<matched>Union</matched>");
     }
 
     @Test
@@ -148,7 +147,6 @@ class TemplateConflictTest {
                 """;
 
         assertThat(transformCompiled(xml, xslt)).contains("<second>Resolved</second>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<second>Resolved</second>");
     }
 
     @Test
@@ -171,7 +169,6 @@ class TemplateConflictTest {
                 """;
 
         assertThat(transformCompiled(xml, xslt)).contains("<second>Resolved</second>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<second>Resolved</second>");
     }
 
     private static String transformCompiled(String xml, String xslt) throws Exception {
@@ -187,21 +184,6 @@ class TemplateConflictTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }

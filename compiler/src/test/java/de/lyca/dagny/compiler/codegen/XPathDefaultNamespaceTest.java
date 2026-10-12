@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -31,7 +30,6 @@ class XPathDefaultNamespaceTest {
 
         String expected = "<out>1:Hello</out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -49,7 +47,6 @@ class XPathDefaultNamespaceTest {
 
         String expected = "<res attr=\"42\"></res>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -76,10 +73,6 @@ class XPathDefaultNamespaceTest {
         String compiled = transformCompiled(xml, xslt);
         assertThat(compiled).contains("<alpha>Alpha</alpha>");
         assertThat(compiled).contains("<beta>Beta</beta>");
-
-        String interpreted = transformInterpreted(xml, xslt);
-        assertThat(interpreted).contains("<alpha>Alpha</alpha>");
-        assertThat(interpreted).contains("<beta>Beta</beta>");
     }
 
     @Test
@@ -106,10 +99,6 @@ class XPathDefaultNamespaceTest {
         String compiled = transformCompiled(xml, xslt);
         assertThat(compiled).contains("<none>No NS</none>");
         assertThat(compiled).contains("<ns>In NS</ns>");
-
-        String interpreted = transformInterpreted(xml, xslt);
-        assertThat(interpreted).contains("<none>No NS</none>");
-        assertThat(interpreted).contains("<ns>In NS</ns>");
     }
 
     @Test
@@ -129,7 +118,6 @@ class XPathDefaultNamespaceTest {
 
         String expected = "<out><val>1</val><val>2</val></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     private static String transformCompiled(String xml, String xslt) throws Exception {
@@ -145,21 +133,6 @@ class XPathDefaultNamespaceTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }

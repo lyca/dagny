@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -23,15 +22,6 @@ public class KeyTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(store, serializer);
-        return writer.toString();
-    }
-
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, store, serializer);
         return writer.toString();
     }
 
@@ -71,10 +61,6 @@ public class KeyTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<sales><name>Alice</name><name>Charlie</name></sales>");
         assertThat(res1).contains("<it><name>Bob</name></it>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<sales><name>Alice</name><name>Charlie</name></sales>");
-        assertThat(res2).contains("<it><name>Bob</name></it>");
     }
 
     @Test
@@ -108,12 +94,6 @@ public class KeyTest {
         assertThat(res1).contains("<item id=\"3\"></item>");
         assertThat(res1).contains("<item id=\"4\"></item>");
         assertThat(res1).doesNotContain("<item id=\"2\"");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<item id=\"1\"></item>");
-        assertThat(res2).contains("<item id=\"3\"></item>");
-        assertThat(res2).contains("<item id=\"4\"></item>");
-        assertThat(res2).doesNotContain("<item id=\"2\"");
     }
 
     @Test
@@ -143,10 +123,6 @@ public class KeyTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<p1>CustA</p1>");
         assertThat(res1).contains("<p2>SuppB</p2>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<p1>CustA</p1>");
-        assertThat(res2).contains("<p2>SuppB</p2>");
     }
 
     @Test
@@ -175,10 +151,6 @@ public class KeyTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<first>Section One</first>");
         assertThat(res1).contains("<second>Section Two Section Three</second>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<first>Section One</first>");
-        assertThat(res2).contains("<second>Section Two Section Three</second>");
     }
 
     @Test
@@ -220,9 +192,5 @@ public class KeyTest {
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<b1><name>Alice</name></b1>");
         assertThat(res1).contains("<b2><name>Charlie</name></b2>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<b1><name>Alice</name></b1>");
-        assertThat(res2).contains("<b2><name>Charlie</name></b2>");
     }
 }

@@ -3,7 +3,6 @@ package de.lyca.dagny.compiler.xslt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -24,16 +23,6 @@ public class PatternMatchTest {
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
-        return writer.toString();
-    }
-
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
         return writer.toString();
     }
 
@@ -58,9 +47,6 @@ public class PatternMatchTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out><first>A</first><other>B</other><other>C</other></out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out><first>A</first><other>B</other><other>C</other></out>");
     }
 
     @Test
@@ -87,9 +73,6 @@ public class PatternMatchTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out><ab>1</ab><cyes>2</cyes><ab>3</ab><fallback>4</fallback></out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out><ab>1</ab><cyes>2</cyes><ab>3</ab><fallback>4</fallback></out>");
     }
 
     @Test
@@ -113,9 +96,6 @@ public class PatternMatchTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out><plain-p>top</plain-p><sec-p>nested</sec-p></out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out><plain-p>top</plain-p><sec-p>nested</sec-p></out>");
     }
 
     @Test
@@ -150,9 +130,6 @@ public class PatternMatchTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out><normal>1</normal><special>2</special><normal>3</normal><second-special>4</second-special><special>5</special></out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out><normal>1</normal><special>2</special><normal>3</normal><second-special>4</second-special><special>5</special></out>");
     }
 
     @Test
@@ -179,8 +156,5 @@ public class PatternMatchTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out><got-root><first-entry>X</first-entry><other-entry>Y</other-entry></got-root></out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out><got-root><first-entry>X</first-entry><other-entry>Y</other-entry></got-root></out>");
     }
 }

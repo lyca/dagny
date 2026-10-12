@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -40,7 +39,6 @@ class ForkInstructionTest {
 
         String expected = "<out><a>30</a><b>2</b></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -67,7 +65,6 @@ class ForkInstructionTest {
 
         String expected = "<out>[<sum>20</sum><cnt>2</cnt>]</out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -92,7 +89,6 @@ class ForkInstructionTest {
 
         String expected = "<out><row><name>Alice</name><score>90</score></row><row><name>Bob</name><score>80</score></row></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -113,7 +109,6 @@ class ForkInstructionTest {
 
         String expected = "<out><first>1</first><second>2</second></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -137,7 +132,6 @@ class ForkInstructionTest {
 
         String expected = "<out><one>A</one><two>B</two></out>";
         assertThat(transformCompiled(xml, xslt)).contains(expected);
-        assertThat(transformInterpreted(xml, xslt)).contains(expected);
     }
 
     @Test
@@ -171,21 +165,6 @@ class ForkInstructionTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }

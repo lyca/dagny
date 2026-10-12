@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -32,16 +31,6 @@ public class LookupTest {
         return writer.toString();
     }
 
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
-        return writer.toString();
-    }
-
     @Test
     void testChainedMapLookup() throws Exception {
         String xslt = """
@@ -58,9 +47,6 @@ public class LookupTest {
         Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
         String outCompiled = runTransform(ss, "<root/>");
         assertThat(outCompiled).contains("<res>deep-value</res>");
-
-        String outInterp = runInterpreted(ss, "<root/>");
-        assertThat(outInterp).contains("<res>deep-value</res>");
     }
 
     @Test
@@ -86,10 +72,6 @@ public class LookupTest {
         String outCompiled = runTransform(ss, "<root/>");
         assertThat(outCompiled).contains("<first>Alice</first>");
         assertThat(outCompiled).contains("<second>user</second>");
-
-        String outInterp = runInterpreted(ss, "<root/>");
-        assertThat(outInterp).contains("<first>Alice</first>");
-        assertThat(outInterp).contains("<second>user</second>");
     }
 
     @Test
@@ -113,10 +95,6 @@ public class LookupTest {
         String outCompiled = runTransform(ss, "<root/>");
         assertThat(outCompiled).contains("<names>Item1, Item2</names>");
         assertThat(outCompiled).contains("<ids>101; 102</ids>");
-
-        String outInterp = runInterpreted(ss, "<root/>");
-        assertThat(outInterp).contains("<names>Item1, Item2</names>");
-        assertThat(outInterp).contains("<ids>101; 102</ids>");
     }
 
 
@@ -147,11 +125,6 @@ public class LookupTest {
         assertThat(outCompiled).contains("<name>Alice</name><salary>60000</salary>");
         assertThat(outCompiled).contains("<name>Charlie</name><salary>75000</salary>");
         assertThat(outCompiled).doesNotContain("Bob");
-
-        String outInterp = runInterpreted(ss, "<root/>");
-        assertThat(outInterp).contains("<name>Alice</name><salary>60000</salary>");
-        assertThat(outInterp).contains("<name>Charlie</name><salary>75000</salary>");
-        assertThat(outInterp).doesNotContain("Bob");
     }
 
     @Test
@@ -175,11 +148,6 @@ public class LookupTest {
         assertThat(outCompiled).contains("<map-keys>10-30</map-keys>");
         assertThat(outCompiled).contains("<arr-indices>first-third</arr-indices>");
         assertThat(outCompiled).contains("<empty-key></empty-key>");
-
-        String outInterp = runInterpreted(ss, "<root/>");
-        assertThat(outInterp).contains("<map-keys>10-30</map-keys>");
-        assertThat(outInterp).contains("<arr-indices>first-third</arr-indices>");
-        assertThat(outInterp).contains("<empty-key></empty-key>");
     }
 
     @Test
@@ -194,7 +162,7 @@ public class LookupTest {
 
         assertThatThrownBy(() -> {
             Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
-            runCompiledOrInterpreted(ss);
+            runCompiled(ss);
         }).satisfies(e -> {
             Throwable cause = findCauseWithErrorCode(e, "XPTY0004");
             assertThat(cause).as("Expected XPTY0004 error").isNotNull();
@@ -213,7 +181,7 @@ public class LookupTest {
 
         assertThatThrownBy(() -> {
             Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
-            runCompiledOrInterpreted(ss);
+            runCompiled(ss);
         }).satisfies(e -> {
             Throwable cause = findCauseWithErrorCode(e, "XPTY0004");
             assertThat(cause).as("Expected XPTY0004 error").isNotNull();
@@ -239,8 +207,8 @@ public class LookupTest {
         });
     }
 
-    private void runCompiledOrInterpreted(Stylesheet ss) throws Exception {
-        runInterpreted(ss, "<root/>");
+    private void runCompiled(Stylesheet ss) throws Exception {
+        runTransform(ss, "<root/>");
     }
 
     private static Throwable findCauseWithErrorCode(Throwable t, String code) {

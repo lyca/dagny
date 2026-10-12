@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -36,20 +35,6 @@ public class ResultDocumentTest {
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
-
-        return new TransformResult(principalWriter.toString(), handler.getResults());
-    }
-
-    private TransformResult runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter principalWriter = new StringWriter();
-        OutputProperties props = stylesheet.effectiveOutputProperties();
-        XmlSerializer serializer = new XmlSerializer(principalWriter, props);
-
-        InMemoryResultDocumentHandler handler = new InMemoryResultDocumentHandler();
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.setResultDocumentHandler(handler);
-        transformer.transform(stylesheet, store, serializer);
 
         return new TransformResult(principalWriter.toString(), handler.getResults());
     }
@@ -89,13 +74,6 @@ public class ResultDocumentTest {
         assertThat(res1.secondary().get("b1.xml")).contains("<title>Dagny Guide</title>");
         assertThat(res1.secondary()).containsKey("b2.xml");
         assertThat(res1.secondary().get("b2.xml")).contains("<title>Bytecode Power</title>");
-
-        TransformResult res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2.principal()).contains("id=\"b1\"").contains("id=\"b2\"");
-        assertThat(res2.secondary()).containsKey("b1.xml");
-        assertThat(res2.secondary().get("b1.xml")).contains("<title>Dagny Guide</title>");
-        assertThat(res2.secondary()).containsKey("b2.xml");
-        assertThat(res2.secondary().get("b2.xml")).contains("<title>Bytecode Power</title>");
     }
 
     @Test
@@ -131,13 +109,6 @@ public class ResultDocumentTest {
         assertThat(res1.secondary().get("report.txt")).contains("ItemA:10");
         assertThat(res1.secondary().get("report.txt")).contains("ItemB:25");
         assertThat(res1.secondary().get("report.txt")).doesNotContain("<item>");
-
-        TransformResult res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2.principal()).contains("<summary><status>done");
-        assertThat(res2.secondary()).containsKey("report.txt");
-        assertThat(res2.secondary().get("report.txt")).contains("ItemA:10");
-        assertThat(res2.secondary().get("report.txt")).contains("ItemB:25");
-        assertThat(res2.secondary().get("report.txt")).doesNotContain("<item>");
     }
 
     @Test

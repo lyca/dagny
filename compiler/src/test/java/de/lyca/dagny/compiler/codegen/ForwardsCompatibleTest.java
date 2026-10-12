@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -33,21 +32,6 @@ class ForwardsCompatibleTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        XmlTreeLoader xmlLoader = new XmlTreeLoader();
-        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
-
-        XsltLoader xsltLoader = new XsltLoader();
-        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-
-        XsltTransformer transformer = new XsltTransformer();
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        transformer.transform(stylesheet, xmlStore, serializer);
 
         return writer.toString();
     }
@@ -129,7 +113,6 @@ class ForwardsCompatibleTest {
                 """;
         String xml = "<root/>";
         assertThat(transformCompiled(xml, xslt)).contains("<out>success</out>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<out>success</out>");
     }
 
     @Test
@@ -149,7 +132,6 @@ class ForwardsCompatibleTest {
                 """;
         String xml = "<root/>";
         assertThat(transformCompiled(xml, xslt)).contains("<out>Fallback Part 1 Fallback Part 2</out>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<out>Fallback Part 1 Fallback Part 2</out>");
     }
 
     @Test
@@ -185,7 +167,6 @@ class ForwardsCompatibleTest {
                 """;
         String xml = "<root/>";
         assertThat(transformCompiled(xml, xslt)).contains("<out attr=\"value\"></out>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<out attr=\"value\"></out>");
     }
 
     @Test
@@ -206,6 +187,5 @@ class ForwardsCompatibleTest {
                 """;
         String xml = "<root/>";
         assertThat(transformCompiled(xml, xslt)).contains("<out>Extension fallback executed</out>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<out>Extension fallback executed</out>");
     }
 }

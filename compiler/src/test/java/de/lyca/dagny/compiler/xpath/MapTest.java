@@ -3,7 +3,6 @@ package de.lyca.dagny.compiler.xpath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -24,16 +23,6 @@ public class MapTest {
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
-        return writer.toString();
-    }
-
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer, stylesheet.effectiveOutputProperties());
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
         return writer.toString();
     }
 
@@ -58,9 +47,6 @@ public class MapTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<title>Dagny</title><edition>3</edition><call>Dagny</call>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<title>Dagny</title><edition>3</edition><call>Dagny</call>");
     }
 
     @Test
@@ -89,12 +75,6 @@ public class MapTest {
         assertThat(res1).contains("<contains-a>true</contains-a>");
         assertThat(res1).contains("<contains-c>false</contains-c>");
         assertThat(res1).contains("<get-b>2</get-b>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<size>2</size>");
-        assertThat(res2).contains("<contains-a>true</contains-a>");
-        assertThat(res2).contains("<contains-c>false</contains-c>");
-        assertThat(res2).contains("<get-b>2</get-b>");
     }
 
     @Test
@@ -119,9 +99,6 @@ public class MapTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<has-y>false</has-y><size>2</size><z-val>30</z-val>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<has-y>false</has-y><size>2</size><z-val>30</z-val>");
     }
 
     @Test
@@ -144,9 +121,6 @@ public class MapTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<val>99</val><find>99</find>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<val>99</val><find>99</find>");
     }
 
     @Test

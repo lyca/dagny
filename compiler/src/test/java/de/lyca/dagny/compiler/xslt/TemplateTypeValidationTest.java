@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -36,14 +35,8 @@ class TemplateTypeValidationTest {
         return writer.toString();
     }
 
-    private String runInterpreted(String xml, String xslt) throws Exception {
-        Stylesheet stylesheet = loadStylesheet(xslt);
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        return new XsltTransformer().transform(stylesheet, store);
-    }
-
     @Test
-    void testTemplateWithValidIntegerReturnCompiledAndInterpreted() throws Exception {
+    void testTemplateWithValidIntegerReturn() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                     <xsl:template match="/" as="xs:integer">
@@ -54,13 +47,10 @@ class TemplateTypeValidationTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("42");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("42");
     }
 
     @Test
-    void testTemplateWithInvalidIntegerThrowsXTTE0505Compiled() {
+    void testTemplateWithInvalidIntegerThrowsXTTE0505() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                     <xsl:template match="/" as="xs:integer">
@@ -70,21 +60,6 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTTE0505");
-    }
-
-    @Test
-    void testTemplateWithInvalidIntegerThrowsXTTE0505Interpreted() {
-        String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
-                    <xsl:template match="/" as="xs:integer">
-                        <xsl:value-of select="doc/bad"/>
-                    </xsl:template>
-                </xsl:stylesheet>
-                """;
-
-        assertThatThrownBy(() -> runInterpreted(DUMMY_XML, xslt))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }
@@ -100,9 +75,6 @@ class TemplateTypeValidationTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).isEmpty();
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).isEmpty();
     }
 
     @Test
@@ -116,10 +88,6 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTTE0505");
-
-        assertThatThrownBy(() -> runInterpreted(DUMMY_XML, xslt))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }
@@ -138,10 +106,6 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTTE0505");
-
-        assertThatThrownBy(() -> runInterpreted(DUMMY_XML, xslt))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }

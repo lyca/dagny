@@ -2,7 +2,6 @@ package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -59,7 +58,7 @@ class InstanceOfExprTest {
     }
 
     @Test
-    void testInStylesheetCompiledAndInterpreted() throws Exception {
+    void testInStylesheetCompiled() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                     <xsl:template match="/">
@@ -83,11 +82,5 @@ class InstanceOfExprTest {
         assertThat(compiledOut).contains("<a>true</a>");
         assertThat(compiledOut).contains("<b>false</b>");
         assertThat(compiledOut).contains("<c>yes</c>");
-
-        // Interpreted
-        String interpOut = new XsltTransformer().transform(stylesheet, store);
-        assertThat(interpOut).contains("<a>true</a>");
-        assertThat(interpOut).contains("<b>false</b>");
-        assertThat(interpOut).contains("<c>yes</c>");
     }
 }

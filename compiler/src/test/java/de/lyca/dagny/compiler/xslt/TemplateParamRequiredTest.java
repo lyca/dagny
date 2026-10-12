@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -28,16 +27,6 @@ class TemplateParamRequiredTest {
         StringWriter writer = new StringWriter();
         XmlSerializer serializer = new XmlSerializer(writer);
         compiled.transform(xmlStore, serializer);
-        return writer.toString();
-    }
-
-    private static String transformInterpreted(String xml, String xslt) throws Exception {
-        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
-        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
-
-        StringWriter writer = new StringWriter();
-        XmlSerializer serializer = new XmlSerializer(writer);
-        new XsltTransformer().transform(stylesheet, xmlStore, serializer);
         return writer.toString();
     }
 
@@ -106,7 +95,6 @@ class TemplateParamRequiredTest {
                 </xsl:stylesheet>
                 """;
         assertThat(transformCompiled(xml, xslt)).contains("<res>success</res>");
-        assertThat(transformInterpreted(xml, xslt)).contains("<res>success</res>");
     }
 
     @Test
@@ -127,10 +115,6 @@ class TemplateParamRequiredTest {
         FlatNodeStore emptyStore = FlatNodeStore.builder().build();
 
         assertThatThrownBy(() -> compiled.transform(emptyStore, serializer))
-                .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTDE0700");
-
-        assertThatThrownBy(() -> new XsltTransformer().transform(stylesheet, emptyStore, serializer))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTDE0700");
     }

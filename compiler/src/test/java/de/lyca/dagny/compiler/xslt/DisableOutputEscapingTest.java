@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -35,12 +34,6 @@ class DisableOutputEscapingTest {
         return writer.toString();
     }
 
-    private String runInterpreted(String xml, String xslt) throws Exception {
-        Stylesheet stylesheet = loadStylesheet(xslt);
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        return new XsltTransformer().transform(stylesheet, store);
-    }
-
     @Test
     void testTextWithDisableOutputEscapingYes() throws Exception {
         String xslt = """
@@ -53,9 +46,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out><special>&</special></out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out><special>&</special></out>");
     }
 
     @Test
@@ -70,9 +60,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out>&lt;special&gt;&amp;&lt;/special&gt;</out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out>&lt;special&gt;&amp;&lt;/special&gt;</out>");
     }
 
     @Test
@@ -87,9 +74,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out><b>bold text & more</b></out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out><b>bold text & more</b></out>");
     }
 
     @Test
@@ -104,9 +88,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out>&lt;b&gt;bold text &amp; more&lt;/b&gt;</out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out>&lt;b&gt;bold text &amp; more&lt;/b&gt;</out>");
     }
 
     @Test
@@ -121,9 +102,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out><special>&</special></out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out><special>&</special></out>");
     }
 
     @Test
@@ -138,9 +116,6 @@ class DisableOutputEscapingTest {
 
         String resCompiled = runCompiled(DUMMY_XML, xslt);
         assertThat(resCompiled).contains("<out><b>bold text & more</b></out>");
-
-        String resInterpreted = runInterpreted(DUMMY_XML, xslt);
-        assertThat(resInterpreted).contains("<out><b>bold text & more</b></out>");
     }
 
     @Test

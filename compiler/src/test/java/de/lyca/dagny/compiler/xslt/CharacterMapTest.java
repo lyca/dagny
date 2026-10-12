@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xslt.exec.XsltTransformer;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -30,17 +29,6 @@ public class CharacterMapTest {
         return writer.toString();
     }
 
-    private String runInterpreted(Stylesheet stylesheet, String xml) throws Exception {
-        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
-        StringWriter writer = new StringWriter();
-        OutputProperties props = stylesheet.effectiveOutputProperties();
-        XmlSerializer serializer = new XmlSerializer(writer, props);
-
-        XsltTransformer transformer = new XsltTransformer();
-        transformer.transform(stylesheet, store, serializer);
-        return writer.toString();
-    }
-
     @Test
     void testBasicCharacterMap() throws Exception {
         String xslt = """
@@ -61,9 +49,6 @@ public class CharacterMapTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<out>Copyright &copy; 2026&nbsp;All rights reserved.</out>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<out>Copyright &copy; 2026&nbsp;All rights reserved.</out>");
     }
 
     @Test
@@ -88,9 +73,6 @@ public class CharacterMapTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("<result>[Alpha] and [Beta]</result>");
-
-        String res2 = runInterpreted(stylesheet, xml);
-        assertThat(res2).contains("<result>[Alpha] and [Beta]</result>");
     }
 
     @Test
