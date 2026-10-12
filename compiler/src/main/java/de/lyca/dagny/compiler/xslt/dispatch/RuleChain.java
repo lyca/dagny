@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -146,6 +148,21 @@ public final class RuleChain implements Iterable<RuleEntry> {
 
     public List<RuleEntry> asList() {
         return List.of(entries);
+    }
+
+    /**
+     * Finds the index of the first rule entry holding the specified template rule, or -1 if not found.
+     */
+    public int indexOf(TemplateRule rule) {
+        if (rule == null) {
+            return -1;
+        }
+        for (int i = 0; i < entries.length; i++) {
+            if (entries[i].rule() == rule) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

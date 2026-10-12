@@ -19,12 +19,18 @@ public final class RuleBook {
     private final ModeRuleSet defaultModeRuleSet;
     private final RuleChain allModeRules;
     private final List<ClassifiedRule> allModeClassifiedRules;
+    private final Map<TemplateRule, Integer> ruleDeclarationOrders;
 
     public RuleBook(Map<String, ModeRuleSet> modeRuleSets, RuleChain allModeRules, List<ClassifiedRule> allModeClassifiedRules) {
+        this(modeRuleSets, allModeRules, allModeClassifiedRules, Collections.emptyMap());
+    }
+
+    public RuleBook(Map<String, ModeRuleSet> modeRuleSets, RuleChain allModeRules, List<ClassifiedRule> allModeClassifiedRules, Map<TemplateRule, Integer> ruleDeclarationOrders) {
         this.modeRuleSets = new ConcurrentHashMap<>(modeRuleSets != null ? modeRuleSets : Map.of());
         this.defaultModeRuleSet = this.modeRuleSets.get("#default");
         this.allModeRules = allModeRules != null ? allModeRules : RuleChain.EMPTY;
         this.allModeClassifiedRules = allModeClassifiedRules != null ? List.copyOf(allModeClassifiedRules) : List.of();
+        this.ruleDeclarationOrders = ruleDeclarationOrders != null ? ruleDeclarationOrders : Collections.emptyMap();
     }
 
     public static RuleBook fromStylesheet(Stylesheet stylesheet) {
@@ -39,10 +45,14 @@ public final class RuleBook {
 
         List<ClassifiedRule> allModeRules = new ArrayList<>();
         Map<String, List<ClassifiedRule>> modeRules = new LinkedHashMap<>();
+        Map<TemplateRule, Integer> ruleDeclarationOrders = new IdentityHashMap<>();
         int declOrder = 0;
 
         for (int i = 0; i < stylesheet.templates().size(); i++) {
             TemplateRule rule = stylesheet.templates().get(i);
+            int currentOrder = declOrder++;
+            ruleDeclarationOrders.put(rule, currentOrder);
+
             if (rule.matchPattern() == null && rule.patternAst() == null) {
                 continue;
             }
@@ -62,7 +72,7 @@ public final class RuleBook {
                     ast,
                     rule.importPrecedence(),
                     rule.priority(),
-                    declOrder++
+                    currentOrder
             );
 
             ClassifiedRule cr = new ClassifiedRule(entry, classification);
@@ -110,7 +120,7 @@ public final class RuleBook {
         }
         RuleChain allModeChain = RuleChain.sortAndMarkConflicts(allModeEntries);
 
-        return new RuleBook(builtModes, allModeChain, allModeRules);
+        return new RuleBook(builtModes, allModeChain, allModeRules, ruleDeclarationOrders);
     }
 
     public ModeRuleSet getModeRuleSet(String mode) {
@@ -145,6 +155,14 @@ public final class RuleBook {
 
     public boolean hasAllModeRules() {
         return !allModeRules.isEmpty();
+    }
+
+    public int getDeclarationOrder(TemplateRule rule) {
+        if (rule == null) {
+            return -1;
+        }
+        Integer order = ruleDeclarationOrders.get(rule);
+        return order != null ? order : -1;
     }
 
     public record ClassifiedRule(RuleEntry entry, PatternClassification classification) {}

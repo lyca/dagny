@@ -23,6 +23,14 @@ public final class ModeRuleSet {
     private final RuleChain anyNodeRules;
     private final RuleChain allRules;
 
+    private final RuleChain effectiveElementWildcards;
+    private final RuleChain effectiveAttributeWildcards;
+    private final RuleChain effectiveTextRules;
+    private final RuleChain effectiveDocumentRules;
+    private final RuleChain effectiveCommentRules;
+    private final RuleChain effectivePiRules;
+    private final RuleChain effectiveNamespaceRules;
+
     public ModeRuleSet(
             String mode,
             Int2ObjectMap<RuleChain> elementRules,
@@ -37,6 +45,40 @@ public final class ModeRuleSet {
             RuleChain anyNodeRules,
             RuleChain allRules
     ) {
+        this(
+                mode, elementRules, elementWildcards, attributeRules, attributeWildcards,
+                textRules, documentRules, commentRules, piRules, namespaceRules, anyNodeRules, allRules,
+                anyNodeRules == null || anyNodeRules.isEmpty() ? elementWildcards : elementWildcards.concat(anyNodeRules),
+                anyNodeRules == null || anyNodeRules.isEmpty() ? attributeWildcards : attributeWildcards.concat(anyNodeRules),
+                anyNodeRules == null || anyNodeRules.isEmpty() ? textRules : textRules.concat(anyNodeRules),
+                documentRules,
+                anyNodeRules == null || anyNodeRules.isEmpty() ? commentRules : commentRules.concat(anyNodeRules),
+                anyNodeRules == null || anyNodeRules.isEmpty() ? piRules : piRules.concat(anyNodeRules),
+                namespaceRules
+        );
+    }
+
+    public ModeRuleSet(
+            String mode,
+            Int2ObjectMap<RuleChain> elementRules,
+            RuleChain elementWildcards,
+            Int2ObjectMap<RuleChain> attributeRules,
+            RuleChain attributeWildcards,
+            RuleChain textRules,
+            RuleChain documentRules,
+            RuleChain commentRules,
+            RuleChain piRules,
+            RuleChain namespaceRules,
+            RuleChain anyNodeRules,
+            RuleChain allRules,
+            RuleChain effectiveElementWildcards,
+            RuleChain effectiveAttributeWildcards,
+            RuleChain effectiveTextRules,
+            RuleChain effectiveDocumentRules,
+            RuleChain effectiveCommentRules,
+            RuleChain effectivePiRules,
+            RuleChain effectiveNamespaceRules
+    ) {
         this.mode = mode != null ? mode : "#default";
         this.elementRules = elementRules != null ? elementRules : new Int2ObjectMap<>();
         this.elementWildcards = elementWildcards != null ? elementWildcards : RuleChain.EMPTY;
@@ -49,6 +91,13 @@ public final class ModeRuleSet {
         this.namespaceRules = namespaceRules != null ? namespaceRules : RuleChain.EMPTY;
         this.anyNodeRules = anyNodeRules != null ? anyNodeRules : RuleChain.EMPTY;
         this.allRules = allRules != null ? allRules : RuleChain.EMPTY;
+        this.effectiveElementWildcards = effectiveElementWildcards != null ? effectiveElementWildcards : this.elementWildcards;
+        this.effectiveAttributeWildcards = effectiveAttributeWildcards != null ? effectiveAttributeWildcards : this.attributeWildcards;
+        this.effectiveTextRules = effectiveTextRules != null ? effectiveTextRules : this.textRules;
+        this.effectiveDocumentRules = effectiveDocumentRules != null ? effectiveDocumentRules : this.documentRules;
+        this.effectiveCommentRules = effectiveCommentRules != null ? effectiveCommentRules : this.commentRules;
+        this.effectivePiRules = effectivePiRules != null ? effectivePiRules : this.piRules;
+        this.effectiveNamespaceRules = effectiveNamespaceRules != null ? effectiveNamespaceRules : this.namespaceRules;
     }
 
     public static Builder builder(String mode) {
@@ -107,6 +156,14 @@ public final class ModeRuleSet {
         return allRules;
     }
 
+    public RuleChain effectiveElementWildcards() {
+        return effectiveElementWildcards;
+    }
+
+    public RuleChain effectiveAttributeWildcards() {
+        return effectiveAttributeWildcards;
+    }
+
     public RuleChain getElementRules(int fingerprint) {
         RuleChain chain = elementRules.get(fingerprint);
         return chain != null ? chain : RuleChain.EMPTY;
@@ -124,6 +181,17 @@ public final class ModeRuleSet {
             case NodeKind.COMMENT -> commentRules;
             case NodeKind.PROCESSING_INSTRUCTION -> piRules;
             case NodeKind.NAMESPACE -> namespaceRules;
+            default -> RuleChain.EMPTY;
+        };
+    }
+
+    public RuleChain getEffectiveRulesForKind(byte nodeKind) {
+        return switch (nodeKind) {
+            case NodeKind.TEXT -> effectiveTextRules;
+            case NodeKind.DOCUMENT -> effectiveDocumentRules;
+            case NodeKind.COMMENT -> effectiveCommentRules;
+            case NodeKind.PROCESSING_INSTRUCTION -> effectivePiRules;
+            case NodeKind.NAMESPACE -> effectiveNamespaceRules;
             default -> RuleChain.EMPTY;
         };
     }
@@ -176,6 +244,13 @@ public final class ModeRuleSet {
             return this;
         }
 
+        private static List<RuleEntry> combine(List<RuleEntry> a, List<RuleEntry> b) {
+            List<RuleEntry> result = new ArrayList<>(a.size() + b.size());
+            result.addAll(a);
+            result.addAll(b);
+            return result;
+        }
+
         public ModeRuleSet build() {
             AtomicInteger conflictGroupCounter = new AtomicInteger(0);
 
@@ -199,6 +274,28 @@ public final class ModeRuleSet {
             RuleChain any = RuleChain.sortAndMarkConflicts(anyNodeRules, conflictGroupCounter);
             RuleChain all = RuleChain.sortAndMarkConflicts(allRules, conflictGroupCounter);
 
+            RuleChain effElemWild = anyNodeRules.isEmpty()
+                    ? elemWild
+                    : RuleChain.sortAndMarkConflicts(combine(elementWildcards, anyNodeRules), conflictGroupCounter);
+            RuleChain effAttrWild = anyNodeRules.isEmpty()
+                    ? attrWild
+                    : RuleChain.sortAndMarkConflicts(combine(attributeWildcards, anyNodeRules), conflictGroupCounter);
+            RuleChain effText = anyNodeRules.isEmpty()
+                    ? text
+                    : RuleChain.sortAndMarkConflicts(combine(textRules, anyNodeRules), conflictGroupCounter);
+            RuleChain effDoc = anyNodeRules.isEmpty()
+                    ? doc
+                    : RuleChain.sortAndMarkConflicts(combine(documentRules, anyNodeRules), conflictGroupCounter);
+            RuleChain effComment = anyNodeRules.isEmpty()
+                    ? comment
+                    : RuleChain.sortAndMarkConflicts(combine(commentRules, anyNodeRules), conflictGroupCounter);
+            RuleChain effPi = anyNodeRules.isEmpty()
+                    ? pi
+                    : RuleChain.sortAndMarkConflicts(combine(piRules, anyNodeRules), conflictGroupCounter);
+            RuleChain effNs = anyNodeRules.isEmpty()
+                    ? ns
+                    : RuleChain.sortAndMarkConflicts(combine(namespaceRules, anyNodeRules), conflictGroupCounter);
+
             return new ModeRuleSet(
                     mode,
                     elemMap,
@@ -211,7 +308,14 @@ public final class ModeRuleSet {
                     pi,
                     ns,
                     any,
-                    all
+                    all,
+                    effElemWild,
+                    effAttrWild,
+                    effText,
+                    effDoc,
+                    effComment,
+                    effPi,
+                    effNs
             );
         }
     }
