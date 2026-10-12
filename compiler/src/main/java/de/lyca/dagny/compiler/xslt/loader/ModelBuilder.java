@@ -1,0 +1,1126 @@
+package de.lyca.dagny.compiler.xslt.loader;
+
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
+import java.util.*;
+
+public class ModelBuilder {
+    private final InstructionBuilder instructionBuilder;
+
+    public ModelBuilder(InstructionBuilder instructionBuilder) {
+        this.instructionBuilder = instructionBuilder;
+    }
+
+    public InstructionBuilder getInstructionBuilder() {
+        return instructionBuilder;
+    }
+
+    public List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence) {
+        return parseTemplate(elem, defaultMode, importPrecedence, minImportPrecedence, ParseContext.root(elem, null, null));
+    }
+
+    public FunctionDefinition parseFunction(Element elem) {
+        return parseFunction(elem, ParseContext.root(elem, null, null));
+    }
+
+
+    public List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence, ParseContext context) {
+        String tmplNs = LoaderUtils.extractXpathDefaultNamespace(elem);
+        String prevNs = context.xpathDefaultNamespace();
+        String activeNs = tmplNs != null ? (tmplNs.isEmpty() ? null : tmplNs) : prevNs;
+
+        String tmplVer = LoaderUtils.extractVersion(elem);
+        String activeVer = tmplVer != null ? tmplVer : context.version();
+
+        Set<String> activeExtPrefixes = LoaderUtils.parseExtensionPrefixes(elem, context.extensionNamespaces());
+
+        String instXmlBase = elem.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+        if (instXmlBase == null || instXmlBase.isEmpty()) {
+            instXmlBase = elem.getAttribute("xml:base");
+        }
+        String activeBaseUri = context.baseUri();
+        if (instXmlBase != null && !instXmlBase.isEmpty()) {
+            activeBaseUri = de.lyca.dagny.runtime.nodestore.FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
+        }
+
+        ParseContext childContext = context
+                .withXpathDefaultNamespace(activeNs)
+                .withVersion(activeVer)
+                .withExtensionNamespaces(activeExtPrefixes)
+                .withBaseUri(activeBaseUri);
+
+        return parseTemplateInternal(elem, defaultMode, importPrecedence, minImportPrecedence, childContext);
+    }
+
+
+public List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence, ParseContext context) {
+        LoaderUtils.validateAllowedAttributes(elem, Set.of("match", "name", "priority", "mode", "as", "visibility"), context.version());
+        if (!elem.hasAttribute("name") && !elem.hasAttribute("match")) {
+            throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
+        }
+        if (!elem.hasAttribute("name") && elem.hasAttribute("visibility")) {
+            throw new XsltStaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
+        }
+        String visibility = null;
+        if (elem.hasAttribute("visibility")) {
+            visibility = elem.getAttribute("visibility").trim();
+            if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
+                throw new XsltStaticError("XTSE0020", "Invalid visibility value on xsl:template: " + visibility);
+            }
+        }
+        String match = elem.hasAttribute("match") ? elem.getAttribute("match").trim() : null;
+        if (match != null) {
+            StaticChecker.validatePatternStaticWhole(match, Double.parseDouble(context.version()) >= 3.0, elem);
+        }
+        String name = elem.hasAttribute("name") ? LoaderUtils.resolveQName(elem, elem.getAttribute("name")) : null;
+        if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}") && !name.equals("Q{" + LoaderUtils.XSLT_NS + "}initial-template")) {
+            throw new XsltStaticError("XTSE0080", "xsl:template name cannot be in XSLT namespace: " + name);
+        }
+        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
+        if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
+            throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
+        }
+        // Normalize any whitespace chars (tabs, newlines, carriage returns) to space
+        String trimmedMode = modeAttr.trim();
+        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \t\r\n\u00A0\u2007\u202F]+");
+        Set<String> seen = new HashSet<>();
+        List<String> modes = new ArrayList<>();
+        boolean hasAll = false;
+        for (String m : rawModes) {
+            if ("#current".equals(m)) {
+                throw new XsltStaticError("XTSE0550", "#current cannot be used in xsl:template mode attribute");
+            }
+            if ("#all".equals(m)) {
+                hasAll = true;
+            }
+            if (!seen.add(m)) {
+                throw new XsltStaticError("XTSE0550", "duplicate token '" + m + "' in mode attribute");
+            }
+            if (!"#all".equals(m) && !"#default".equals(m) && !"#unnamed".equals(m)) {
+                if (!LoaderUtils.isValidQName(m)) {
+                    throw new XsltStaticError("XTSE0550", "Invalid mode token: " + m);
+                }
+            }
+            String resolved;
+            if ("#all".equals(m)) {
+                resolved = "#all";
+            } else if ("#unnamed".equals(m)) {
+                resolved = "#default";
+            } else if ("#default".equals(m)) {
+                resolved = defaultMode;
+            } else {
+                resolved = LoaderUtils.resolveModeQName(elem, m, context.defaultMode());
+            }
+            modes.add(resolved);
+        }
+        if (hasAll && modes.size() > 1) {
+            throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
+        }
+
+        boolean checkDeclaredModes = !false && context.declaredModesRequired();
+        Set<String> declaredNames = !(context.declaredModeNames() == null) ? context.declaredModeNames() : Set.of();
+        if (match != null && checkDeclaredModes) {
+            for (String m : modes) {
+                if (!"#all".equals(m) && !declaredNames.contains(m)) {
+                    throw new XsltStaticError("XTSE3085", "Mode '" + m + "' used on xsl:template is not declared");
+                }
+            }
+        }
+
+        int declId = LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
+        int contextItemCount = 0;
+        boolean contextItemAbsent = false;
+        String contextItemUse = null;
+        String contextItemAs = null;
+        NodeList tmplChildren = elem.getChildNodes();
+        for (int i = 0; i < tmplChildren.getLength(); i++) {
+            Node n = tmplChildren.item(i);
+            if (n.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element cElem = (Element) n;
+            if (LoaderUtils.XSLT_NS.equals(cElem.getNamespaceURI())) {
+                String cName = cElem.getLocalName();
+                if ("context-item".equals(cName)) {
+                    contextItemCount++;
+                    if (contextItemCount > 1) {
+                        throw new XsltStaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
+                    }
+                    String use = cElem.hasAttribute("use") ? cElem.getAttribute("use").trim() : "required";
+                    if (!Set.of("required", "optional", "absent").contains(use)) {
+                        throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:context-item: " + use);
+                    }
+                    if (!elem.hasAttribute("name") && !"required".equals(use)) {
+                        throw new XsltStaticError("XTSE0020", "If the containing xsl:template element has no name attribute then the only permitted value for use is \"required\"");
+                    }
+                    String as = cElem.getAttribute("as").trim();
+                    if (cElem.hasAttribute("as")) {
+                        if (as.isEmpty()) {
+                            throw new XsltStaticError("XTSE0020", "as attribute on xsl:context-item cannot be empty");
+                        }
+                        if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
+                            throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
+                        }
+                        try {
+                            LoaderUtils.parseSequenceType(as, cElem, context.xpathDefaultNamespace());
+                        } catch (Exception e) {
+                            throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
+                        }
+                    }
+                    if ("absent".equals(use) && cElem.hasAttribute("as")) {
+                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
+                    }
+                    contextItemUse = use;
+                    if (cElem.hasAttribute("as")) {
+                        contextItemAs = as;
+                    }
+                    if ("absent".equals(use)) {
+                        contextItemAbsent = true;
+                    }
+                }
+            }
+        }
+
+        SequenceType asType = null;
+        if (elem.hasAttribute("as")) {
+            String asStr = elem.getAttribute("as").trim();
+            if (asStr.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "The 'as' attribute on xsl:template must not be empty");
+            }
+            try {
+                asType = LoaderUtils.parseSequenceType(asStr, elem, context.xpathDefaultNamespace());
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0020", "Invalid sequence type in 'as' attribute of xsl:template: " + asStr, e);
+            }
+        }
+
+        List<XsltInstruction> body;
+        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1);
+        try {
+            body = instructionBuilder.parseInstructionList(elem, childCtx);
+        } finally {
+            
+        }
+
+        String defaultCollation = LoaderUtils.getInScopeDefaultCollation(elem);
+        boolean backwardsCompatible = false;
+        try {
+            backwardsCompatible = Double.parseDouble(context.version()) < 2.0;
+        } catch (Exception ignored) {}
+        List<TemplateRule> rules = new ArrayList<>();
+        if (match == null) {
+            for (String mode : modes) {
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+            }
+            return rules;
+        }
+
+        List<String> subPatterns = LoaderUtils.splitUnionPatterns(match);
+
+        boolean hasExplicitPriority = elem.hasAttribute("priority");
+        for (String subPattern : subPatterns) {
+            XPathNode patternAst;
+            try {
+                patternAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(elem));
+            } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+                }
+                throw e;
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+            }
+            StaticChecker.validateMatchPatternAst(patternAst, elem);
+            double priority;
+            if (hasExplicitPriority) {
+                priority = Double.parseDouble(elem.getAttribute("priority").trim());
+            } else {
+                priority = PriorityCalculator.calculateDefaultPriority(patternAst);
+            }
+            int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
+            for (String mode : modes) {
+                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+            }
+        }
+        return rules;
+    }
+
+public FunctionDefinition parseFunction(Element elem, ParseContext context) {
+        Boolean prevExpand = context.expandText();
+        Boolean currentExpand = prevExpand;
+        String expVal = LoaderUtils.extractExpandText(elem);
+        if (expVal != null) {
+            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+        }
+        ParseContext childContext = context.withExpandText(currentExpand);
+        return parseFunctionInternal(elem, childContext);
+    }
+
+public FunctionDefinition parseFunctionInternal(Element elem, ParseContext context) {
+        if (!elem.hasAttribute("name") || elem.getAttribute("name").isBlank()) {
+            throw new XsltStaticError("XTSE0010", "xsl:function must have a 'name' attribute");
+        }
+        String name = elem.getAttribute("name").trim();
+        if (name.contains("#")) {
+            name = name.substring(0, name.indexOf('#'));
+        }
+        String resolved = LoaderUtils.resolveQName(elem, name);
+        String nsUri;
+        String local;
+        if (resolved.startsWith("Q{")) {
+            int close = resolved.indexOf('}');
+            nsUri = resolved.substring(2, close);
+            local = resolved.substring(close + 1);
+        } else {
+            throw new XsltStaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
+        }
+
+        if (LoaderUtils.XSLT_NS.equals(nsUri)
+                || "http://www.w3.org/2001/XMLSchema".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/math".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/map".equals(nsUri)
+                || "http://www.w3.org/2005/xpath-functions/array".equals(nsUri)) {
+            throw new XsltStaticError("XTSE0080", "The name of an xsl:function cannot be in a reserved namespace: " + name);
+        }
+        String asTypeStr = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        SequenceType asType = asTypeStr != null ? LoaderUtils.parseSequenceType(asTypeStr, elem, context.xpathDefaultNamespace()) : null;
+        String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
+        if (visibility != null && !LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
+            throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:function: " + visibility);
+        }
+
+        List<ParamInstruction> params = new ArrayList<>();
+        Set<String> paramNames = new HashSet<>();
+        List<XsltInstruction> body = new ArrayList<>();
+
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (LoaderUtils.XSLT_NS.equals(childElem.getNamespaceURI()) && "param".equals(childElem.getLocalName())) {
+                    if (!body.isEmpty()) {
+                        throw new XsltStaticError("XTSE0010", "xsl:param inside xsl:function must precede all other content");
+                    }
+                    if (childElem.hasAttribute("select")) {
+                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + childElem.getAttribute("name"));
+                    }
+                    if (childElem.hasAttribute("tunnel")) {
+                        throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute (XTSE0760)");
+                    }
+                    String paramName = childElem.getAttribute("name").trim();
+                    if (!paramNames.add(paramName)) {
+                        throw new XsltStaticError("XTSE0770", "Duplicate parameter name in xsl:function: " + paramName);
+                    }
+                    ParamInstruction pi = instructionBuilder.parseParam(childElem, context);
+                    if (pi.body() != null && !pi.body().isEmpty()) {
+                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a body: " + paramName);
+                    }
+                    params.add(pi);
+                } else {
+                    body.add(instructionBuilder.parseInstruction(childElem, context));
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                instructionBuilder.getOutputBuilder().addTextNode(child, body, context);
+            }
+        }
+
+        boolean cached = false;
+        if (elem.hasAttribute("cache")) {
+            String c = elem.getAttribute("cache").trim();
+            if ("yes".equals(c) || "true".equals(c) || "1".equals(c)) {
+                cached = true;
+            } else if ("no".equals(c) || "false".equals(c) || "0".equals(c)) {
+                cached = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid cache attribute value on xsl:function: " + c);
+            }
+        }
+        String newEachTime = elem.hasAttribute("new-each-time") ? elem.getAttribute("new-each-time").trim() : "maybe";
+        return new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime);
+    }
+
+public KeyDefinition parseKey(Element elem, ParseContext context) {
+        LoaderUtils.validateAllowedAttributes(elem, Set.of("name", "match", "use", "composite", "collation"), context.version());
+        String rawName = elem.getAttribute("name").trim();
+        if (rawName.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:key");
+        }
+        String name = LoaderUtils.resolveQName(elem, rawName);
+        if (name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:key name cannot be in XSLT namespace: " + name);
+        }
+        String match = elem.getAttribute("match").trim();
+        if (match.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "Missing match attribute on xsl:key");
+        }
+        if (LoaderUtils.containsUnquotedBrace(match)) {
+            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
+        }
+        String use = elem.getAttribute("use").trim();
+        List<XsltInstruction> body = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                body.add(instructionBuilder.parseInstruction((Element) child, context));
+            }
+        }
+        if (use.isEmpty() && body.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "Missing use attribute or content on xsl:key");
+        }
+        if (!use.isEmpty() && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "xsl:key cannot have both use attribute and content");
+        }
+        XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), context.namespaces());
+        XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        boolean composite = false;
+        if (elem.hasAttribute("composite")) {
+            String compVal = elem.getAttribute("composite").trim();
+            composite = LoaderUtils.parseBooleanAttribute(compVal, "composite");
+        }
+        String collation = elem.hasAttribute("collation") ? elem.getAttribute("collation").trim() : LoaderUtils.getInScopeDefaultCollation(elem);
+        if (collation != null && !CollationRegistry.isRecognized(collation)) {
+            throw new XsltStaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
+        }
+        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty());
+    }
+
+public AccumulatorDefinition parseAccumulator(Element elem, int importPrecedence, ParseContext context) {
+        NamedNodeMap aAttrs = elem.getAttributes();
+        for (int a = 0; a < aAttrs.getLength(); a++) {
+            Node attr = aAttrs.item(a);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (aname.contains(":")) {
+                    String prefix = aname.substring(0, aname.indexOf(':'));
+                    String uri = elem.lookupNamespaceURI(prefix);
+                    if (uri != null && !LoaderUtils.XSLT_NS.equals(uri)) {
+                        continue;
+                    }
+                }
+                if (!Set.of("name", "initial-value", "as", "streamable").contains(aname) && !aname.startsWith("_")) {
+                    if (!LoaderUtils.isForwardsCompatible(null, context.version())) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:accumulator>");
+                    }
+                }
+            }
+        }
+        if (!elem.hasAttribute("name")) {
+            throw new XsltStaticError("XTSE0010", "xsl:accumulator requires a name attribute");
+        }
+        String aName = elem.getAttribute("name").trim();
+        if (!LoaderUtils.isValidQName(aName)) {
+            throw new XsltStaticError("XTSE0020", "Invalid QName for xsl:accumulator name: " + aName);
+        }
+        if (!elem.hasAttribute("initial-value")) {
+            throw new XsltStaticError("XTSE0010", "xsl:accumulator requires an initial-value attribute");
+        }
+        String initialValue = elem.getAttribute("initial-value").trim();
+
+        boolean streamable = false;
+        if (elem.hasAttribute("streamable")) {
+            String str = elem.getAttribute("streamable").trim();
+            if (!Set.of("yes", "no", "true", "false", "1", "0").contains(str)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for streamable on xsl:accumulator: " + str);
+            }
+            streamable = "yes".equals(str) || "true".equals(str) || "1".equals(str);
+        }
+
+        String qnameKey;
+        if (aName.startsWith("Q{")) {
+            qnameKey = aName;
+        } else if (aName.contains(":")) {
+            String prefix = aName.substring(0, aName.indexOf(":"));
+            String local = aName.substring(aName.indexOf(":") + 1);
+            String uri = elem.lookupNamespaceURI(prefix);
+            if (uri == null) {
+                throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accumulator name: " + prefix);
+            }
+            qnameKey = "Q{" + uri + "}" + local;
+        } else {
+            qnameKey = aName;
+        }
+
+        String asType = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
+        SequenceType asSeqType = asType != null ? LoaderUtils.parseSequenceType(asType, elem, context.xpathDefaultNamespace()) : null;
+        XPathNode initAst = LoaderUtils.parseXPath(initialValue, context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(elem));
+
+        List<AccumulatorRule> rules = new ArrayList<>();
+        NodeList rChildren = elem.getChildNodes();
+        for (int rc = 0; rc < rChildren.getLength(); rc++) {
+            Node rChild = rChildren.item(rc);
+            if (rChild.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element rElem = (Element) rChild;
+            if (LoaderUtils.XSLT_NS.equals(rElem.getNamespaceURI()) && "accumulator-rule".equals(rElem.getLocalName())) {
+                NamedNodeMap ruleAttrs = rElem.getAttributes();
+                for (int ra = 0; ra < ruleAttrs.getLength(); ra++) {
+                    Node raAttr = ruleAttrs.item(ra);
+                    String raName = raAttr.getNodeName();
+                    if (!raName.startsWith("xmlns") && !raName.startsWith("xml:")) {
+                        if (raName.contains(":")) {
+                            String prefix = raName.substring(0, raName.indexOf(':'));
+                            String uri = rElem.lookupNamespaceURI(prefix);
+                            if (uri != null && !LoaderUtils.XSLT_NS.equals(uri)) {
+                                continue;
+                            }
+                        }
+                        if (!Set.of("match", "phase", "select").contains(raName) && !raName.startsWith("_")
+                                && !LoaderUtils.STANDARD_ATTRIBUTES.contains(raName)) {
+                            if (!LoaderUtils.isForwardsCompatible(rElem, context.version())) {
+                                throw new XsltStaticError("XTSE0090", "Attribute '" + raName + "' not allowed on <xsl:accumulator-rule>");
+                            }
+                        }
+                    }
+                }
+                if (!rElem.hasAttribute("match")) {
+                    throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule requires a match attribute");
+                }
+                String match = rElem.getAttribute("match").trim();
+                if (match.contains("$value")) {
+                    throw new XsltStaticError("XPST0008", "Variable $value cannot be referenced in accumulator-rule match pattern");
+                }
+                String phase = "start-tag";
+                if (rElem.hasAttribute("phase")) {
+                    String p = rElem.getAttribute("phase").trim();
+                    if ("start".equals(p) || "start-tag".equals(p)) {
+                        phase = "start-tag";
+                    } else if ("end".equals(p) || "end-tag".equals(p)) {
+                        phase = "end-tag";
+                    } else {
+                        throw new XsltStaticError("XTSE0020", "Invalid phase on xsl:accumulator-rule: " + p);
+                    }
+                }
+
+                XPathNode matchAst = XPathParser.parse(match, context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(rElem));
+
+                String select = rElem.hasAttribute("select") ? rElem.getAttribute("select").trim() : null;
+                XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
+                List<XsltInstruction> body = null;
+
+                boolean hasChildren = false;
+                NodeList bodyChildren = rElem.getChildNodes();
+                for (int bc = 0; bc < bodyChildren.getLength(); bc++) {
+                    if (bodyChildren.item(bc).getNodeType() == Node.ELEMENT_NODE) {
+                        hasChildren = true;
+                        break;
+                    }
+                }
+                if (select != null && hasChildren) {
+                    throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule cannot have both a select attribute and child instructions");
+                }
+                if (select == null && hasChildren) {
+                    body = instructionBuilder.parseInstructionList(rElem, context);
+                }
+
+                double priority = PriorityCalculator.calculateDefaultPriority(matchAst);
+                rules.add(new AccumulatorRule(match, matchAst, phase, select, selectAst, body, priority));
+            } else {
+                throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:accumulator: " + rElem.getLocalName());
+            }
+        }
+
+        if (rules.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "xsl:accumulator must have at least one xsl:accumulator-rule");
+        }
+
+        return new AccumulatorDefinition(aName, qnameKey, asType, asSeqType, initialValue, initAst, streamable, rules, importPrecedence);
+    }
+
+public AttributeSetDefinition parseAttributeSet(Element elem, int importPrecedence, ParseContext context) {
+        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1);
+        try {
+        LoaderUtils.validateAllowedAttributes(elem, Set.of("name", "use-attribute-sets", "visibility", "streamable"), context.version());
+        String rawName = elem.getAttribute("name").trim();
+        if (rawName.isEmpty()) {
+            throw new XsltStaticError("XTSE0010", "name attribute missing on xsl:attribute-set");
+        }
+        String name = LoaderUtils.resolveQName(elem, rawName);
+        List<String> useAttributeSets = LoaderUtils.parseUseAttributeSets(elem.getAttribute("use-attribute-sets"));
+        List<AttributeInstruction> attributes = new ArrayList<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) {
+                Element childElem = (Element) child;
+                if (LoaderUtils.XSLT_NS.equals(childElem.getNamespaceURI()) && "attribute".equals(childElem.getLocalName())) {
+                    attributes.add(instructionBuilder.getOutputBuilder().parseAttribute(childElem, childCtx));
+                } else {
+                    throw new XsltStaticError("XTSE0010", "Only xsl:attribute is allowed inside xsl:attribute-set, found: <" + childElem.getNodeName() + ">");
+                }
+            } else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE) {
+                if (!child.getTextContent().trim().isEmpty()) {
+                    throw new XsltStaticError("XTSE0010", "Non-whitespace text is not allowed inside xsl:attribute-set");
+                }
+            }
+        }
+        String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
+        if (visibility != null) {
+            if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
+                throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:attribute-set: " + visibility);
+            }
+            if ("abstract".equals(visibility)) {
+                if (!context.isPackage()) {
+                    throw new XsltStaticError("XTSE0020", "xsl:attribute-set visibility='abstract' only allowed in xsl:package");
+                }
+                if (!attributes.isEmpty() || !useAttributeSets.isEmpty()) {
+                    throw new XsltStaticError("XTSE3025", "abstract xsl:attribute-set cannot have content or use-attribute-sets");
+                }
+            }
+        }
+        return new AttributeSetDefinition(name, useAttributeSets, attributes, importPrecedence, visibility);
+        } finally {
+            
+        }
+    }
+
+public DecimalFormatDefinition parseDecimalFormat(Element elem, int precedence, ParseContext context) {
+        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        if (name != null) {
+            if (name.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
+            }
+            name = LoaderUtils.resolveQName(elem, name);
+        }
+
+        String decSep = getSingleCharAttr(elem, "decimal-separator");
+        String grpSep = getSingleCharAttr(elem, "grouping-separator");
+        String inf = elem.hasAttribute("infinity") ? elem.getAttribute("infinity") : null;
+        String minus = getSingleCharAttr(elem, "minus-sign");
+        String nan = elem.hasAttribute("NaN") ? elem.getAttribute("NaN") : null;
+        String pct = getSingleCharAttr(elem, "percent");
+        String perMille = getSingleCharAttr(elem, "per-mille");
+        String zeroDigit = getSingleCharAttr(elem, "zero-digit");
+        String digit = getSingleCharAttr(elem, "digit");
+        String patSep = getSingleCharAttr(elem, "pattern-separator");
+        String expSep = elem.hasAttribute("exponent-separator") ? elem.getAttribute("exponent-separator") : null;
+
+        if (zeroDigit != null) {
+            int cp = zeroDigit.codePointAt(0);
+            if (Character.isDigit(cp)) {
+                if (Character.getNumericValue(cp) != 0) {
+                    throw new XsltStaticError("XTSE1295", "zero-digit attribute must have digit value 0");
+                }
+            } else {
+                throw new XsltStaticError("XTSE1295", "zero-digit attribute must be a Unicode digit");
+            }
+        }
+
+        // Check character conflicts (XTSE1300)
+        String dS = decSep != null ? decSep : ".";
+        String gS = grpSep != null ? grpSep : ",";
+        String pctS = pct != null ? pct : "%";
+        String pmS = perMille != null ? perMille : "‰";
+        String zdS = zeroDigit != null ? zeroDigit : "0";
+        String digS = digit != null ? digit : "#";
+        String pS = patSep != null ? patSep : ";";
+        String expS = expSep != null ? expSep : "e";
+
+        String[] chars = {dS, gS, pctS, pmS, zdS, digS, pS, expS};
+        for (int i = 0; i < chars.length; i++) {
+            for (int j = i + 1; j < chars.length; j++) {
+                if (chars[i].equals(chars[j])) {
+                    throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters: '" + chars[i] + "'");
+                }
+            }
+        }
+
+        return new DecimalFormatDefinition(
+                name, decSep, grpSep, inf, minus, nan, pct, perMille, zeroDigit, digit, patSep, expSep, precedence
+        );
+    }
+
+public static String getSingleCharAttr(Element elem, String attrName) {
+        if (!elem.hasAttribute(attrName)) return null;
+        String val = elem.getAttribute(attrName);
+        if (val.length() != 1) {
+            throw new XsltStaticError("XTSE0020", "Attribute '" + attrName + "' on xsl:decimal-format must be a single character");
+        }
+        return val;
+    }
+
+public OutputDefinition parseOutput(Element elem, int precedence, ParseContext context) {
+        String name = elem.hasAttribute("name") ? elem.getAttribute("name").trim() : null;
+        if (name != null && !name.isEmpty()) {
+            if (name.contains(":") && !name.startsWith("Q{")) {
+                String pfx = name.substring(0, name.indexOf(":"));
+                String loc = name.substring(name.indexOf(":") + 1);
+                String uri = elem.lookupNamespaceURI(pfx);
+                if (uri != null) {
+                    name = "Q{" + uri + "}" + loc;
+                }
+            }
+        }
+        String method = elem.hasAttribute("method") ? elem.getAttribute("method").trim() : null;
+        String byteOrderMark = elem.hasAttribute("byte-order-mark") ? elem.getAttribute("byte-order-mark").trim() : null;
+        Set<String> cdata = new HashSet<>();
+        if (elem.hasAttribute("cdata-section-elements")) {
+            for (String s : elem.getAttribute("cdata-section-elements").trim().split("\\s+")) {
+                if (!s.isEmpty()) cdata.add(s);
+            }
+        }
+        String doctypePublic = elem.hasAttribute("doctype-public") ? elem.getAttribute("doctype-public").trim() : null;
+        String doctypeSystem = elem.hasAttribute("doctype-system") ? elem.getAttribute("doctype-system").trim() : null;
+        String encoding = elem.hasAttribute("encoding") ? elem.getAttribute("encoding").trim() : null;
+        String indent = elem.hasAttribute("indent") ? elem.getAttribute("indent").trim() : null;
+        String mediaType = elem.hasAttribute("media-type") ? elem.getAttribute("media-type").trim() : null;
+        String omitXmlDecl = elem.hasAttribute("omit-xml-declaration") ? elem.getAttribute("omit-xml-declaration").trim() : null;
+        String standalone = elem.hasAttribute("standalone") ? elem.getAttribute("standalone").trim() : null;
+        String ver = elem.hasAttribute("version") ? elem.getAttribute("version").trim() : null;
+        List<String> charMaps = new ArrayList<>();
+        if (elem.hasAttribute("use-character-maps")) {
+            for (String s : elem.getAttribute("use-character-maps").trim().split("\\s+")) {
+                if (!s.isEmpty()) charMaps.add(s);
+            }
+        }
+        String escapeUri = elem.hasAttribute("escape-uri-attributes") ? elem.getAttribute("escape-uri-attributes").trim() : null;
+        String includeContentType = elem.hasAttribute("include-content-type") ? elem.getAttribute("include-content-type").trim() : null;
+        String htmlVersion = elem.hasAttribute("html-version") ? elem.getAttribute("html-version").trim() : null;
+        if (htmlVersion != null) {
+            try {
+                new java.math.BigDecimal(htmlVersion);
+            } catch (NumberFormatException e) {
+                throw new XsltStaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
+            }
+        }
+        String allowDuplicateNames = elem.hasAttribute("allow-duplicate-names") ? elem.getAttribute("allow-duplicate-names").trim() : null;
+        allowDuplicateNames = LoaderUtils.normalizeOutputBoolean(allowDuplicateNames, "allow-duplicate-names");
+
+        byteOrderMark = LoaderUtils.normalizeOutputBoolean(byteOrderMark, "byte-order-mark");
+        escapeUri = LoaderUtils.normalizeOutputBoolean(escapeUri, "escape-uri-attributes");
+        includeContentType = LoaderUtils.normalizeOutputBoolean(includeContentType, "include-content-type");
+        indent = LoaderUtils.normalizeOutputBoolean(indent, "indent");
+        omitXmlDecl = LoaderUtils.normalizeOutputBoolean(omitXmlDecl, "omit-xml-declaration");
+        standalone = LoaderUtils.normalizeOutputStandalone(standalone);
+
+        if (doctypePublic != null && !de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
+            throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:output: " + doctypePublic);
+        }
+
+        if (elem.hasAttribute("undeclare-prefixes")) {
+            String undecl = LoaderUtils.normalizeOutputBoolean(elem.getAttribute("undeclare-prefixes"), "undeclare-prefixes");
+            if ("yes".equals(undecl) && "1.0".equals(ver)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+            }
+        }
+        if (elem.hasAttribute("normalization-form")) {
+            String nf = elem.getAttribute("normalization-form").trim();
+            if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
+            }
+        }
+        if ("html".equalsIgnoreCase(method) && elem.hasAttribute("version") && ver != null && !"4.0".equals(ver) && !"4.01".equals(ver) && !"5.0".equals(ver) && !"5".equals(ver)) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
+        }
+
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames);
+    }
+
+public CharacterMapDefinition parseCharacterMap(Element elem, int precedence, ParseContext context) {
+        String name = elem.getAttribute("name").trim();
+        if (name.isEmpty()) {
+            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:character-map");
+        }
+        List<String> useCharMaps = new ArrayList<>();
+        if (elem.hasAttribute("use-character-maps")) {
+            for (String s : elem.getAttribute("use-character-maps").trim().split("\\s+")) {
+                if (!s.isEmpty()) useCharMaps.add(s);
+            }
+        }
+        Map<Character, String> mappings = new HashMap<>();
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE && LoaderUtils.XSLT_NS.equals(child.getNamespaceURI())) {
+                Element childElem = (Element) child;
+                if ("output-character".equals(childElem.getLocalName())) {
+                    String character = childElem.getAttribute("character");
+                    String string = childElem.getAttribute("string");
+                    if (character.isEmpty()) {
+                        throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character cannot be empty");
+                    }
+                    mappings.put(character.charAt(0), string);
+                }
+            }
+        }
+        return new CharacterMapDefinition(name, useCharMaps, mappings, precedence);
+    }
+
+public NamespaceAliasDefinition parseNamespaceAlias(Element elem, int precedence, ParseContext context) {
+        String stylesheetPrefix = elem.getAttribute("stylesheet-prefix").trim();
+        String resultPrefix = elem.getAttribute("result-prefix").trim();
+        if ("#default".equals(stylesheetPrefix)) stylesheetPrefix = "";
+        if ("#default".equals(resultPrefix)) resultPrefix = "";
+
+        String stylesheetUri = elem.lookupNamespaceURI(stylesheetPrefix.isEmpty() ? null : stylesheetPrefix);
+        String resultUri = elem.lookupNamespaceURI(resultPrefix.isEmpty() ? null : resultPrefix);
+        return new NamespaceAliasDefinition(stylesheetPrefix, resultPrefix, stylesheetUri, resultUri, precedence);
+    }
+
+public RawModeDeclaration parseRawMode(Element elem, int importPrecedence, ParseContext context) {
+        NodeList modeChildren = elem.getChildNodes();
+        for (int c = 0; c < modeChildren.getLength(); c++) {
+            Node ch = modeChildren.item(c);
+            if (ch.getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "xsl:mode element must be empty, found: <" + ch.getNodeName() + ">");
+            }
+        }
+
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String aname = attr.getNodeName();
+            if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
+                if (!"name".equals(aname) && !"streamable".equals(aname) && !"on-no-match".equals(aname)
+                        && !"on-multiple-match".equals(aname) && !"warning-on-no-match".equals(aname)
+                        && !"warning-on-multiple-match".equals(aname) && !"typed".equals(aname)
+                        && !"visibility".equals(aname) && !"use-accumulators".equals(aname) && !LoaderUtils.STANDARD_ATTRIBUTES.contains(aname)) {
+                    if (!LoaderUtils.isForwardsCompatible(null, context.version())) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:mode>");
+                    }
+                }
+            }
+        }
+
+        String name = "#default";
+        if (elem.hasAttribute("name")) {
+            name = elem.getAttribute("name").trim();
+            if (name.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "mode name on xsl:mode cannot be empty");
+            }
+            if ("#unnamed".equals(name)) {
+                throw new XsltStaticError("XTSE0020", "#unnamed is not allowed as name on xsl:mode");
+            } else if ("#default".equals(name)) {
+                name = "#default";
+            } else if ("#current".equals(name) || "#all".equals(name)) {
+                throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
+            } else if (!LoaderUtils.isValidQName(name)) {
+                throw new XsltStaticError("XTSE0550", "Invalid mode name: " + name);
+            } else {
+                name = LoaderUtils.resolveQName(elem, name);
+            }
+        }
+
+        String onNoMatch = null;
+        if (elem.hasAttribute("on-no-match")) {
+            onNoMatch = elem.getAttribute("on-no-match").trim();
+            if (!LoaderUtils.VALID_ON_NO_MATCH.contains(onNoMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-no-match value: " + onNoMatch);
+            }
+        }
+
+        String onMultipleMatch = null;
+        if (elem.hasAttribute("on-multiple-match")) {
+            onMultipleMatch = elem.getAttribute("on-multiple-match").trim();
+            if (!LoaderUtils.VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-multiple-match value: " + onMultipleMatch);
+            }
+        }
+
+        Boolean warningOnNoMatch = null;
+        if (elem.hasAttribute("warning-on-no-match")) {
+            String s = elem.getAttribute("warning-on-no-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-no-match value: " + s);
+            }
+            warningOnNoMatch = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        Boolean warningOnMultipleMatch = null;
+        if (elem.hasAttribute("warning-on-multiple-match")) {
+            String s = elem.getAttribute("warning-on-multiple-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-multiple-match value: " + s);
+            }
+            warningOnMultipleMatch = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        Boolean streamable = null;
+        if (elem.hasAttribute("streamable")) {
+            String s = elem.getAttribute("streamable").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid streamable value: " + s);
+            }
+            streamable = "yes".equalsIgnoreCase(s) || "true".equalsIgnoreCase(s) || "1".equals(s);
+        }
+
+        String visibility = null;
+        if (elem.hasAttribute("visibility")) {
+            visibility = elem.getAttribute("visibility").trim();
+            if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
+                throw new XsltStaticError("XTSE0020", "invalid visibility value: " + visibility);
+            }
+            if ("abstract".equals(visibility)) {
+                throw new XsltStaticError("XTSE0020", "xsl:mode cannot have visibility='abstract'");
+            }
+            if ("#default".equals(name) && !"private".equals(visibility)) {
+                throw new XsltStaticError("XTSE0020", "unnamed mode can only have visibility='private'");
+            }
+        }
+
+        String useAccumulators = elem.hasAttribute("use-accumulators") ? elem.getAttribute("use-accumulators").trim() : null;
+        return new RawModeDeclaration(name, importPrecedence, onNoMatch, onMultipleMatch,
+                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility, useAccumulators, elem);
+    }
+
+public List<ModeDeclaration> mergeModeDeclarations(List<RawModeDeclaration> rawModes, boolean isBc) {
+        if (rawModes.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, List<RawModeDeclaration>> grouped = new LinkedHashMap<>();
+        for (RawModeDeclaration r : rawModes) {
+            String norm = (r.name() == null || r.name().isEmpty() || "#unnamed".equals(r.name())) ? "#default" : r.name();
+            grouped.computeIfAbsent(norm, k -> new ArrayList<>()).add(r);
+        }
+
+        List<ModeDeclaration> merged = new ArrayList<>();
+        for (Map.Entry<String, List<RawModeDeclaration>> entry : grouped.entrySet()) {
+            String modeName = entry.getKey();
+            List<RawModeDeclaration> decls = entry.getValue();
+
+            String effOnNoMatch = mergeProperty(
+                    modeName, "on-no-match", decls,
+                    RawModeDeclaration::onNoMatch, "text-only-copy"
+            );
+
+            String effOnMultipleMatch = mergeProperty(
+                    modeName, "on-multiple-match", decls,
+                    RawModeDeclaration::onMultipleMatch, null
+            );
+            if (effOnMultipleMatch == null) {
+                effOnMultipleMatch = "use-last";
+            }
+
+            Boolean effWarningOnNoMatch = mergeProperty(
+                    modeName, "warning-on-no-match", decls,
+                    RawModeDeclaration::warningOnNoMatch, Boolean.FALSE
+            );
+
+            Boolean effWarningOnMultipleMatch = mergeProperty(
+                    modeName, "warning-on-multiple-match", decls,
+                    RawModeDeclaration::warningOnMultipleMatch, Boolean.TRUE
+            );
+
+            Boolean effStreamable = mergeProperty(
+                    modeName, "streamable", decls,
+                    RawModeDeclaration::streamable, Boolean.FALSE
+            );
+
+            String effVisibility = mergeProperty(
+                    modeName, "visibility", decls,
+                    RawModeDeclaration::visibility, "#default".equals(modeName) ? "private" : null
+            );
+
+            merged.add(new ModeDeclaration(
+                    modeName, effOnNoMatch, effOnMultipleMatch,
+                    effWarningOnNoMatch, effWarningOnMultipleMatch,
+                    effStreamable, effVisibility
+            ));
+        }
+
+        return merged;
+    }
+
+public static <T> T mergeProperty(String modeName, String propertyName, List<RawModeDeclaration> decls, java.util.function.Function<RawModeDeclaration, T> getter, T defaultValue) {
+        List<RawModeDeclaration> specified = decls.stream()
+                .filter(d -> getter.apply(d) != null)
+                .toList();
+        if (specified.isEmpty()) {
+            return defaultValue;
+        }
+
+        int maxPrec = specified.stream()
+                .mapToInt(RawModeDeclaration::importPrecedence)
+                .max()
+                .orElse(0);
+
+        List<T> atMaxPrec = specified.stream()
+                .filter(d -> d.importPrecedence() == maxPrec)
+                .map(getter)
+                .distinct()
+                .toList();
+
+        if (atMaxPrec.size() > 1) {
+            throw new XsltStaticError("XTSE0545",
+                    "Conflicting values for '" + propertyName + "' attribute in xsl:mode declarations for mode '"
+                            + modeName + "' at import precedence " + maxPrec + ": " + atMaxPrec);
+        }
+
+        return atMaxPrec.get(0);
+    }
+
+public ModeDeclaration parseMode(Element elem, int importPrecedence, ParseContext context) {
+        NodeList modeChildren = elem.getChildNodes();
+        for (int c = 0; c < modeChildren.getLength(); c++) {
+            Node ch = modeChildren.item(c);
+            if (ch.getNodeType() == Node.ELEMENT_NODE) {
+                throw new XsltStaticError("XTSE0010", "xsl:mode element must be empty, found: <" + ch.getNodeName() + ">");
+            }
+        }
+        String name = "#default";
+        if (elem.hasAttribute("name")) {
+            name = elem.getAttribute("name").trim();
+            if (name.isEmpty()) {
+                throw new XsltStaticError("XTSE0020", "mode name on xsl:mode cannot be empty");
+            }
+            if ("#unnamed".equals(name) || "#default".equals(name)) {
+                name = "#default";
+            } else if ("#current".equals(name) || "#all".equals(name)) {
+                throw new XsltStaticError("XTSE0550", "" + name + " cannot be used in xsl:mode name attribute");
+            } else if (!LoaderUtils.isValidQName(name)) {
+                throw new XsltStaticError("XTSE0550", "Invalid mode name: " + name);
+            } else {
+                name = LoaderUtils.resolveQName(elem, name);
+            }
+        }
+
+        String onNoMatch = "text-only-copy";
+        if (elem.hasAttribute("on-no-match")) {
+            onNoMatch = elem.getAttribute("on-no-match").trim();
+            if (!LoaderUtils.VALID_ON_NO_MATCH.contains(onNoMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-no-match value: " + onNoMatch);
+            }
+        }
+
+        String onMultipleMatch = "use-last";
+        if (elem.hasAttribute("on-multiple-match")) {
+            onMultipleMatch = elem.getAttribute("on-multiple-match").trim();
+            if (!LoaderUtils.VALID_ON_MULTIPLE_MATCH.contains(onMultipleMatch)) {
+                throw new XsltStaticError("XTSE0020", "invalid on-multiple-match value: " + onMultipleMatch);
+            }
+        } else if (elem.hasAttribute("warning-on-multiple-match")) {
+            onMultipleMatch = "use-last";
+        }
+
+        if (elem.hasAttribute("streamable")) {
+            String s = elem.getAttribute("streamable").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid streamable value: " + s);
+            }
+        }
+        if (elem.hasAttribute("warning-on-no-match")) {
+            String s = elem.getAttribute("warning-on-no-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-no-match value: " + s);
+            }
+        }
+        if (elem.hasAttribute("warning-on-multiple-match")) {
+            String s = elem.getAttribute("warning-on-multiple-match").trim();
+            if (!"yes".equals(s) && !"no".equals(s) && !"true".equals(s) && !"false".equals(s) && !"1".equals(s) && !"0".equals(s)) {
+                throw new XsltStaticError("XTSE0020", "invalid warning-on-multiple-match value: " + s);
+            }
+        }
+
+        boolean warningOnNoMatch = "yes".equalsIgnoreCase(elem.getAttribute("warning-on-no-match"));
+        boolean warningOnMultipleMatch = !"no".equalsIgnoreCase(elem.getAttribute("warning-on-multiple-match"));
+        boolean streamable = "yes".equalsIgnoreCase(elem.getAttribute("streamable"));
+
+        String visibility = "private";
+        if (elem.hasAttribute("visibility")) {
+            visibility = elem.getAttribute("visibility").trim();
+            if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
+                throw new XsltStaticError("XTSE0020", "invalid visibility value: " + visibility);
+            }
+        }
+
+        return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch, streamable, visibility);
+    }
+
+public void parseStripOrPreserveSpace(Element elem, boolean strip, List<WhitespaceRule> whitespaceRules, int precedence, int declOrder, ParseContext context) {
+        LoaderUtils.validateAllowedAttributes(elem, Set.of("elements"), context.version());
+        if (!elem.hasAttribute("elements")) {
+            throw new XsltStaticError("XTSE0010", "Missing required attribute 'elements' on <xsl:" + elem.getLocalName() + ">");
+        }
+        String elementsAttr = elem.getAttribute("elements").trim();
+        if (elementsAttr.isEmpty()) {
+            return;
+        }
+
+        NamedNodeMap attrs = elem.getAttributes();
+        for (int i = 0; i < attrs.getLength(); i++) {
+            Node attr = attrs.item(i);
+            String name = attr.getNodeName();
+            if (!"elements".equals(name) && !name.startsWith("xmlns") && !name.startsWith("xml:") && !LoaderUtils.STANDARD_ATTRIBUTES.contains(name)) {
+                if (!LoaderUtils.isForwardsCompatible(elem, context.version())) {
+                    throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:" + elem.getLocalName() + ">");
+                }
+            }
+        }
+
+        String[] tokens = elementsAttr.split("\\s+");
+        String defaultNs = context.xpathDefaultNamespace();
+        for (String token : tokens) {
+            token = token.trim();
+            if (token.isEmpty()) continue;
+
+            String nsUri;
+            String local;
+            double priority;
+
+            if ("*".equals(token)) {
+                nsUri = null;
+                local = null;
+                priority = -0.5;
+            } else if (token.startsWith("*:") && token.length() > 2) {
+                nsUri = null;
+                local = token.substring(2);
+                priority = -0.25;
+            } else if (token.startsWith("Q{")) {
+                int closeBrace = token.indexOf("}");
+                if (closeBrace < 0) {
+                    throw new XsltStaticError("XTSE0280", "Malformed URI qualified name in elements: " + token);
+                }
+                String uri = token.substring(2, closeBrace);
+                String rest = token.substring(closeBrace + 1);
+                if ("*".equals(rest)) {
+                    nsUri = uri;
+                    local = null;
+                    priority = -0.25;
+                } else {
+                    nsUri = uri;
+                    local = rest;
+                    priority = 0.0;
+                }
+            } else if (token.contains(":")) {
+                int colon = token.indexOf(":");
+                String prefix = token.substring(0, colon);
+                String rest = token.substring(colon + 1);
+                String uri = LoaderUtils.resolvePrefixForNameTest(elem, prefix);
+                if (uri == null) {
+                    throw new XsltStaticError("XTSE0280", "Undeclared prefix in NameTest: " + prefix);
+                }
+                if ("*".equals(rest)) {
+                    nsUri = uri;
+                    local = null;
+                    priority = -0.25;
+                } else {
+                    nsUri = uri;
+                    local = rest;
+                    priority = 0.0;
+                }
+            } else {
+                nsUri = defaultNs != null ? defaultNs : "";
+                local = token;
+                priority = 0.0;
+            }
+
+            whitespaceRules.add(new WhitespaceRule(strip, nsUri, local, priority, precedence, declOrder));
+        }
+    }
+
+    public VariableInstruction parseVariable(Element elem, ParseContext context) {
+        return instructionBuilder.parseVariable(elem, context);
+    }
+
+}
