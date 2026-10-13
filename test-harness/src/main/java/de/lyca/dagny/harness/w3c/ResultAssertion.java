@@ -706,7 +706,7 @@ record AssertTypeAssertion(String expectedType) implements ResultAssertion {
     public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
         if (rawResult == null) return false;
         try {
-            de.lyca.dagny.runtime.type.SequenceType st = de.lyca.dagny.compiler.type.SequenceTypeParser.parse(expectedType);
+            de.lyca.dagny.runtime.type.SequenceType st = de.lyca.dagny.runtime.type.SequenceTypeParser.parse(expectedType);
             return st.matches(rawResult);
         } catch (Exception e) {
             return false;

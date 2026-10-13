@@ -65,7 +65,7 @@ public final class Controller {
 
     @FunctionalInterface
     public interface AvtEvaluator {
-        String evaluate(NodeStore store, int contextNode, String avt);
+        String evaluate(NodeStore store, int contextNode, Object avt);
     }
 
     private static volatile XPathEvaluatorBridge defaultXPathEvaluatorBridge;
@@ -242,6 +242,8 @@ public final class Controller {
         this.globalFrame = new Frame(null, 32);
         this.frames.push(this.globalFrame);
         this.tunnelStack.push(new HashMap<>());
+        pendingParamsStack.push(new HashMap<>());
+        this.pendingParamsStack.push(new HashMap<>());
     }
 
     public Controller(Executable exec) {
@@ -311,13 +313,14 @@ public final class Controller {
         return false;
     }
 
-    public String evaluateAvt(NodeStore store, int contextNode, String avt) {
-        if (avt == null || !avt.contains("{")) return avt != null ? avt : "";
+    public String evaluateAvt(NodeStore store, int contextNode, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
         AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
         if (eval != null) {
             return eval.evaluate(store, contextNode, avt);
         }
-        return avt;
+        return avt.toString();
     }
 
     public void enterFocusReset() {
@@ -1266,6 +1269,7 @@ public final class Controller {
         nextFrameTunnelParams.clear();
         tunnelStack.clear();
         tunnelStack.push(new HashMap<>());
+        pendingParamsStack.push(new HashMap<>());
         baseUriStack.clear();
         baseOutputUri = null;
         regexGroupStack.clear();

@@ -1,5 +1,10 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
+import java.util.List;
+
 /**
  * Common runtime interface for XSLT stylesheet function definitions.
  */
@@ -19,4 +24,20 @@ public interface FunctionDefinition {
      * The arity (number of declared parameters).
      */
     int arity();
+
+    default String visibility() {
+        return "private";
+    }
+
+    default String declaredVisibility() {
+        return null;
+    }
+
+    default boolean cached() {
+        return false;
+    }
+
+    default Sequence invoke(NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {
+        return Sequence.empty();
+    }
 }

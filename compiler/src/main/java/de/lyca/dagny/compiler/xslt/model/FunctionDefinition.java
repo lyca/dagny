@@ -1,6 +1,6 @@
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.SequenceType;
 import java.util.List;
 

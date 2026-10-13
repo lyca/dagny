@@ -1,10 +1,9 @@
-package de.lyca.dagny.compiler.codegen;
+package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
-import de.lyca.dagny.runtime.serializer.OutputProperties;
-import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -26,7 +25,7 @@ public class CaptureSerializer extends XmlSerializer {
     private final List<Item> capturedItems = new ArrayList<>();
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType) {
-        this(sw, hasAsType, BytecodeRuntimeHelper.resolveCurrentOutputProperties());
+        this(sw, hasAsType, resolveDefaultOutputProperties());
     }
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties) {
@@ -38,6 +37,18 @@ public class CaptureSerializer extends XmlSerializer {
 
     public CaptureSerializer(StringWriter sw) {
         this(sw, false);
+    }
+
+    private static OutputProperties resolveDefaultOutputProperties() {
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            XmlSerializer primary = ctrl.serializer();
+            if (primary != null && primary.getProperties() != null) {
+                return primary.getProperties();
+            }
+            return ctrl.resolveOutputProperties(null, null, null);
+        }
+        return OutputProperties.DEFAULT;
     }
 
     private static OutputProperties sanitizeCaptureProperties(OutputProperties properties) {

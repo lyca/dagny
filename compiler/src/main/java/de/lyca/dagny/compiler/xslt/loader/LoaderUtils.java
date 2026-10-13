@@ -4,7 +4,7 @@ import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
-import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.xdm.*;

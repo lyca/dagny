@@ -1,0 +1,496 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.transform.MergeExecutionState;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.*;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+/**
+ * Prepares and executes xsl:merge operations.
+ */
+public final class MergePreparer {
+
+    private MergePreparer() {}
+
+    private record MergeKeyProperty(
+            boolean descending,
+            boolean isNumber,
+            Collation collation,
+            String order,
+            String lang,
+            String caseOrder,
+            String dataType,
+            String resolvedCollationUri
+    ) {}
+
+    private record MergeItem(
+            Item item,
+            Sequence[] keys
+    ) {}
+
+    private static final class MergeInputSequence {
+        final int sourceIndex;
+        final String sourceName;
+        final int anchorIndex;
+        final List<MergeItem> items;
+        int cursor = 0;
+
+        MergeInputSequence(int sourceIndex, String sourceName, int anchorIndex, List<MergeItem> items) {
+            this.sourceIndex = sourceIndex;
+            this.sourceName = sourceName;
+            this.anchorIndex = anchorIndex;
+            this.items = items;
+        }
+    }
+
+    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, MergeInstruction mi) {
+        List<MergeSourceDefinition> sources = mi.sources();
+        if (sources == null || sources.isEmpty()) {
+            return new MergeExecutionState(store, List.of());
+        }
+
+        int numSources = sources.size();
+        int numKeys = sources.get(0).mergeKeys().size();
+        Stylesheet currentSheet = (Stylesheet) TransformRuntime.getController().getAttachment("stylesheet");
+        String defaultCollation = currentSheet != null ? currentSheet.defaultCollation() : CollationRegistry.CODEPOINT_URI;
+
+        // 1. Verify merge-key attribute consistency across sources (XTDE2210)
+        MergeKeyProperty[] keyProps = new MergeKeyProperty[numKeys];
+        for (int k = 0; k < numKeys; k++) {
+            for (int s = 0; s < numSources; s++) {
+                MergeSourceDefinition src = sources.get(s);
+                MergeKeyDefinition mk = src.mergeKeys().get(k);
+
+                String order = mk.order() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.order()).trim() : "ascending";
+                if (!"ascending".equalsIgnoreCase(order) && !"descending".equalsIgnoreCase(order)) {
+                    throw new XsltDynamicError("XTDE0030", "Invalid order on xsl:merge-key: " + order);
+                }
+                order = order.toLowerCase();
+
+                String lang = mk.lang() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.lang()).trim() : "";
+                String caseOrder = mk.caseOrder() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.caseOrder()).trim() : "";
+                if (!caseOrder.isEmpty() && !"lower-first".equalsIgnoreCase(caseOrder) && !"upper-first".equalsIgnoreCase(caseOrder)) {
+                    throw new XsltDynamicError("XTDE0030", "Invalid case-order on xsl:merge-key: " + caseOrder);
+                }
+                caseOrder = caseOrder.toLowerCase();
+
+                String dataType = mk.dataType() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.dataType()).trim() : "text";
+                String rawCollation = mk.collation() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.collation()).trim() : null;
+                String baseUri = src.baseUri() != null ? src.baseUri() : TransformRuntime.currentBaseUri();
+                String resolvedCollationUri = rawCollation != null ? resolveCollationUri(rawCollation, baseUri, defaultCollation) : null;
+
+                if (s == 0) {
+                    boolean descending = "descending".equals(order);
+                    boolean isNumber = "number".equalsIgnoreCase(dataType);
+                    Collation collation = CollationRegistry.createSortCollation(resolvedCollationUri, lang, caseOrder, defaultCollation);
+                    keyProps[k] = new MergeKeyProperty(descending, isNumber, collation, order, lang, caseOrder, dataType, resolvedCollationUri);
+                } else {
+                    MergeKeyProperty first = keyProps[k];
+                    if (!first.order().equals(order) || !first.lang().equals(lang) || !first.caseOrder().equals(caseOrder)
+                            || !first.dataType().equalsIgnoreCase(dataType) || !Objects.equals(first.resolvedCollationUri(), resolvedCollationUri)) {
+                        throw new XsltDynamicError("XTDE2210", "Inconsistent merge-key attributes at key index " + (k + 1) + " between merge sources");
+                    }
+                }
+            }
+        }
+
+        // 2. Collect valid source names
+        Set<String> validSourceNames = new HashSet<>();
+        for (MergeSourceDefinition src : sources) {
+            if (src.name() != null && !src.name().isEmpty()) {
+                validSourceNames.add(src.name());
+            }
+        }
+
+        // 3. Extract input sequences
+        List<MergeInputSequence> inputSequences = new ArrayList<>();
+        for (int s = 0; s < numSources; s++) {
+            MergeSourceDefinition src = sources.get(s);
+            String srcName = src.name();
+            boolean sortBeforeMerge = "yes".equalsIgnoreCase(src.sortBeforeMerge())
+                    || "true".equalsIgnoreCase(src.sortBeforeMerge())
+                    || "1".equals(src.sortBeforeMerge());
+
+            XPathNode srcForEachItemAst = src.forEachItemAst();
+            XPathNode srcForEachSourceAst = src.forEachSourceAst();
+            XPathNode srcSelectAst = src.selectAst();
+
+            if (srcForEachItemAst != null) {
+                Sequence anchors = TransformRuntime.getController().evalSequence(store, contextNode, srcForEachItemAst);
+                int numAnchors = anchors.size();
+                for (int a = 0; a < numAnchors; a++) {
+                    Item anchor = anchors.itemAt(a);
+                    Sequence rawItems = evalSequenceWithFocus(store, anchor, a + 1, numAnchors, srcSelectAst);
+                    List<MergeItem> mItems = buildMergeItems(store, rawItems, src, numKeys);
+                    MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
+                    processInputSequence(inSeq, sortBeforeMerge, keyProps);
+                    inputSequences.add(inSeq);
+                }
+            } else if (srcForEachSourceAst != null) {
+                Sequence uriSeq = TransformRuntime.getController().evalSequence(store, contextNode, srcForEachSourceAst);
+                int numUris = uriSeq.size();
+                for (int a = 0; a < numUris; a++) {
+                    Item itm = uriSeq.itemAt(a);
+                    if (!(itm instanceof StringValue || itm instanceof AnyUriValue || itm instanceof UntypedAtomic)) {
+                        throw new XsltTypeError("XPTY0004", "for-each-source items must be xs:string or xs:anyURI, but got " + itm.getClass().getSimpleName());
+                    }
+                    String uriStr = itm.stringValue();
+                    NodeStore docStore = DocumentRuntime.loadSourceDocument(store, contextNode, uriStr, src.baseUri());
+                    NodeItem docNode = NodeItem.of(docStore, docStore.getDocumentNode());
+                    Sequence rawItems = evalSequenceWithFocus(docStore, docNode, a + 1, numUris, srcSelectAst);
+                    List<MergeItem> mItems = buildMergeItems(docStore, rawItems, src, numKeys);
+                    MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
+                    processInputSequence(inSeq, sortBeforeMerge, keyProps);
+                    inputSequences.add(inSeq);
+                }
+            } else {
+                Sequence rawItems = TransformRuntime.getController().evalSequence(store, contextNode, srcSelectAst);
+                List<MergeItem> mItems = buildMergeItems(store, rawItems, src, numKeys);
+                MergeInputSequence inSeq = new MergeInputSequence(s, srcName, 0, mItems);
+                processInputSequence(inSeq, sortBeforeMerge, keyProps);
+                inputSequences.add(inSeq);
+            }
+        }
+
+        // 4. K-way merge algorithm
+        List<MergeGroup> groups = new ArrayList<>();
+        while (true) {
+            MergeItem minItem = null;
+            for (MergeInputSequence seq : inputSequences) {
+                if (seq.cursor < seq.items.size()) {
+                    MergeItem candidate = seq.items.get(seq.cursor);
+                    if (minItem == null || compareCompositeKeys(candidate.keys(), minItem.keys(), keyProps) < 0) {
+                        minItem = candidate;
+                    }
+                }
+            }
+            if (minItem == null) {
+                break;
+            }
+
+            List<Item> groupAllItems = new ArrayList<>();
+            Map<String, List<Item>> groupSourceItems = new HashMap<>();
+            for (String sn : validSourceNames) {
+                groupSourceItems.put(sn, new ArrayList<>());
+            }
+
+            for (MergeInputSequence seq : inputSequences) {
+                while (seq.cursor < seq.items.size() && compareCompositeKeys(seq.items.get(seq.cursor).keys(), minItem.keys(), keyProps) == 0) {
+                    Item itm = seq.items.get(seq.cursor).item();
+                    groupAllItems.add(itm);
+                    if (seq.sourceName != null) {
+                        groupSourceItems.get(seq.sourceName).add(itm);
+                    }
+                    seq.cursor++;
+                }
+            }
+
+            Sequence compKey;
+            if (numKeys == 1) {
+                compKey = minItem.keys()[0];
+            } else {
+                List<Item> nonNullKeys = new ArrayList<>(numKeys);
+                for (int k = 0; k < numKeys; k++) {
+                    if (!minItem.keys()[k].isEmpty()) {
+                        nonNullKeys.add(minItem.keys()[k].head());
+                    }
+                }
+                compKey = Sequence.of(nonNullKeys.toArray(Item[]::new));
+            }
+
+            groups.add(new MergeGroup(groupAllItems, groupSourceItems, compKey, validSourceNames));
+        }
+
+        return new MergeExecutionState(store, groups);
+    }
+
+    private static Sequence evalSequenceWithFocus(NodeStore defaultStore, Item contextItem, int position, int size, XPathNode ast) {
+        if (ast == null) return Sequence.empty();
+        NodeStore store = (contextItem instanceof NodeItem ni) ? ni.nodeStore() : defaultStore;
+        int nodeId = (contextItem instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;
+        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
+                store,
+                nodeId,
+                position,
+                size,
+                TransformRuntime.getController().currentVariables(),
+                contextItem
+        );
+        return XPathEvaluator.eval(ast, ctx);
+    }
+
+    private static Sequence evalInstructionsWithFocus(NodeStore defaultStore, Item contextItem, int position, int size, List<XsltInstruction> instructions) {
+        NodeStore store = (contextItem instanceof NodeItem ni) ? ni.nodeStore() : defaultStore;
+        int contextNode = TransformRuntime.toContextNode(store, contextItem);
+        TransformRuntime.pushIteration(position, size);
+        TransformRuntime.pushScope();
+        TransformRuntime.enterTemporaryOutputState();
+        try {
+            List<Item> items = new ArrayList<>();
+            BytecodeRuntimeHelper.evaluateFunctionInstructions(store, contextNode, instructions, items);
+            return Sequence.of(items.toArray(Item[]::new));
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
+            TransformRuntime.popScope();
+            TransformRuntime.popIteration();
+        }
+    }
+
+    private static List<MergeItem> buildMergeItems(NodeStore defaultStore, Sequence rawItems, MergeSourceDefinition src, int numKeys) {
+        if (rawItems == null || rawItems.isEmpty()) {
+            return new ArrayList<>();
+        }
+        int n = rawItems.size();
+        List<MergeItem> result = new ArrayList<>(n);
+        for (int j = 0; j < n; j++) {
+            Item itm = rawItems.itemAt(j);
+            Sequence[] keys = new Sequence[numKeys];
+            for (int k = 0; k < numKeys; k++) {
+                MergeKeyDefinition mk = src.mergeKeys().get(k);
+                Sequence kSeq;
+                XPathNode mkSelectAst = mk.selectAst();
+                if (mkSelectAst != null) {
+                    kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, mkSelectAst);
+                } else if (mk.children() != null && !mk.children().isEmpty()) {
+                    kSeq = evalInstructionsWithFocus(defaultStore, itm, 1, 1, mk.children());
+                } else {
+                    kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, de.lyca.dagny.compiler.xpath.ast.ContextItemExpr.INSTANCE);
+                }
+                kSeq = XdmCoercion.atomize(kSeq);
+                if (kSeq.size() > 1) {
+                    throw new XsltDynamicError("XTTE1020", "xsl:merge-key evaluated to more than one atomic value");
+                }
+                keys[k] = kSeq;
+            }
+            result.add(new MergeItem(itm, keys));
+        }
+        return result;
+    }
+
+    private static void processInputSequence(MergeInputSequence inSeq, boolean sortBeforeMerge, MergeKeyProperty[] keyProps) {
+        if (inSeq.items.size() <= 1) {
+            return;
+        }
+        if (sortBeforeMerge) {
+            inSeq.items.sort((m1, m2) -> compareCompositeKeys(m1.keys(), m2.keys(), keyProps));
+        } else {
+            int n = inSeq.items.size();
+            for (int j = 0; j < n - 1; j++) {
+                int cmp = compareCompositeKeys(inSeq.items.get(j).keys(), inSeq.items.get(j + 1).keys(), keyProps);
+                if (cmp > 0) {
+                    throw new XsltDynamicError("XTDE2220", "Input sequence for xsl:merge-source "
+                            + (inSeq.sourceName != null ? "'" + inSeq.sourceName + "'" : "")
+                            + " is not sorted according to the merge keys");
+                }
+            }
+        }
+    }
+
+    private static int compareCompositeKeys(Sequence[] keys1, Sequence[] keys2, MergeKeyProperty[] props) {
+        for (int k = 0; k < props.length; k++) {
+            int cmp = compareSingleKey(keys1[k], keys2[k], props[k]);
+            if (cmp != 0) {
+                return props[k].descending() ? -cmp : cmp;
+            }
+        }
+        return 0;
+    }
+
+    private static int compareSingleKey(Sequence k1, Sequence k2, MergeKeyProperty prop) {
+        boolean empty1 = k1 == null || k1.isEmpty();
+        boolean empty2 = k2 == null || k2.isEmpty();
+        if (empty1 && empty2) return 0;
+        if (empty1) return -1;
+        if (empty2) return 1;
+
+        Item it1 = k1.head();
+        Item it2 = k2.head();
+
+        if (prop.isNumber()) {
+            double d1 = toDouble(it1);
+            double d2 = toDouble(it2);
+            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
+            if (Double.isNaN(d1)) return -1;
+            if (Double.isNaN(d2)) return 1;
+            return Double.compare(d1, d2);
+        }
+
+        if (isNumeric(it1) && isNumeric(it2)) {
+            double d1 = toDouble(it1);
+            double d2 = toDouble(it2);
+            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
+            if (Double.isNaN(d1)) return -1;
+            if (Double.isNaN(d2)) return 1;
+            return Double.compare(d1, d2);
+        }
+
+        if (isNumeric(it1) && it2 instanceof UntypedAtomic ua2) {
+            double d1 = toDouble(it1);
+            double d2 = toDouble(ua2);
+            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
+            if (Double.isNaN(d1)) return -1;
+            if (Double.isNaN(d2)) return 1;
+            return Double.compare(d1, d2);
+        }
+
+        if (it1 instanceof UntypedAtomic ua1 && isNumeric(it2)) {
+            double d1 = toDouble(ua1);
+            double d2 = toDouble(it2);
+            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
+            if (Double.isNaN(d1)) return -1;
+            if (Double.isNaN(d2)) return 1;
+            return Double.compare(d1, d2);
+        }
+
+        if (it1 instanceof DateTimeValue dt1 && it2 instanceof DateTimeValue dt2) {
+            return compareDateTimeValues(dt1, dt2);
+        }
+        if (it1 instanceof DateTimeValue dt1 && it2 instanceof UntypedAtomic ua2) {
+            try {
+                return compareDateTimeValues(dt1, DateTimeValue.of(ua2.stringValue()));
+            } catch (Exception ignored) {}
+        }
+        if (it1 instanceof UntypedAtomic ua1 && it2 instanceof DateTimeValue dt2) {
+            try {
+                return compareDateTimeValues(DateTimeValue.of(ua1.stringValue()), dt2);
+            } catch (Exception ignored) {}
+        }
+        if (it1 instanceof DateValue dv1 && it2 instanceof UntypedAtomic ua2) {
+            try {
+                return dv1.asLocalDate().compareTo(DateValue.of(ua2.stringValue()).asLocalDate());
+            } catch (Exception ignored) {}
+        }
+        if (it1 instanceof UntypedAtomic ua1 && it2 instanceof DateValue dv2) {
+            try {
+                return DateValue.of(ua1.stringValue()).asLocalDate().compareTo(dv2.asLocalDate());
+            } catch (Exception ignored) {}
+        }
+        if (it1 instanceof DateValue dv1 && it2 instanceof DateValue dv2) {
+            return dv1.asLocalDate().compareTo(dv2.asLocalDate());
+        }
+        if (it1 instanceof TimeValue tv1 && it2 instanceof TimeValue tv2) {
+            return tv1.asLocalTime().compareTo(tv2.asLocalTime());
+        }
+        if (it1 instanceof BooleanValue bv1 && it2 instanceof BooleanValue bv2) {
+            return Boolean.compare(bv1.asBoolean(), bv2.asBoolean());
+        }
+        if (it1 instanceof DurationValue dur1 && it2 instanceof DurationValue dur2) {
+            return compareDurations(dur1, dur2, "XTTE2230");
+        }
+
+        if (isStringLike(it1) && isStringLike(it2)) {
+            return prop.collation().compare(it1.stringValue(), it2.stringValue());
+        }
+
+        throw new XsltDynamicError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
+    }
+
+    private static int compareDateTimeValues(DateTimeValue dt1, DateTimeValue dt2) {
+        java.time.ZoneOffset off1 = dt1.offset();
+        java.time.ZoneOffset off2 = dt2.offset();
+        if (off1 != null && off2 != null) {
+            return dt1.asLocalDateTime().atOffset(off1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(off2).toInstant());
+        } else if (off1 == null && off2 == null) {
+            return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
+        } else {
+            java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+            java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return dt1.asLocalDateTime().atOffset(eff1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareDateValues(DateValue d1, DateValue d2) {
+        java.time.ZoneOffset off1 = d1.offset();
+        java.time.ZoneOffset off2 = d2.offset();
+        if (off1 == null && off2 == null) {
+            return d1.asLocalDate().compareTo(d2.asLocalDate());
+        }
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+        return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
+                .compareTo(d2.asLocalDate().atStartOfDay().atOffset(eff2).toInstant());
+    }
+
+    private static int compareTimeValues(TimeValue t1, TimeValue t2) {
+        java.time.ZoneOffset off1 = t1.offset();
+        java.time.ZoneOffset off2 = t2.offset();
+        if (off1 == null && off2 == null) {
+            return t1.asLocalTime().compareTo(t2.asLocalTime());
+        }
+        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+        java.time.LocalDate epoch = java.time.LocalDate.of(1972, 1, 1);
+        return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
+                .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
+    }
+
+    private static int compareDurations(DurationValue d1, DurationValue d2, String errorCode) {
+        if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+            int m1 = d1.sign() * (d1.years() * 12 + d1.months());
+            int m2 = d2.sign() * (d2.years() * 12 + d2.months());
+            return Integer.compare(m1, m2);
+        }
+        if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
+            double s1 = d1.sign() * (d1.days() * 86400.0 + d1.hours() * 3600.0 + d1.minutes() * 60.0 + d1.seconds());
+            double s2 = d2.sign() * (d2.days() * 86400.0 + d2.hours() * 3600.0 + d2.minutes() * 60.0 + d2.seconds());
+            return Double.compare(s1, s2);
+        }
+        throw new XsltDynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+    }
+
+    private static String resolveCollationUri(String collation, String baseUri, String defaultCollation) {
+        if (collation == null || collation.isBlank()) {
+            return defaultCollation != null ? defaultCollation : CollationRegistry.CODEPOINT_URI;
+        }
+        collation = collation.trim();
+        if (baseUri != null && !baseUri.isBlank()) {
+            try {
+                java.net.URI base = new java.net.URI(baseUri);
+                java.net.URI rel = new java.net.URI(collation);
+                return base.resolve(rel).toString();
+            } catch (Exception ignored) {}
+        }
+        return collation;
+    }
+
+    private static boolean isNumeric(Item it) {
+        return it instanceof DoubleValue || it instanceof FloatValue
+                || it instanceof IntegerItem || it instanceof DecimalValue;
+    }
+
+    private static double toDouble(Item it) {
+        if (it instanceof DoubleValue dv) return dv.value();
+        if (it instanceof FloatValue fv) return fv.value();
+        if (it instanceof IntegerItem iv) return iv.asDouble();
+        if (it instanceof DecimalValue dec) return dec.asDouble();
+        try {
+            return Double.parseDouble(it.stringValue().trim());
+        } catch (Exception e) {
+            return Double.NaN;
+        }
+    }
+
+    private static boolean isStringLike(Item it) {
+        return it instanceof StringValue || it instanceof UntypedAtomic || it instanceof AnyUriValue;
+    }
+
+}

@@ -86,7 +86,7 @@ class StylesheetConstantPoolTest {
         assertThat(compiled).isNotNull();
         Class<?> clazz = compiled.getClass();
         assertThat(clazz.isHidden()).isTrue();
-        assertThat(clazz.getPackageName()).isEqualTo(BytecodeCompiler.class.getPackageName());
+        assertThat(clazz.getPackageName()).isEqualTo(CompiledStylesheet.class.getPackageName());
     }
 
     @Test

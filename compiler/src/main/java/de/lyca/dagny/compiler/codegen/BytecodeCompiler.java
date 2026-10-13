@@ -1,5 +1,11 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
+
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 
 import de.lyca.dagny.compiler.xslt.model.*;
@@ -53,24 +59,36 @@ public final class BytecodeCompiler {
 
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
         TextNodeCompiler.stripWhitespace(stylesheet);
-        String className = "de.lyca.dagny.compiler.codegen.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        BytecodeRuntimeHelper.registerStylesheetFunctions(className, stylesheet.functions());
-        BytecodeRuntimeHelper.registerStylesheet(className, stylesheet);
-        BytecodeRuntimeHelper.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
-        BytecodeRuntimeHelper.registerStylesheetKeys(className, stylesheet.keys());
-        BytecodeRuntimeHelper.registerStylesheetAccumulators(className, stylesheet.accumulators());
-        BytecodeRuntimeHelper.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
+        String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
+        TransformRuntime.registerStylesheetFunctions(className, stylesheet.functions());
+        TransformRuntime.registerStylesheetInitializer(className, ctrl -> {
+            ctrl.setAttachment("stylesheet", stylesheet);
+            if (stylesheet.baseUri() != null) {
+                ctrl.pushBaseUri(stylesheet.baseUri());
+            }
+            if (stylesheet.stylesheetStore() != null) {
+                ctrl.setStylesheetStore(stylesheet.stylesheetStore());
+            }
+            ctrl.setDecimalFormatResolver(name -> {
+                var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
+                return df != null ? df.toSymbolsDefinition() : null;
+            });
+        });
+        TransformRuntime.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
+        TransformRuntime.registerStylesheetKeys(className, stylesheet.keys());
+        TransformRuntime.registerStylesheetAccumulators(className, stylesheet.accumulators());
+        TransformRuntime.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
         registerDynamicContexts(className, stylesheet);
         try {
             byte[] bytes = generateClassBytes(stylesheet, className, constantPool);
             List<Object> constants = constantPool.build();
-            MethodHandles.Lookup lookup = MethodHandles.lookup()
+            MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(CompiledStylesheet.class, MethodHandles.lookup())
                     .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
             Class<?> clazz = lookup.lookupClass();
             Constructor<?> constructor = clazz.getDeclaredConstructor();
             return (CompiledStylesheet) constructor.newInstance();
         } catch (Throwable e) {
-            BytecodeRuntimeHelper.unregisterStylesheet(className);
+            TransformRuntime.unregisterStylesheet(className);
             if (e instanceof RuntimeException re) throw re;
             throw new IllegalStateException("Failed to instantiate compiled stylesheet: " + className, e);
         }
@@ -92,9 +110,9 @@ public final class BytecodeCompiler {
         ClassDesc cdNodeStore = ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
         ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
         ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
-        ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper");
-        ClassDesc cdXPathNode = ClassDesc.of("de.lyca.dagny.compiler.xpath.ast.XPathNode");
-        ClassDesc cdAvt = ClassDesc.of("de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate");
+        ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
+        ClassDesc cdXPathNode = ConstantDescs.CD_Object;
+        ClassDesc cdAvt = ConstantDescs.CD_Object;
         XPathNode wildcardChildrenAst = XPathParser.parse("?*");
         XPathNode attributeAst = XPathParser.parse("@*");
 
@@ -839,7 +857,7 @@ public final class BytecodeCompiler {
             }
 
             // Synthesize methods for each MergeInstruction: merge_i and mergeAction_i
-            ClassDesc cdMergeState = cdHelper.nested("MergeExecutionState");
+            ClassDesc cdMergeState = ClassDesc.of("de.lyca.dagny.runtime.transform.MergeExecutionState");
             MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer);
 
             for (int i = 0; i < mergeList.size(); i++) {
@@ -2065,7 +2083,7 @@ public final class BytecodeCompiler {
         }
         for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
             for (AttributeInstruction attr : asd.attributes()) {
-                BytecodeRuntimeHelper.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
+                TransformRuntime.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
                 registerDynamicContextsInInstructions(className, attr.children());
             }
         }
@@ -2075,10 +2093,10 @@ public final class BytecodeCompiler {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
             if (inst instanceof ElementInstruction elem) {
-                BytecodeRuntimeHelper.registerElementContext(className, elem.id(), elem.inScopeNamespaces(), elem.defaultNamespace());
+                TransformRuntime.registerElementContext(className, elem.id(), elem.inScopeNamespaces(), elem.defaultNamespace());
                 registerDynamicContextsInInstructions(className, elem.children());
             } else if (inst instanceof AttributeInstruction attr) {
-                BytecodeRuntimeHelper.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
+                TransformRuntime.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
                 registerDynamicContextsInInstructions(className, attr.children());
             } else if (inst instanceof LiteralResultElement lre) {
                 registerDynamicContextsInInstructions(className, lre.children());
@@ -2321,7 +2339,9 @@ public final class BytecodeCompiler {
                 index
         );
         cob.ldc(condy);
-        cob.checkcast(targetType);
+        if (!ConstantDescs.CD_Object.equals(targetType)) {
+            cob.checkcast(targetType);
+        }
     }
 
     private static XPathNode resolveAst(XPathNode ast, String expr, Stylesheet stylesheet) {
@@ -2592,7 +2612,7 @@ public final class BytecodeCompiler {
             }
         } else {
             int id = System.identityHashCode(wp);
-            BytecodeRuntimeHelper.registerWithParamBody(id, wp.body());
+            TransformRuntime.registerWithParamBody(id, (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body()));
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.loadConstant(wp.name());
@@ -2641,7 +2661,7 @@ public final class BytecodeCompiler {
             }
         } else {
             int id = System.identityHashCode(wp);
-            BytecodeRuntimeHelper.registerWithParamBody(id, wp.body());
+            TransformRuntime.registerWithParamBody(id, (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body()));
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.loadConstant(wp.name());
@@ -2995,6 +3015,7 @@ public final class BytecodeCompiler {
             } else if (inst instanceof DocumentInstruction docInst) {
                 int docId = System.identityHashCode(docInst);
                 BytecodeRuntimeHelper.registerDocumentInstruction(docId, docInst);
+                TransformRuntime.registerDocumentInstruction(docId, (store, contextNode, serializer) -> BytecodeRuntimeHelper.emitDocument(store, contextNode, docId, serializer));
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.loadConstant(docId);
@@ -3003,7 +3024,7 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof MapInstruction mapInst) {
                 int mapId = System.identityHashCode(mapInst);
-                BytecodeRuntimeHelper.registerMapInstruction(mapId, mapInst);
+                TransformRuntime.registerMapInstruction(mapId, (store, contextNode) -> Sequence.of(BytecodeRuntimeHelper.evaluateMapInstruction(store, contextNode, mapInst)));
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.loadConstant(mapId);
@@ -3012,7 +3033,7 @@ public final class BytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 int entryId = System.identityHashCode(mapEntry);
-                BytecodeRuntimeHelper.registerMapEntryInstruction(entryId, mapEntry);
+                TransformRuntime.registerMapEntryInstruction(entryId, (store, contextNode) -> Sequence.of(BytecodeRuntimeHelper.evaluateMapEntryInstruction(store, contextNode, mapEntry)));
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.loadConstant(entryId);
@@ -3448,6 +3469,8 @@ public final class BytecodeCompiler {
                 }
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
+                TransformRuntime.registerDynamicEvaluator(evalInst.id(), (store, contextNode, serializer) ->
+                        BytecodeRuntimeHelper.evaluateDynamic(store, contextNode, evalInst.id(), serializer));
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.loadConstant(evalInst.id());
@@ -4310,7 +4333,7 @@ public final class BytecodeCompiler {
             } else if (inst instanceof MergeInstruction mi) {
                 int miIdx = currentMergeIndexMap.get().get(mi);
                 int mergeId = System.identityHashCode(mi);
-                BytecodeRuntimeHelper.registerMergeInstruction(mergeId, mi);
+                TransformRuntime.registerMergeInstruction(mergeId, (store, contextNode) -> MergePreparer.prepareMerge(store, contextNode, mi));
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
@@ -4705,4 +4728,19 @@ public final class BytecodeCompiler {
             cob.labelBinding(nextRule);
         }
     }
+
+    private static Sequence evalWithParamBody(NodeStore store, int contextNode, List<XsltInstruction> body) {
+        if (body != null) {
+            List<Item> items = new ArrayList<>();
+            TransformRuntime.enterTemporaryOutputState();
+            try {
+                BytecodeRuntimeHelper.evaluateFunctionInstructions(store, contextNode, body, items);
+            } finally {
+                TransformRuntime.exitTemporaryOutputState();
+            }
+            return Sequence.of(items.toArray(Item[]::new));
+        }
+        return Sequence.empty();
+    }
+
 }

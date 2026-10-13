@@ -9,7 +9,7 @@ import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.compiler.xpath.parser.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;

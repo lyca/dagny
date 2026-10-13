@@ -1,0 +1,165 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.Occurrence;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.xdm.*;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Validates and coerces runtime sequences against XDM SequenceTypes.
+ */
+public final class TypeValidator {
+
+    private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
+
+    private TypeValidator() {}
+
+    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) {
+        if (asTypeStr == null || asTypeStr.isBlank()) {
+            return val != null ? val : Sequence.empty();
+        }
+        SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse);
+        return validateAndCoerce(name, val, st, errorCode);
+    }
+
+    public static Sequence validateAndCoerce(String name, Sequence val, SequenceType st, String errorCode) {
+        String code = errorCode != null ? errorCode : "XTTE0570";
+        if (st == null || st == SequenceType.ANY) {
+            return val != null ? val : Sequence.empty();
+        }
+        if (st == SequenceType.EMPTY) {
+            if (val != null && !val.isEmpty()) {
+                throwTypeOrDynamicError(code, "Value for " + name + " must be empty-sequence()");
+            }
+            return Sequence.empty();
+        }
+        if (val == null || val.isEmpty()) {
+            if (st.allowsEmpty()) {
+                return Sequence.empty();
+            }
+            throwTypeOrDynamicError(code, "Value for " + name + " cannot be empty; expected " + st);
+        }
+        if (st.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, st.toString());
+        if (!st.matches(coerced)) {
+            throwTypeOrDynamicError(code, "Value for " + name + " (" + val + ") does not match declared type " + st);
+        }
+        return coerced;
+    }
+
+    private static void throwTypeOrDynamicError(String code, String message) {
+        if ("XTTE0505".equals(code) || (code != null && code.startsWith("XTDE"))) {
+            throw new XsltDynamicError(code, message);
+        }
+        throw new XsltTypeError(code, message);
+    }
+
+    public static Sequence coerceToType(Sequence seq, String asType) {
+        if (asType == null || asType.isEmpty() || seq == null || seq.isEmpty()) {
+            return seq != null ? seq : Sequence.empty();
+        }
+        String type = asType.trim();
+        String baseType = type;
+        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
+            baseType = baseType.substring(0, baseType.length() - 1).trim();
+        }
+        if (baseType.equals("item()") || baseType.equals("node()")) {
+            return seq;
+        }
+        if (seq instanceof NodeSequence ns) {
+            return ns.atomize(baseType);
+        }
+        if (seq.size() == 1) {
+            Item coerced = coerceItemToType(seq.head(), baseType);
+            return coerced != null ? Sequence.of(coerced) : seq;
+        }
+        Sequence.Builder b = Sequence.builder();
+        boolean changed = false;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Item coerced = coerceItemToType(item, baseType);
+            if (coerced != null && coerced != item) {
+                b.add(coerced);
+                changed = true;
+            } else {
+                b.add(item);
+            }
+        }
+        return changed ? b.build() : seq;
+    }
+
+    private static Item coerceItemToType(Item item, String baseType) {
+        if (item == null) return null;
+        if (baseType.equals("item()") || baseType.startsWith("node") || baseType.startsWith("element")
+                || baseType.startsWith("document-node") || baseType.startsWith("attribute") || baseType.startsWith("text") || baseType.startsWith("comment")) {
+            return item;
+        }
+        if (item instanceof NodeItem ni) {
+            return NodeSequence.castStringToTargetType(ni.stringValue(), baseType);
+        }
+        if (item instanceof UntypedAtomic ua) {
+            return NodeSequence.castStringToTargetType(ua.stringValue(), baseType);
+        }
+        if (item instanceof StringValue sv) {
+            String cleanType = baseType;
+            if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
+                cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
+            }
+            if ("untypedAtomic".equals(cleanType)) {
+                return UntypedAtomic.of(sv.value());
+            }
+            if (!"string".equals(cleanType) && !"normalizedString".equals(cleanType) && !"token".equals(cleanType)) {
+                Item casted = NodeSequence.castStringToTargetType(sv.value(), baseType);
+                if (casted != null && !(casted instanceof UntypedAtomic)) {
+                    return casted;
+                }
+            }
+            return item;
+        }
+        if (item instanceof IntegerItem iv) {
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+                return DoubleValue.of(iv.asDouble());
+            }
+            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+                return FloatValue.of((float) iv.asDouble());
+            }
+            if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
+                return DecimalValue.of(iv.asBigDecimal());
+            }
+            return item;
+        }
+        if (item instanceof DoubleValue dv) {
+            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+                if (!Double.isNaN(dv.value()) && !Double.isInfinite(dv.value()) && dv.value() == (long) dv.value()) {
+                    return IntegerValue.of((long) dv.value());
+                }
+            }
+            return item;
+        }
+        if (item instanceof DecimalValue dv) {
+            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+                try {
+                    return NumericOperations.toIntegerItem(dv.asBigDecimal().toBigIntegerExact());
+                } catch (ArithmeticException e) {
+                    return item;
+                }
+            }
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+                return DoubleValue.of(dv.asDouble());
+            }
+            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+                return FloatValue.of((float) dv.asDouble());
+            }
+            return item;
+        }
+        return item;
+    }
+}

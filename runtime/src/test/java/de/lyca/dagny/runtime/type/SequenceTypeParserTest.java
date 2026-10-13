@@ -1,4 +1,4 @@
-package de.lyca.dagny.compiler.type;
+package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.type.*;
 import de.lyca.dagny.runtime.xdm.IntegerValue;

@@ -3,7 +3,7 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 
 import de.lyca.dagny.runtime.error.*;
-import de.lyca.dagny.compiler.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.FunctionTest;
@@ -29,6 +29,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -172,7 +173,7 @@ public final class BytecodeRuntimeHelper {
             setupControllerHooks(c);
             return c;
         }
-        c = UNBOUND_CONTROLLER.get();
+        c = de.lyca.dagny.runtime.transform.TransformRuntime.getController();
         setupControllerHooks(c);
         return c;
     }
@@ -4850,6 +4851,16 @@ public final class BytecodeRuntimeHelper {
                 first = false;
             }
         }
+    }
+
+    public static String evaluateAvt(NodeStore store, int contextNode, Object avt) {
+        if (avt instanceof AttributeValueTemplate avtObj) {
+            return evaluateAvt(store, contextNode, avtObj);
+        }
+        if (avt instanceof String s) {
+            return evaluateAvt(store, contextNode, s);
+        }
+        return avt != null ? avt.toString() : "";
     }
 
     public static String evaluateAvt(NodeStore store, int contextNode, String avtPattern) {

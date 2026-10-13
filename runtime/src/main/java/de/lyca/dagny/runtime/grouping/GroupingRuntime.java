@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
@@ -45,16 +46,20 @@ public final class GroupingRuntime {
 
     private GroupingRuntime() {}
 
+    private static Controller resolveController(Controller controller) {
+        if (controller != null) return controller;
+        Controller current = Controller.current();
+        return current != null ? current : TransformRuntime.getController();
+    }
+
     public record GroupRecord(Sequence keySeq, List<Integer> nodes) {}
 
     public static int[] selectNodes(NodeStore store, int contextNode, Object ast) {
-        return selectNodes(Controller.current(), store, contextNode, ast);
+        return selectNodes(resolveController(null), store, contextNode, ast);
     }
 
     public static int[] selectNodes(Controller controller, NodeStore store, int contextNode, Object ast) {
-        if (controller == null) {
-            controller = Controller.current();
-        }
+        controller = resolveController(controller);
         NodeStore origStore = store;
         if (controller != null) {
             store = controller.resolveStore(store, contextNode);
@@ -132,7 +137,7 @@ public final class GroupingRuntime {
             String[] sortOrders,
             String[] sortDataTypes
     ) {
-        return prepareForEachGroup(Controller.current(), store, contextNode, selectAst, groupByAst,
+        return prepareForEachGroup(resolveController(null), store, contextNode, selectAst, groupByAst,
                 groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation,
                 composite, sortSelectAsts, sortOrders, sortDataTypes);
     }
@@ -153,9 +158,7 @@ public final class GroupingRuntime {
             String[] sortOrders,
             String[] sortDataTypes
     ) {
-        if (controller == null) {
-            controller = Controller.current();
-        }
+        controller = resolveController(controller);
         int[] nodes = selectNodes(controller, store, contextNode, selectAst);
         if (nodes == null || nodes.length == 0) {
             return new GroupExecutionState(controller, store, List.of());
@@ -373,7 +376,7 @@ public final class GroupingRuntime {
             String regexAvt,
             String flagsAvt
     ) {
-        return prepareAnalyzeStringSegments(Controller.current(), store, contextNode, selectAst, regexAvt, flagsAvt);
+        return prepareAnalyzeStringSegments(resolveController(null), store, contextNode, selectAst, regexAvt, flagsAvt);
     }
 
     public static List<AnalyzeStringSegment> prepareAnalyzeStringSegments(
@@ -387,9 +390,7 @@ public final class GroupingRuntime {
         if (selectAst == null) {
             return Collections.emptyList();
         }
-        if (controller == null) {
-            controller = Controller.current();
-        }
+        controller = resolveController(controller);
         Sequence seq = controller != null ? controller.evalSequence(store, contextNode, selectAst) : Sequence.empty();
         if (seq == null || seq.isEmpty()) {
             return Collections.emptyList();

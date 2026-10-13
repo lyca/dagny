@@ -16,7 +16,7 @@ public final class TextNodeCompiler {
 
     private static final ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
     private static final ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
-    private static final ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper");
+    private static final ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
 
     private TextNodeCompiler() {
     }
