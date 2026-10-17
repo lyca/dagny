@@ -92,6 +92,14 @@ class ConstantFolderTest {
         XPathNode node = fold("'foo' || 'bar'");
         assertThat(node).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) node).value()).isEqualTo(StringValue.of("foobar"));
+
+        XPathNode emptyLeft = fold("() || 'bar'");
+        assertThat(emptyLeft).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) emptyLeft).value()).isEqualTo(StringValue.of("bar"));
+
+        XPathNode emptyRight = fold("'foo' || ()");
+        assertThat(emptyRight).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) emptyRight).value()).isEqualTo(StringValue.of("foo"));
     }
 
     @Test
@@ -176,7 +184,13 @@ class ConstantFolderTest {
         assertThat(((LiteralExpr) fold("5 = 5")).value()).isEqualTo(BooleanValue.TRUE);
         assertThat(((LiteralExpr) fold("5 != 5")).value()).isEqualTo(BooleanValue.FALSE);
         assertThat(((LiteralExpr) fold("'abc' = 'abc'")).value()).isEqualTo(BooleanValue.TRUE);
-        assertThat(((LiteralExpr) fold("'abc' < 'def'")).value()).isEqualTo(BooleanValue.TRUE);
+        assertThat(((LiteralExpr) fold("'abc' < 'abc'")).value()).isEqualTo(BooleanValue.FALSE);
+        // Non-identical strings remain unfolded due to possible custom collations
+        assertThat(fold("'abc' < 'def'")).isInstanceOf(BinaryExpr.class);
+        // NaN comparison
+        assertThat(((LiteralExpr) fold("(0 div 0e0) >= 0")).value()).isEqualTo(BooleanValue.FALSE);
+        // Boolean logic with non-boolean operands
+        assertThat(((LiteralExpr) fold("'11' and '00'")).value()).isEqualTo(BooleanValue.TRUE);
     }
 
     // --- Dead-Branch Elimination ---
@@ -232,6 +246,37 @@ class ConstantFolderTest {
         assertThat(((SequenceConstructorExpr) n3).items()).hasSize(3);
     }
 
+    // --- Quantified & For Expressions with Empty Sequence ---
+
+    @Test
+    @DisplayName("Quantified expressions fold when in-sequence is empty")
+    void testQuantifiedExprEmptySequenceFolding() {
+        // every in () is vacuously true
+        XPathNode everyNode = fold("every $x in () satisfies false()");
+        assertThat(everyNode).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) everyNode).value()).isEqualTo(BooleanValue.TRUE);
+
+        // some in () is always false
+        XPathNode someNode = fold("some $x in () satisfies true()");
+        assertThat(someNode).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) someNode).value()).isEqualTo(BooleanValue.FALSE);
+    }
+
+    @Test
+    @DisplayName("For expression with empty in-sequence folds to ()")
+    void testForExprEmptySequenceFolding() {
+        XPathNode forNode = fold("for $x in () return $x + 1");
+        assertThat(forNode).isInstanceOf(EmptySequenceExpr.class);
+    }
+
+    @Test
+    @DisplayName("Let expression with constant return folds to constant")
+    void testLetExprConstantReturnFolding() {
+        XPathNode letNode = fold("let $x := 10 return 42");
+        assertThat(letNode).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) letNode).value()).isEqualTo(IntegerValue.of(42));
+    }
+
     // --- Filter Expressions ---
 
     @Test
@@ -271,6 +316,17 @@ class ConstantFolderTest {
         XPathNode n4 = fold("'abc' castable as xs:integer");
         assertThat(n4).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) n4).value()).isEqualTo(BooleanValue.FALSE);
+
+        XPathNode n5 = fold("() cast as xs:integer?");
+        assertThat(n5).isInstanceOf(EmptySequenceExpr.class);
+
+        XPathNode n6 = fold("() castable as xs:integer");
+        assertThat(n6).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) n6).value()).isEqualTo(BooleanValue.FALSE);
+
+        XPathNode n7 = fold("() castable as xs:integer?");
+        assertThat(n7).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) n7).value()).isEqualTo(BooleanValue.TRUE);
     }
 
     @Test
@@ -283,6 +339,14 @@ class ConstantFolderTest {
         XPathNode n2 = fold("'foo' instance of xs:integer");
         assertThat(n2).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) n2).value()).isEqualTo(BooleanValue.FALSE);
+
+        XPathNode n3 = fold("() instance of xs:integer");
+        assertThat(n3).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) n3).value()).isEqualTo(BooleanValue.FALSE);
+
+        XPathNode n4 = fold("() instance of xs:integer?");
+        assertThat(n4).isInstanceOf(LiteralExpr.class);
+        assertThat(((LiteralExpr) n4).value()).isEqualTo(BooleanValue.TRUE);
     }
 
     // --- Static Sequence Evaluation Helper ---

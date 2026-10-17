@@ -464,9 +464,7 @@ public final class StaticNameResolver {
                     vf.equals(qname.eqName()) || vf.equals(qname.lexicalName()) || vf.equals(local)) {
                     return true;
                 }
-                if (vf.startsWith(qname.eqName() + "#") || vf.startsWith(qname.lexicalName() + "#") || vf.startsWith(local + "#")) {
-                    return true;
-                }
+
             }
             return false;
         };

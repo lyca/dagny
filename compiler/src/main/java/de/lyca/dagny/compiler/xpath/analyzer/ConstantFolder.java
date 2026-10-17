@@ -130,6 +130,10 @@ public final class ConstantFolder {
         // 1. Boolean logic with short-circuiting: AND / OR
         if (bin.op() == BinaryOp.AND) {
             Boolean leftBool = getStaticBooleanValue(left);
+            Boolean rightBool = getStaticBooleanValue(right);
+            if (leftBool != null && rightBool != null) {
+                return new LiteralExpr(BooleanValue.of(leftBool && rightBool), bin.location(), SequenceType.BOOLEAN);
+            }
             if (leftBool != null) {
                 if (!leftBool) {
                     return new LiteralExpr(BooleanValue.FALSE, bin.location(), SequenceType.BOOLEAN);
@@ -137,7 +141,6 @@ public final class ConstantFolder {
                     return right;
                 }
             }
-            Boolean rightBool = getStaticBooleanValue(right);
             if (rightBool != null) {
                 if (!rightBool) {
                     return new LiteralExpr(BooleanValue.FALSE, bin.location(), SequenceType.BOOLEAN);
@@ -147,6 +150,10 @@ public final class ConstantFolder {
             }
         } else if (bin.op() == BinaryOp.OR) {
             Boolean leftBool = getStaticBooleanValue(left);
+            Boolean rightBool = getStaticBooleanValue(right);
+            if (leftBool != null && rightBool != null) {
+                return new LiteralExpr(BooleanValue.of(leftBool || rightBool), bin.location(), SequenceType.BOOLEAN);
+            }
             if (leftBool != null) {
                 if (leftBool) {
                     return new LiteralExpr(BooleanValue.TRUE, bin.location(), SequenceType.BOOLEAN);
@@ -154,7 +161,6 @@ public final class ConstantFolder {
                     return right;
                 }
             }
-            Boolean rightBool = getStaticBooleanValue(right);
             if (rightBool != null) {
                 if (rightBool) {
                     return new LiteralExpr(BooleanValue.TRUE, bin.location(), SequenceType.BOOLEAN);
@@ -217,17 +223,30 @@ public final class ConstantFolder {
     private static XPathNode foldComparison(BinaryOp op, LiteralExpr litL, LiteralExpr litR, de.lyca.dagny.runtime.error.SourceLocation loc) {
         // Numeric comparison
         if (NumericOperations.isNumeric(litL.value()) && NumericOperations.isNumeric(litR.value())) {
+            double d1 = litL.value().asDouble();
+            double d2 = litR.value().asDouble();
+            if (Double.isNaN(d1) || Double.isNaN(d2)) {
+                boolean isNe = (op == BinaryOp.NE || op == BinaryOp.NE_V);
+                return new LiteralExpr(BooleanValue.of(isNe), loc, SequenceType.BOOLEAN);
+            }
             try {
                 int cmp = NumericOperations.compare(litL.value(), litR.value());
                 boolean b = evaluateComparison(op, cmp);
                 return new LiteralExpr(BooleanValue.of(b), loc, SequenceType.BOOLEAN);
             } catch (Exception ignored) {}
         }
-        // String comparison
+        // String comparison: only fold when strings are identical because non-identical strings
+        // depend on the in-scope default collation (e.g. case-blind collations).
         if (litL.value() instanceof StringValue svL && litR.value() instanceof StringValue svR) {
-            int cmp = svL.stringValue().compareTo(svR.stringValue());
-            boolean b = evaluateComparison(op, cmp);
-            return new LiteralExpr(BooleanValue.of(b), loc, SequenceType.BOOLEAN);
+            if (svL.stringValue().equals(svR.stringValue())) {
+                boolean b = switch (op) {
+                    case EQ, EQ_V, LE, LE_V, GE, GE_V -> true;
+                    case NE, NE_V, LT, LT_V, GT, GT_V -> false;
+                    default -> false;
+                };
+                return new LiteralExpr(BooleanValue.of(b), loc, SequenceType.BOOLEAN);
+            }
+            return null;
         }
         // Boolean comparison
         if (litL.value() instanceof BooleanValue bvL && litR.value() instanceof BooleanValue bvR) {
@@ -300,7 +319,11 @@ public final class ConstantFolder {
         }
 
         String uri = fn.namespaceUri() != null ? fn.namespaceUri() : "";
-        boolean isFnNs = uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri);
+        if (uri.isEmpty() && ("xs".equals(fn.prefix()) || "xsd".equals(fn.prefix()))) {
+            uri = FunctionRegistry.XS_URI;
+        }
+        boolean isFnNs = (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))
+                && (uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri));
         String local = fn.localName();
         int arity = foldedArgs.size();
 
@@ -552,7 +575,7 @@ public final class ConstantFolder {
         for (QuantifiedExpr.QuantBinding b : qe.bindings()) {
             XPathNode in = fold(b.inExpr());
             if (in instanceof EmptySequenceExpr) {
-                return new LiteralExpr(BooleanValue.of(!qe.isEvery()), qe.location(), SequenceType.BOOLEAN);
+                return new LiteralExpr(BooleanValue.of(qe.isEvery()), qe.location(), SequenceType.BOOLEAN);
             }
             bindings.add(new QuantifiedExpr.QuantBinding(b.varName(), in, b.varQName(), b.slotIndex()));
         }

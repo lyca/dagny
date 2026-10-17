@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.transform.StaticContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.Set;
 
 class StaticNameResolverTest {
 
@@ -83,6 +84,22 @@ class StaticNameResolverTest {
     }
 
     @Test
+    void testShadowedVariableInInnerScope() {
+        XPathNode ast = XPathParser.parse("let $x := 10 return let $x := 20 return $x");
+        XPathNode resolved = new StaticNameResolver().resolve(ast, new StaticVariableScope());
+
+        assertThat(resolved).isInstanceOf(LetExpr.class);
+        LetExpr outer = (LetExpr) resolved;
+        assertThat(outer.bindings().get(0).slotIndex()).isEqualTo(0);
+
+        LetExpr inner = (LetExpr) outer.returnExpr();
+        assertThat(inner.bindings().get(0).slotIndex()).isEqualTo(1);
+
+        VariableRefExpr refInner = (VariableRefExpr) inner.returnExpr();
+        assertThat(refInner.slotIndex()).isEqualTo(1);
+    }
+
+    @Test
     void testForExprBindsLocalVariable() {
         XPathNode ast = XPathParser.parse("for $x in (1, 2, 3) return $x * 2");
         XPathNode resolved = new StaticNameResolver().resolve(ast, new StaticVariableScope());
@@ -136,6 +153,15 @@ class StaticNameResolverTest {
     }
 
     @Test
+    void testUndeclaredVariableInFilterThrowsXPST0008() {
+        XPathNode ast = XPathParser.parse("child::foo[$bar]");
+        StaticError err = assertThrows(StaticError.class, () ->
+                new StaticNameResolver().resolve(ast, new StaticVariableScope())
+        );
+        assertEquals("XPST0008", err.errorCode());
+    }
+
+    @Test
     void testUnknownFunctionThrowsXPST0017() {
         XPathNode ast = XPathParser.parse("nonExistentFunction(1, 2)");
         StaticError err = assertThrows(StaticError.class, () ->
@@ -151,6 +177,27 @@ class StaticNameResolverTest {
                 new StaticNameResolver().resolve(ast, new StaticVariableScope())
         );
         assertEquals("XPST0017", err.errorCode());
+    }
+
+    @Test
+    void testXsltBuiltinInvalidArityThrowsXPST0017() {
+        XPathNode astPos = XPathParser.parse("position(1)");
+        StaticError err1 = assertThrows(StaticError.class, () ->
+                new StaticNameResolver().resolve(astPos, new StaticVariableScope())
+        );
+        assertEquals("XPST0017", err1.errorCode());
+
+        XPathNode astCurr = XPathParser.parse("current(1)");
+        StaticError err2 = assertThrows(StaticError.class, () ->
+                new StaticNameResolver().resolve(astCurr, new StaticVariableScope())
+        );
+        assertEquals("XPST0017", err2.errorCode());
+
+        XPathNode astKey = XPathParser.parse("key('singleArg')");
+        StaticError err3 = assertThrows(StaticError.class, () ->
+                new StaticNameResolver().resolve(astKey, new StaticVariableScope())
+        );
+        assertEquals("XPST0017", err3.errorCode());
     }
 
     @Test
@@ -198,12 +245,38 @@ class StaticNameResolverTest {
     }
 
     @Test
-    void testUndeclaredPrefixThrowsXPST0081() {
+    void testUndeclaredPrefixInFunctionThrowsXPST0081() {
         XPathNode ast = XPathParser.parse("undeclaredPrefix:testFunc(1)");
         StaticError err = assertThrows(StaticError.class, () ->
                 new StaticNameResolver().resolve(ast, new StaticVariableScope())
         );
         assertEquals("XPST0081", err.errorCode());
+    }
+
+    @Test
+    void testUndeclaredPrefixInVariableThrowsXPST0081() {
+        XPathNode ast = XPathParser.parse("$undeclaredPrefix:var + 1");
+        StaticError err = assertThrows(StaticError.class, () ->
+                new StaticNameResolver().resolve(ast, new StaticVariableScope())
+        );
+        assertEquals("XPST0081", err.errorCode());
+    }
+
+    @Test
+    void testDeclaredPrefixInVariableBinds() {
+        XPathNode ast = XPathParser.parse("$my:var + 1");
+        StaticContext ctx = new StaticContext(null, Map.of("my", "http://example.com/ns"));
+        StaticVariableScope scope = new StaticVariableScope();
+        StructuredQName expectedQName = StructuredQName.of("my", "http://example.com/ns", "var");
+        int slot = scope.declareVariable(expectedQName);
+
+        XPathNode resolved = new StaticNameResolver(ctx).resolve(ast, scope);
+        assertThat(resolved).isInstanceOf(BinaryExpr.class);
+
+        BinaryExpr bin = (BinaryExpr) resolved;
+        VariableRefExpr var = (VariableRefExpr) bin.left();
+        assertThat(var.slotIndex()).isEqualTo(slot);
+        assertThat(var.qname()).isEqualTo(expectedQName);
     }
 
     @Test
@@ -217,5 +290,14 @@ class StaticNameResolverTest {
         StaticNameResolver resolver = new StaticNameResolver(ctx, checker);
         XPathNode resolved = resolver.resolve(ast, new StaticVariableScope());
         assertThat(resolved).isNotNull();
+    }
+
+    @Test
+    void testFromVisibleFunctionsChecker() {
+        StaticNameResolver.FunctionChecker checker = StaticNameResolver.fromVisibleFunctions(Set.of("custom#1", "Q{http://example.com}fn#2"));
+        assertThat(checker.isFunctionAvailable(StructuredQName.of("", "", "custom"), 1)).isTrue();
+        assertThat(checker.isFunctionAvailable(StructuredQName.of("", "", "custom"), 2)).isFalse();
+        assertThat(checker.isFunctionAvailable(StructuredQName.of("", "http://example.com", "fn"), 2)).isTrue();
+        assertThat(checker.isFunctionAvailable(StructuredQName.of("", "http://example.com", "fn"), 3)).isFalse();
     }
 }

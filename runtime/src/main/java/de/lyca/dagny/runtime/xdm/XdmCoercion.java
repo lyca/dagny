@@ -252,7 +252,7 @@ public final class XdmCoercion {
                     }
                     throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:dayTimeDuration");
                 }
-                case QNAME -> StringValue.of(str);
+                case QNAME -> QNameValue.of(str);
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (XsltDynamicError e) {

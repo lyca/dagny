@@ -58,6 +58,39 @@ class StaticTypeInferencerTest {
         assertThat(parseAndInfer("10.5 idiv 2").staticType()).isEqualTo(SequenceType.INTEGER);
     }
 
+    // --- Date / Time / Duration Arithmetic ---
+
+    @Test
+    void testDateTimeDurationArithmetic() {
+        assertThat(parseAndInfer("xs:date('2020-01-01') + xs:dayTimeDuration('P1D')").staticType().itemType())
+                .isEqualTo(AtomicItemType.DATE);
+        assertThat(parseAndInfer("xs:date('2020-01-02') - xs:date('2020-01-01')").staticType().itemType())
+                .isEqualTo(AtomicItemType.DAY_TIME_DURATION);
+        assertThat(parseAndInfer("xs:dateTime('2020-01-01T00:00:00') - xs:dateTime('2020-01-01T00:00:00')").staticType().itemType())
+                .isEqualTo(AtomicItemType.DAY_TIME_DURATION);
+        assertThat(parseAndInfer("xs:dayTimeDuration('PT1H') * 2").staticType().itemType())
+                .isEqualTo(AtomicItemType.DAY_TIME_DURATION);
+        assertThat(parseAndInfer("xs:dayTimeDuration('PT2H') div 2").staticType().itemType())
+                .isEqualTo(AtomicItemType.DAY_TIME_DURATION);
+        assertThat(parseAndInfer("xs:dayTimeDuration('PT2H') div xs:dayTimeDuration('PT1H')").staticType().itemType())
+                .isEqualTo(AtomicItemType.DECIMAL);
+    }
+
+    @Test
+    void testIncompatibleDateArithmeticThrowsXPTY0004() {
+        // Adding two dates is invalid
+        TypeError err1 = assertThrows(TypeError.class, () ->
+                parseAndInfer("xs:date('2020-01-01') + xs:date('2020-01-02')")
+        );
+        assertEquals("XPTY0004", err1.errorCode());
+
+        // Multiplying date by number is invalid
+        TypeError err2 = assertThrows(TypeError.class, () ->
+                parseAndInfer("xs:date('2020-01-01') * 2")
+        );
+        assertEquals("XPTY0004", err2.errorCode());
+    }
+
     // --- Unary Operations ---
 
     @Test
@@ -92,6 +125,15 @@ class StaticTypeInferencerTest {
         assertEquals("XPTY0004", err4.errorCode());
     }
 
+    @Test
+    void testToOperatorNonIntegerThrowsXPTY0004() {
+        TypeError err1 = assertThrows(TypeError.class, () -> parseAndInfer("'a' to 5"));
+        assertEquals("XPTY0004", err1.errorCode());
+
+        TypeError err2 = assertThrows(TypeError.class, () -> parseAndInfer("1 to 'b'"));
+        assertEquals("XPTY0004", err2.errorCode());
+    }
+
     // --- Comparisons ---
 
     @Test
@@ -124,6 +166,26 @@ class StaticTypeInferencerTest {
 
         TypeError err2 = assertThrows(TypeError.class, () -> parseAndInfer("1 union 2"));
         assertEquals("XPTY0004", err2.errorCode());
+
+        TypeError err3 = assertThrows(TypeError.class, () -> parseAndInfer("'a' intersect 'b'"));
+        assertEquals("XPTY0004", err3.errorCode());
+
+        TypeError err4 = assertThrows(TypeError.class, () -> parseAndInfer("1 except 2"));
+        assertEquals("XPTY0004", err4.errorCode());
+    }
+
+    // --- Dynamic Function Call & Lookup Validation ---
+
+    @Test
+    void testDynamicFunctionCallOnNonCallableThrowsXPTY0004() {
+        TypeError err = assertThrows(TypeError.class, () -> parseAndInfer("123(456)"));
+        assertEquals("XPTY0004", err.errorCode());
+    }
+
+    @Test
+    void testLookupOnNonMapOrArrayThrowsXPTY0004() {
+        TypeError err = assertThrows(TypeError.class, () -> parseAndInfer("'hello'?key"));
+        assertEquals("XPTY0004", err.errorCode());
     }
 
     // --- Path Expressions & Early XPTY0019 ---
@@ -199,6 +261,16 @@ class StaticTypeInferencerTest {
     void testQuantifiedExprTypeInference() {
         XPathNode node = parseAndInfer("some $x in (1, 2) satisfies $x > 0");
         assertThat(node.staticType()).isEqualTo(SequenceType.BOOLEAN);
+    }
+
+    // --- Inline Function Return Type Checking ---
+
+    @Test
+    void testInlineFunctionDeclaredReturnTypeIncompatibleThrowsXPTY0004() {
+        TypeError err = assertThrows(TypeError.class, () ->
+                parseAndInfer("function() as xs:integer { 'string' }")
+        );
+        assertEquals("XPTY0004", err.errorCode());
     }
 
     // --- External Scope Bindings ---
