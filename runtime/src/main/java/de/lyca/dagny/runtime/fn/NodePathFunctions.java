@@ -348,7 +348,11 @@ public final class NodePathFunctions {
                     aid = builder.startElement(prefix, uri, local);
                 }
                 Map<String, String> ns = src.getInScopeNamespaces(a);
-                builder.setElementNamespaces(aid, ns);
+                if (ns != null && !ns.isEmpty()) {
+                    for (Map.Entry<String, String> entry : ns.entrySet()) {
+                        builder.addNamespaceDeclaration(aid, entry.getKey(), entry.getValue());
+                    }
+                }
                 for (int at = src.getFirstAttribute(a); at != -1; at = src.getNextAttribute(at)) {
                     int atc = src.getNameCode(at);
                     String ap = src.getNamePool().getPrefix(atc);
@@ -372,7 +376,11 @@ public final class NodePathFunctions {
                 targetNodeId = builder.startElement(prefix, uri, local);
             }
             Map<String, String> ns = src.getInScopeNamespaces(srcId);
-            builder.setElementNamespaces(targetNodeId, ns);
+            if (ns != null && !ns.isEmpty()) {
+                for (Map.Entry<String, String> entry : ns.entrySet()) {
+                    builder.addNamespaceDeclaration(targetNodeId, entry.getKey(), entry.getValue());
+                }
+            }
             for (int at = src.getFirstAttribute(srcId); at != -1; at = src.getNextAttribute(at)) {
                 int atc = src.getNameCode(at);
                 String ap = src.getNamePool().getPrefix(atc);
@@ -429,7 +437,11 @@ public final class NodePathFunctions {
                 String local = src.getNamePool().getLocalName(code);
                 int elemId = builder.startElement(prefix, uri, local);
                 Map<String, String> ns = src.getInScopeNamespaces(srcId);
-                builder.setElementNamespaces(elemId, ns);
+                if (ns != null && !ns.isEmpty()) {
+                    for (Map.Entry<String, String> entry : ns.entrySet()) {
+                        builder.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
+                    }
+                }
                 for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
                     int ac = src.getNameCode(a);
                     String ap = src.getNamePool().getPrefix(ac);
@@ -479,7 +491,11 @@ public final class NodePathFunctions {
             elemId = builder.startElement(prefix, uri, local);
         }
         Map<String, String> ns = src.getInScopeNamespaces(srcId);
-        builder.setElementNamespaces(elemId, ns);
+        if (ns != null && !ns.isEmpty()) {
+            for (Map.Entry<String, String> entry : ns.entrySet()) {
+                builder.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
+            }
+        }
         for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
             int ac = src.getNameCode(a);
             String ap = src.getNamePool().getPrefix(ac);

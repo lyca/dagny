@@ -2,12 +2,12 @@ package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -180,13 +180,14 @@ public class StaxStreamCursor implements AutoCloseable {
 
         int nsCount = reader.getNamespaceCount();
         if (nsCount > 0) {
-            Map<String, String> nsMap = new HashMap<>();
+            NamePool np = builder.getNamePool();
             for (int i = 0; i < nsCount; i++) {
                 String p = reader.getNamespacePrefix(i);
                 String u = reader.getNamespaceURI(i);
-                nsMap.put(p == null ? "" : p, u == null ? "" : u);
+                int pCode = np.allocatePrefixCode(p != null ? p : "");
+                int uCode = np.allocateUriCode(u != null ? u : "");
+                builder.addNamespaceDeclaration(elemId, pCode, uCode);
             }
-            builder.setElementNamespaces(elemId, nsMap);
         }
 
         for (int i = 0; i < reader.getAttributeCount(); i++) {

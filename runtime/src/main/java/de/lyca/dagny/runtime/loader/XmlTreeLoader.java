@@ -17,8 +17,6 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -160,13 +158,13 @@ public final class XmlTreeLoader {
                         int elemId = builder.startElement(prefix, uri, localName);
                         int nsCount = reader.getNamespaceCount();
                         if (nsCount > 0) {
-                            Map<String, String> nsMap = new HashMap<>(nsCount);
                             for (int i = 0; i < nsCount; i++) {
                                 String p = reader.getNamespacePrefix(i);
                                 String u = reader.getNamespaceURI(i);
-                                nsMap.put(p != null ? p : "", u != null ? u : "");
+                                int pCode = namePool.allocatePrefixCode(p != null ? p : "");
+                                int uCode = namePool.allocateUriCode(u != null ? u : "");
+                                builder.addNamespaceDeclaration(elemId, pCode, uCode);
                             }
-                            builder.setElementNamespaces(elemId, nsMap);
                         }
 
                         for (int i = 0; i < attrCount; i++) {

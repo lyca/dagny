@@ -2,8 +2,6 @@ package de.lyca.dagny.runtime.nodestore;
 
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -14,6 +12,7 @@ public final class FlatNodeStoreBuilder {
     private static final int INITIAL_CAPACITY = 256;
     private static final int INITIAL_TEXT_CAPACITY = 1024;
     private static final int INITIAL_STACK_CAPACITY = 64;
+    private static final int INITIAL_NS_CAPACITY = 32;
 
     private final NamePool namePool;
 
@@ -44,8 +43,12 @@ public final class FlatNodeStoreBuilder {
     // Current attribute tracking for the active element
     private int lastAttributeId = NodeStore.NULL_NODE;
 
-    // In-scope namespaces declared on elements
-    private final Map<Integer, Map<String, String>> elementNamespaces = new HashMap<>();
+    // In-scope namespace declarations
+    private int[] nsElemIds;
+    private int[] nsPrefixCodes;
+    private int[] nsUriCodes;
+    private int nsTotalCount = 0;
+
     private String documentUri;
     private String baseUri;
 
@@ -98,6 +101,10 @@ public final class FlatNodeStoreBuilder {
 
         this.parentStack = new int[INITIAL_STACK_CAPACITY];
         this.lastChildStack = new int[INITIAL_STACK_CAPACITY];
+
+        this.nsElemIds = new int[INITIAL_NS_CAPACITY];
+        this.nsPrefixCodes = new int[INITIAL_NS_CAPACITY];
+        this.nsUriCodes = new int[INITIAL_NS_CAPACITY];
     }
 
     public NamePool getNamePool() {
@@ -112,9 +119,29 @@ public final class FlatNodeStoreBuilder {
         this.memorySegment = segment;
     }
 
-    public void setElementNamespaces(int elemId, Map<String, String> namespaces) {
-        if (namespaces != null && !namespaces.isEmpty()) {
-            elementNamespaces.put(elemId, Map.copyOf(namespaces));
+    public void addNamespaceDeclaration(int elemId, int prefixCode, int uriCode) {
+        if (elemId < 0 || elemId >= nodeCount || nodeKind[elemId] != NodeKind.ELEMENT) {
+            throw new IllegalArgumentException("Invalid element ID for namespace declaration: " + elemId);
+        }
+        ensureNsCapacity(1);
+        nsElemIds[nsTotalCount] = elemId;
+        nsPrefixCodes[nsTotalCount] = prefixCode;
+        nsUriCodes[nsTotalCount] = uriCode;
+        nsTotalCount++;
+    }
+
+    public void addNamespaceDeclaration(int elemId, String prefix, String uri) {
+        int prefixCode = namePool.allocatePrefixCode(prefix != null ? prefix : "");
+        int uriCode = namePool.allocateUriCode(uri != null ? uri : "");
+        addNamespaceDeclaration(elemId, prefixCode, uriCode);
+    }
+
+    private void ensureNsCapacity(int additional) {
+        if (nsTotalCount + additional > nsPrefixCodes.length) {
+            int newCap = Math.max(nsPrefixCodes.length * 2, nsTotalCount + additional + 16);
+            nsElemIds = Arrays.copyOf(nsElemIds, newCap);
+            nsPrefixCodes = Arrays.copyOf(nsPrefixCodes, newCap);
+            nsUriCodes = Arrays.copyOf(nsUriCodes, newCap);
         }
     }
 
@@ -612,6 +639,60 @@ public final class FlatNodeStoreBuilder {
         int[] finalSubtreeEnd = Arrays.copyOf(subtreeEnd, nodeCount);
         char[] finalTextBuffer = Arrays.copyOf(textBuffer, textLength);
 
+        int[] finalNsDeclStart = new int[nodeCount];
+        Arrays.fill(finalNsDeclStart, -1);
+        int[] finalNsDeclCount = new int[nodeCount];
+        int[] finalNsPrefixCodes;
+        int[] finalNsUriCodes;
+
+        if (nsTotalCount == 0) {
+            finalNsPrefixCodes = new int[0];
+            finalNsUriCodes = new int[0];
+        } else {
+            for (int i = 0; i < nsTotalCount; i++) {
+                finalNsDeclCount[nsElemIds[i]]++;
+            }
+
+            boolean grouped = true;
+            int lastElem = -1;
+            for (int i = 0; i < nsTotalCount; i++) {
+                int elem = nsElemIds[i];
+                if (elem != lastElem) {
+                    if (finalNsDeclStart[elem] != -1) {
+                        grouped = false;
+                        break;
+                    }
+                    finalNsDeclStart[elem] = i;
+                    lastElem = elem;
+                }
+            }
+
+            if (grouped) {
+                finalNsPrefixCodes = Arrays.copyOf(nsPrefixCodes, nsTotalCount);
+                finalNsUriCodes = Arrays.copyOf(nsUriCodes, nsTotalCount);
+            } else {
+                Arrays.fill(finalNsDeclStart, -1);
+                int offset = 0;
+                for (int elem = 0; elem < nodeCount; elem++) {
+                    int count = finalNsDeclCount[elem];
+                    if (count > 0) {
+                        finalNsDeclStart[elem] = offset;
+                        offset += count;
+                    }
+                }
+
+                finalNsPrefixCodes = new int[nsTotalCount];
+                finalNsUriCodes = new int[nsTotalCount];
+                int[] currentPos = Arrays.copyOf(finalNsDeclStart, nodeCount);
+                for (int i = 0; i < nsTotalCount; i++) {
+                    int elem = nsElemIds[i];
+                    int pos = currentPos[elem]++;
+                    finalNsPrefixCodes[pos] = nsPrefixCodes[i];
+                    finalNsUriCodes[pos] = nsUriCodes[i];
+                }
+            }
+        }
+
         return new FlatNodeStore(
                 finalParent,
                 finalFirstChild,
@@ -624,11 +705,14 @@ public final class FlatNodeStoreBuilder {
                 finalValueOffset,
                 finalValueLength,
                 finalSubtreeEnd,
+                finalNsDeclStart,
+                finalNsDeclCount,
+                finalNsPrefixCodes,
+                finalNsUriCodes,
                 finalTextBuffer,
                 memorySegment,
                 namePool,
                 nodeCount,
-                elementNamespaces,
                 documentUri,
                 baseUri
         );

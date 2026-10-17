@@ -464,7 +464,9 @@ public final class CopyRuntime {
         int rootElem = builder.startRootElement(code);
         Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
         if (ns != null && !ns.isEmpty()) {
-            builder.setElementNamespaces(rootElem, ns);
+            for (Map.Entry<String, String> entry : ns.entrySet()) {
+                builder.addNamespaceDeclaration(rootElem, entry.getKey(), entry.getValue());
+            }
         }
         for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
             builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
@@ -502,7 +504,9 @@ public final class CopyRuntime {
                 int elemId = dst.startElement(code);
                 Map<String, String> ns = src.getInScopeNamespaces(nodeId);
                 if (ns != null && !ns.isEmpty()) {
-                    dst.setElementNamespaces(elemId, ns);
+                    for (Map.Entry<String, String> entry : ns.entrySet()) {
+                        dst.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
+                    }
                 }
                 for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
                     dst.addAttribute(src.getNameCode(a), src.getRawValue(a));

@@ -26,11 +26,16 @@ public final class FlatNodeStore implements NodeStore {
     private final int[] valueLength;
     private final int[] subtreeEnd;
 
+    // SoA Namespace storage
+    private final int[] nsDeclStart;
+    private final int[] nsDeclCount;
+    private final int[] nsPrefixCodes;
+    private final int[] nsUriCodes;
+
     private final char[] textBuffer;
     private final MemorySegment memorySegment;
     private final NamePool namePool;
     private final int nodeCount;
-    private final Map<Integer, Map<String, String>> elementNamespaces;
     private final String documentUri;
     private final String baseUri;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
@@ -48,14 +53,19 @@ public final class FlatNodeStore implements NodeStore {
             int[] valueOffset,
             int[] valueLength,
             int[] subtreeEnd,
+            int[] nsDeclStart,
+            int[] nsDeclCount,
+            int[] nsPrefixCodes,
+            int[] nsUriCodes,
             char[] textBuffer,
             MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
-                memorySegment, namePool, nodeCount, Map.of());
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
+                textBuffer, memorySegment, namePool, nodeCount, null, null);
     }
 
     public FlatNodeStore(
@@ -70,15 +80,20 @@ public final class FlatNodeStore implements NodeStore {
             int[] valueOffset,
             int[] valueLength,
             int[] subtreeEnd,
+            int[] nsDeclStart,
+            int[] nsDeclCount,
+            int[] nsPrefixCodes,
+            int[] nsUriCodes,
             char[] textBuffer,
             MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount,
-            Map<Integer, Map<String, String>> elementNamespaces
+            String documentUri
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
-                memorySegment, namePool, nodeCount, elementNamespaces, null);
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
+                textBuffer, memorySegment, namePool, nodeCount, documentUri, documentUri);
     }
 
     public FlatNodeStore(
@@ -93,11 +108,14 @@ public final class FlatNodeStore implements NodeStore {
             int[] valueOffset,
             int[] valueLength,
             int[] subtreeEnd,
+            int[] nsDeclStart,
+            int[] nsDeclCount,
+            int[] nsPrefixCodes,
+            int[] nsUriCodes,
             char[] textBuffer,
             MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount,
-            Map<Integer, Map<String, String>> elementNamespaces,
             String documentUri,
             String baseUri
     ) {
@@ -112,38 +130,17 @@ public final class FlatNodeStore implements NodeStore {
         this.valueOffset = Objects.requireNonNull(valueOffset);
         this.valueLength = Objects.requireNonNull(valueLength);
         this.subtreeEnd = Objects.requireNonNull(subtreeEnd);
+        this.nsDeclStart = Objects.requireNonNull(nsDeclStart);
+        this.nsDeclCount = Objects.requireNonNull(nsDeclCount);
+        this.nsPrefixCodes = Objects.requireNonNull(nsPrefixCodes);
+        this.nsUriCodes = Objects.requireNonNull(nsUriCodes);
         this.textBuffer = textBuffer;
         this.memorySegment = memorySegment;
         this.namePool = Objects.requireNonNull(namePool);
         this.nodeCount = nodeCount;
-        this.elementNamespaces = elementNamespaces != null ? elementNamespaces : Map.of();
         this.documentUri = documentUri;
         this.baseUri = baseUri;
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
-    }
-
-    public FlatNodeStore(
-            int[] parent,
-            int[] firstChild,
-            int[] nextSibling,
-            int[] prevSibling,
-            int[] firstAttribute,
-            int[] nextAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
-            int[] subtreeEnd,
-            char[] textBuffer,
-            MemorySegment memorySegment,
-            NamePool namePool,
-            int nodeCount,
-            Map<Integer, Map<String, String>> elementNamespaces,
-            String documentUri
-    ) {
-        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-             nodeKind, nameCode, valueOffset, valueLength, subtreeEnd, textBuffer,
-             memorySegment, namePool, nodeCount, elementNamespaces, documentUri, documentUri);
     }
 
     @Override
@@ -313,25 +310,60 @@ public final class FlatNodeStore implements NodeStore {
         return namePool;
     }
 
+    public int[] getNsDeclStart() {
+        return nsDeclStart;
+    }
+
+    public int[] getNsDeclCount() {
+        return nsDeclCount;
+    }
+
+    public int[] getNsPrefixCodes() {
+        return nsPrefixCodes;
+    }
+
+    public int[] getNsUriCodes() {
+        return nsUriCodes;
+    }
+
+    public int getNsDeclStart(int elemId) {
+        checkNodeId(elemId);
+        return nsDeclStart[elemId];
+    }
+
+    public int getNsDeclCount(int elemId) {
+        checkNodeId(elemId);
+        return nsDeclCount[elemId];
+    }
+
     @Override
     public Map<String, String> getInScopeNamespaces(int nodeId) {
-        if (nodeId == NULL_NODE || elementNamespaces.isEmpty()) {
+        if (nodeId == NULL_NODE || nodeId < 0 || nodeId >= nodeCount || nsPrefixCodes.length == 0) {
             return Map.of();
         }
-        Map<String, String> inScope = new HashMap<>();
+        Map<String, String> inScope = null;
         int curr = nodeId;
         while (curr != NULL_NODE) {
-            if (getNodeKind(curr) == NodeKind.ELEMENT) {
-                Map<String, String> ns = elementNamespaces.get(curr);
-                if (ns != null) {
-                    for (Map.Entry<String, String> entry : ns.entrySet()) {
-                        inScope.putIfAbsent(entry.getKey(), entry.getValue());
+            if (nodeKind[curr] == NodeKind.ELEMENT) {
+                int count = nsDeclCount[curr];
+                if (count > 0) {
+                    if (inScope == null) {
+                        inScope = new HashMap<>();
+                    }
+                    int start = nsDeclStart[curr];
+                    int end = start + count;
+                    for (int i = start; i < end; i++) {
+                        int prefixCode = nsPrefixCodes[i];
+                        int uriCode = nsUriCodes[i];
+                        String prefix = namePool.getPrefixByCode(prefixCode);
+                        String uri = namePool.getUriByCode(uriCode);
+                        inScope.putIfAbsent(prefix != null ? prefix : "", uri != null ? uri : "");
                     }
                 }
             }
-            curr = getParent(curr);
+            curr = parent[curr];
         }
-        return inScope;
+        return inScope != null ? inScope : Map.of();
     }
 
     @Override

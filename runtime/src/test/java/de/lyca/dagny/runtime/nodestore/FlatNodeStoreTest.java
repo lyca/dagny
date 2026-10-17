@@ -7,6 +7,7 @@ import java.io.StringWriter;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -182,15 +183,144 @@ class FlatNodeStoreTest {
     @Test
     void testInvalidOperations() {
         FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-        builder.startDocument();
+        int doc = builder.startDocument();
 
         assertThatThrownBy(() -> builder.addAttribute("attr", "val"))
                 .isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> builder.addNamespaceDeclaration(doc, "ns", "http://example.com"))
+                .isInstanceOf(IllegalArgumentException.class);
 
         builder.startElement("root");
         builder.endElement();
 
         assertThatThrownBy(builder::endElement)
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testNamespaceDeclarationsAndSoALayout() {
+        // Document:
+        // <root xmlns="http://example.com/default" xmlns:ns1="http://example.com/ns1">
+        //   <child xmlns="http://example.com/child" xmlns:ns2="http://example.com/ns2">
+        //     <grandchild/>
+        //   </child>
+        //   <undeclared xmlns=""/>
+        // </root>
+        NamePool pool = new NamePool();
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
+        builder.startDocument();
+
+        int root = builder.startElement("root");
+        builder.addNamespaceDeclaration(root, "", "http://example.com/default");
+        builder.addNamespaceDeclaration(root, "ns1", "http://example.com/ns1");
+
+        int child = builder.startElement("child");
+        builder.addNamespaceDeclaration(child, "", "http://example.com/child");
+        builder.addNamespaceDeclaration(child, "ns2", "http://example.com/ns2");
+
+        int grandchild = builder.startElement("grandchild");
+        builder.endElement(); // grandchild
+        builder.endElement(); // child
+
+        int undeclared = builder.startElement("undeclared");
+        builder.addNamespaceDeclaration(undeclared, "", "");
+        builder.endElement(); // undeclared
+
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        // Check SoA structure
+        assertThat(store.getNsPrefixCodes()).hasSize(5);
+        assertThat(store.getNsUriCodes()).hasSize(5);
+
+        assertThat(store.getNsDeclStart(root)).isEqualTo(0);
+        assertThat(store.getNsDeclCount(root)).isEqualTo(2);
+
+        assertThat(store.getNsDeclStart(child)).isEqualTo(2);
+        assertThat(store.getNsDeclCount(child)).isEqualTo(2);
+
+        assertThat(store.getNsDeclStart(grandchild)).isEqualTo(-1);
+        assertThat(store.getNsDeclCount(grandchild)).isEqualTo(0);
+
+        assertThat(store.getNsDeclStart(undeclared)).isEqualTo(4);
+        assertThat(store.getNsDeclCount(undeclared)).isEqualTo(1);
+
+        // Check in-scope namespace resolution
+        Map<String, String> rootInScope = store.getInScopeNamespaces(root);
+        assertThat(rootInScope).containsEntry("", "http://example.com/default")
+                               .containsEntry("ns1", "http://example.com/ns1");
+
+        Map<String, String> childInScope = store.getInScopeNamespaces(child);
+        assertThat(childInScope).containsEntry("", "http://example.com/child")
+                                .containsEntry("ns1", "http://example.com/ns1")
+                                .containsEntry("ns2", "http://example.com/ns2");
+
+        Map<String, String> grandchildInScope = store.getInScopeNamespaces(grandchild);
+        assertThat(grandchildInScope).isEqualTo(childInScope);
+
+        Map<String, String> undeclaredInScope = store.getInScopeNamespaces(undeclared);
+        assertThat(undeclaredInScope).containsEntry("", "")
+                                     .containsEntry("ns1", "http://example.com/ns1")
+                                     .doesNotContainKey("ns2");
+    }
+
+    @Test
+    void testNonConsecutiveNamespaceDeclarations() {
+        NamePool pool = new NamePool();
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
+        builder.startDocument();
+
+        int root = builder.startElement("root");
+        builder.addNamespaceDeclaration(root, "ns1", "http://example.com/ns1");
+
+        int child = builder.startElement("child");
+        builder.addNamespaceDeclaration(child, "ns2", "http://example.com/ns2");
+
+        // Non-consecutive: add another declaration to root after child was declared
+        builder.addNamespaceDeclaration(root, "ns3", "http://example.com/ns3");
+
+        builder.endElement(); // child
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getNsDeclCount(root)).isEqualTo(2);
+        assertThat(store.getNsDeclCount(child)).isEqualTo(1);
+
+        int rootStart = store.getNsDeclStart(root);
+        assertThat(rootStart).isNotEqualTo(-1);
+        int childStart = store.getNsDeclStart(child);
+        assertThat(childStart).isNotEqualTo(-1);
+
+        Map<String, String> rootInScope = store.getInScopeNamespaces(root);
+        assertThat(rootInScope).containsEntry("ns1", "http://example.com/ns1")
+                               .containsEntry("ns3", "http://example.com/ns3");
+
+        Map<String, String> childInScope = store.getInScopeNamespaces(child);
+        assertThat(childInScope).containsEntry("ns1", "http://example.com/ns1")
+                                .containsEntry("ns2", "http://example.com/ns2")
+                                .containsEntry("ns3", "http://example.com/ns3");
+    }
+
+    @Test
+    void testEmptyNamespaceStorage() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+        builder.addText("no namespaces");
+        builder.endElement();
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getNsPrefixCodes()).isEmpty();
+        assertThat(store.getNsUriCodes()).isEmpty();
+        assertThat(store.getNsDeclStart(root)).isEqualTo(-1);
+        assertThat(store.getNsDeclCount(root)).isEqualTo(0);
+        assertThat(store.getInScopeNamespaces(root)).isEmpty();
     }
 }
