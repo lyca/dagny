@@ -4,6 +4,9 @@ import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -490,9 +493,6 @@ public AccumulatorDefinition parseAccumulator(Element elem, int importPrecedence
                     throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule requires a match attribute");
                 }
                 String match = rElem.getAttribute("match").trim();
-                if (match.contains("$value")) {
-                    throw new XsltStaticError("XPST0008", "Variable $value cannot be referenced in accumulator-rule match pattern");
-                }
                 String phase = "start-tag";
                 if (rElem.hasAttribute("phase")) {
                     String p = rElem.getAttribute("phase").trim();
@@ -506,6 +506,14 @@ public AccumulatorDefinition parseAccumulator(Element elem, int importPrecedence
                 }
 
                 XPathNode matchAst = XPathParser.parse(match, context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(rElem));
+                try {
+                    new StaticNameResolver().resolve(matchAst, new StaticVariableScope());
+                } catch (StaticError e) {
+                    if ("XPST0008".equals(e.errorCode())) {
+                        throw new StaticError(StaticError.XPST0008, e.location(), "Variable cannot be referenced in accumulator-rule match pattern: " + e.getMessage(), e.errorObject(), e);
+                    }
+                    throw e;
+                }
 
                 String select = rElem.hasAttribute("select") ? rElem.getAttribute("select").trim() : null;
                 XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;

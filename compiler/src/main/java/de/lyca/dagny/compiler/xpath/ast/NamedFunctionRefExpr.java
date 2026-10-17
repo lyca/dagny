@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xpath.ast;
 
 import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.Objects;
@@ -21,6 +22,21 @@ public record NamedFunctionRefExpr(String functionName, int arity, SourceLocatio
 
     public NamedFunctionRefExpr(String functionName, int arity) {
         this(functionName, arity, SourceLocation.UNKNOWN, SequenceType.FUNCTION);
+    }
+
+    public StructuredQName qname() {
+        if (functionName == null) return null;
+        if (functionName.startsWith("Q{")) {
+            int close = functionName.indexOf('}');
+            if (close != -1) {
+                return StructuredQName.of("", functionName.substring(2, close), functionName.substring(close + 1));
+            }
+        }
+        int colon = functionName.indexOf(':');
+        if (colon > 0) {
+            return StructuredQName.of(functionName.substring(0, colon), "", functionName.substring(colon + 1));
+        }
+        return StructuredQName.of("", "", functionName);
     }
 
     @Override

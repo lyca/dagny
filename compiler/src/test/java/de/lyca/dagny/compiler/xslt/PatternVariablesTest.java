@@ -1,11 +1,11 @@
 package de.lyca.dagny.compiler.xslt;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 
@@ -21,10 +21,10 @@ class PatternVariablesTest {
             </xsl:stylesheet>
             """;
 
-        XsltStaticError err = assertThrows(XsltStaticError.class, () ->
+        StaticError err = assertThrows(StaticError.class, () ->
                 new XsltLoader().load(new StringReader(xslt), "test.xsl")
         );
-        assertTrue(err.getMessage().contains("XPST0008"), "Expected XPST0008 but got: " + err.getMessage());
+        assertEquals("XPST0008", err.errorCode());
     }
 
     @Test

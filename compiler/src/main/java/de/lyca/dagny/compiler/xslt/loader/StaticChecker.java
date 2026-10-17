@@ -5,6 +5,11 @@ import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
+import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import org.w3c.dom.Element;
@@ -585,30 +590,39 @@ public final class StaticChecker {
     }
 
     public void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<VariableInstruction> globalVariables, Set<String> visibleFunctions) {
-        Set<String> declaredGlobals = new HashSet<>();
+        StaticVariableScope globalScope = new StaticVariableScope();
         if (globalVariables != null) {
             for (VariableInstruction vi : globalVariables) {
-                declaredGlobals.add(vi.name());
+                globalScope.declareVariable(vi.name());
+            }
+        }
+        StaticNameResolver.FunctionChecker fnChecker = StaticNameResolver.fromVisibleFunctions(visibleFunctions);
+        Set<String> declaredGlobalNames = new HashSet<>();
+        if (globalVariables != null) {
+            for (VariableInstruction vi : globalVariables) {
+                declaredGlobalNames.add(vi.name());
                 int colon = vi.name().indexOf(":");
                 if (colon > 0) {
-                    declaredGlobals.add(vi.name().substring(colon + 1));
+                    declaredGlobalNames.add(vi.name().substring(colon + 1));
                 }
             }
         }
         if (templates != null) {
             for (TemplateRule tr : templates) {
                 if (tr.patternAst() != null) {
-                    checkPatternVariables(tr.patternAst(), declaredGlobals, Set.of());
-                    if (visibleFunctions != null) {
-                        checkPatternFunctions(tr.patternAst(), visibleFunctions);
-                    }
+                    checkPatternVariables(tr.patternAst(), declaredGlobalNames, Set.of());
+                    StaticContext staticCtx = new StaticContext(tr.baseUri(), null, tr.xpathDefaultNamespace(), null, Map.of(), tr.backwardsCompatible());
+                    StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standard(), fnChecker);
+                    resolver.resolve(tr.patternAst(), globalScope);
                 }
             }
         }
         if (keys != null) {
             for (KeyDefinition key : keys) {
                 if (key.matchAst() != null) {
-                    checkPatternVariables(key.matchAst(), declaredGlobals, Set.of());
+                    checkPatternVariables(key.matchAst(), declaredGlobalNames, Set.of());
+                    StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standard(), fnChecker);
+                    resolver.resolve(key.matchAst(), globalScope);
                 }
             }
         }
@@ -769,10 +783,10 @@ public final class StaticChecker {
             boolean isLocalVar = (eq != null && localVariables.contains(eq)) || (uri == null && localVariables.contains(vr.localName()));
             if (!isLocalVar) {
                 if (eq != null && context.usedPackagePrivateVariables().contains(eq)) {
-                    throw new XsltStaticError("XPST0008", "Cannot reference private variable of used package: " + vr.localName());
+                    throw new StaticError(StaticError.XPST0008, vr.location(), "Cannot reference private variable of used package: " + vr.localName());
                 }
                 if (uri == null && context.usedPackagePrivateVariables().contains(vr.localName())) {
-                    throw new XsltStaticError("XPST0008", "Cannot reference private variable of used package: " + vr.localName());
+                    throw new StaticError(StaticError.XPST0008, vr.location(), "Cannot reference private variable of used package: " + vr.localName());
                 }
             }
             return;
@@ -858,7 +872,7 @@ public final class StaticChecker {
             String local = varRef.localName();
             if (!localScope.contains(name) && !localScope.contains(local) &&
                 !declaredGlobals.contains(name) && !declaredGlobals.contains(local)) {
-                throw new XsltStaticError("XPST0008", "Variable $" + name + " used in pattern is not declared as a global variable");
+                throw new StaticError(StaticError.XPST0008, varRef.location(), "Variable $" + name + " used in pattern is not declared as a global variable");
             }
             return;
         }
