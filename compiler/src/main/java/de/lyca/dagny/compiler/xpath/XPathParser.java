@@ -1,18 +1,15 @@
 package de.lyca.dagny.compiler.xpath;
 
-import de.lyca.dagny.runtime.error.XsltStaticError;
-
-import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
-
-import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
-
-import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
-
 import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
-import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 import de.lyca.dagny.compiler.xpath.parser.*;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.*;
 import org.antlr.v4.runtime.*;
 
@@ -145,6 +142,25 @@ public final class XPathParser {
             this.namespaces = namespaces != null ? namespaces : java.util.Map.of();
         }
 
+        private SourceLocation loc(ParserRuleContext ctx) {
+            if (ctx == null || ctx.getStart() == null) {
+                return SourceLocation.UNKNOWN;
+            }
+            Token start = ctx.getStart();
+            int line = start.getLine();
+            int col = start.getCharPositionInLine() >= 0 ? start.getCharPositionInLine() + 1 : -1;
+            return SourceLocation.of(null, line, col);
+        }
+
+        private SourceLocation loc(Token token) {
+            if (token == null) {
+                return SourceLocation.UNKNOWN;
+            }
+            int line = token.getLine();
+            int col = token.getCharPositionInLine() >= 0 ? token.getCharPositionInLine() + 1 : -1;
+            return SourceLocation.of(null, line, col);
+        }
+
         @Override
         public XPathNode visitExpr(XPath31Parser.ExprContext ctx) {
             if (ctx.exprSingle().size() == 1) {
@@ -154,7 +170,7 @@ public final class XPathParser {
             for (var single : ctx.exprSingle()) {
                 items.add(visit(single));
             }
-            return new SequenceConstructorExpr(items);
+            return new SequenceConstructorExpr(items, loc(ctx));
         }
 
         @Override
@@ -166,7 +182,7 @@ public final class XPathParser {
                 bindings.add(new ForExpr.ForBinding(varName, inExpr));
             }
             XPathNode returnExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
-            return new ForExpr(bindings, returnExpr);
+            return new ForExpr(bindings, returnExpr, loc(ctx));
         }
 
         @Override
@@ -178,7 +194,7 @@ public final class XPathParser {
                 bindings.add(new LetExpr.LetBinding(varName, assignExpr));
             }
             XPathNode returnExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
-            return new LetExpr(bindings, returnExpr);
+            return new LetExpr(bindings, returnExpr, loc(ctx));
         }
 
         @Override
@@ -191,7 +207,7 @@ public final class XPathParser {
                 bindings.add(new QuantifiedExpr.QuantBinding(varName, inExpr));
             }
             XPathNode satisfiesExpr = visit(ctx.exprSingle(ctx.exprSingle().size() - 1));
-            return new QuantifiedExpr(isEvery, bindings, satisfiesExpr);
+            return new QuantifiedExpr(isEvery, bindings, satisfiesExpr, loc(ctx));
         }
 
         @Override
@@ -199,14 +215,14 @@ public final class XPathParser {
             XPathNode cond = visit(ctx.expr());
             XPathNode thenBranch = visit(ctx.exprSingle(0));
             XPathNode elseBranch = visit(ctx.exprSingle(1));
-            return new IfExpr(cond, thenBranch, elseBranch);
+            return new IfExpr(cond, thenBranch, elseBranch, loc(ctx));
         }
 
         @Override
         public XPathNode visitOrExpr(XPath31Parser.OrExprContext ctx) {
             XPathNode node = visit(ctx.andExpr(0));
             for (int i = 1; i < ctx.andExpr().size(); i++) {
-                node = new BinaryExpr(BinaryOp.OR, node, visit(ctx.andExpr(i)));
+                node = new BinaryExpr(BinaryOp.OR, node, visit(ctx.andExpr(i)), node.location());
             }
             return node;
         }
@@ -215,7 +231,7 @@ public final class XPathParser {
         public XPathNode visitAndExpr(XPath31Parser.AndExprContext ctx) {
             XPathNode node = visit(ctx.comparisonExpr(0));
             for (int i = 1; i < ctx.comparisonExpr().size(); i++) {
-                node = new BinaryExpr(BinaryOp.AND, node, visit(ctx.comparisonExpr(i)));
+                node = new BinaryExpr(BinaryOp.AND, node, visit(ctx.comparisonExpr(i)), node.location());
             }
             return node;
         }
@@ -226,7 +242,7 @@ public final class XPathParser {
             if (ctx.stringConcatExpr().size() > 1) {
                 XPathNode right = visit(ctx.stringConcatExpr(1));
                 BinaryOp op = parseCompOp(ctx);
-                return new BinaryExpr(op, node, right);
+                return new BinaryExpr(op, node, right, loc(ctx));
             }
             return node;
         }
@@ -242,7 +258,7 @@ public final class XPathParser {
                     return namespaces != null ? namespaces.get(prefix) : null;
                 };
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
-                return new InstanceOfExpr(node, seqType);
+                return new InstanceOfExpr(node, seqType, loc(ctx));
             }
             return node;
         }
@@ -258,7 +274,7 @@ public final class XPathParser {
                     return namespaces != null ? namespaces.get(prefix) : null;
                 };
                 SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
-                return new TreatExpr(node, seqType);
+                return new TreatExpr(node, seqType, loc(ctx));
             }
             return node;
         }
@@ -268,7 +284,7 @@ public final class XPathParser {
             XPathNode node = visit(ctx.castExpr());
             if (ctx.CASTABLE() != null && ctx.singleType() != null) {
                 SingleType st = parseSingleType(ctx.singleType());
-                return new CastableExpr(node, st);
+                return new CastableExpr(node, st, loc(ctx));
             }
             return node;
         }
@@ -278,7 +294,7 @@ public final class XPathParser {
             XPathNode node = visit(ctx.arrowExpr());
             if (ctx.CAST() != null && ctx.singleType() != null) {
                 SingleType st = parseSingleType(ctx.singleType());
-                return new CastExpr(node, st);
+                return new CastExpr(node, st, loc(ctx));
             }
             return node;
         }
@@ -334,7 +350,7 @@ public final class XPathParser {
         public XPathNode visitStringConcatExpr(XPath31Parser.StringConcatExprContext ctx) {
             XPathNode node = visit(ctx.rangeExpr(0));
             for (int i = 1; i < ctx.rangeExpr().size(); i++) {
-                node = new BinaryExpr(BinaryOp.CONCAT, node, visit(ctx.rangeExpr(i)));
+                node = new BinaryExpr(BinaryOp.CONCAT, node, visit(ctx.rangeExpr(i)), node.location());
             }
             return node;
         }
@@ -343,7 +359,7 @@ public final class XPathParser {
         public XPathNode visitRangeExpr(XPath31Parser.RangeExprContext ctx) {
             XPathNode node = visit(ctx.additiveExpr(0));
             if (ctx.TO() != null && ctx.additiveExpr().size() > 1) {
-                return new BinaryExpr(BinaryOp.TO, node, visit(ctx.additiveExpr(1)));
+                return new BinaryExpr(BinaryOp.TO, node, visit(ctx.additiveExpr(1)), loc(ctx));
             }
             return node;
         }
@@ -354,7 +370,7 @@ public final class XPathParser {
             for (int i = 1; i < ctx.multiplicativeExpr().size(); i++) {
                 String opText = ctx.getChild(2 * i - 1).getText();
                 BinaryOp op = "+".equals(opText) ? BinaryOp.PLUS : BinaryOp.MINUS;
-                node = new BinaryExpr(op, node, visit(ctx.multiplicativeExpr(i)));
+                node = new BinaryExpr(op, node, visit(ctx.multiplicativeExpr(i)), node.location());
             }
             return node;
         }
@@ -371,7 +387,7 @@ public final class XPathParser {
                     case "mod" -> BinaryOp.MOD;
                     default -> BinaryOp.MULTIPLY;
                 };
-                node = new BinaryExpr(op, node, visit(ctx.unionExpr(i)));
+                node = new BinaryExpr(op, node, visit(ctx.unionExpr(i)), node.location());
             }
             return node;
         }
@@ -380,7 +396,7 @@ public final class XPathParser {
         public XPathNode visitUnionExpr(XPath31Parser.UnionExprContext ctx) {
             XPathNode node = visit(ctx.intersectExceptExpr(0));
             for (int i = 1; i < ctx.intersectExceptExpr().size(); i++) {
-                node = new BinaryExpr(BinaryOp.UNION, node, visit(ctx.intersectExceptExpr(i)));
+                node = new BinaryExpr(BinaryOp.UNION, node, visit(ctx.intersectExceptExpr(i)), node.location());
             }
             return node;
         }
@@ -391,7 +407,7 @@ public final class XPathParser {
             for (int i = 1; i < ctx.instanceOfExpr().size(); i++) {
                 String opText = ctx.getChild(2 * i - 1).getText();
                 BinaryOp op = "intersect".equals(opText) ? BinaryOp.INTERSECT : BinaryOp.EXCEPT;
-                node = new BinaryExpr(op, node, visit(ctx.instanceOfExpr(i)));
+                node = new BinaryExpr(op, node, visit(ctx.instanceOfExpr(i)), node.location());
             }
             return node;
         }
@@ -401,15 +417,14 @@ public final class XPathParser {
             XPathNode target = visit(ctx.unaryExpr());
             for (var arrowCall : ctx.arrowFunctionCall()) {
                 String qName = arrowCall.eqName().getText();
-                String[] parts = splitQName(qName);
                 List<XPathNode> args = new ArrayList<>();
                 if (arrowCall.argumentList() != null && arrowCall.argumentList().argument() != null) {
                     for (var arg : arrowCall.argumentList().argument()) {
                         args.add(visit(arg.exprSingle()));
                     }
                 }
-                FunctionCallExpr call = createFunctionCall(qName, args);
-                target = new ArrowExpr(target, call);
+                FunctionCallExpr call = createFunctionCall(qName, args, loc(arrowCall));
+                target = new ArrowExpr(target, call, loc(ctx));
             }
             return target;
         }
@@ -422,9 +437,9 @@ public final class XPathParser {
                     var child = ctx.getChild(i);
                     String t = child.getText();
                     if ("-".equals(t)) {
-                        node = new UnaryExpr(UnaryOp.MINUS, node);
+                        node = new UnaryExpr(UnaryOp.MINUS, node, loc(ctx));
                     } else if ("+".equals(t)) {
-                        node = new UnaryExpr(UnaryOp.PLUS, node);
+                        node = new UnaryExpr(UnaryOp.PLUS, node, loc(ctx));
                     }
                 }
             }
@@ -435,16 +450,17 @@ public final class XPathParser {
         public XPathNode visitSimpleMapExpr(XPath31Parser.SimpleMapExprContext ctx) {
             XPathNode node = visit(ctx.pathExpr(0));
             for (int i = 1; i < ctx.pathExpr().size(); i++) {
-                node = new SimpleMapExpr(node, visit(ctx.pathExpr(i)));
+                node = new SimpleMapExpr(node, visit(ctx.pathExpr(i)), false, loc(ctx));
             }
             return node;
         }
 
         @Override
         public XPathNode visitPathExpr(XPath31Parser.PathExprContext ctx) {
+            SourceLocation location = loc(ctx);
             boolean isAbsolute = ctx.SLASH() != null || ctx.SLASH_SLASH() != null;
             if (ctx.relativePathExpr() == null) {
-                return new PathExpr(true, List.of());
+                return new PathExpr(true, List.of(), location);
             }
 
             XPathNode rel = visit(ctx.relativePathExpr());
@@ -452,17 +468,17 @@ public final class XPathParser {
             XPathNode initialExpr = null;
 
             if (ctx.SLASH_SLASH() != null) {
-                steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of()));
+                steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of(), location));
             }
 
             if (rel instanceof StepExpr step) {
                 steps.add(step);
-                return new PathExpr(isAbsolute, steps);
+                return new PathExpr(isAbsolute, steps, location);
             }
             if (rel instanceof PathExpr path) {
                 initialExpr = path.initialExpr();
                 steps.addAll(path.steps());
-                return new PathExpr(isAbsolute, initialExpr, steps);
+                return new PathExpr(isAbsolute, initialExpr, steps, location);
             }
             if (rel instanceof de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr mapExpr) {
                 XPathNode left = mapExpr.left();
@@ -470,24 +486,25 @@ public final class XPathParser {
                 if (left instanceof StepExpr s) {
                     List<StepExpr> leftSteps = new ArrayList<>(steps);
                     leftSteps.add(s);
-                    newLeft = new PathExpr(isAbsolute, leftSteps);
+                    newLeft = new PathExpr(isAbsolute, leftSteps, location);
                 } else if (left instanceof PathExpr p) {
                     List<StepExpr> leftSteps = new ArrayList<>(steps);
                     leftSteps.addAll(p.steps());
-                    newLeft = new PathExpr(isAbsolute, p.initialExpr(), leftSteps);
+                    newLeft = new PathExpr(isAbsolute, p.initialExpr(), leftSteps, location);
                 } else {
-                    newLeft = isAbsolute || !steps.isEmpty() ? new PathExpr(isAbsolute, left, steps) : left;
+                    newLeft = isAbsolute || !steps.isEmpty() ? new PathExpr(isAbsolute, left, steps, location) : left;
                 }
-                return new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(newLeft, mapExpr.right(), mapExpr.isSlash());
+                return new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(newLeft, mapExpr.right(), mapExpr.isSlash(), location);
             }
             if (isAbsolute || !steps.isEmpty()) {
-                return new PathExpr(isAbsolute, rel, steps);
+                return new PathExpr(isAbsolute, rel, steps, location);
             }
             return rel;
         }
 
         @Override
         public XPathNode visitRelativePathExpr(XPath31Parser.RelativePathExprContext ctx) {
+            SourceLocation location = loc(ctx);
             XPathNode firstStep = visit(ctx.stepExpr(0));
             XPathNode initialExpr = null;
             List<StepExpr> steps = new ArrayList<>();
@@ -497,7 +514,7 @@ public final class XPathParser {
                 steps.add(s);
                 startIdx = 1;
             } else if (firstStep instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr wc) {
-                steps.add(new StepExpr(Axis.CHILD, new WildcardTest(null), List.of()));
+                steps.add(new StepExpr(Axis.CHILD, new WildcardTest(null), List.of(), firstStep.location()));
                 startIdx = 1;
             } else if (firstStep instanceof PathExpr p && p.initialExpr() == null) {
                 steps.addAll(p.steps());
@@ -509,7 +526,7 @@ public final class XPathParser {
 
             for (int i = startIdx; i < ctx.stepExpr().size(); i++) {
                 if (i > 0 && "//".equals(ctx.getChild(2 * i - 1).getText())) {
-                    steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of()));
+                    steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of(), loc(ctx.stepExpr(i))));
                 }
                 XPathNode stepNode = visit(ctx.stepExpr(i));
                 if (stepNode instanceof StepExpr step) {
@@ -523,9 +540,9 @@ public final class XPathParser {
                     } else if (initialExpr == null && steps.size() == 1) {
                         currentPath = steps.get(0);
                     } else {
-                        currentPath = new PathExpr(false, initialExpr, steps);
+                        currentPath = new PathExpr(false, initialExpr, steps, location);
                     }
-                    initialExpr = new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(currentPath, stepNode, true);
+                    initialExpr = new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(currentPath, stepNode, true, location);
                     steps = new ArrayList<>();
                 }
             }
@@ -535,7 +552,7 @@ public final class XPathParser {
             if (initialExpr == null && steps.size() == 1) {
                 return steps.get(0);
             }
-            return new PathExpr(false, initialExpr, steps);
+            return new PathExpr(false, initialExpr, steps, location);
         }
 
         @Override
@@ -545,7 +562,7 @@ public final class XPathParser {
             }
             XPathNode node = visit(ctx.postfixExpr());
             if (node instanceof WildcardExpr) {
-                return new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());
+                return new StepExpr(Axis.CHILD, new WildcardTest(null), List.of(), loc(ctx));
             }
             return node;
         }
@@ -588,7 +605,7 @@ public final class XPathParser {
                 predicates.add(visit(predCtx.expr()));
             }
 
-            return new StepExpr(axis, nodeTest, predicates);
+            return new StepExpr(axis, nodeTest, predicates, loc(ctx));
         }
 
         private Axis parseAxis(String text) {
@@ -695,6 +712,7 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitPrimaryExpr(XPath31Parser.PrimaryExprContext ctx) {
+            SourceLocation location = loc(ctx);
             if (ctx.literal() != null) {
                 return visit(ctx.literal());
             }
@@ -705,16 +723,16 @@ public final class XPathParser {
                     if (close != -1) {
                         String uri = qName.substring(2, close);
                         String local = qName.substring(close + 1);
-                        return new VariableRefExpr(null, uri, local);
+                        return new VariableRefExpr(null, uri, local, location);
                     }
                 }
                 String[] parts = splitQName(qName);
                 String pfx = parts[0];
                 String uri = (pfx != null && namespaces != null) ? namespaces.get(pfx) : null;
-                return new VariableRefExpr(pfx, uri, parts[1]);
+                return new VariableRefExpr(pfx, uri, parts[1], location);
             }
             if (ctx.contextItemExpr() != null) {
-                return ContextItemExpr.INSTANCE;
+                return new ContextItemExpr(location);
             }
             if (ctx.functionItemExpr() != null) {
                 return visit(ctx.functionItemExpr());
@@ -725,13 +743,13 @@ public final class XPathParser {
                 if (ctx.functionCall().argumentList() != null && ctx.functionCall().argumentList().argument() != null) {
                     for (var arg : ctx.functionCall().argumentList().argument()) {
                         if (arg.QUESTION() != null) {
-                            args.add(ArgumentPlaceholder.INSTANCE);
+                            args.add(new ArgumentPlaceholder(loc(arg)));
                         } else {
                             args.add(visit(arg.exprSingle()));
                         }
                     }
                 }
-                return createFunctionCall(qName, args);
+                return createFunctionCall(qName, args, location);
             }
             if (ctx.mapConstructor() != null) {
                 List<MapEntry> entries = new ArrayList<>();
@@ -740,7 +758,7 @@ public final class XPathParser {
                     XPathNode v = visit(entryCtx.exprSingle(1));
                     entries.add(new MapEntry(k, v));
                 }
-                return new MapConstructorExpr(entries);
+                return new MapConstructorExpr(entries, location);
             }
             if (ctx.arrayConstructor() != null) {
                 var ac = ctx.arrayConstructor();
@@ -749,21 +767,21 @@ public final class XPathParser {
                     for (var itemCtx : ac.exprSingle()) {
                         items.add(visit(itemCtx));
                     }
-                    return new ArrayConstructorExpr(items, false);
+                    return new ArrayConstructorExpr(items, false, location);
                 } else {
                     XPathNode inner = ac.expr() != null ? visit(ac.expr()) : null;
-                    return new ArrayConstructorExpr(inner != null ? List.of(inner) : List.of(), true);
+                    return new ArrayConstructorExpr(inner != null ? List.of(inner) : List.of(), true, location);
                 }
             }
             if (ctx.parenthesizedExpr() != null) {
                 if (ctx.parenthesizedExpr().expr() == null) {
-                    return de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr.INSTANCE;
+                    return new EmptySequenceExpr(location);
                 }
                 return visit(ctx.parenthesizedExpr().expr());
             }
             if (ctx.unaryLookup() != null) {
                 XPathNode key = parseKeySpecifier(ctx.unaryLookup().keySpecifier());
-                return new LookupExpr(ContextItemExpr.INSTANCE, key);
+                return new LookupExpr(new ContextItemExpr(location), key, location);
             }
             return super.visitPrimaryExpr(ctx);
         }
@@ -772,7 +790,7 @@ public final class XPathParser {
         public XPathNode visitNamedFunctionRef(XPath31Parser.NamedFunctionRefContext ctx) {
             String name = ctx.eqName().getText();
             int arity = Integer.parseInt(ctx.IntegerLiteral().getText());
-            return new NamedFunctionRefExpr(name, arity);
+            return new NamedFunctionRefExpr(name, arity, loc(ctx));
         }
 
         @Override
@@ -799,7 +817,7 @@ public final class XPathParser {
                     ? SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver)
                     : null;
             XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : null;
-            return new InlineFunctionExpr(paramNames, paramTypes, returnType, body);
+            return new InlineFunctionExpr(paramNames, paramTypes, returnType, body, loc(ctx));
         }
 
         @Override
@@ -823,28 +841,28 @@ public final class XPathParser {
                     if (argListCtx.argument() != null) {
                         for (var arg : argListCtx.argument()) {
                             if (arg.QUESTION() != null) {
-                                args.add(ArgumentPlaceholder.INSTANCE);
+                                args.add(new ArgumentPlaceholder(loc(arg)));
                             } else {
                                 args.add(visit(arg.exprSingle()));
                             }
                         }
                     }
-                    node = new DynamicFunctionCallExpr(node, args);
+                    node = new DynamicFunctionCallExpr(node, args, loc(argListCtx));
                 } else if (child instanceof XPath31Parser.LookupContext lookupCtx) {
                     XPathNode key = parseKeySpecifier(lookupCtx.keySpecifier());
-                    node = new LookupExpr(node, key);
+                    node = new LookupExpr(node, key, loc(lookupCtx));
                 } else if (child instanceof XPath31Parser.PredicateContext predCtx) {
                     XPathNode pred = visit(predCtx.expr());
                     if (node instanceof StepExpr step) {
                         List<XPathNode> newPreds = new ArrayList<>(step.predicates());
                         newPreds.add(pred);
-                        node = new StepExpr(step.axis(), step.nodeTest(), newPreds);
+                        node = new StepExpr(step.axis(), step.nodeTest(), newPreds, step.location());
                     } else if (node instanceof de.lyca.dagny.compiler.xpath.ast.FilterExpr filter) {
                         List<XPathNode> newPreds = new ArrayList<>(filter.predicates());
                         newPreds.add(pred);
-                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(filter.expr(), newPreds);
+                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(filter.expr(), newPreds, filter.location());
                     } else {
-                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(node, List.of(pred));
+                        node = new de.lyca.dagny.compiler.xpath.ast.FilterExpr(node, List.of(pred), loc(predCtx));
                     }
                 }
             }
@@ -852,35 +870,37 @@ public final class XPathParser {
         }
 
         private XPathNode parseKeySpecifier(XPath31Parser.KeySpecifierContext ctx) {
-            if (ctx == null) return new LiteralExpr(StringValue.of(""));
+            SourceLocation location = loc(ctx);
+            if (ctx == null) return new LiteralExpr(StringValue.of(""), location);
             if (ctx.NCName() != null) {
-                return new LiteralExpr(StringValue.of(ctx.NCName().getText()));
+                return new LiteralExpr(StringValue.of(ctx.NCName().getText()), location);
             }
             if (ctx.IntegerLiteral() != null) {
-                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()));
+                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()), location);
             }
             if (ctx.STAR() != null) {
-                return de.lyca.dagny.compiler.xpath.ast.WildcardExpr.INSTANCE;
+                return new WildcardExpr(location);
             }
             if (ctx.parenthesizedExpr() != null) {
                 if (ctx.parenthesizedExpr().expr() != null) {
                     return visit(ctx.parenthesizedExpr().expr());
                 }
-                return de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr.INSTANCE;
+                return new EmptySequenceExpr(location);
             }
-            return new LiteralExpr(StringValue.of(ctx.getText()));
+            return new LiteralExpr(StringValue.of(ctx.getText()), location);
         }
 
         @Override
         public XPathNode visitLiteral(XPath31Parser.LiteralContext ctx) {
+            SourceLocation location = loc(ctx);
             if (ctx.IntegerLiteral() != null) {
-                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()));
+                return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()), location);
             }
             if (ctx.DecimalLiteral() != null) {
-                return new LiteralExpr(DecimalValue.of(ctx.DecimalLiteral().getText()));
+                return new LiteralExpr(DecimalValue.of(ctx.DecimalLiteral().getText()), location);
             }
             if (ctx.DoubleLiteral() != null) {
-                return new LiteralExpr(DoubleValue.of(Double.parseDouble(ctx.DoubleLiteral().getText())));
+                return new LiteralExpr(DoubleValue.of(Double.parseDouble(ctx.DoubleLiteral().getText())), location);
             }
             if (ctx.StringLiteral() != null) {
                 String raw = ctx.StringLiteral().getText();
@@ -891,18 +911,18 @@ public final class XPathParser {
                 } else if (delimiter == '"') {
                     unquoted = unquoted.replace("\"\"", "\"");
                 }
-                return new LiteralExpr(StringValue.of(unquoted));
+                return new LiteralExpr(StringValue.of(unquoted), location);
             }
             return super.visitLiteral(ctx);
         }
 
-        private FunctionCallExpr createFunctionCall(String qName, List<XPathNode> args) {
+        private FunctionCallExpr createFunctionCall(String qName, List<XPathNode> args, SourceLocation location) {
             if (qName.startsWith("Q{")) {
                 int close = qName.indexOf('}');
                 if (close != -1) {
                     String uri = qName.substring(2, close);
                     String local = qName.substring(close + 1);
-                    return new FunctionCallExpr(null, local, args, uri);
+                    return new FunctionCallExpr(null, local, args, uri, location);
                 }
             }
             int colon = qName.indexOf(':');
@@ -910,9 +930,9 @@ public final class XPathParser {
                 String prefix = qName.substring(0, colon);
                 String local = qName.substring(colon + 1);
                 String uri = namespaces != null ? namespaces.get(prefix) : null;
-                return new FunctionCallExpr(prefix, local, args, uri);
+                return new FunctionCallExpr(prefix, local, args, uri, location);
             }
-            return new FunctionCallExpr(null, qName, args, null);
+            return new FunctionCallExpr(null, qName, args, null, location);
         }
 
         private static String[] splitQName(String qName) {

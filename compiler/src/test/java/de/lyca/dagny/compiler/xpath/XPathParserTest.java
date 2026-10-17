@@ -1,10 +1,14 @@
 package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,6 +22,9 @@ class XPathParserTest {
         PathExpr path = (PathExpr) ast;
         assertThat(path.isAbsolute()).isTrue();
         assertThat(path.steps()).hasSize(2);
+        assertThat(path.location().isKnown()).isTrue();
+        assertThat(path.location().line()).isEqualTo(1);
+        assertThat(path.location().column()).isEqualTo(1);
 
         StepExpr step1 = path.steps().get(0);
         assertThat(step1.axis()).isEqualTo(Axis.CHILD);
@@ -123,5 +130,127 @@ class XPathParserTest {
 
         ArrayConstructorExpr array = (ArrayConstructorExpr) entry.value();
         assertThat(array.items()).hasSize(2);
+    }
+
+    @Test
+    void testSourceLocationsExtractedFromTokens() {
+        XPathNode binary = XPathParser.parse("  $foo + 42");
+        assertThat(binary).isInstanceOf(BinaryExpr.class);
+        BinaryExpr be = (BinaryExpr) binary;
+        assertThat(be.location().isKnown()).isTrue();
+        assertThat(be.location().line()).isEqualTo(1);
+        assertThat(be.location().column()).isEqualTo(3);
+
+        VariableRefExpr var = (VariableRefExpr) be.left();
+        assertThat(var.location().isKnown()).isTrue();
+        assertThat(var.location().line()).isEqualTo(1);
+        assertThat(var.location().column()).isEqualTo(3);
+
+        LiteralExpr lit = (LiteralExpr) be.right();
+        assertThat(lit.location().isKnown()).isTrue();
+        assertThat(lit.location().line()).isEqualTo(1);
+        assertThat(lit.location().column()).isEqualTo(10);
+    }
+
+    @Test
+    void testStaticTypesPresentOnNodes() {
+        XPathNode litInt = XPathParser.parse("123");
+        assertThat(litInt.staticType()).isEqualTo(SequenceType.INTEGER);
+
+        XPathNode litStr = XPathParser.parse("'hello'");
+        assertThat(litStr.staticType()).isEqualTo(SequenceType.STRING);
+
+        XPathNode map = XPathParser.parse("map { 'a': 1 }");
+        assertThat(map.staticType()).isEqualTo(SequenceType.MAP);
+
+        XPathNode array = XPathParser.parse("[1, 2, 3]");
+        assertThat(array.staticType()).isEqualTo(SequenceType.ARRAY);
+
+        XPathNode path = XPathParser.parse("/catalog/book");
+        assertThat(path.staticType()).isEqualTo(SequenceType.NODE_STAR);
+
+        XPathNode empty = XPathParser.parse("()");
+        assertThat(empty.staticType()).isEqualTo(SequenceType.EMPTY);
+
+        XPathNode context = XPathParser.parse(".");
+        assertThat(context.staticType()).isEqualTo(SequenceType.ITEM_OPTIONAL);
+    }
+
+    @Test
+    void testSealedXPathNodeExhaustiveSwitch() {
+        // Compile-time check: switch without default over sealed interface XPathNode with all 29 permits
+        XPathNode[] samples = new XPathNode[]{
+                ArgumentPlaceholder.INSTANCE,
+                new ArrayConstructorExpr(List.of()),
+                new ArrowExpr(new LiteralExpr(StringValue.of("a")), new FunctionCallExpr(null, "foo", List.of())),
+                new BinaryExpr(BinaryOp.PLUS, new LiteralExpr(IntegerValue.of(1)), new LiteralExpr(IntegerValue.of(2))),
+                new CastExpr(new LiteralExpr(IntegerValue.of(1)), new SingleType("xs:string", false)),
+                new CastableExpr(new LiteralExpr(IntegerValue.of(1)), new SingleType("xs:string", false)),
+                ContextItemExpr.INSTANCE,
+                new DynamicFunctionCallExpr(new VariableRefExpr("f"), List.of()),
+                EmptySequenceExpr.INSTANCE,
+                new FilterExpr(new VariableRefExpr("x"), List.of()),
+                new ForExpr(List.of(), new LiteralExpr(IntegerValue.of(1))),
+                new FunctionCallExpr(null, "bar", List.of()),
+                new IfExpr(new LiteralExpr(IntegerValue.of(1)), new LiteralExpr(IntegerValue.of(2)), new LiteralExpr(IntegerValue.of(3))),
+                new InlineFunctionExpr(List.of(), null, null, new LiteralExpr(IntegerValue.of(1))),
+                new InstanceOfExpr(new VariableRefExpr("x"), SequenceType.INTEGER),
+                new LetExpr(List.of(), new LiteralExpr(IntegerValue.of(1))),
+                new LiteralExpr(StringValue.of("str")),
+                new LookupExpr(ContextItemExpr.INSTANCE, new LiteralExpr(StringValue.of("k"))),
+                new MapConstructorExpr(List.of()),
+                new NamedFunctionRefExpr("fn:concat", 2),
+                new PathExpr(true, List.of()),
+                new QuantifiedExpr(true, List.of(), new LiteralExpr(IntegerValue.of(1))),
+                new SequenceConstructorExpr(List.of()),
+                new SimpleMapExpr(ContextItemExpr.INSTANCE, ContextItemExpr.INSTANCE),
+                new StepExpr(Axis.CHILD, new NameTest(null, "item"), List.of()),
+                new TreatExpr(new LiteralExpr(IntegerValue.of(1)), SequenceType.INTEGER),
+                new UnaryExpr(UnaryOp.MINUS, new LiteralExpr(IntegerValue.of(1))),
+                new VariableRefExpr("var"),
+                WildcardExpr.INSTANCE
+        };
+
+        assertThat(samples).hasSize(29);
+
+        for (XPathNode node : samples) {
+            String kind = classifyNode(node);
+            assertThat(kind).isNotBlank();
+        }
+    }
+
+    private static String classifyNode(XPathNode node) {
+        // Exhaustive switch over all 29 permitted subtypes - no default branch!
+        return switch (node) {
+            case ArgumentPlaceholder _ -> "ArgumentPlaceholder";
+            case ArrayConstructorExpr _ -> "ArrayConstructorExpr";
+            case ArrowExpr _ -> "ArrowExpr";
+            case BinaryExpr _ -> "BinaryExpr";
+            case CastExpr _ -> "CastExpr";
+            case CastableExpr _ -> "CastableExpr";
+            case ContextItemExpr _ -> "ContextItemExpr";
+            case DynamicFunctionCallExpr _ -> "DynamicFunctionCallExpr";
+            case EmptySequenceExpr _ -> "EmptySequenceExpr";
+            case FilterExpr _ -> "FilterExpr";
+            case ForExpr _ -> "ForExpr";
+            case FunctionCallExpr _ -> "FunctionCallExpr";
+            case IfExpr _ -> "IfExpr";
+            case InlineFunctionExpr _ -> "InlineFunctionExpr";
+            case InstanceOfExpr _ -> "InstanceOfExpr";
+            case LetExpr _ -> "LetExpr";
+            case LiteralExpr _ -> "LiteralExpr";
+            case LookupExpr _ -> "LookupExpr";
+            case MapConstructorExpr _ -> "MapConstructorExpr";
+            case NamedFunctionRefExpr _ -> "NamedFunctionRefExpr";
+            case PathExpr _ -> "PathExpr";
+            case QuantifiedExpr _ -> "QuantifiedExpr";
+            case SequenceConstructorExpr _ -> "SequenceConstructorExpr";
+            case SimpleMapExpr _ -> "SimpleMapExpr";
+            case StepExpr _ -> "StepExpr";
+            case TreatExpr _ -> "TreatExpr";
+            case UnaryExpr _ -> "UnaryExpr";
+            case VariableRefExpr _ -> "VariableRefExpr";
+            case WildcardExpr _ -> "WildcardExpr";
+        };
     }
 }
