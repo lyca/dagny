@@ -6,6 +6,7 @@ import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticTypeInferencer;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -506,14 +507,7 @@ public AccumulatorDefinition parseAccumulator(Element elem, int importPrecedence
                 }
 
                 XPathNode matchAst = XPathParser.parse(match, context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(rElem));
-                try {
-                    new StaticNameResolver().resolve(matchAst, new StaticVariableScope());
-                } catch (StaticError e) {
-                    if ("XPST0008".equals(e.errorCode())) {
-                        throw new StaticError(StaticError.XPST0008, e.location(), "Variable cannot be referenced in accumulator-rule match pattern: " + e.getMessage(), e.errorObject(), e);
-                    }
-                    throw e;
-                }
+                checkNoVariableNamed(matchAst, "value", "Variable $value cannot be referenced in accumulator-rule match pattern");
 
                 String select = rElem.hasAttribute("select") ? rElem.getAttribute("select").trim() : null;
                 XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
@@ -1134,4 +1128,36 @@ public void parseStripOrPreserveSpace(Element elem, boolean strip, List<Whitespa
         return instructionBuilder.parseVariable(elem, context);
     }
 
+
+    private static void checkNoVariableNamed(XPathNode node, String varName, String message) {
+        if (node == null) return;
+        if (node instanceof VariableRefExpr vr) {
+            String name = vr.localName();
+            if (name == null && vr.qname() != null) name = vr.qname().localName();
+            if (varName.equals(name)) {
+                throw new StaticError(StaticError.XPST0008, vr.location(), message);
+            }
+            return;
+        }
+        if (node instanceof StepExpr s) {
+            for (XPathNode p : s.predicates()) checkNoVariableNamed(p, varName, message);
+        } else if (node instanceof PathExpr p) {
+            if (p.initialExpr() != null) checkNoVariableNamed(p.initialExpr(), varName, message);
+            for (StepExpr s : p.steps()) checkNoVariableNamed(s, varName, message);
+        } else if (node instanceof FilterExpr f) {
+            checkNoVariableNamed(f.expr(), varName, message);
+            for (XPathNode p : f.predicates()) checkNoVariableNamed(p, varName, message);
+        } else if (node instanceof BinaryExpr b) {
+            checkNoVariableNamed(b.left(), varName, message);
+            checkNoVariableNamed(b.right(), varName, message);
+        } else if (node instanceof UnaryExpr u) {
+            checkNoVariableNamed(u.operand(), varName, message);
+        } else if (node instanceof FunctionCallExpr fn) {
+            for (XPathNode a : fn.arguments()) checkNoVariableNamed(a, varName, message);
+        } else if (node instanceof IfExpr ife) {
+            checkNoVariableNamed(ife.condition(), varName, message);
+            checkNoVariableNamed(ife.thenExpr(), varName, message);
+            checkNoVariableNamed(ife.elseExpr(), varName, message);
+        }
+    }
 }

@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticTypeInferencer;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
@@ -589,7 +590,7 @@ public final class StaticChecker {
         }
     }
 
-    public void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<VariableInstruction> globalVariables, Set<String> visibleFunctions) {
+    public void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<AccumulatorDefinition> accumulators, List<VariableInstruction> globalVariables, Set<String> visibleFunctions) {
         StaticVariableScope globalScope = new StaticVariableScope();
         if (globalVariables != null) {
             for (VariableInstruction vi : globalVariables) {
@@ -613,7 +614,8 @@ public final class StaticChecker {
                     checkPatternVariables(tr.patternAst(), declaredGlobalNames, Set.of());
                     StaticContext staticCtx = new StaticContext(tr.baseUri(), null, tr.xpathDefaultNamespace(), null, Map.of(), tr.backwardsCompatible());
                     StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standard(), fnChecker);
-                    resolver.resolve(tr.patternAst(), globalScope);
+                    XPathNode resolved = resolver.resolve(tr.patternAst(), globalScope);
+                    StaticTypeInferencer.inferTypes(resolved);
                 }
             }
         }
@@ -622,10 +624,27 @@ public final class StaticChecker {
                 if (key.matchAst() != null) {
                     checkPatternVariables(key.matchAst(), declaredGlobalNames, Set.of());
                     StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standard(), fnChecker);
-                    resolver.resolve(key.matchAst(), globalScope);
+                    XPathNode resolved = resolver.resolve(key.matchAst(), globalScope);
+                    StaticTypeInferencer.inferTypes(resolved);
                 }
             }
         }
+        if (accumulators != null) {
+            for (AccumulatorDefinition acc : accumulators) {
+                for (AccumulatorRule rule : acc.rules()) {
+                    if (rule.matchAst() != null) {
+                        checkPatternVariables(rule.matchAst(), declaredGlobalNames, Set.of());
+                        StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standard(), fnChecker);
+                        XPathNode resolved = resolver.resolve(rule.matchAst(), globalScope);
+                        StaticTypeInferencer.inferTypes(resolved);
+                    }
+                }
+            }
+        }
+    }
+
+    public void validatePatternVariables(List<TemplateRule> templates, List<KeyDefinition> keys, List<VariableInstruction> globalVariables, Set<String> visibleFunctions) {
+        validatePatternVariables(templates, keys, null, globalVariables, visibleFunctions);
     }
 
 

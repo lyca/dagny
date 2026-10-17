@@ -483,7 +483,7 @@ public final class PrecedenceResolver {
         visibleTemplates.addAll(acceptedTemplates);
         Set<String> visibleFunctions = new HashSet<>(declaredFunctions);
         visibleFunctions.addAll(acceptedFunctions);
-        staticChecker.validatePatternVariables(templates, keys, globalVariables, visibleFunctions);
+        staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, visibleFunctions);
 
         Set<String> visibleVariables = new HashSet<>(declaredVariables);
         visibleVariables.addAll(acceptedVariables);
@@ -902,7 +902,7 @@ public final class PrecedenceResolver {
         staticChecker.validateNoCircularAttributeSets(attributeSets);
         staticChecker.validateNoCircularCharacterMaps(characterMaps);
         staticChecker.validateCallTemplates(templates, functions, false);
-        staticChecker.validatePatternVariables(templates, keys, globalVariables, declaredFunctions);
+        staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, declaredFunctions);
 
         Stylesheet included = new Stylesheet(
                 loaded.version(),

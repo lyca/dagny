@@ -34,7 +34,39 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
     public static final SequenceType INTEGER_STAR = new SequenceType(AtomicItemType.INTEGER, Occurrence.ZERO_OR_MORE);
 
     public static final SequenceType DOUBLE = new SequenceType(AtomicItemType.DOUBLE, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DOUBLE_OPTIONAL = new SequenceType(AtomicItemType.DOUBLE, Occurrence.ZERO_OR_ONE);
     public static final SequenceType DECIMAL = new SequenceType(AtomicItemType.DECIMAL, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DECIMAL_OPTIONAL = new SequenceType(AtomicItemType.DECIMAL, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType FLOAT = new SequenceType(AtomicItemType.FLOAT, Occurrence.EXACTLY_ONE);
+    public static final SequenceType FLOAT_OPTIONAL = new SequenceType(AtomicItemType.FLOAT, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType NUMERIC = new SequenceType(AtomicItemType.NUMERIC, Occurrence.EXACTLY_ONE);
+    public static final SequenceType NUMERIC_OPTIONAL = new SequenceType(AtomicItemType.NUMERIC, Occurrence.ZERO_OR_ONE);
+
+    public static final SequenceType DATE = new SequenceType(AtomicItemType.DATE, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DATE_OPTIONAL = new SequenceType(AtomicItemType.DATE, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType DATE_TIME = new SequenceType(AtomicItemType.DATE_TIME, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DATE_TIME_OPTIONAL = new SequenceType(AtomicItemType.DATE_TIME, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType TIME = new SequenceType(AtomicItemType.TIME, Occurrence.EXACTLY_ONE);
+    public static final SequenceType TIME_OPTIONAL = new SequenceType(AtomicItemType.TIME, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType DURATION = new SequenceType(AtomicItemType.DURATION, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DURATION_OPTIONAL = new SequenceType(AtomicItemType.DURATION, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType DAY_TIME_DURATION = new SequenceType(AtomicItemType.DAY_TIME_DURATION, Occurrence.EXACTLY_ONE);
+    public static final SequenceType DAY_TIME_DURATION_OPTIONAL = new SequenceType(AtomicItemType.DAY_TIME_DURATION, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType YEAR_MONTH_DURATION = new SequenceType(AtomicItemType.YEAR_MONTH_DURATION, Occurrence.EXACTLY_ONE);
+    public static final SequenceType YEAR_MONTH_DURATION_OPTIONAL = new SequenceType(AtomicItemType.YEAR_MONTH_DURATION, Occurrence.ZERO_OR_ONE);
+
+    public static final SequenceType ANY_URI = new SequenceType(AtomicItemType.ANY_URI, Occurrence.EXACTLY_ONE);
+    public static final SequenceType ANY_URI_OPTIONAL = new SequenceType(AtomicItemType.ANY_URI, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType QNAME = new SequenceType(AtomicItemType.QNAME, Occurrence.EXACTLY_ONE);
+    public static final SequenceType QNAME_OPTIONAL = new SequenceType(AtomicItemType.QNAME, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType UNTYPED_ATOMIC = new SequenceType(AtomicItemType.UNTYPED_ATOMIC, Occurrence.EXACTLY_ONE);
+    public static final SequenceType ANY_ATOMIC_TYPE = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.EXACTLY_ONE);
+    public static final SequenceType ANY_ATOMIC_TYPE_STAR = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.ZERO_OR_MORE);
+    public static final SequenceType ANY_ATOMIC_TYPE_OPTIONAL = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.ZERO_OR_ONE);
+
+    public static final SequenceType ELEMENT_STAR = new SequenceType(ElementTest.ANY, Occurrence.ZERO_OR_MORE);
+    public static final SequenceType ATTRIBUTE_STAR = new SequenceType(AttributeTest.ANY, Occurrence.ZERO_OR_MORE);
+    public static final SequenceType ATTRIBUTE_OPTIONAL = new SequenceType(AttributeTest.ANY, Occurrence.ZERO_OR_ONE);
 
     public static final SequenceType MAP = new SequenceType(MapTest.ANY, Occurrence.EXACTLY_ONE);
     public static final SequenceType ARRAY = new SequenceType(ArrayTest.ANY, Occurrence.EXACTLY_ONE);
@@ -44,7 +76,13 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
         return occurrence.allows(0);
     }
 
-    /**\n     * Checks whether this SequenceType is a subtype of the specified target SequenceType.\n     */
+    public SequenceType withOccurrence(Occurrence newOccurrence) {
+        return new SequenceType(this.itemType, newOccurrence);
+    }
+
+    /**
+     * Checks whether this SequenceType is a subtype of the specified target SequenceType.
+     */
     public boolean isSubtypeOf(SequenceType other) {
         if (other == null || other == ANY) {
             return true;

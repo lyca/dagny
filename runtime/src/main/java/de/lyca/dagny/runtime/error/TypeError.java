@@ -8,6 +8,9 @@ import de.lyca.dagny.runtime.xdm.Sequence;
  */
 public non-sealed class TypeError extends XPathException {
 
+    public static final StructuredQName XPTY0004 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPTY0004");
+    public static final StructuredQName XPTY0019 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPTY0019");
+
     public TypeError(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
         super(code, location, message, errorObject, cause);
     }

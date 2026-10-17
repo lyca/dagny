@@ -55,6 +55,11 @@ public interface ItemType {
             if (targetAtomic == AtomicItemType.DECIMAL) {
                 return srcAtomic == AtomicItemType.INTEGER || srcAtomic == AtomicItemType.DECIMAL;
             }
+            if (targetAtomic == AtomicItemType.DURATION) {
+                return srcAtomic == AtomicItemType.DURATION
+                        || srcAtomic == AtomicItemType.DAY_TIME_DURATION
+                        || srcAtomic == AtomicItemType.YEAR_MONTH_DURATION;
+            }
             return srcAtomic == targetAtomic;
         }
         if (other instanceof AnyNodeType) {

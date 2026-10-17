@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-11T23:31:01.484714345Z
-# Total passing test cases: 9580
+# Generated: 2026-10-17T19:48:40.090809455Z
+# Total passing test cases: 9630
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -321,6 +321,7 @@ as-1206
 as-1207
 as-1208
 as-1209
+as-1211
 as-1212
 as-1213
 as-1214
@@ -404,6 +405,7 @@ attribute-set-1804
 attribute-set-1805
 attribute-set-1806
 attribute-set-1807
+attribute-set-1809
 attribute-set-1810
 attribute-set-1812
 attribute-set-1813
@@ -521,7 +523,9 @@ axes-053
 axes-054
 axes-055
 axes-056
+axes-057
 axes-058
+axes-059
 axes-060
 axes-061
 axes-063
@@ -843,9 +847,11 @@ bug-0101
 bug-0201
 bug-0301
 bug-0302
+bug-0303
 bug-0304
 bug-0401
 bug-0501
+bug-0502
 bug-0801
 bug-0901
 bug-1001
@@ -903,6 +909,7 @@ bug-5802
 bug-5901
 bug-6001
 bug-6101
+bug-6401
 built-in-templates-0101
 built-in-templates-0102
 built-in-templates-0301
@@ -1861,6 +1868,7 @@ error-0555a
 error-0555b
 error-0555c
 error-0560a
+error-0560c
 error-0560d
 error-0570c
 error-0570d
@@ -1900,6 +1908,8 @@ error-0760b
 error-0770a
 error-0780a
 error-0805a
+error-0810a
+error-0810b
 error-0820a
 error-0820b
 error-0830a
@@ -2163,6 +2173,7 @@ expression-0601
 expression-0701
 expression-0702
 expression-0801
+expression-0802
 expression-0901
 expression-0902
 expression-0903
@@ -2681,6 +2692,7 @@ id-020
 id-021
 id-022
 id-023
+id-024
 id-025
 id-026
 id-027
@@ -2697,6 +2709,7 @@ id-040
 id-042
 id-043
 import-0001
+import-0002
 import-0101
 import-0201
 import-0202
@@ -2890,6 +2903,8 @@ key-029
 key-030
 key-031
 key-033
+key-034
+key-035
 key-036
 key-037
 key-038
@@ -3622,6 +3637,7 @@ namespace-0903
 namespace-0904
 namespace-0905
 namespace-0907
+namespace-0910
 namespace-0911
 namespace-1101
 namespace-1102
@@ -3674,6 +3690,7 @@ namespace-3001
 namespace-3002
 namespace-3003
 namespace-3004
+namespace-3005
 namespace-3101
 namespace-3102
 namespace-3103
@@ -3791,6 +3808,8 @@ namespace-6201
 namespace-alias-0901
 namespace-alias-0902
 namespace-alias-0903
+namespace-alias-1001
+namespace-alias-1002
 namespace-alias-1003
 namespace-alias-1004
 namespace-alias-1005
@@ -3802,6 +3821,7 @@ namespace-alias-1908
 namespace-alias-1909
 namespace-alias-1910
 namespace-alias-2613
+namespace-alias-2620
 namespace-alias-4701
 namespace-alias-4702
 namespace-alias-5801
@@ -3831,6 +3851,7 @@ next-match-024
 next-match-025
 next-match-026
 next-match-027
+next-match-028
 next-match-029
 next-match-030
 next-match-031
@@ -3864,6 +3885,7 @@ node-1601
 node-1701
 node-1801
 node-1802
+node-1901
 node-1902
 node-1903
 node-1904
@@ -3916,9 +3938,11 @@ number-0109
 number-0110
 number-0111
 number-0201
+number-0202
 number-0301
 number-0401
 number-0402
+number-0403
 number-0404
 number-0405
 number-0406
@@ -3965,8 +3989,11 @@ number-1102
 number-1201
 number-1301
 number-1401
+number-1601
 number-1701
 number-1901
+number-1902
+number-1903
 number-1904
 number-2001
 number-2002
@@ -7050,8 +7077,24 @@ si-assert-009
 si-assert-010
 si-assert-011
 si-assert-901
+si-attribute-003
+si-attribute-004
+si-attribute-005
+si-attribute-006
+si-attribute-007
+si-attribute-008
+si-attribute-010
 si-attribute-011
+si-attribute-012
+si-attribute-013
+si-attribute-015
+si-attribute-016
+si-attribute-017
+si-attribute-018
 si-attribute-019
+si-attribute-020
+si-attribute-022
+si-attribute-023
 si-attribute-040
 si-attribute-041
 si-attribute-042
@@ -7239,6 +7282,7 @@ si-fork-112
 si-fork-113
 si-fork-114
 si-fork-117
+si-fork-118
 si-fork-119
 si-fork-801
 si-fork-802
@@ -7674,6 +7718,7 @@ sort-012
 sort-014
 sort-016
 sort-017
+sort-018
 sort-019
 sort-020
 sort-021
@@ -7724,6 +7769,7 @@ sort-075
 sort-076
 sort-077
 sort-078
+sort-079
 square-array-001
 square-array-002
 square-array-003
@@ -8042,6 +8088,7 @@ string-133
 string-134
 string-135
 string-136
+strip-space-001
 strip-space-002
 strip-space-003
 strip-space-004
@@ -8061,6 +8108,7 @@ strip-space-020
 strip-space-021
 strip-space-022
 strip-space-023
+strip-space-024
 strip-space-025
 strip-space-026
 strip-space-027
@@ -8981,6 +9029,7 @@ tunnel-0215
 tunnel-0216
 tunnel-0217
 tunnel-0218
+tunnel-0219
 tunnel-0220
 tunnel-0221
 tunnel-0222
@@ -9147,6 +9196,7 @@ use-when-0202
 use-when-0203
 use-when-0204
 use-when-0205
+use-when-0206
 use-when-0207
 use-when-0208
 use-when-0209

@@ -9,6 +9,9 @@ import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 
+import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.Occurrence;
+import de.lyca.dagny.runtime.type.SequenceType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,6 +34,7 @@ public final class FunctionRegistry {
     public static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
 
     private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
+    private final Map<FunctionKey, SequenceType> returnTypes = new ConcurrentHashMap<>();
 
     public FunctionRegistry() {}
 
@@ -41,9 +45,137 @@ public final class FunctionRegistry {
     }
 
     public void register(String uri, String localName, int arity, XPathFunction fn) {
+        register(uri, localName, arity, fn, null);
+    }
+
+    public void register(String uri, String localName, int arity, XPathFunction fn, SequenceType returnType) {
         Objects.requireNonNull(localName, "localName must not be null");
         Objects.requireNonNull(fn, "fn must not be null");
-        functions.put(new FunctionKey(uri, localName, arity), fn);
+        functions.put(new FunctionKey(normalizeUri(uri), localName, arity), fn);
+        if (returnType != null) {
+            returnTypes.put(new FunctionKey(normalizeUri(uri), localName, arity), returnType);
+        }
+    }
+
+    public static String normalizeUri(String uri) {
+        if ("map".equals(uri)) {
+            return MAP_URI;
+        } else if ("array".equals(uri)) {
+            return ARRAY_URI;
+        } else if ("math".equals(uri)) {
+            return MATH_URI;
+        } else if ("xs".equals(uri) || "xsd".equals(uri)) {
+            return XS_URI;
+        } else if (uri == null || uri.isEmpty() || "fn".equals(uri) || "xpath".equals(uri)) {
+            return FN_URI;
+        }
+        return uri;
+    }
+
+    public SequenceType lookupReturnType(String uri, String localName, int arity) {
+        String u = normalizeUri(uri);
+        if ("concat".equals(localName) && arity >= 2 && FN_URI.equals(u)) {
+            return SequenceType.STRING;
+        }
+        SequenceType rt = returnTypes.get(new FunctionKey(u, localName, arity));
+        if (rt == null && !u.equals(uri)) {
+            rt = returnTypes.get(new FunctionKey(uri, localName, arity));
+        }
+        if (rt != null) {
+            return rt;
+        }
+        return lookupStandardReturnType(u, localName, arity);
+    }
+
+    private SequenceType lookupStandardReturnType(String u, String localName, int arity) {
+        if (XS_URI.equals(u) && arity == 1) {
+            return switch (localName) {
+                case "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
+                     "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
+                     "unsignedShort", "unsignedByte" -> SequenceType.INTEGER_OPTIONAL;
+                case "double" -> SequenceType.DOUBLE_OPTIONAL;
+                case "float" -> SequenceType.FLOAT_OPTIONAL;
+                case "decimal" -> SequenceType.DECIMAL_OPTIONAL;
+                case "string", "token", "normalizedString", "NMTOKEN", "Name", "NCName" -> SequenceType.STRING_OPTIONAL;
+                case "boolean" -> SequenceType.BOOLEAN_OPTIONAL;
+                case "date" -> SequenceType.DATE_OPTIONAL;
+                case "time" -> SequenceType.TIME_OPTIONAL;
+                case "dateTime" -> SequenceType.DATE_TIME_OPTIONAL;
+                case "duration" -> SequenceType.DURATION_OPTIONAL;
+                case "yearMonthDuration" -> SequenceType.YEAR_MONTH_DURATION_OPTIONAL;
+                case "dayTimeDuration" -> SequenceType.DAY_TIME_DURATION_OPTIONAL;
+                case "anyURI" -> SequenceType.ANY_URI_OPTIONAL;
+                case "QName" -> SequenceType.QNAME_OPTIONAL;
+                case "untypedAtomic" -> new SequenceType(AtomicItemType.UNTYPED_ATOMIC, Occurrence.ZERO_OR_ONE);
+                default -> SequenceType.ANY_ATOMIC_TYPE_OPTIONAL;
+            };
+        }
+        if (MATH_URI.equals(u)) {
+            return "pi".equals(localName) ? SequenceType.DOUBLE : SequenceType.DOUBLE_OPTIONAL;
+        }
+        if (MAP_URI.equals(u)) {
+            return switch (localName) {
+                case "merge", "entry", "put", "remove" -> SequenceType.MAP;
+                case "contains" -> SequenceType.BOOLEAN;
+                case "size" -> SequenceType.INTEGER;
+                case "keys" -> SequenceType.ANY_ATOMIC_TYPE_STAR;
+                case "find" -> SequenceType.ARRAY;
+                default -> SequenceType.ANY;
+            };
+        }
+        if (ARRAY_URI.equals(u)) {
+            return switch (localName) {
+                case "size" -> SequenceType.INTEGER;
+                case "put", "append", "insert-before", "remove", "subarray", "tail", "reverse", "join" -> SequenceType.ARRAY;
+                case "flatten" -> SequenceType.ITEM_STAR;
+                default -> SequenceType.ANY;
+            };
+        }
+        if (FN_URI.equals(u)) {
+            return switch (localName) {
+                case "boolean", "not", "true", "false", "empty", "exists", "contains",
+                     "starts-with", "ends-with", "matches", "deep-equal", "has-children",
+                     "codepoint-equal", "function-available", "element-available", "type-available",
+                     "contains-token" -> SequenceType.BOOLEAN;
+                case "nilled" -> SequenceType.BOOLEAN_OPTIONAL;
+                case "count", "position", "last", "string-length", "function-arity" -> SequenceType.INTEGER;
+                case "compare", "year-from-dateTime", "month-from-dateTime", "day-from-dateTime",
+                     "hours-from-dateTime", "minutes-from-dateTime", "year-from-date", "month-from-date",
+                     "day-from-date", "hours-from-time", "minutes-from-time", "years-from-duration",
+                     "months-from-duration", "days-from-duration", "hours-from-duration", "minutes-from-duration" -> SequenceType.INTEGER_OPTIONAL;
+                case "seconds-from-dateTime", "seconds-from-time", "seconds-from-duration" -> SequenceType.DECIMAL_OPTIONAL;
+                case "string", "codepoints-to-string", "string-join", "substring", "substring-before",
+                     "substring-after", "translate", "normalize-space", "replace", "upper-case",
+                     "lower-case", "generate-id", "name", "local-name", "system-property",
+                     "regex-group", "default-collation", "normalize-unicode", "format-date",
+                     "format-dateTime", "format-time", "format-number", "format-integer", "concat" -> SequenceType.STRING;
+                case "local-name-from-QName", "prefix-from-QName", "xml-to-json" -> SequenceType.STRING_OPTIONAL;
+                case "tokenize" -> SequenceType.STRING_STAR;
+                case "string-to-codepoints", "index-of" -> SequenceType.INTEGER_STAR;
+                case "number" -> SequenceType.DOUBLE;
+                case "abs", "round", "round-half-to-even", "floor", "ceiling", "avg", "sum", "min", "max" -> SequenceType.NUMERIC_OPTIONAL;
+                case "current-dateTime" -> SequenceType.DATE_TIME;
+                case "current-date" -> SequenceType.DATE;
+                case "current-time" -> SequenceType.TIME;
+                case "implicit-timezone" -> SequenceType.DAY_TIME_DURATION;
+                case "dateTime", "adjust-dateTime-to-timezone" -> SequenceType.DATE_TIME_OPTIONAL;
+                case "adjust-date-to-timezone" -> SequenceType.DATE_OPTIONAL;
+                case "adjust-time-to-timezone" -> SequenceType.TIME_OPTIONAL;
+                case "timezone-from-dateTime", "timezone-from-date", "timezone-from-time" -> SequenceType.DAY_TIME_DURATION_OPTIONAL;
+                case "QName" -> SequenceType.QNAME;
+                case "node-name", "resolve-QName", "function-name" -> SequenceType.QNAME_OPTIONAL;
+                case "namespace-uri", "document-uri", "base-uri", "static-base-uri", "resolve-uri",
+                     "encode-for-uri", "iri-to-uri", "escape-html-uri", "namespace-uri-from-QName",
+                     "namespace-uri-for-prefix" -> SequenceType.ANY_URI_OPTIONAL;
+                case "root", "parse-xml" -> SequenceType.NODE_OPTIONAL;
+                case "outermost", "innermost" -> SequenceType.NODE_STAR;
+                case "json-to-xml" -> SequenceType.ELEMENT_STAR;
+                case "data", "distinct-values" -> SequenceType.ANY_ATOMIC_TYPE_STAR;
+                case "error" -> SequenceType.EMPTY;
+                default -> SequenceType.ANY;
+            };
+        }
+        return SequenceType.ANY;
     }
 
     public boolean contains(String uri, String localName, int arity) {
@@ -57,18 +189,7 @@ public final class FunctionRegistry {
     }
 
     public XPathFunction lookup(String uri, String localName, int arity) {
-        String u = uri;
-        if ("map".equals(uri)) {
-            u = MAP_URI;
-        } else if ("array".equals(uri)) {
-            u = ARRAY_URI;
-        } else if ("math".equals(uri)) {
-            u = MATH_URI;
-        } else if ("xs".equals(uri) || "xsd".equals(uri)) {
-            u = XS_URI;
-        } else if (uri == null || uri.isEmpty() || "fn".equals(uri) || "xpath".equals(uri)) {
-            u = FN_URI;
-        }
+        String u = normalizeUri(uri);
         if ("concat".equals(localName) && arity >= 2 && FN_URI.equals(u)) {
             return BuiltInFunctions::concat;
         }
