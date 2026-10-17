@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -204,7 +205,7 @@ public final class DocumentRuntime {
             }
         }
 
-        XmlTreeLoader loader = new XmlTreeLoader();
+        XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
         try {
             NodeStore loadedDoc;
             if (filePath != null) {
@@ -300,14 +301,15 @@ public final class DocumentRuntime {
                     filter = ctrl.getAttachment("whitespaceFilter");
                 }
             }
+            XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
             if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = Path.of(targetUri);
-                loaded = new XmlTreeLoader().load(path, filter);
+                loaded = loader.load(path, filter);
             } else if (targetUri.getScheme() == null) {
                 path = Path.of(targetUri.getPath());
-                loaded = new XmlTreeLoader().load(path, filter);
+                loaded = loader.load(path, filter);
             } else {
-                loaded = new XmlTreeLoader().load(targetUri.toURL().openStream(), filter, targetUri.toString());
+                loaded = loader.load(targetUri.toURL().openStream(), filter, targetUri.toString());
             }
             if (ctrl != null) {
                 ctrl.documentCache().put(cacheKey, loaded);
@@ -338,11 +340,12 @@ public final class DocumentRuntime {
         }
         String baseUri = currentBaseUri(ctrl);
         String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
+        XmlTreeLoader fragLoader = new XmlTreeLoader(resolveNamePool(ctrl, null));
         try {
-            return new XmlTreeLoader().load(new StringReader(xml), filter, null, baseUri);
+            return fragLoader.load(new StringReader(xml), filter, null, baseUri);
         } catch (Exception e) {
             String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
-            NodeStore wrapStore = new XmlTreeLoader().load(new StringReader(wrapped), filter, null, baseUri);
+            NodeStore wrapStore = fragLoader.load(new StringReader(wrapped), filter, null, baseUri);
             int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
             while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
                 wrapElem = wrapStore.getNextSibling(wrapElem);
@@ -880,5 +883,15 @@ public final class DocumentRuntime {
         if ("no".equals(t) || "false".equals(t) || "0".equals(t)) return "no";
         if ("omit".equals(t)) return "omit";
         throw new XsltDynamicError("SEPM0016", "Invalid standalone value: " + s);
+    }
+
+    private static NamePool resolveNamePool(Controller ctrl, NodeStore store) {
+        if (store != null && store.getNamePool() != null) {
+            return store.getNamePool();
+        }
+        if (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null) {
+            return ctrl.initialDocument().getNamePool();
+        }
+        return NamePool.getDefault();
     }
 }

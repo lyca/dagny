@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -35,7 +36,8 @@ public final class DagnyTransformer extends Transformer {
     private final Map<String, Object> parameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
-    private final XmlTreeLoader xmlLoader = new XmlTreeLoader();
+    private final NamePool namePool;
+    private final XmlTreeLoader xmlLoader;
     private Sequence lastRawResult;
     private final Controller controller;
 
@@ -51,26 +53,40 @@ public final class DagnyTransformer extends Transformer {
         return controller;
     }
 
-    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller) {
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller, NamePool namePool) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.controller = controller != null ? controller : new Controller();
+        this.namePool = namePool != null ? namePool : NamePool.getDefault();
+        this.xmlLoader = new XmlTreeLoader(this.namePool);
         if (stylesheet != null && stylesheet.namespaces() != null) {
             this.controller.setStylesheetNamespaces(stylesheet.namespaces());
         }
     }
 
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller) {
+        this(compiledStylesheet, stylesheet, outputProperties, controller, NamePool.getDefault());
+    }
+
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
-        this(compiledStylesheet, stylesheet, outputProperties, new Controller());
+        this(compiledStylesheet, stylesheet, outputProperties, new Controller(), NamePool.getDefault());
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, new Controller());
+        this(compiledStylesheet, null, outputProperties, new Controller(), NamePool.getDefault());
     }
 
     public CompiledStylesheet compiledStylesheet() {
         return compiledStylesheet;
+    }
+
+    public NamePool getNamePool() {
+        return namePool;
+    }
+
+    public NamePool namePool() {
+        return namePool;
     }
 
     @Override
@@ -230,7 +246,7 @@ public final class DagnyTransformer extends Transformer {
 
     private FlatNodeStore loadSourceToStore(Source source) throws Exception {
         if (source == null) {
-            de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder(namePool);
             b.startDocument();
             b.endDocument();
             return b.build();
@@ -248,7 +264,7 @@ public final class DagnyTransformer extends Transformer {
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
                 return xmlLoader.load(path, filter);
             }
-            return FlatNodeStore.builder().build();
+            return FlatNodeStore.builder(namePool).build();
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }
@@ -356,7 +372,7 @@ public final class DagnyTransformer extends Transformer {
                 base.characterMaps(),
                 isEscapeUri,
                 base.isMethodExplicit() || p.getProperty(OutputKeys.METHOD) != null,
-                isIncContentType
+                base.includeContentType()
         );
     }
 }

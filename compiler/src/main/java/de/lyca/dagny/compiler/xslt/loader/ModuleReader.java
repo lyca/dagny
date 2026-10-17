@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.error.*;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -41,10 +42,20 @@ public final class ModuleReader {
 
     private final URIResolver uriResolver;
     private final Map<String, Sequence> staticParameters;
+    private final NamePool namePool;
 
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters) {
+        this(uriResolver, staticParameters, NamePool.getDefault());
+    }
+
+    public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters, NamePool namePool) {
         this.uriResolver = uriResolver;
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
+        this.namePool = namePool != null ? namePool : NamePool.getDefault();
+    }
+
+    public NamePool getNamePool() {
+        return this.namePool;
     }
 
     public LoadedModule read(InputSource source, String systemId, boolean isImported) throws Exception {
@@ -128,7 +139,7 @@ public final class ModuleReader {
         }
 
         Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
-        FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument());
+        FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument(), namePool);
         TransformRuntime.setCurrentStylesheetStore(dummyStore);
         preprocessStylesheet(root, staticVars, dummyStore, canonicalUri);
 
@@ -272,7 +283,7 @@ public final class ModuleReader {
                 LoaderUtils.stripCommentsAndPIs(doc);
                 doc.normalize();
                 Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
-                FlatNodeStore dummyStore = loadDomToStore(doc);
+                FlatNodeStore dummyStore = loadDomToStore(doc, namePool);
                 TransformRuntime.setCurrentStylesheetStore(dummyStore);
                 preprocessStylesheet(doc.getDocumentElement(), staticVars, dummyStore, canonicalUri);
             } catch (Exception e) {
@@ -386,7 +397,7 @@ public final class ModuleReader {
             }
         }
 
-        FlatNodeStore dummyStore = loadDomToStore(doc);
+        FlatNodeStore dummyStore = loadDomToStore(doc, namePool);
         return new LoadedModule(doc, root, canonicalUri, version, isPackage, defaultMode, rootExpand, rootXpathNs, defaultCollation, Collections.unmodifiableMap(namespaces), isDeclaredModesRequired, declaredModeNames, importElements, otherElements, dummyStore);
     }
 
@@ -399,7 +410,7 @@ public final class ModuleReader {
         doc.normalize();
         try {
             Map<String, Sequence> staticVars = staticParameters.isEmpty() ? Collections.emptyMap() : staticParameters;
-            preprocessNode(doc.getDocumentElement(), staticVars, new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder().build(), false, new HashSet<>(), false, null, canonicalUri);
+            preprocessNode(doc.getDocumentElement(), staticVars, new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder(namePool).build(), false, new HashSet<>(), false, null, canonicalUri);
         } catch (Exception ignored) {}
         return doc;
     }
@@ -423,18 +434,23 @@ public final class ModuleReader {
     }
 
     public static FlatNodeStore loadDomToStore(Document doc) {
-        if (doc == null) return FlatNodeStore.builder().build();
+        return loadDomToStore(doc, NamePool.getDefault());
+    }
+
+    public static FlatNodeStore loadDomToStore(Document doc, NamePool namePool) {
+        NamePool pool = namePool != null ? namePool : NamePool.getDefault();
+        if (doc == null) return FlatNodeStore.builder(pool).build();
         try {
             org.w3c.dom.ls.DOMImplementationLS lsImpl = (org.w3c.dom.ls.DOMImplementationLS) doc.getImplementation().getFeature("LS", "3.0");
             if (lsImpl != null) {
                 org.w3c.dom.ls.LSSerializer serializer = lsImpl.createLSSerializer();
                 serializer.getDomConfig().setParameter("xml-declaration", false);
                 String xml = serializer.writeToString(doc);
-                return new XmlTreeLoader().load(new StringReader(xml));
+                return new XmlTreeLoader(pool).load(new StringReader(xml));
             }
         } catch (Exception ignored) {
         }
-        return FlatNodeStore.builder().build();
+        return FlatNodeStore.builder(pool).build();
     }
 
     private void preprocessStylesheet(Element root, Map<String, Sequence> staticVars, NodeStore dummyStore, String currentUri) {

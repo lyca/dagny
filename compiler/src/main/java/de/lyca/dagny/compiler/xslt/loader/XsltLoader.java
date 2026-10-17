@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
@@ -20,26 +21,40 @@ public final class XsltLoader {
     private final OutputInstructionBuilder outputInstructionBuilder;
     private final ModelBuilder modelBuilder;
     private final StaticChecker staticChecker;
+    private final NamePool namePool;
     private URIResolver uriResolver;
     private Map<String, Sequence> staticParameters = new HashMap<>();
 
     public XsltLoader() {
-        this(new PackageRegistry(), null);
+        this(new PackageRegistry(), null, NamePool.getDefault());
+    }
+
+    public XsltLoader(NamePool namePool) {
+        this(new PackageRegistry(), null, namePool);
     }
 
     public XsltLoader(PackageRegistry packageRegistry) {
-        this(packageRegistry, null);
+        this(packageRegistry, null, NamePool.getDefault());
     }
 
     public XsltLoader(PackageRegistry packageRegistry, URIResolver uriResolver) {
+        this(packageRegistry, uriResolver, NamePool.getDefault());
+    }
+
+    public XsltLoader(PackageRegistry packageRegistry, URIResolver uriResolver, NamePool namePool) {
         this.packageRegistry = packageRegistry != null ? packageRegistry : new PackageRegistry();
         this.uriResolver = uriResolver;
+        this.namePool = namePool != null ? namePool : NamePool.getDefault();
         this.packageLinker = new PackageLinker(this.packageRegistry, uriResolver);
         this.packageLinker.setLoader(this);
         this.instructionBuilder = new InstructionBuilder();
         this.outputInstructionBuilder = this.instructionBuilder.getOutputBuilder();
         this.modelBuilder = new ModelBuilder(this.instructionBuilder);
         this.staticChecker = new StaticChecker();
+    }
+
+    public NamePool getNamePool() {
+        return this.namePool;
     }
 
     public void setURIResolver(URIResolver uriResolver) {
@@ -87,7 +102,7 @@ public final class XsltLoader {
     }
 
     public Stylesheet load(InputSource source, String systemId) throws Exception {
-        ModuleReader moduleReader = new ModuleReader(this.uriResolver, this.staticParameters);
+        ModuleReader moduleReader = new ModuleReader(this.uriResolver, this.staticParameters, this.namePool);
         PrecedenceResolver precedenceResolver = new PrecedenceResolver(
                 moduleReader,
                 this.modelBuilder,

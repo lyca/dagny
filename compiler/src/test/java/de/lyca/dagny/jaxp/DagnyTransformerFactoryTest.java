@@ -1,5 +1,6 @@
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.transform.*;
@@ -99,5 +100,64 @@ class DagnyTransformerFactoryTest {
         StreamSource src = new StreamSource(xsltFile.toFile());
         Templates templates = factory.newTemplates(src);
         assertThat(templates).isNotNull();
+    }
+
+    @Test
+    void testScopedNamePoolIsolation() throws Exception {
+        DagnyTransformerFactory f1 = new DagnyTransformerFactory();
+        DagnyTransformerFactory f2 = new DagnyTransformerFactory();
+
+        assertThat(f1.getNamePool()).isNotNull();
+        assertThat(f2.getNamePool()).isNotNull();
+        assertThat(f1.getNamePool()).isNotSameAs(f2.getNamePool());
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        DagnyTemplates t1 = (DagnyTemplates) f1.newTemplates(new StreamSource(new StringReader(xslt)));
+        DagnyTemplates t2 = (DagnyTemplates) f2.newTemplates(new StreamSource(new StringReader(xslt)));
+
+        assertThat(t1.getNamePool()).isSameAs(f1.getNamePool());
+        assertThat(t2.getNamePool()).isSameAs(f2.getNamePool());
+
+        DagnyTransformer tr1 = (DagnyTransformer) t1.newTransformer();
+        DagnyTransformer tr2 = (DagnyTransformer) t2.newTransformer();
+
+        assertThat(tr1.getNamePool()).isSameAs(f1.getNamePool());
+        assertThat(tr2.getNamePool()).isSameAs(f2.getNamePool());
+    }
+
+    @Test
+    void testExplicitNamePoolPropagation() throws Exception {
+        NamePool customPool = new NamePool();
+        DagnyTransformerFactory factory = new DagnyTransformerFactory(customPool);
+        assertThat(factory.getNamePool()).isSameAs(customPool);
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <target-element attr="hello"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<input-element input-attr='val'/>";
+
+        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
+        assertThat(((DagnyTransformer) transformer).getNamePool()).isSameAs(customPool);
+
+        StringWriter writer = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(writer));
+
+        assertThat(writer.toString()).contains("<target-element");
+        int inputElemCode = customPool.allocate("", "", "input-element");
+        assertThat(customPool.getLocalName(inputElemCode)).isEqualTo("input-element");
+        int targetElemCode = customPool.allocate("", "", "target-element");
+        assertThat(customPool.getLocalName(targetElemCode)).isEqualTo("target-element");
     }
 }

@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -35,6 +36,10 @@ public final class TemplateDispatcher {
 
     public TemplateDispatcher(Stylesheet stylesheet) {
         this(stylesheet, RuleBook.fromStylesheet(Objects.requireNonNull(stylesheet, "stylesheet must not be null")));
+    }
+
+    public TemplateDispatcher(Stylesheet stylesheet, NamePool namePool) {
+        this(stylesheet, RuleBook.fromStylesheet(Objects.requireNonNull(stylesheet, "stylesheet must not be null"), namePool));
     }
 
     public TemplateDispatcher(Stylesheet stylesheet, RuleBook ruleBook) {

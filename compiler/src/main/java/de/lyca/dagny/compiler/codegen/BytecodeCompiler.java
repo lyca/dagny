@@ -3,6 +3,7 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -55,7 +56,18 @@ public final class BytecodeCompiler {
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
     static final ThreadLocal<Integer> NEXT_LOCAL_SLOT = ThreadLocal.withInitial(() -> 20);
     private final ThreadLocal<Map<MergeInstruction, Integer>> currentMergeIndexMap = ThreadLocal.withInitial(IdentityHashMap::new);
+    private final NamePool namePool;
+
     public BytecodeCompiler() {
+        this(NamePool.getDefault());
+    }
+
+    public BytecodeCompiler(NamePool namePool) {
+        this.namePool = namePool != null ? namePool : NamePool.getDefault();
+    }
+
+    public NamePool getNamePool() {
+        return namePool;
     }
 
     public CompiledStylesheet compile(Stylesheet stylesheet) {
@@ -285,7 +297,7 @@ public final class BytecodeCompiler {
             originalIndexToRank.put(sortedRules.get(rank).originalIndex(), rank);
         }
 
-        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet);
+        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet, namePool);
         boolean hasFailMode = stylesheet.modes().isEmpty() || stylesheet.modes().stream().anyMatch(m -> !"use-last".equals(m.onMultipleMatch()));
 
         return ClassFile.of().build(thisClass, clb -> {

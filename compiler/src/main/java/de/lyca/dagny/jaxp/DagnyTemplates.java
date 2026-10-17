@@ -2,6 +2,7 @@ package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -33,21 +34,27 @@ public final class DagnyTemplates implements Templates {
     private final Properties outputProperties;
     private final Map<String, Sequence> staticParameters;
     private final Executable executable;
+    private final NamePool namePool;
 
-    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
+        this.namePool = namePool != null ? namePool : NamePool.getDefault();
         this.executable = buildExecutable(stylesheet);
     }
 
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, NamePool.getDefault());
+    }
+
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, null, outputProperties, staticParameters);
+        this(compiledStylesheet, null, outputProperties, staticParameters, NamePool.getDefault());
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, Map.of());
+        this(compiledStylesheet, null, outputProperties, Map.of(), NamePool.getDefault());
     }
 
     private static Executable buildExecutable(Stylesheet stylesheet) {
@@ -91,7 +98,7 @@ public final class DagnyTemplates implements Templates {
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         Controller controller = new Controller(executable);
-        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller);
+        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
         for (var entry : staticParameters.entrySet()) {
             transformer.setParameter(entry.getKey(), entry.getValue());
         }
@@ -117,5 +124,13 @@ public final class DagnyTemplates implements Templates {
 
     public Executable getExecutable() {
         return executable;
+    }
+
+    public NamePool getNamePool() {
+        return namePool;
+    }
+
+    public NamePool namePool() {
+        return namePool;
     }
 }

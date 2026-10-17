@@ -251,7 +251,7 @@ public final class NodePathFunctions {
         int srcId = ni.nodeId();
         byte kind = src.getNodeKind(srcId);
 
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
         int rootId;
         switch (kind) {
             case NodeKind.DOCUMENT -> {
@@ -329,7 +329,7 @@ public final class NodePathFunctions {
             p = src.getParent(p);
         }
 
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
         boolean hasDoc = false;
         for (int a : ancestors) {
             byte ak = src.getNodeKind(a);

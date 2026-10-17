@@ -3,6 +3,7 @@ package de.lyca.dagny.jaxp;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -16,6 +17,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 
 /**
@@ -23,13 +25,25 @@ import java.util.Properties;
  */
 public final class DagnyTransformerFactory extends TransformerFactory {
 
-    private final XsltLoader xsltLoader = new XsltLoader();
-    private final BytecodeCompiler bytecodeCompiler = new BytecodeCompiler();
+    private final NamePool namePool;
+    private final XsltLoader xsltLoader;
+    private final BytecodeCompiler bytecodeCompiler;
     private final Map<String, Sequence> staticParameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
 
     public DagnyTransformerFactory() {
+        this(new NamePool());
+    }
+
+    public DagnyTransformerFactory(NamePool namePool) {
+        this.namePool = Objects.requireNonNull(namePool, "namePool must not be null");
+        this.xsltLoader = new XsltLoader(this.namePool);
+        this.bytecodeCompiler = new BytecodeCompiler(this.namePool);
+    }
+
+    public NamePool getNamePool() {
+        return namePool;
     }
 
     public void registerPackage(String uri, String version, File file) {
@@ -77,7 +91,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParameters);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParameters, namePool);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {

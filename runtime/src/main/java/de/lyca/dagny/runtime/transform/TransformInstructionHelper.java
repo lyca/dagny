@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -94,7 +95,8 @@ final class TransformInstructionHelper {
                 throw new XsltDynamicError("XTDE0420", "Cannot create attribute node as child of a document node");
             }
             try {
-                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
+                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
                 int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
                 FlatNodeStore attrStore = b.build();
                 cs.recordItem(NodeItem.of(attrStore, aid));
@@ -105,7 +107,8 @@ final class TransformInstructionHelper {
 
         if (TransformRuntime.isTemplateReturningSequence()) {
             try {
-                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
+                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
                 int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
                 FlatNodeStore attrStore = b.build();
                 TransformRuntime.recordTemplateItem(NodeItem.of(attrStore, aid));
@@ -141,7 +144,8 @@ final class TransformInstructionHelper {
         }
 
         try {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int cid = b.addRootComment(text);
             FlatNodeStore commentStore = b.build();
             TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, cid));
@@ -213,7 +217,10 @@ final class TransformInstructionHelper {
             String trimmed = text.trim();
             if (trimmed.isEmpty()) return null;
             String xml = "<_root_>" + trimmed + "</_root_>";
-            NodeStore ns = new XmlTreeLoader().load(new StringReader(xml));
+            NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
+                    ? ctrl.initialDocument().getNamePool()
+                    : NamePool.getDefault();
+            NodeStore ns = new XmlTreeLoader(pool).load(new StringReader(xml));
             int root = ns.getDocumentNode();
             int syntheticElem = ns.getFirstChild(root);
             List<NodeItem> items = new ArrayList<>();
@@ -239,6 +246,9 @@ final class TransformInstructionHelper {
         if (text == null && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))) {
             return Sequence.empty();
         }
+        NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
+                ? ctrl.initialDocument().getNamePool()
+                : NamePool.getDefault();
         Sequence parsed = parseXmlNodesFromLiteral(ctrl, text, asTypeStr);
         if (parsed != null) {
             return parsed;
@@ -270,22 +280,22 @@ final class TransformInstructionHelper {
             }
         }
         if (asTypeStr != null && asTypeStr.contains("text()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int tid = b.addRootText(text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), tid));
         }
         if (asTypeStr != null && asTypeStr.contains("comment()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int cid = b.addRootComment(text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), cid));
         }
         if (asTypeStr != null && asTypeStr.contains("attribute()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int aid = b.addRootAttribute("", "", "attr", text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), aid));
         }
         if (asTypeStr == null && text != null) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             String bu = DocumentRuntime.currentBaseUri(ctrl);
             if (bu != null) {
                 b.setBaseUri(bu);

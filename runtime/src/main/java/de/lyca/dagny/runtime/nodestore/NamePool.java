@@ -16,6 +16,10 @@ public final class NamePool {
     public static final int NULL_NAME = -1;
     public static final int DYNAMIC_BASE = 1024;
 
+    public static final int MAX_LOCAL_NAME_CODE = 0xFFFFF; // 20 bits: 1,048,575
+    public static final int MAX_URI_CODE = 0xFFF;          // 12 bits: 4,095
+    public static final int MAX_PREFIX_CODE = 0xFFFFF;     // 20 bits: 1,048,575
+
     // Standard Namespace URI Codes
     public static final int URI_NONE = 0;
     public static final int URI_XML = 1;
@@ -121,34 +125,27 @@ public final class NamePool {
     }
 
     private final ConcurrentHashMap<String, Integer> uriToCode = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Integer, String> codeToUri = new ConcurrentHashMap<>();
     private final AtomicInteger nextUriCode = new AtomicInteger(10);
+    private volatile String[] uriArray = new String[64];
 
     private final ConcurrentHashMap<String, Integer> prefixToCode = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Integer, String> codeToPrefix = new ConcurrentHashMap<>();
     private final AtomicInteger nextPrefixCode = new AtomicInteger(1);
+    private volatile String[] prefixArray = new String[64];
 
     private final ConcurrentHashMap<String, Integer> localNameToCode = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Integer, String> codeToLocalName = new ConcurrentHashMap<>();
     private final AtomicInteger nextLocalNameCode = new AtomicInteger(1);
+    private volatile String[] localNameArray = new String[2048];
 
     private final ConcurrentHashMap<Long, Integer> qNameToCode = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Integer, QNameEntry> codeToQName = new ConcurrentHashMap<>();
-    private volatile QNameEntry[] qNameArray = new QNameEntry[2048];
-
-    private synchronized void putQNameEntry(int code, QNameEntry entry) {
-        codeToQName.put(code, entry);
-        if (code >= qNameArray.length) {
-            int newCap = Math.max(code + 1024, qNameArray.length * 2);
-            qNameArray = Arrays.copyOf(qNameArray, newCap);
-        }
-        qNameArray[code] = entry;
-    }
     private final AtomicInteger nextDynamicCode = new AtomicInteger(DYNAMIC_BASE);
+    private volatile QNameEntry[] qNameArray = new QNameEntry[2048];
 
     public record QNameEntry(int prefixCode, int uriCode, int localNameCode, String prefix, String uri, String localName) {
         public int fingerprint() {
-            return (uriCode << 16) | (localNameCode & 0xFFFF);
+            if (localNameCode > MAX_LOCAL_NAME_CODE || uriCode > MAX_URI_CODE) {
+                throw new IllegalStateException("NamePool capacity exceeded: cannot pack fingerprint (uriCode=" + uriCode + ", localNameCode=" + localNameCode + ")");
+            }
+            return (uriCode << 20) | (localNameCode & 0xFFFFF);
         }
 
         public String qName() {
@@ -165,6 +162,54 @@ public final class NamePool {
         registerBuiltInNames();
     }
 
+    private synchronized void putUri(int code, String uri) {
+        String[] arr = this.uriArray;
+        if (code >= arr.length) {
+            int newCap = Math.max(code + 64, arr.length * 2);
+            arr = Arrays.copyOf(arr, newCap);
+        } else {
+            arr = arr.clone();
+        }
+        arr[code] = uri;
+        this.uriArray = arr;
+    }
+
+    private synchronized void putPrefix(int code, String prefix) {
+        String[] arr = this.prefixArray;
+        if (code >= arr.length) {
+            int newCap = Math.max(code + 64, arr.length * 2);
+            arr = Arrays.copyOf(arr, newCap);
+        } else {
+            arr = arr.clone();
+        }
+        arr[code] = prefix;
+        this.prefixArray = arr;
+    }
+
+    private synchronized void putLocalName(int code, String localName) {
+        String[] arr = this.localNameArray;
+        if (code >= arr.length) {
+            int newCap = Math.max(code + 1024, arr.length * 2);
+            arr = Arrays.copyOf(arr, newCap);
+        } else {
+            arr = arr.clone();
+        }
+        arr[code] = localName;
+        this.localNameArray = arr;
+    }
+
+    private synchronized void putQNameEntry(int code, QNameEntry entry) {
+        QNameEntry[] arr = this.qNameArray;
+        if (code >= arr.length) {
+            int newCap = Math.max(code + 1024, arr.length * 2);
+            arr = Arrays.copyOf(arr, newCap);
+        } else {
+            arr = arr.clone();
+        }
+        arr[code] = entry;
+        this.qNameArray = arr;
+    }
+
     private void registerBuiltInUris() {
         registerUri(URI_NONE, NS_NONE);
         registerUri(URI_XML, NS_XML);
@@ -179,23 +224,22 @@ public final class NamePool {
 
     private void registerUri(int code, String uri) {
         uriToCode.put(uri, code);
-        codeToUri.put(code, uri);
+        putUri(code, uri);
     }
 
     private void registerBuiltInPrefixes() {
-        prefixToCode.put("", 0);
-        codeToPrefix.put(0, "");
-        prefixToCode.put("xml", 1);
-        codeToPrefix.put(1, "xml");
-        prefixToCode.put("xmlns", 2);
-        codeToPrefix.put(2, "xmlns");
-        prefixToCode.put("xsl", 3);
-        codeToPrefix.put(3, "xsl");
-        prefixToCode.put("xs", 4);
-        codeToPrefix.put(4, "xs");
-        prefixToCode.put("fn", 5);
-        codeToPrefix.put(5, "fn");
+        registerPrefix(0, "");
+        registerPrefix(1, "xml");
+        registerPrefix(2, "xmlns");
+        registerPrefix(3, "xsl");
+        registerPrefix(4, "xs");
+        registerPrefix(5, "fn");
         nextPrefixCode.set(6);
+    }
+
+    private void registerPrefix(int code, String prefix) {
+        prefixToCode.put(prefix, code);
+        putPrefix(code, prefix);
     }
 
     private void registerBuiltInNames() {
@@ -290,9 +334,16 @@ public final class NamePool {
         if (uri == null || uri.isEmpty()) {
             return URI_NONE;
         }
+        Integer existing = uriToCode.get(uri);
+        if (existing != null) {
+            return existing;
+        }
         return uriToCode.computeIfAbsent(uri, u -> {
             int c = nextUriCode.getAndIncrement();
-            codeToUri.put(c, u);
+            if (c > MAX_URI_CODE) {
+                throw new IllegalStateException("NamePool capacity exceeded: uriCode " + c + " > " + MAX_URI_CODE);
+            }
+            putUri(c, u);
             return c;
         });
     }
@@ -301,9 +352,16 @@ public final class NamePool {
         if (prefix == null || prefix.isEmpty()) {
             return 0;
         }
+        Integer existing = prefixToCode.get(prefix);
+        if (existing != null) {
+            return existing;
+        }
         return prefixToCode.computeIfAbsent(prefix, p -> {
             int c = nextPrefixCode.getAndIncrement();
-            codeToPrefix.put(c, p);
+            if (c > MAX_PREFIX_CODE) {
+                throw new IllegalStateException("NamePool capacity exceeded: prefixCode " + c + " > " + MAX_PREFIX_CODE);
+            }
+            putPrefix(c, p);
             return c;
         });
     }
@@ -312,9 +370,16 @@ public final class NamePool {
         if (localName == null) {
             throw new IllegalArgumentException("localName cannot be null");
         }
+        Integer existing = localNameToCode.get(localName);
+        if (existing != null) {
+            return existing;
+        }
         return localNameToCode.computeIfAbsent(localName, l -> {
             int c = nextLocalNameCode.getAndIncrement();
-            codeToLocalName.put(c, l);
+            if (c > MAX_LOCAL_NAME_CODE) {
+                throw new IllegalStateException("NamePool capacity exceeded: localNameCode " + c + " > " + MAX_LOCAL_NAME_CODE);
+            }
+            putLocalName(c, l);
             return c;
         });
     }
@@ -351,7 +416,7 @@ public final class NamePool {
         if (nameCode >= 0 && nameCode < arr.length) {
             return arr[nameCode];
         }
-        return codeToQName.get(nameCode);
+        return null;
     }
 
     public String getLocalName(int nameCode) {
@@ -397,6 +462,33 @@ public final class NamePool {
     public int getFingerprint(String uri, String localName) {
         int uCode = allocateUriCode(uri);
         int lCode = allocateLocalNameCode(localName);
-        return (uCode << 16) | (lCode & 0xFFFF);
+        if (lCode > MAX_LOCAL_NAME_CODE || uCode > MAX_URI_CODE) {
+            throw new IllegalStateException("NamePool capacity exceeded: cannot pack fingerprint (uriCode=" + uCode + ", localNameCode=" + lCode + ")");
+        }
+        return (uCode << 20) | (lCode & 0xFFFFF);
+    }
+
+    public String getUriByCode(int uriCode) {
+        String[] arr = this.uriArray;
+        if (uriCode >= 0 && uriCode < arr.length) {
+            return arr[uriCode];
+        }
+        return null;
+    }
+
+    public String getPrefixByCode(int prefixCode) {
+        String[] arr = this.prefixArray;
+        if (prefixCode >= 0 && prefixCode < arr.length) {
+            return arr[prefixCode];
+        }
+        return null;
+    }
+
+    public String getLocalNameByCode(int localNameCode) {
+        String[] arr = this.localNameArray;
+        if (localNameCode >= 0 && localNameCode < arr.length) {
+            return arr[localNameCode];
+        }
+        return null;
     }
 }
