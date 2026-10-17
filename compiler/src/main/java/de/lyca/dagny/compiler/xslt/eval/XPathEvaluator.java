@@ -55,14 +55,19 @@ public final class XPathEvaluator {
             String baseUri,
             boolean isSchemaAware,
             String defaultCollation,
-            boolean isStaticContext
+            boolean isStaticContext,
+            Sequence[] slots
     ) {
+        public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext) {
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null);
+        }
+
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation) {
-            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, false);
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, false, null);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext) {
-            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext);
+            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation) {
@@ -81,11 +86,11 @@ public final class XPathEvaluator {
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition) {
-            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, Controller.current() != null ? Controller.current().baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(Controller.current()), false);
+            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, Controller.current() != null ? Controller.current().baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(Controller.current()), false, null);
         }
 
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition) {
-            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(controller), false);
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, false, false, controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(controller), false, null);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem) {
@@ -110,7 +115,7 @@ public final class XPathEvaluator {
                     resolveItem(controller, store, contextNode, contextItem),
                     false, false, false,
                     controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(),
-                    false, resolveDefaultCollation(controller), false);
+                    false, resolveDefaultCollation(controller), false, null);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
@@ -131,7 +136,7 @@ public final class XPathEvaluator {
             }
             Item item = resolveItem(controller, store, contextNode, null);
             String baseUri = controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri();
-            return new DynamicContext(controller, store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, baseUri, false, resolveDefaultCollation(controller), false);
+            return new DynamicContext(controller, store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, baseUri, false, resolveDefaultCollation(controller), false, null);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {
@@ -145,7 +150,90 @@ public final class XPathEvaluator {
         public static DynamicContext ofStatic(Map<String, Sequence> vars) {
             Controller c = Controller.current();
             String baseUri = c != null ? c.baseUri() : TransformRuntime.currentBaseUri();
-            return new DynamicContext(c, null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true);
+            return new DynamicContext(c, null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null);
+        }
+
+        public Sequence getVariable(int slot) {
+            if (slot >= 0) {
+                if (slots != null && slot < slots.length && slots[slot] != null) {
+                    return slots[slot];
+                }
+                if (controller != null) {
+                    Sequence val = controller.lookupVariable(slot);
+                    if (val != null) {
+                        return val;
+                    }
+                }
+            }
+            return null;
+        }
+
+        public Sequence getVariable(int slot, StructuredQName qname) {
+            Sequence val = getVariable(slot);
+            if (val != null) {
+                return val;
+            }
+            if (qname != null) {
+                String varName = qname.prefix().isEmpty() ? qname.localName() : qname.prefix() + ":" + qname.localName();
+                String localName = qname.localName();
+                String eqName = qname.eqName();
+                String clark = !qname.prefix().isEmpty() && !qname.uri().isEmpty() ? "Q{" + qname.uri() + "}" + localName : null;
+
+                if (eqName != null) val = vars.get(eqName);
+                if (val == null) val = vars.get(varName);
+                if (val == null && clark != null) val = vars.get(clark);
+                if (val == null && (qname.uri() == null || qname.uri().isEmpty())) val = vars.get(localName);
+                if (val == null && eqName != null) val = vars.get("$" + eqName);
+                if (val == null) val = vars.get("$" + varName);
+                if (val == null && clark != null) val = vars.get("$" + clark);
+                if (val == null && (qname.uri() == null || qname.uri().isEmpty())) val = vars.get("$" + localName);
+
+                if (val == null && controller != null && !INSIDE_FUNCTION_ITEM.get()) {
+                    if (eqName != null) val = controller.lookupVariable(eqName);
+                    if (val == null) val = controller.lookupVariable(varName);
+                    if (val == null && clark != null) val = controller.lookupVariable(clark);
+                    if (val == null && (qname.uri() == null || qname.uri().isEmpty())) val = controller.lookupVariable(localName);
+                }
+            }
+            return val;
+        }
+
+        public DynamicContext withVariable(int slot, String name, StructuredQName qname, Sequence value) {
+            Map<String, Sequence> newVars = new HashMap<>(this.vars);
+            if (name != null) {
+                newVars.put(name, value);
+                int colon = name.indexOf(':');
+                if (colon > 0) {
+                    newVars.put(name.substring(colon + 1), value);
+                }
+            }
+            if (qname != null) {
+                if (!qname.prefix().isEmpty()) {
+                    newVars.put(qname.prefix() + ":" + qname.localName(), value);
+                }
+                if (!qname.uri().isEmpty()) {
+                    newVars.put("Q{" + qname.uri() + "}" + qname.localName(), value);
+                }
+                newVars.put(qname.localName(), value);
+            }
+            Sequence[] newSlots;
+            if (slot >= 0) {
+                if (this.slots == null) {
+                    newSlots = new Sequence[Math.max(16, slot + 1)];
+                } else if (slot >= this.slots.length) {
+                    newSlots = Arrays.copyOf(this.slots, Math.max(slot + 1, this.slots.length * 2));
+                } else {
+                    newSlots = this.slots.clone();
+                }
+                newSlots[slot] = value;
+            } else {
+                newSlots = this.slots;
+            }
+            return new DynamicContext(controller, store, contextNode, position, size, newVars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, newSlots);
+        }
+
+        public DynamicContext withVariable(int slot, String name, Sequence value) {
+            return withVariable(slot, name, null, value);
         }
     }
 
@@ -209,454 +297,397 @@ public final class XPathEvaluator {
     }
 
     private static Sequence doEval(XPathNode node, DynamicContext ctx) {
+        return switch (node) {
+            case ArgumentPlaceholder _ -> Sequence.empty();
+            case ArrayConstructorExpr(var items, var isCurly, _, _) -> evalArrayConstructor(items, isCurly, ctx);
+            case ArrowExpr(var target, var functionCall, _, _) -> evalArrow(target, functionCall, ctx);
+            case BinaryExpr(var op, var left, var right, _, _) -> evalBinary(op, left, right, ctx);
+            case CastExpr(var expr, var singleType, _, _) -> evalCast(expr, singleType, ctx);
+            case CastableExpr(var expr, var singleType, _, _) -> evalCastable(expr, singleType, ctx);
+            case ContextItemExpr _ -> evalContextItem(ctx);
+            case DynamicFunctionCallExpr dynCall -> XPathFunctionEvaluator.evalDynamicFunctionCall(dynCall, ctx);
+            case EmptySequenceExpr _ -> Sequence.empty();
+            case FilterExpr(var expr, var predicates, _, _) -> evalFilter(expr, predicates, ctx);
+            case ForExpr forExpr -> evalForExpr(forExpr, 0, ctx);
+            case FunctionCallExpr fn -> XPathFunctionEvaluator.evalFunction(fn, ctx);
+            case IfExpr(var condition, var thenExpr, var elseExpr, _, _) ->
+                    XdmCoercion.effectiveBooleanValue(eval(condition, ctx)) ? eval(thenExpr, ctx) : eval(elseExpr, ctx);
+            case InlineFunctionExpr inlineFn -> XPathFunctionEvaluator.evalInlineFunction(inlineFn, ctx);
+            case InstanceOfExpr(var expr, var sequenceType, _, _) -> BooleanValue.of(sequenceType.matches(eval(expr, ctx)));
+            case LetExpr letExpr -> evalLetExpr(letExpr, 0, ctx);
+            case LiteralExpr(var value, _, _) -> value;
+            case LookupExpr(var target, var keySpecifier, _, _) -> evaluateLookup(eval(target, ctx), keySpecifier, ctx);
+            case MapConstructorExpr(var entries, _, _) -> evalMapConstructor(entries, ctx);
+            case NamedFunctionRefExpr namedRef -> XPathFunctionEvaluator.evalNamedFunctionRef(namedRef, ctx);
+            case PathExpr(var isAbsolute, var initExpr, var steps, _, _) -> evalPath(isAbsolute, initExpr, steps, ctx);
+            case QuantifiedExpr quantExpr -> evalQuantifiedExpr(quantExpr, 0, ctx);
+            case SequenceConstructorExpr(var items, _, _) -> evalSequenceConstructor(items, ctx);
+            case SimpleMapExpr(var left, var right, var isSlash, _, _) -> evalSimpleMap(left, right, isSlash, ctx);
+            case StepExpr step -> evalStepExpr(step, ctx);
+            case TreatExpr(var expr, var sequenceType, _, _) -> evalTreat(expr, sequenceType, ctx);
+            case UnaryExpr(var op, var operand, _, _) -> evalUnary(op, operand, ctx);
+            case VariableRefExpr(var qname, var slotIndex, var loc, _) -> evalVariableRef(qname, slotIndex, loc, ctx);
+            case WildcardExpr _ -> Sequence.empty();
+        };
+    }
 
-        if (node instanceof de.lyca.dagny.compiler.xpath.ast.FilterExpr filter) {
-            Sequence base = eval(filter.expr(), ctx);
-            if (base == null || base.isEmpty() || filter.predicates().isEmpty()) {
-                return base;
-            }
-            List<Item> result = new ArrayList<>();
-            List<Item> allItems = new ArrayList<>();
-            SequenceIterator it = base.iterate();
-            while (it.hasNext()) {
-                allItems.add(it.next());
-            }
-            int count = allItems.size();
-            for (int i = 0; i < count; i++) {
-                Item itm = allItems.get(i);
-                int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
-                NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-                DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
-                if (testPredicates(filter.predicates(), innerCtx)) {
-                    result.add(itm);
-                }
-            }
-            if (result.isEmpty()) return Sequence.empty();
-            if (result.get(0) instanceof NodeItem) {
-                boolean hasParentItem = result.stream().anyMatch(ni -> (ni instanceof NodeItem n) && n.parentItem() != null);
-                if (!hasParentItem) {
-                    NodeStore s = ((NodeItem) result.get(0)).nodeStore();
-                    boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
-                    if (same) {
-                        int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
-                        return NodeSequence.of(s, ids, ids.length);
-                    }
-                }
-            }
-            return Sequence.of(result.toArray(Item[]::new));
+    private static Sequence evalFilter(XPathNode expr, List<XPathNode> predicates, DynamicContext ctx) {
+        Sequence base = eval(expr, ctx);
+        if (base == null || base.isEmpty() || predicates.isEmpty()) {
+            return base;
         }
-
-        if (node instanceof PathExpr path) {
-            return evalPath(path, ctx);
+        List<Item> result = new ArrayList<>();
+        List<Item> allItems = new ArrayList<>();
+        SequenceIterator it = base.iterate();
+        while (it.hasNext()) {
+            allItems.add(it.next());
         }
-
-        if (node instanceof StepExpr step) {
-            List<NodeItem> items = evalStep(
-                    ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of(),
-                    step, ctx);
-            if (items.isEmpty()) return Sequence.empty();
-            boolean hasParentItem = items.stream().anyMatch(ni -> ni.parentItem() != null);
+        int count = allItems.size();
+        for (int i = 0; i < count; i++) {
+            Item itm = allItems.get(i);
+            int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
+            NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
+            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
+            if (testPredicates(predicates, innerCtx)) {
+                result.add(itm);
+            }
+        }
+        if (result.isEmpty()) return Sequence.empty();
+        if (result.get(0) instanceof NodeItem) {
+            boolean hasParentItem = result.stream().anyMatch(ni -> (ni instanceof NodeItem n) && n.parentItem() != null);
             if (!hasParentItem) {
-                NodeStore s = items.get(0).nodeStore();
-                boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
+                NodeStore s = ((NodeItem) result.get(0)).nodeStore();
+                boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
                 if (same) {
-                    int[] ids = items.stream().mapToInt(NodeItem::nodeId).toArray();
+                    int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
                     return NodeSequence.of(s, ids, ids.length);
                 }
             }
-            return Sequence.of(items.toArray(Item[]::new));
         }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
 
-        if (node instanceof ContextItemExpr) {
-            if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent");
-            }
-            if (ctx.contextItem() != null) {
-                return ctx.contextItem();
-            }
-            if (ctx.contextNode() < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent");
-            }
-            if (ctx.contextNode() >= 1_000_000_000) {
-                Item synth = TransformRuntime.getSyntheticItem(ctx.contextNode());
-                if (synth != null) return synth;
-            }
-            return NodeItem.of(ctx.store(), ctx.contextNode());
-        }
-
-        if (node instanceof de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr) {
-            return Sequence.empty();
-        }
-
-        if (node instanceof LiteralExpr lit) {
-            return lit.value();
-        }
-
-        if (node instanceof VariableRefExpr var) {
-            if (TransformRuntime.isVariableEvaluating(var.name()) || (var.localName() != null && TransformRuntime.isVariableEvaluating(var.localName()))) {
-                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + var.name());
-            }
-            String eqName = var.eqName();
-            String clark = var.prefix() != null ? "Q{" + var.prefix() + "}" + var.localName() : null;
-            Sequence val = null;
-            if (eqName != null) {
-                val = ctx.vars().get(eqName);
-            }
-            if (val == null) {
-                val = ctx.vars().get(var.name());
-            }
-            if (val == null && clark != null) {
-                val = ctx.vars().get(clark);
-            }
-            if (val == null && var.namespaceUri() == null) {
-                val = ctx.vars().get(var.localName());
-            }
-            if (val == null && eqName != null) {
-                val = ctx.vars().get("$" + eqName);
-            }
-            if (val == null) {
-                val = ctx.vars().get("$" + var.name());
-            }
-            if (val == null && clark != null) {
-                val = ctx.vars().get("$" + clark);
-            }
-            if (val == null && var.namespaceUri() == null) {
-                val = ctx.vars().get("$" + var.localName());
-            }
-            if (val == null && ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
-                if (eqName != null) {
-                    val = ctx.controller().lookupVariable(eqName);
-                }
-                if (val == null) {
-                    val = ctx.controller().lookupVariable(var.name());
-                }
-                if (val == null && clark != null) {
-                    val = ctx.controller().lookupVariable(clark);
-                }
-                if (val == null && var.namespaceUri() == null) {
-                    val = ctx.controller().lookupVariable(var.localName());
-                }
-            }
-            if (val != null) {
-                if (val instanceof TransformRuntime.ErrorSequence es) {
-                    throw es.error();
-                }
-                if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
-                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
-                }
-                return val;
-            }
-            if (ctx.vars().containsKey(var.name()) || (eqName != null && ctx.vars().containsKey(eqName))
-                    || (clark != null && ctx.vars().containsKey(clark)) || ctx.vars().containsKey(var.localName())
-                    || ctx.vars().containsKey("$" + var.name()) || (eqName != null && ctx.vars().containsKey("$" + eqName))
-                    || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + var.localName())) {
-                return Sequence.empty();
-            }
-            if (ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
-                Frame f = ctx.controller().currentFrame();
-                if (f != null && (f.hasVariable(var.name()) || (eqName != null && f.hasVariable(eqName))
-                        || (clark != null && f.hasVariable(clark)) || f.hasVariable(var.localName()))) {
-                    return Sequence.empty();
-                }
-            }
-
-            throw new XsltStaticError("XPST0008", "Variable $" + var.name() + " has not been declared");
-        }
-
-        if (node instanceof BinaryExpr bin) {
-            return evalBinary(bin, ctx);
-        }
-
-        if (node instanceof UnaryExpr unary) {
-            Sequence opSeq = eval(unary.operand(), ctx);
-            if (opSeq == null || opSeq.isEmpty()) return Sequence.empty();
-            Sequence atom = XdmCoercion.atomize(opSeq);
-            if (atom.isEmpty()) return Sequence.empty();
-            Item head = atom.head();
-            if (unary.op() == UnaryOp.PLUS) {
-                if (head instanceof UntypedAtomic ua) {
-                    try {
-                        return DoubleValue.of(Double.parseDouble(ua.stringValue()));
-                    } catch (NumberFormatException e) {
-                        throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
-                    }
-                }
-                return atom;
-            } else { // MINUS
-                if (head instanceof AtomicItem ai) {
-                    try {
-                        return NumericOperations.negate(ai);
-                    } catch (XsltTypeError | XsltDynamicError e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
-                    }
-                }
-                throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
+    private static Sequence evalStepExpr(StepExpr step, DynamicContext ctx) {
+        List<NodeItem> items = evalStep(
+                ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of(),
+                step, ctx);
+        if (items.isEmpty()) return Sequence.empty();
+        boolean hasParentItem = items.stream().anyMatch(ni -> ni.parentItem() != null);
+        if (!hasParentItem) {
+            NodeStore s = items.get(0).nodeStore();
+            boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
+            if (same) {
+                int[] ids = items.stream().mapToInt(NodeItem::nodeId).toArray();
+                return NodeSequence.of(s, ids, ids.length);
             }
         }
+        return Sequence.of(items.toArray(Item[]::new));
+    }
 
-        if (node instanceof InstanceOfExpr instOf) {
-            Sequence val = eval(instOf.expr(), ctx);
-            boolean matches = instOf.sequenceType().matches(val);
-            return BooleanValue.of(matches);
+    private static Sequence evalContextItem(DynamicContext ctx) {
+        if (ctx.isFocusAbsent()) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        if (ctx.contextItem() != null) {
+            return ctx.contextItem();
+        }
+        if (ctx.contextNode() < 0) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        if (ctx.contextNode() >= 1_000_000_000) {
+            Item synth = TransformRuntime.getSyntheticItem(ctx.contextNode());
+            if (synth != null) return synth;
+        }
+        return NodeItem.of(ctx.store(), ctx.contextNode());
+    }
+
+    private static Sequence evalVariableRef(StructuredQName qname, int slotIndex, SourceLocation loc, DynamicContext ctx) {
+        String varName = qname.prefix().isEmpty() ? qname.localName() : qname.prefix() + ":" + qname.localName();
+        String localName = qname.localName();
+        if (TransformRuntime.isVariableEvaluating(varName) || (localName != null && TransformRuntime.isVariableEvaluating(localName))) {
+            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 
-        if (node instanceof TreatExpr treat) {
-            Sequence val = eval(treat.expr(), ctx);
-            if (!treat.sequenceType().matches(val)) {
-                throw new XdmException("XPDY0050", "Value (" + val + ") does not match treat as type " + treat.sequenceType());
+        Sequence val = null;
+        if (slotIndex >= 0) {
+            val = ctx.getVariable(slotIndex);
+        }
+        if (val == null) {
+            val = ctx.getVariable(slotIndex, qname);
+        }
+        if (val != null) {
+            if (val instanceof TransformRuntime.ErrorSequence es) {
+                throw es.error();
+            }
+            if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
+                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
             }
             return val;
         }
 
-        if (node instanceof CastExpr cast) {
-            Sequence seq = eval(cast.expr(), ctx);
-            Sequence atomized = XdmCoercion.atomize(seq);
-            if (atomized.isEmpty()) {
-                if (cast.singleType().allowsEmpty()) {
-                    return Sequence.empty();
-                }
-                throw new XdmException("XPTY0004", "Empty sequence not allowed for cast as " + cast.singleType().targetType());
-            }
-            if (atomized.size() > 1) {
-                throw new XdmException("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
-            }
-            AtomicItem item = (AtomicItem) atomized.head();
-            AtomicType targetAtomicType = resolveAtomicType(cast.singleType().targetType());
-            return XdmCoercion.castAs(item, targetAtomicType);
-        }
-
-        if (node instanceof CastableExpr castable) {
-            Sequence seq = eval(castable.expr(), ctx);
-            Sequence atomized;
-            try {
-                atomized = XdmCoercion.atomize(seq);
-            } catch (Exception e) {
-                return BooleanValue.FALSE;
-            }
-            if (atomized.isEmpty()) {
-                return BooleanValue.of(castable.singleType().allowsEmpty());
-            }
-            if (atomized.size() > 1) {
-                return BooleanValue.FALSE;
-            }
-            if (!(atomized.head() instanceof AtomicItem item)) {
-                return BooleanValue.FALSE;
-            }
-            try {
-                AtomicType targetAtomicType = resolveAtomicType(castable.singleType().targetType());
-                XdmCoercion.castAs(item, targetAtomicType);
-                return BooleanValue.TRUE;
-            } catch (Exception e) {
-                return BooleanValue.FALSE;
-            }
-        }
-
-        if (node instanceof ArrowExpr arrow) {
-            Sequence targetSeq = eval(arrow.target(), ctx);
-            List<Sequence> allArgs = new ArrayList<>();
-            allArgs.add(targetSeq);
-            for (XPathNode argNode : arrow.functionCall().arguments()) {
-                allArgs.add(eval(argNode, ctx));
-            }
-            FunctionCallExpr fn = arrow.functionCall();
-            String uri = fn.namespaceUri();
-            if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
-                de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
-                if (sheet != null && sheet.namespaces() != null) {
-                    uri = sheet.namespaces().get(fn.prefix());
-                }
-            }
-            XPathFunction func = uri != null ? FUNCTIONS.lookup(uri, fn.localName(), allArgs.size()) : null;
-            if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
-                func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
-            }
-            if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
-                func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), allArgs.size());
-            }
-            if (func != null) {
-                return func.call(allArgs.toArray(new Sequence[0]));
-            }
-            if (uri != null) {
-                FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), allArgs.size());
-                if (fDef != null) {
-                    return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), allArgs);
-                }
-            }
-            String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
-                    ? fn.prefix() + ":" + fn.localName()
-                    : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
-            if (AstInstructionEvaluator.hasFunction(fullFuncName, allArgs.size())) {
-                return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
-            }
-            if (AstInstructionEvaluator.hasFunction(fn.localName(), allArgs.size())) {
-                return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), allArgs);
-            }
+        String eqName = qname.eqName();
+        String clark = !qname.prefix().isEmpty() && !qname.uri().isEmpty() ? "Q{" + qname.uri() + "}" + localName : null;
+        if (ctx.vars().containsKey(varName) || (eqName != null && ctx.vars().containsKey(eqName))
+                || (clark != null && ctx.vars().containsKey(clark)) || ctx.vars().containsKey(localName)
+                || ctx.vars().containsKey("$" + varName) || (eqName != null && ctx.vars().containsKey("$" + eqName))
+                || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + localName)) {
             return Sequence.empty();
         }
-
-        if (node instanceof IfExpr ifExpr) {
-            Sequence condSeq = eval(ifExpr.condition(), ctx);
-            boolean cond = XdmCoercion.effectiveBooleanValue(condSeq);
-            return cond ? eval(ifExpr.thenExpr(), ctx) : eval(ifExpr.elseExpr(), ctx);
-        }
-
-        if (node instanceof ForExpr forExpr) {
-            return evalForExpr(forExpr, 0, ctx);
-        }
-
-        if (node instanceof LetExpr letExpr) {
-            return evalLetExpr(letExpr, 0, ctx);
-        }
-
-        if (node instanceof QuantifiedExpr quantExpr) {
-            return evalQuantifiedExpr(quantExpr, 0, ctx);
-        }
-
-        if (node instanceof SimpleMapExpr mapExpr) {
-            Sequence leftSeq = eval(mapExpr.left(), ctx);
-            if (leftSeq == null || leftSeq.isEmpty()) {
+        if (ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
+            Frame f = ctx.controller().currentFrame();
+            if (f != null && (f.hasVariable(varName) || (eqName != null && f.hasVariable(eqName))
+                    || (clark != null && f.hasVariable(clark)) || f.hasVariable(localName))) {
                 return Sequence.empty();
             }
-            Sequence.Builder builder = Sequence.builder();
-            List<NodeItem> nodeList = mapExpr.isSlash() ? new ArrayList<>() : null;
-            int size = leftSeq.size();
-            int pos = 1;
-            boolean hasNodes = false;
-            boolean hasNonNodes = false;
-            SequenceIterator it = leftSeq.iterate();
-            while (it.hasNext()) {
-                Item item = it.next();
-                if (mapExpr.isSlash() && !(item instanceof NodeItem)) {
-                    throw new XsltTypeError("XPTY0019", "Context item for / must be a node");
-                }
-                int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
-                NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-                DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
-                Sequence res = eval(mapExpr.right(), innerCtx);
-                if (res != null && !res.isEmpty()) {
-                    SequenceIterator rit = res.iterate();
-                    while (rit.hasNext()) {
-                        Item rItem = rit.next();
-                        if (mapExpr.isSlash()) {
-                            if (rItem instanceof NodeItem ni) {
-                                hasNodes = true;
-                                nodeList.add(ni);
-                            } else {
-                                hasNonNodes = true;
-                            }
-                            if (hasNodes && hasNonNodes) {
-                                throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
-                            }
-                        }
-                        builder.add(rItem);
-                    }
+        }
+
+        throw new StaticError(StaticError.XPST0008, loc, "Variable $" + varName + " has not been declared");
+    }
+
+    private static Sequence evalUnary(UnaryOp op, XPathNode operand, DynamicContext ctx) {
+        Sequence opSeq = eval(operand, ctx);
+        if (opSeq == null || opSeq.isEmpty()) return Sequence.empty();
+        Sequence atom = XdmCoercion.atomize(opSeq);
+        if (atom.isEmpty()) return Sequence.empty();
+        Item head = atom.head();
+        if (op == UnaryOp.PLUS) {
+            if (head instanceof UntypedAtomic ua) {
+                try {
+                    return DoubleValue.of(Double.parseDouble(ua.stringValue()));
+                } catch (NumberFormatException e) {
+                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
                 }
             }
-            if (mapExpr.isSlash() && hasNodes) {
-                return toDocumentOrderedNodeSequence(nodeList);
+            return atom;
+        } else { // MINUS
+            if (head instanceof AtomicItem ai) {
+                try {
+                    return NumericOperations.negate(ai);
+                } catch (XsltTypeError | XsltDynamicError e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
+                }
             }
-            return builder.build();
+            throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
         }
+    }
 
-        if (node instanceof FunctionCallExpr fn) {
-            return XPathFunctionEvaluator.evalFunction(fn, ctx);
+    private static Sequence evalTreat(XPathNode expr, SequenceType sequenceType, DynamicContext ctx) {
+        Sequence val = eval(expr, ctx);
+        if (!sequenceType.matches(val)) {
+            throw new XdmException("XPDY0050", "Value (" + val + ") does not match treat as type " + sequenceType);
         }
+        return val;
+    }
 
-        if (node instanceof InlineFunctionExpr inlineFn) {
-            return XPathFunctionEvaluator.evalInlineFunction(inlineFn, ctx);
-        }
-
-        if (node instanceof NamedFunctionRefExpr namedRef) {
-            return XPathFunctionEvaluator.evalNamedFunctionRef(namedRef, ctx);
-        }
-
-        if (node instanceof DynamicFunctionCallExpr dynCall) {
-            return XPathFunctionEvaluator.evalDynamicFunctionCall(dynCall, ctx);
-        }
-
-        if (node instanceof MapConstructorExpr mapExpr) {
-            MapItem.Builder builder = MapItem.builder();
-            for (MapEntry entry : mapExpr.entries()) {
-                Sequence keySeq = eval(entry.key(), ctx);
-                if (keySeq == null || keySeq.isEmpty()) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map constructor");
-                }
-                if (keySeq.size() > 1) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
-                }
-                if (keySeq.head() instanceof FunctionItem) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map constructor");
-                }
-                Sequence atomKey = XdmCoercion.atomize(keySeq);
-                if (atomKey.size() != 1) {
-                    throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
-                }
-                Item keyItem = atomKey.head();
-                if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-                    throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
-                }
-                MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
-                if (builder.containsKey(ik)) {
-                    throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
-                }
-                Sequence valSeq = eval(entry.value(), ctx);
-                builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
-            }
-            return builder.build();
-        }
-
-        if (node instanceof LookupExpr lookupExpr) {
-            Sequence targetSeq = eval(lookupExpr.target(), ctx);
-            return evaluateLookup(targetSeq, lookupExpr.keySpecifier(), ctx);
-        }
-
-        if (node instanceof de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr seqExpr) {
-            List<XPathNode> items = seqExpr.items();
-            if (items.isEmpty()) {
+    private static Sequence evalCast(XPathNode expr, SingleType singleType, DynamicContext ctx) {
+        Sequence seq = eval(expr, ctx);
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.isEmpty()) {
+            if (singleType.allowsEmpty()) {
                 return Sequence.empty();
             }
-            if (items.size() == 1) {
-                return eval(items.get(0), ctx);
-            }
-            List<Sequence> subSeqs = new ArrayList<>(items.size());
-            for (XPathNode itemNode : items) {
-                Sequence itemSeq = eval(itemNode, ctx);
-                if (itemSeq != null && !itemSeq.isEmpty()) {
-                    subSeqs.add(itemSeq);
-                }
-            }
-            return CompositeSequence.of(subSeqs);
+            throw new XdmException("XPTY0004", "Empty sequence not allowed for cast as " + singleType.targetType());
         }
+        if (atomized.size() > 1) {
+            throw new XdmException("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+        }
+        AtomicItem item = (AtomicItem) atomized.head();
+        AtomicType targetAtomicType = resolveAtomicType(singleType.targetType());
+        return XdmCoercion.castAs(item, targetAtomicType);
+    }
 
-        if (node instanceof ArrayConstructorExpr arr) {
-            if (arr.isCurly()) {
-                if (arr.items().isEmpty()) {
-                    return ArrayItem.EMPTY;
-                }
-                Sequence innerSeq = eval(arr.items().get(0), ctx);
-                return ArrayItem.ofItems(innerSeq);
-            } else {
-                List<Sequence> members = new ArrayList<>();
-                for (XPathNode itemNode : arr.items()) {
-                    Sequence itemSeq = eval(itemNode, ctx);
-                    members.add(itemSeq != null ? itemSeq : Sequence.empty());
-                }
-                return new ArrayItem(members);
+    private static Sequence evalCastable(XPathNode expr, SingleType singleType, DynamicContext ctx) {
+        Sequence seq = eval(expr, ctx);
+        Sequence atomized;
+        try {
+            atomized = XdmCoercion.atomize(seq);
+        } catch (Exception e) {
+            return BooleanValue.FALSE;
+        }
+        if (atomized.isEmpty()) {
+            return BooleanValue.of(singleType.allowsEmpty());
+        }
+        if (atomized.size() > 1) {
+            return BooleanValue.FALSE;
+        }
+        if (!(atomized.head() instanceof AtomicItem item)) {
+            return BooleanValue.FALSE;
+        }
+        try {
+            AtomicType targetAtomicType = resolveAtomicType(singleType.targetType());
+            XdmCoercion.castAs(item, targetAtomicType);
+            return BooleanValue.TRUE;
+        } catch (Exception e) {
+            return BooleanValue.FALSE;
+        }
+    }
+
+    private static Sequence evalArrow(XPathNode target, FunctionCallExpr fn, DynamicContext ctx) {
+        Sequence targetSeq = eval(target, ctx);
+        List<Sequence> allArgs = new ArrayList<>();
+        allArgs.add(targetSeq);
+        for (XPathNode argNode : fn.arguments()) {
+            allArgs.add(eval(argNode, ctx));
+        }
+        String uri = fn.namespaceUri();
+        if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
+            if (sheet != null && sheet.namespaces() != null) {
+                uri = sheet.namespaces().get(fn.prefix());
             }
         }
-
+        XPathFunction func = uri != null ? FUNCTIONS.lookup(uri, fn.localName(), allArgs.size()) : null;
+        if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
+            func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
+        }
+        if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
+            func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), allArgs.size());
+        }
+        if (func != null) {
+            return func.call(allArgs.toArray(new Sequence[0]));
+        }
+        if (uri != null) {
+            FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), allArgs.size());
+            if (fDef != null) {
+                return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), allArgs);
+            }
+        }
+        String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
+                ? fn.prefix() + ":" + fn.localName()
+                : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
+        if (AstInstructionEvaluator.hasFunction(fullFuncName, allArgs.size())) {
+            return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
+        }
+        if (AstInstructionEvaluator.hasFunction(fn.localName(), allArgs.size())) {
+            return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), allArgs);
+        }
         return Sequence.empty();
     }
 
+    private static Sequence evalSimpleMap(XPathNode left, XPathNode right, boolean isSlash, DynamicContext ctx) {
+        Sequence leftSeq = eval(left, ctx);
+        if (leftSeq == null || leftSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence.Builder builder = Sequence.builder();
+        List<NodeItem> nodeList = isSlash ? new ArrayList<>() : null;
+        int size = leftSeq.size();
+        int pos = 1;
+        boolean hasNodes = false;
+        boolean hasNonNodes = false;
+        SequenceIterator it = leftSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (isSlash && !(item instanceof NodeItem)) {
+                throw new XsltTypeError("XPTY0019", "Context item for / must be a node");
+            }
+            int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
+            NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
+            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
+            Sequence res = eval(right, innerCtx);
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator rit = res.iterate();
+                while (rit.hasNext()) {
+                    Item rItem = rit.next();
+                    if (isSlash) {
+                        if (rItem instanceof NodeItem ni) {
+                            hasNodes = true;
+                            nodeList.add(ni);
+                        } else {
+                            hasNonNodes = true;
+                        }
+                        if (hasNodes && hasNonNodes) {
+                            throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
+                        }
+                    }
+                    builder.add(rItem);
+                }
+            }
+        }
+        if (isSlash && hasNodes) {
+            return toDocumentOrderedNodeSequence(nodeList);
+        }
+        return builder.build();
+    }
+
+    private static Sequence evalMapConstructor(List<MapEntry> entries, DynamicContext ctx) {
+        MapItem.Builder builder = MapItem.builder();
+        for (MapEntry entry : entries) {
+            Sequence keySeq = eval(entry.key(), ctx);
+            if (keySeq == null || keySeq.isEmpty()) {
+                throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map constructor");
+            }
+            if (keySeq.size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
+            }
+            if (keySeq.head() instanceof FunctionItem) {
+                throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map constructor");
+            }
+            Sequence atomKey = XdmCoercion.atomize(keySeq);
+            if (atomKey.size() != 1) {
+                throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
+            }
+            Item keyItem = atomKey.head();
+            if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+                throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
+            }
+            MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
+            if (builder.containsKey(ik)) {
+                throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
+            }
+            Sequence valSeq = eval(entry.value(), ctx);
+            builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
+        }
+        return builder.build();
+    }
+
+    private static Sequence evalSequenceConstructor(List<XPathNode> items, DynamicContext ctx) {
+        if (items.isEmpty()) {
+            return Sequence.empty();
+        }
+        if (items.size() == 1) {
+            return eval(items.get(0), ctx);
+        }
+        List<Sequence> subSeqs = new ArrayList<>(items.size());
+        for (XPathNode itemNode : items) {
+            Sequence itemSeq = eval(itemNode, ctx);
+            if (itemSeq != null && !itemSeq.isEmpty()) {
+                subSeqs.add(itemSeq);
+            }
+        }
+        return CompositeSequence.of(subSeqs);
+    }
+
+    private static Sequence evalArrayConstructor(List<XPathNode> items, boolean isCurly, DynamicContext ctx) {
+        if (isCurly) {
+            if (items.isEmpty()) {
+                return ArrayItem.EMPTY;
+            }
+            Sequence innerSeq = eval(items.get(0), ctx);
+            return ArrayItem.ofItems(innerSeq);
+        } else {
+            List<Sequence> members = new ArrayList<>();
+            for (XPathNode itemNode : items) {
+                Sequence itemSeq = eval(itemNode, ctx);
+                members.add(itemSeq != null ? itemSeq : Sequence.empty());
+            }
+            return new ArrayItem(members);
+        }
+    }
+
     private static Sequence evalPath(PathExpr path, DynamicContext ctx) {
-        if (path.initialExpr() != null && path.steps().isEmpty()) {
-            return eval(path.initialExpr(), ctx);
+        return evalPath(path.isAbsolute(), path.initialExpr(), path.steps(), ctx);
+    }
+
+    private static Sequence evalPath(boolean isAbsolute, XPathNode initialExpr, List<StepExpr> steps, DynamicContext ctx) {
+        if (initialExpr != null && steps.isEmpty()) {
+            return eval(initialExpr, ctx);
         }
         List<NodeItem> current;
-        if (path.initialExpr() != null) {
-            Sequence initSeq = eval(path.initialExpr(), ctx);
+        if (initialExpr != null) {
+            Sequence initSeq = eval(initialExpr, ctx);
             current = new ArrayList<>();
             if (initSeq instanceof NodeSequence ns) {
                 int sz = ns.size();
@@ -673,7 +704,7 @@ public final class XPathEvaluator {
                 }
             }
         } else {
-            if (path.isAbsolute()) {
+            if (isAbsolute) {
                 if (ctx.isFocusAbsent()) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for absolute path expression");
                 }
@@ -720,7 +751,7 @@ public final class XPathEvaluator {
             }
         }
 
-        for (StepExpr step : path.steps()) {
+        for (StepExpr step : steps) {
             current = evalStep(current, step, ctx);
         }
 
@@ -757,7 +788,7 @@ public final class XPathEvaluator {
                         int count = currentCandidates.size();
                         for (int i = 0; i < count; i++) {
                             NodeItem ni = currentCandidates.get(i);
-                            DynamicContext stepCtx = new DynamicContext(ctx.controller(), ni.nodeStore(), ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+                            DynamicContext stepCtx = new DynamicContext(ctx.controller(), ni.nodeStore(), ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
                             Sequence res = eval(pred, stepCtx);
                             Item head = res.head();
                             if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
@@ -803,7 +834,7 @@ public final class XPathEvaluator {
                 int count = currentCandidates.size();
                 for (int i = 0; i < count; i++) {
                     NodeItem ni = currentCandidates.get(i);
-                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
                     Sequence res = eval(pred, stepCtx);
                     Item head = res.head();
                     if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
@@ -849,39 +880,43 @@ public final class XPathEvaluator {
     }
 
     private static Sequence evalBinary(BinaryExpr bin, DynamicContext ctx) {
-        Sequence left = eval(bin.left(), ctx);
+        return evalBinary(bin.op(), bin.left(), bin.right(), ctx);
+    }
 
-        return switch (bin.op()) {
+    private static Sequence evalBinary(BinaryOp op, XPathNode leftNode, XPathNode rightNode, DynamicContext ctx) {
+        Sequence left = eval(leftNode, ctx);
+
+        return switch (op) {
             case OR -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) ||
-                                      XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
+                                      XdmCoercion.effectiveBooleanValue(eval(rightNode, ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
-                                       XdmCoercion.effectiveBooleanValue(eval(bin.right(), ctx)));
-            case EQ -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, false);
-            case EQ_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, true);
-            case NE -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, false);
-            case NE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, true);
-            case LT -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, false);
-            case LT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, true);
-            case LE -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, false);
-            case LE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, true);
-            case GT -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, false);
-            case GT_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, true);
-            case GE -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, false);
-            case GE_V -> compare(left, eval(bin.right(), ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, true);
-            case PLUS -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.PLUS);
-            case MINUS -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MINUS);
-            case MULTIPLY -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MULTIPLY);
-            case DIV -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.DIV);
-            case IDIV -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.IDIV);
-            case MOD -> arithmetic(left, eval(bin.right(), ctx), BinaryOp.MOD);
+                                       XdmCoercion.effectiveBooleanValue(eval(rightNode, ctx)));
+            case EQ -> compare(left, eval(rightNode, ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, false);
+            case EQ_V -> compare(left, eval(rightNode, ctx), (a, b) -> a == b, (a, b, col) -> col.compare(a, b) == 0, ctx, true);
+            case NE -> compare(left, eval(rightNode, ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, false);
+            case NE_V -> compare(left, eval(rightNode, ctx), (a, b) -> a != b, (a, b, col) -> col.compare(a, b) != 0, ctx, true);
+            case LT -> compare(left, eval(rightNode, ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, false);
+            case LT_V -> compare(left, eval(rightNode, ctx), (a, b) -> a < b, (a, b, col) -> col.compare(a, b) < 0, ctx, true);
+            case LE -> compare(left, eval(rightNode, ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, false);
+            case LE_V -> compare(left, eval(rightNode, ctx), (a, b) -> a <= b, (a, b, col) -> col.compare(a, b) <= 0, ctx, true);
+            case GT -> compare(left, eval(rightNode, ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, false);
+            case GT_V -> compare(left, eval(rightNode, ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, true);
+            case GE -> compare(left, eval(rightNode, ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, false);
+            case GE_V -> compare(left, eval(rightNode, ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, true);
+            case PLUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.PLUS);
+            case MINUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MINUS);
+            case MULTIPLY -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MULTIPLY);
+            case DIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.DIV);
+            case IDIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.IDIV);
+            case MOD -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MOD);
             case CONCAT -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 String s1 = left.isEmpty() ? "" : left.head().stringValue();
                 String s2 = right.isEmpty() ? "" : right.head().stringValue();
                 yield StringValue.of(s1 + s2);
             }
             case TO -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
                 long start = left.head() instanceof AtomicItem ai && ai.atomicType() == AtomicType.INTEGER
                         ? ai.asLong()
@@ -892,7 +927,7 @@ public final class XPathEvaluator {
                 yield RangeSequence.of(start, end);
             }
             case UNION -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 List<NodeItem> leftNodes = toNodeItemList(left);
                 List<NodeItem> rightNodes = toNodeItemList(right);
                 List<NodeItem> combined = new ArrayList<>(leftNodes.size() + rightNodes.size());
@@ -901,7 +936,7 @@ public final class XPathEvaluator {
                 yield toDocumentOrderedNodeSequence(combined);
             }
             case INTERSECT -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 List<NodeItem> leftNodes = toNodeItemList(left);
                 List<NodeItem> rightNodes = toNodeItemList(right);
                 Set<NodeItem> rightSet = new HashSet<>(rightNodes);
@@ -914,7 +949,7 @@ public final class XPathEvaluator {
                 yield toDocumentOrderedNodeSequence(common);
             }
             case EXCEPT -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 List<NodeItem> leftNodes = toNodeItemList(left);
                 List<NodeItem> rightNodes = toNodeItemList(right);
                 Set<NodeItem> rightSet = new HashSet<>(rightNodes);
@@ -927,7 +962,7 @@ public final class XPathEvaluator {
                 yield toDocumentOrderedNodeSequence(diff);
             }
             case IS -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
                 if (left.size() != 1 || right.size() != 1) {
                     throw new XsltDynamicError("XPTY0004", "Operands to 'is' must be single nodes");
@@ -940,7 +975,7 @@ public final class XPathEvaluator {
                 yield BooleanValue.of(ln.nodeStore() == rn.nodeStore() && ln.nodeId() == rn.nodeId());
             }
             case NODE_BEFORE -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
                 if (left.size() != 1 || right.size() != 1) {
                     throw new XsltDynamicError("XPTY0004", "Operands to '<<' must be single nodes");
@@ -956,7 +991,7 @@ public final class XPathEvaluator {
                 yield BooleanValue.of(ln.nodeId() < rn.nodeId());
             }
             case NODE_AFTER -> {
-                Sequence right = eval(bin.right(), ctx);
+                Sequence right = eval(rightNode, ctx);
                 if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
                 if (left.size() != 1 || right.size() != 1) {
                     throw new XsltDynamicError("XPTY0004", "Operands to '>>' must be single nodes");
@@ -1695,14 +1730,8 @@ public final class XPathEvaluator {
         SequenceIterator it = inSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
             Sequence singleSeq = Sequence.of(item);
-            newVars.put(binding.varName(), singleSeq);
-            int colon = binding.varName().indexOf(":");
-            if (colon > 0) {
-                newVars.put(binding.varName().substring(colon + 1), singleSeq);
-            }
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+            DynamicContext innerCtx = ctx.withVariable(binding.slotIndex(), binding.varName(), binding.varQName(), singleSeq);
             Sequence subResult = evalForExpr(forExpr, bindingIndex + 1, innerCtx);
             if (subResult != null && !subResult.isEmpty()) {
                 SequenceIterator subIt = subResult.iterate();
@@ -1720,14 +1749,8 @@ public final class XPathEvaluator {
         }
         LetExpr.LetBinding binding = letExpr.bindings().get(bindingIndex);
         Sequence valSeq = eval(binding.assignExpr(), ctx);
-        Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
         Sequence bound = valSeq != null ? valSeq : Sequence.empty();
-        newVars.put(binding.varName(), bound);
-        int colon = binding.varName().indexOf(":");
-        if (colon > 0) {
-            newVars.put(binding.varName().substring(colon + 1), bound);
-        }
-        DynamicContext innerCtx = new DynamicContext(ctx.controller(), ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+        DynamicContext innerCtx = ctx.withVariable(binding.slotIndex(), binding.varName(), binding.varQName(), bound);
         return evalLetExpr(letExpr, bindingIndex + 1, innerCtx);
     }
 
@@ -1745,14 +1768,8 @@ public final class XPathEvaluator {
         SequenceIterator it = inSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Map<String, Sequence> newVars = new HashMap<>(ctx.vars());
             Sequence singleSeq = Sequence.of(item);
-            newVars.put(binding.varName(), singleSeq);
-            int colon = binding.varName().indexOf(":");
-            if (colon > 0) {
-                newVars.put(binding.varName().substring(colon + 1), singleSeq);
-            }
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), newVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+            DynamicContext innerCtx = ctx.withVariable(binding.slotIndex(), binding.varName(), binding.varQName(), singleSeq);
             Sequence subResult = evalQuantifiedExpr(quantExpr, bindingIndex + 1, innerCtx);
             boolean ebv = XdmCoercion.effectiveBooleanValue(subResult);
             if (!quantExpr.isEvery() && ebv) {

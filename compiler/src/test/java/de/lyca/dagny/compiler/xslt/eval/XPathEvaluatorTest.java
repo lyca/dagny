@@ -1,16 +1,24 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
 import java.util.Collections;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,5 +89,93 @@ class XPathEvaluatorTest {
         XPathNode replaceAst = XPathParser.parse("replace(catalog/item[1], 'Item', 'Product')");
         Sequence replaceRes = XPathEvaluator.eval(replaceAst, store, store.getDocumentNode(), Collections.emptyMap());
         assertThat(replaceRes.head().stringValue()).isEqualTo("First Product");
+    }
+
+    @Test
+    void testDynamicContextSlotLookup() {
+        DynamicContext ctx = new DynamicContext(store, store.getDocumentNode(), 1, 1, Collections.emptyMap());
+        Sequence val0 = StringValue.of("zero");
+        Sequence val1 = IntegerValue.of(42);
+        DynamicContext withSlots = ctx.withVariable(0, "varZero", StructuredQName.of("", "varZero"), val0)
+                .withVariable(1, "varOne", StructuredQName.of("", "varOne"), val1);
+
+        assertThat(withSlots.getVariable(0)).isEqualTo(val0);
+        assertThat(withSlots.getVariable(1)).isEqualTo(val1);
+        assertThat(withSlots.getVariable(0, StructuredQName.of("", "varZero"))).isEqualTo(val0);
+        assertThat(withSlots.getVariable(-1, StructuredQName.of("", "varOne"))).isEqualTo(val1);
+
+        // Direct slot resolution via VariableRefExpr
+        VariableRefExpr varRef = new VariableRefExpr(StructuredQName.of("", "varZero"), 0);
+        Sequence evalResult = XPathEvaluator.eval(varRef, withSlots);
+        assertThat(evalResult).isEqualTo(val0);
+    }
+
+    @Test
+    void testForExprAndLetExprEvaluation() {
+        // let $x := 10 return $x + 5
+        LetExpr.LetBinding letBinding = new LetExpr.LetBinding("x", new LiteralExpr(IntegerValue.of(10)), StructuredQName.of("", "x"), 0);
+        LetExpr letExpr = new LetExpr(List.of(letBinding), new BinaryExpr(
+                BinaryOp.PLUS,
+                new VariableRefExpr(StructuredQName.of("", "x"), 0),
+                new LiteralExpr(IntegerValue.of(5))
+        ));
+
+        DynamicContext ctx = new DynamicContext(store, store.getDocumentNode(), 1, 1, Collections.emptyMap());
+        Sequence res = XPathEvaluator.eval(letExpr, ctx);
+        assertThat(res.head().stringValue()).isEqualTo("15");
+
+        // for $i in (1, 2, 3) return $i * 2
+        ForExpr.ForBinding forBinding = new ForExpr.ForBinding("i",
+                new SequenceConstructorExpr(List.of(
+                        new LiteralExpr(IntegerValue.of(1)),
+                        new LiteralExpr(IntegerValue.of(2)),
+                        new LiteralExpr(IntegerValue.of(3))
+                )), StructuredQName.of("", "i"), 0);
+        ForExpr forExpr = new ForExpr(List.of(forBinding), new BinaryExpr(
+                BinaryOp.MULTIPLY,
+                new VariableRefExpr(StructuredQName.of("", "i"), 0),
+                new LiteralExpr(IntegerValue.of(2))
+        ));
+
+        Sequence forRes = XPathEvaluator.eval(forExpr, ctx);
+        assertThat(forRes.size()).isEqualTo(3);
+        assertThat(forRes.itemAt(0).stringValue()).isEqualTo("2");
+        assertThat(forRes.itemAt(1).stringValue()).isEqualTo("4");
+        assertThat(forRes.itemAt(2).stringValue()).isEqualTo("6");
+    }
+
+    @Test
+    void testQuantifiedExprEvaluation() {
+        DynamicContext ctx = new DynamicContext(store, store.getDocumentNode(), 1, 1, Collections.emptyMap());
+
+        // some $x in (1, 2, 3) satisfies $x = 2
+        QuantifiedExpr.QuantBinding someBinding = new QuantifiedExpr.QuantBinding("x",
+                new SequenceConstructorExpr(List.of(
+                        new LiteralExpr(IntegerValue.of(1)),
+                        new LiteralExpr(IntegerValue.of(2)),
+                        new LiteralExpr(IntegerValue.of(3))
+                )), StructuredQName.of("", "x"), 0);
+        QuantifiedExpr someExpr = new QuantifiedExpr(false, List.of(someBinding), new BinaryExpr(
+                BinaryOp.EQ,
+                new VariableRefExpr(StructuredQName.of("", "x"), 0),
+                new LiteralExpr(IntegerValue.of(2))
+        ));
+        Sequence someRes = XPathEvaluator.eval(someExpr, ctx);
+        assertThat(someRes.head()).isEqualTo(BooleanValue.TRUE);
+
+        // every $x in (1, 2, 3) satisfies $x > 0
+        QuantifiedExpr.QuantBinding everyBinding = new QuantifiedExpr.QuantBinding("x",
+                new SequenceConstructorExpr(List.of(
+                        new LiteralExpr(IntegerValue.of(1)),
+                        new LiteralExpr(IntegerValue.of(2)),
+                        new LiteralExpr(IntegerValue.of(3))
+                )), StructuredQName.of("", "x"), 0);
+        QuantifiedExpr everyExpr = new QuantifiedExpr(true, List.of(everyBinding), new BinaryExpr(
+                BinaryOp.GT,
+                new VariableRefExpr(StructuredQName.of("", "x"), 0),
+                new LiteralExpr(IntegerValue.of(0))
+        ));
+        Sequence everyRes = XPathEvaluator.eval(everyExpr, ctx);
+        assertThat(everyRes.head()).isEqualTo(BooleanValue.TRUE);
     }
 }

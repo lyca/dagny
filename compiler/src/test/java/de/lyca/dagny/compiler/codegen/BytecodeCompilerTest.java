@@ -935,4 +935,69 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<pi>info</pi>");
         assertThat(result).contains("<e><t>TextContent</t></e>");
     }
+
+    @Test
+    void testConstantFoldingAndBranchElimination() throws Exception {
+        String xml = "<root/>";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <!-- If with constant true: emitted -->
+                            <xsl:if test="true()">
+                                <true-branch>EMITTED_TRUE</true-branch>
+                            </xsl:if>
+                            <!-- If with constant false: dead branch eliminated completely -->
+                            <xsl:if test="false()">
+                                <false-branch>ELIMINATED_FALSE</false-branch>
+                            </xsl:if>
+                            <!-- Choose with constant expressions -->
+                            <xsl:choose>
+                                <xsl:when test="10 > 20">
+                                    <dead-when>DEAD_WHEN_BRANCH</dead-when>
+                                </xsl:when>
+                                <xsl:when test="10 + 2 = 12">
+                                    <live-when>LIVE_WHEN_BRANCH</live-when>
+                                </xsl:when>
+                                <xsl:otherwise>
+                                    <dead-otherwise>DEAD_OTHERWISE_BRANCH</dead-otherwise>
+                                </xsl:otherwise>
+                            </xsl:choose>
+                            <!-- Value-of with constant literal fast path -->
+                            <folded-val><xsl:value-of select="100 + 23"/></folded-val>
+                            <static-lit><xsl:value-of select="'constant-literal-text'"/></static-lit>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestConstantFolding");
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<true-branch>EMITTED_TRUE</true-branch>");
+        assertThat(result).doesNotContain("ELIMINATED_FALSE");
+        assertThat(result).contains("<live-when>LIVE_WHEN_BRANCH</live-when>");
+        assertThat(result).doesNotContain("DEAD_WHEN_BRANCH");
+        assertThat(result).doesNotContain("DEAD_OTHERWISE_BRANCH");
+        assertThat(result).contains("<folded-val>123</folded-val>");
+        assertThat(result).contains("<static-lit>constant-literal-text</static-lit>");
+
+        // Verify ClassModel: ELIMINATED_FALSE and DEAD_WHEN_BRANCH should never appear in class bytes
+        String classBytesString = new String(classBytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertThat(classBytesString).doesNotContain("ELIMINATED_FALSE");
+        assertThat(classBytesString).doesNotContain("DEAD_WHEN_BRANCH");
+    }
 }

@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.compiler.xslt.model.*;
@@ -8,6 +9,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -887,24 +889,34 @@ final class InstructionBytecodeCompiler {
                         BytecodeCompiler.NEXT_LOCAL_SLOT.set(savedSlot);
                     }
                 } else {
-                    if (val.defaultCollation() != null) {
-                        cob.loadConstant(val.defaultCollation());
-                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", stylesheet), cdXPathNode);
-                    if (val.disableOutputEscaping()) {
-                        cob.iconst_1();
-                    } else {
+                    XPathNode selectAst = BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", stylesheet);
+                    if (selectAst instanceof LiteralExpr lit && !val.disableOutputEscaping() && (val.separator() == null || val.separator().equals(" ")) && val.defaultCollation() == null) {
+                        String strVal = lit.value().stringValue();
+                        cob.aload(4); // serializer
+                        cob.loadConstant(strVal);
                         cob.iconst_0();
-                    }
-                    cob.loadConstant(val.separator() != null ? val.separator() : " ");
-                    cob.aload(4); // serializer
-                    cob.invokestatic(cdHelper, "valueOf",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
-                    if (val.defaultCollation() != null) {
-                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.invokevirtual(cdXmlSerializer, "characters",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                    } else {
+                        if (val.defaultCollation() != null) {
+                            cob.loadConstant(val.defaultCollation());
+                            cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        }
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        BytecodeCompiler.emitXPathNode(cob, constantPool, selectAst, cdXPathNode);
+                        if (val.disableOutputEscaping()) {
+                            cob.iconst_1();
+                        } else {
+                            cob.iconst_0();
+                        }
+                        cob.loadConstant(val.separator() != null ? val.separator() : " ");
+                        cob.aload(4); // serializer
+                        cob.invokestatic(cdHelper, "valueOf",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
+                        if (val.defaultCollation() != null) {
+                            cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
                     }
                 }
                 if (val.baseUri() != null) {
@@ -1102,10 +1114,17 @@ final class InstructionBytecodeCompiler {
                 cob.invokevirtual(thisClass, "forEachGroup_" + fegIdx, forEachType);
 
             } else if (inst instanceof IfInstruction ifInst) {
+                XPathNode testAst = BytecodeCompiler.resolveAst(ifInst.testAst(), ifInst.test(), stylesheet);
+                if (testAst instanceof LiteralExpr lit) {
+                    if (XdmCoercion.effectiveBooleanValue(lit.value())) {
+                        emitInstructions(cob, thisClass, ifInst.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                    }
+                    continue;
+                }
                 Label endIf = cob.newLabel();
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(ifInst.testAst(), ifInst.test(), stylesheet), cdXPathNode);
+                BytecodeCompiler.emitXPathNode(cob, constantPool, testAst, cdXPathNode);
                 cob.invokestatic(cdHelper, "test",
                         MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
                 cob.ifeq(endIf);
@@ -1116,12 +1135,23 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof ChooseInstruction chooseInst) {
                 Label endChoose = cob.newLabel();
+                boolean allHandled = false;
 
                 for (ChooseInstruction.WhenClause whenClause : chooseInst.whenClauses()) {
+                    XPathNode testAst = BytecodeCompiler.resolveAst(whenClause.testAst(), whenClause.test(), stylesheet);
+                    if (testAst instanceof LiteralExpr lit) {
+                        if (XdmCoercion.effectiveBooleanValue(lit.value())) {
+                            emitInstructions(cob, thisClass, whenClause.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                            allHandled = true;
+                            break;
+                        } else {
+                            continue;
+                        }
+                    }
                     Label nextClause = cob.newLabel();
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
-                    BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(whenClause.testAst(), whenClause.test(), stylesheet), cdXPathNode);
+                    BytecodeCompiler.emitXPathNode(cob, constantPool, testAst, cdXPathNode);
                     cob.invokestatic(cdHelper, "test",
                             MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
                     cob.ifeq(nextClause);
@@ -1132,7 +1162,7 @@ final class InstructionBytecodeCompiler {
                     cob.labelBinding(nextClause);
                 }
 
-                if (chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
+                if (!allHandled && chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
                     emitInstructions(cob, thisClass, chooseInst.otherwise(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
                 }
 

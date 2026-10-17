@@ -10,7 +10,8 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 
 import de.lyca.dagny.compiler.xslt.model.*;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -1717,36 +1718,108 @@ public final class BytecodeCompiler {
     }
 
     static XPathNode resolveAst(XPathNode ast, String expr, Stylesheet stylesheet) {
-        if (ast != null) return ast;
-        if (expr == null || expr.isEmpty()) return null;
-        if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
-            return XPathParser.parse(expr, null, stylesheet.namespaces());
+        XPathNode node = ast;
+        if (node == null && expr != null && !expr.isEmpty()) {
+            if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
+                node = XPathParser.parse(expr, null, stylesheet.namespaces());
+            } else {
+                node = XPathParser.parse(expr);
+            }
         }
-        return XPathParser.parse(expr);
+        if (node != null) {
+            return ConstantFolder.foldExpression(node);
+        }
+        return null;
     }
 
     static XPathNode resolvePatternAst(XPathNode ast, String pattern, String defaultNamespace, Stylesheet stylesheet) {
-        if (ast != null) return ast;
-        if (pattern == null || pattern.isEmpty()) return null;
-        if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
-            return XPathParser.parse(pattern, defaultNamespace, stylesheet.namespaces());
+        XPathNode node = ast;
+        if (node == null && pattern != null && !pattern.isEmpty()) {
+            if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
+                node = XPathParser.parse(pattern, defaultNamespace, stylesheet.namespaces());
+            } else {
+                node = XPathParser.parse(pattern, defaultNamespace);
+            }
         }
-        return XPathParser.parse(pattern, defaultNamespace);
+        if (node != null) {
+            return ConstantFolder.foldExpression(node);
+        }
+        return null;
     }
 
     static void emitPatternNode(CodeBuilder cob, StylesheetConstantPool pool, XPathNode pattern, ClassDesc cdXPathNode) {
         if (pattern == null) {
             cob.aconst_null();
-        } else {
-            emitLoadConstant(cob, pool.registerPattern(pattern), cdXPathNode);
+            return;
+        }
+        switch (pattern) {
+            case ArgumentPlaceholder aph -> emitLoadConstant(cob, pool.registerPattern(aph), cdXPathNode);
+            case ArrayConstructorExpr ace -> emitLoadConstant(cob, pool.registerPattern(ace), cdXPathNode);
+            case ArrowExpr ae -> emitLoadConstant(cob, pool.registerPattern(ae), cdXPathNode);
+            case BinaryExpr bin -> emitLoadConstant(cob, pool.registerPattern(bin), cdXPathNode);
+            case CastExpr ce -> emitLoadConstant(cob, pool.registerPattern(ce), cdXPathNode);
+            case CastableExpr ce -> emitLoadConstant(cob, pool.registerPattern(ce), cdXPathNode);
+            case ContextItemExpr ci -> emitLoadConstant(cob, pool.registerPattern(ci), cdXPathNode);
+            case DynamicFunctionCallExpr dfc -> emitLoadConstant(cob, pool.registerPattern(dfc), cdXPathNode);
+            case EmptySequenceExpr es -> emitLoadConstant(cob, pool.registerPattern(es), cdXPathNode);
+            case FilterExpr fe -> emitLoadConstant(cob, pool.registerPattern(fe), cdXPathNode);
+            case ForExpr fe -> emitLoadConstant(cob, pool.registerPattern(fe), cdXPathNode);
+            case FunctionCallExpr fn -> emitLoadConstant(cob, pool.registerPattern(fn), cdXPathNode);
+            case IfExpr ife -> emitLoadConstant(cob, pool.registerPattern(ife), cdXPathNode);
+            case InlineFunctionExpr ife -> emitLoadConstant(cob, pool.registerPattern(ife), cdXPathNode);
+            case InstanceOfExpr ioe -> emitLoadConstant(cob, pool.registerPattern(ioe), cdXPathNode);
+            case LetExpr le -> emitLoadConstant(cob, pool.registerPattern(le), cdXPathNode);
+            case LiteralExpr lit -> emitLoadConstant(cob, pool.registerPattern(lit), cdXPathNode);
+            case LookupExpr lke -> emitLoadConstant(cob, pool.registerPattern(lke), cdXPathNode);
+            case MapConstructorExpr mce -> emitLoadConstant(cob, pool.registerPattern(mce), cdXPathNode);
+            case NamedFunctionRefExpr nfr -> emitLoadConstant(cob, pool.registerPattern(nfr), cdXPathNode);
+            case PathExpr pe -> emitLoadConstant(cob, pool.registerPattern(pe), cdXPathNode);
+            case QuantifiedExpr qe -> emitLoadConstant(cob, pool.registerPattern(qe), cdXPathNode);
+            case SequenceConstructorExpr sce -> emitLoadConstant(cob, pool.registerPattern(sce), cdXPathNode);
+            case SimpleMapExpr sme -> emitLoadConstant(cob, pool.registerPattern(sme), cdXPathNode);
+            case StepExpr se -> emitLoadConstant(cob, pool.registerPattern(se), cdXPathNode);
+            case TreatExpr te -> emitLoadConstant(cob, pool.registerPattern(te), cdXPathNode);
+            case UnaryExpr un -> emitLoadConstant(cob, pool.registerPattern(un), cdXPathNode);
+            case VariableRefExpr vr -> emitLoadConstant(cob, pool.registerPattern(vr), cdXPathNode);
+            case WildcardExpr wc -> emitLoadConstant(cob, pool.registerPattern(wc), cdXPathNode);
         }
     }
 
     static void emitXPathNode(CodeBuilder cob, StylesheetConstantPool pool, XPathNode ast, ClassDesc cdXPathNode) {
         if (ast == null) {
             cob.aconst_null();
-        } else {
-            emitLoadConstant(cob, pool.registerXPath(ast), cdXPathNode);
+            return;
+        }
+        switch (ast) {
+            case ArgumentPlaceholder aph -> emitLoadConstant(cob, pool.registerXPath(aph), cdXPathNode);
+            case ArrayConstructorExpr ace -> emitLoadConstant(cob, pool.registerXPath(ace), cdXPathNode);
+            case ArrowExpr ae -> emitLoadConstant(cob, pool.registerXPath(ae), cdXPathNode);
+            case BinaryExpr bin -> emitLoadConstant(cob, pool.registerXPath(bin), cdXPathNode);
+            case CastExpr ce -> emitLoadConstant(cob, pool.registerXPath(ce), cdXPathNode);
+            case CastableExpr ce -> emitLoadConstant(cob, pool.registerXPath(ce), cdXPathNode);
+            case ContextItemExpr ci -> emitLoadConstant(cob, pool.registerXPath(ci), cdXPathNode);
+            case DynamicFunctionCallExpr dfc -> emitLoadConstant(cob, pool.registerXPath(dfc), cdXPathNode);
+            case EmptySequenceExpr es -> emitLoadConstant(cob, pool.registerXPath(es), cdXPathNode);
+            case FilterExpr fe -> emitLoadConstant(cob, pool.registerXPath(fe), cdXPathNode);
+            case ForExpr fe -> emitLoadConstant(cob, pool.registerXPath(fe), cdXPathNode);
+            case FunctionCallExpr fn -> emitLoadConstant(cob, pool.registerXPath(fn), cdXPathNode);
+            case IfExpr ife -> emitLoadConstant(cob, pool.registerXPath(ife), cdXPathNode);
+            case InlineFunctionExpr ife -> emitLoadConstant(cob, pool.registerXPath(ife), cdXPathNode);
+            case InstanceOfExpr ioe -> emitLoadConstant(cob, pool.registerXPath(ioe), cdXPathNode);
+            case LetExpr le -> emitLoadConstant(cob, pool.registerXPath(le), cdXPathNode);
+            case LiteralExpr lit -> emitLoadConstant(cob, pool.registerXPath(lit), cdXPathNode);
+            case LookupExpr lke -> emitLoadConstant(cob, pool.registerXPath(lke), cdXPathNode);
+            case MapConstructorExpr mce -> emitLoadConstant(cob, pool.registerXPath(mce), cdXPathNode);
+            case NamedFunctionRefExpr nfr -> emitLoadConstant(cob, pool.registerXPath(nfr), cdXPathNode);
+            case PathExpr pe -> emitLoadConstant(cob, pool.registerXPath(pe), cdXPathNode);
+            case QuantifiedExpr qe -> emitLoadConstant(cob, pool.registerXPath(qe), cdXPathNode);
+            case SequenceConstructorExpr sce -> emitLoadConstant(cob, pool.registerXPath(sce), cdXPathNode);
+            case SimpleMapExpr sme -> emitLoadConstant(cob, pool.registerXPath(sme), cdXPathNode);
+            case StepExpr se -> emitLoadConstant(cob, pool.registerXPath(se), cdXPathNode);
+            case TreatExpr te -> emitLoadConstant(cob, pool.registerXPath(te), cdXPathNode);
+            case UnaryExpr un -> emitLoadConstant(cob, pool.registerXPath(un), cdXPathNode);
+            case VariableRefExpr vr -> emitLoadConstant(cob, pool.registerXPath(vr), cdXPathNode);
+            case WildcardExpr wc -> emitLoadConstant(cob, pool.registerXPath(wc), cdXPathNode);
         }
     }
 
