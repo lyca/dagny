@@ -1,7 +1,8 @@
 package de.lyca.dagny.compiler.xslt.loader;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.error.*;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -128,7 +129,7 @@ public final class ModuleReader {
 
         Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
         FlatNodeStore dummyStore = loadDomToStore(root.getOwnerDocument());
-        BytecodeRuntimeHelper.setCurrentStylesheetStore(dummyStore);
+        TransformRuntime.setCurrentStylesheetStore(dummyStore);
         preprocessStylesheet(root, staticVars, dummyStore, canonicalUri);
 
         boolean rootExpand = false;
@@ -272,7 +273,7 @@ public final class ModuleReader {
                 doc.normalize();
                 Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
                 FlatNodeStore dummyStore = loadDomToStore(doc);
-                BytecodeRuntimeHelper.setCurrentStylesheetStore(dummyStore);
+                TransformRuntime.setCurrentStylesheetStore(dummyStore);
                 preprocessStylesheet(doc.getDocumentElement(), staticVars, dummyStore, canonicalUri);
             } catch (Exception e) {
                 throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
@@ -482,7 +483,7 @@ public final class ModuleReader {
                 }
             }
             if (shadowUseWhen != null) {
-                String expanded = BytecodeRuntimeHelper.evaluateStaticAvt(shadowUseWhen.getValue(), staticVars, dummyStore, activeXpathNs);
+                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhen.getValue(), staticVars, dummyStore, activeXpathNs);
                 String targetAttr = (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI()) || shadowUseWhen.getPrefix() == null) ? "use-when" : shadowUseWhen.getPrefix() + ":use-when";
                 elem.setAttribute(targetAttr, expanded);
                 elem.removeAttributeNode(shadowUseWhen);
@@ -595,7 +596,7 @@ public final class ModuleReader {
                 }
             }
             for (Attr shadow : shadowAttrs) {
-                String expanded = BytecodeRuntimeHelper.evaluateStaticAvt(shadow.getValue(), staticVars, dummyStore, activeXpathNs);
+                String expanded = LoaderUtils.evaluateStaticAvt(shadow.getValue(), staticVars, dummyStore, activeXpathNs);
                 String prefix = shadow.getPrefix();
                 String target;
                 if (prefix != null && !prefix.isEmpty()) {
@@ -681,7 +682,7 @@ public final class ModuleReader {
 
                 if (elem.hasAttribute("as")) {
                     SequenceType asType = LoaderUtils.parseSequenceType(elem.getAttribute("as").trim(), elem, activeXpathNs);
-                    val = BytecodeRuntimeHelper.validateAndCoerce(name, val, asType.toString());
+                    val = TypeValidator.validateAndCoerce(name, val, asType.toString(), "XTTE0570");
                 }
 
                 if (!isImported || !staticVars.containsKey(name)) {

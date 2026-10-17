@@ -65,7 +65,7 @@ public class ModelBuilder {
 
 
 public List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence, ParseContext context) {
-        LoaderUtils.validateAllowedAttributes(elem, Set.of("match", "name", "priority", "mode", "as", "visibility"), context.version());
+        LoaderUtils.validateAllowedAttributes(elem, Set.of("match", "name", "priority", "mode", "as", "visibility", "default-mode", "default-validation", "default-collation"), context.version());
         if (!elem.hasAttribute("name") && !elem.hasAttribute("match")) {
             throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
         }
@@ -87,7 +87,10 @@ public List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode
         if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}") && !name.equals("Q{" + LoaderUtils.XSLT_NS + "}initial-template")) {
             throw new XsltStaticError("XTSE0080", "xsl:template name cannot be in XSLT namespace: " + name);
         }
-        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : defaultMode;
+        String effectiveDefaultMode = elem.hasAttribute("default-mode")
+                ? LoaderUtils.resolveModeQName(elem, elem.getAttribute("default-mode").trim(), defaultMode)
+                : defaultMode;
+        String modeAttr = elem.hasAttribute("mode") ? elem.getAttribute("mode").trim() : effectiveDefaultMode;
         if (elem.hasAttribute("mode") && modeAttr.isEmpty()) {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
@@ -204,7 +207,7 @@ public List<TemplateRule> parseTemplateInternal(Element elem, String defaultMode
         }
 
         List<XsltInstruction> body;
-        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1);
+        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1).withDefaultMode(effectiveDefaultMode);
         try {
             body = instructionBuilder.parseInstructionList(elem, childCtx);
         } finally {

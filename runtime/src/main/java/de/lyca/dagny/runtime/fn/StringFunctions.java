@@ -1,0 +1,479 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.json.JsonParser;
+import de.lyca.dagny.runtime.json.JsonToXmlConverter;
+import de.lyca.dagny.runtime.json.XmlToJsonConverter;
+import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.Instant;
+import java.math.MathContext;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import de.lyca.dagny.runtime.collation.*;
+import java.util.Arrays;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
+
+public final class StringFunctions {
+    private StringFunctions() {}
+
+    // --- String Functions ---
+    public static Sequence string(Sequence seq) {
+        if (seq == null || seq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        Item item = seq.head();
+        if (item instanceof DoubleValue dv) {
+            return StringValue.of(formatDoubleForXPath(dv.value()));
+        } else if (item instanceof FloatValue fv) {
+            return StringValue.of(formatFloatForXPath(fv.value()));
+        }
+        return StringValue.of(item.stringValue());
+    }
+
+    public static String formatDoubleForXPath(double value) {
+        if (Double.isNaN(value)) return "NaN";
+        if (value == Double.POSITIVE_INFINITY) return "INF";
+        if (value == Double.NEGATIVE_INFINITY) return "-INF";
+        if (value == 0.0) return (1.0 / value < 0) ? "-0" : "0";
+        if (value == (long) value && Math.abs(value) >= 0.000_001 && Math.abs(value) < 1_000_000) {
+            return Long.toString((long) value);
+        }
+        return Double.toString(value);
+    }
+
+    public static String formatFloatForXPath(float value) {
+        if (Float.isNaN(value)) return "NaN";
+        if (value == Float.POSITIVE_INFINITY) return "INF";
+        if (value == Float.NEGATIVE_INFINITY) return "-INF";
+        if (value == 0.0f) return (1.0f / value < 0) ? "-0" : "0";
+        if (value == (long) value && Math.abs(value) >= 0.000_001f && Math.abs(value) < 1_000_000f) {
+            return Long.toString((long) value);
+        }
+        return Float.toString(value);
+    }
+
+    public static Sequence concat(Sequence... seqs) {
+        StringBuilder sb = new StringBuilder();
+        for (Sequence seq : seqs) {
+            if (seq != null && !seq.isEmpty()) {
+                sb.append(seq.head().stringValue());
+            }
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence substring(Sequence strSeq, Sequence startSeq) {
+        return substring(strSeq, startSeq, null);
+    }
+
+    public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lenSeq) {
+        String str = BuiltInFunctions.toString(strSeq);
+        int start = (int) Math.round(toDouble(startSeq)) - 1; // 1-based XPath indexing
+        if (start < 0) start = 0;
+        if (start >= str.length()) return StringValue.EMPTY;
+
+        if (lenSeq == null) {
+            return StringValue.of(str.substring(start));
+        }
+
+        int len = (int) Math.round(toDouble(lenSeq));
+        if (len <= 0) return StringValue.EMPTY;
+        int end = Math.min(start + len, str.length());
+        return StringValue.of(str.substring(start, end));
+    }
+
+    public static Collation resolveCollation(Sequence collationSeq) {
+        if (collationSeq == null || collationSeq.isEmpty()) {
+            return CollationRegistry.getCollation(CollationContext.getDefaultCollation());
+        }
+        String uri = collationSeq.head().stringValue();
+        return CollationRegistry.getCollation(uri);
+    }
+
+    public static Sequence defaultCollation() {
+        return StringValue.of(CollationContext.getDefaultCollation());
+    }
+
+    public static Sequence compare(Sequence s1, Sequence s2) {
+        return compare(s1, s2, null);
+    }
+
+    public static Sequence compare(Sequence s1, Sequence s2, Sequence collationSeq) {
+        if (s1 == null || s1.isEmpty() || s2 == null || s2.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        Collation collation = resolveCollation(collationSeq);
+        String str1 = s1.head().stringValue();
+        String str2 = s2.head().stringValue();
+        int cmp = collation.compare(str1, str2);
+        return IntegerValue.of(Integer.signum(cmp));
+    }
+
+    public static Sequence indexOf(Sequence seq, Sequence search) {
+        return indexOf(seq, search, null);
+    }
+
+    public static Sequence indexOf(Sequence seq, Sequence search, Sequence collationSeq) {
+        if (seq == null || seq.isEmpty() || search == null || search.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        Item target = search.head();
+        Collation collation = resolveCollation(collationSeq);
+        boolean isStringTarget = target instanceof StringValue || target instanceof UntypedAtomic || target instanceof AnyUriValue || target instanceof NodeItem;
+        String targetStr = target.stringValue();
+
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        long idx = 1;
+        while (it.hasNext()) {
+            Item item = it.next();
+            boolean match = false;
+            if (isStringTarget && (item instanceof StringValue || item instanceof UntypedAtomic || item instanceof AnyUriValue || item instanceof NodeItem)) {
+                match = collation.equals(item.stringValue(), targetStr);
+            } else if (item.equals(target)) {
+                match = true;
+            } else if (MathFunctions.isNumeric(item) && MathFunctions.isNumeric(target)) {
+                try {
+                    match = Double.compare(Double.parseDouble(item.stringValue()), Double.parseDouble(targetStr)) == 0;
+                } catch (Exception ignored) {}
+            }
+            if (match) {
+                builder.add(IntegerValue.of(idx));
+            }
+            idx++;
+        }
+        return builder.build();
+    }
+
+    public static Sequence substringBefore(Sequence arg1, Sequence arg2) {
+        return substringBefore(arg1, arg2, null);
+    }
+
+    public static Sequence substringBefore(Sequence arg1, Sequence arg2, Sequence collationSeq) {
+        String str = requireStringOrUntyped(arg1);
+        String find = requireStringOrUntyped(arg2);
+        if (str.isEmpty() || find.isEmpty()) return StringValue.EMPTY;
+        Collation collation = resolveCollation(collationSeq);
+        return StringValue.of(collation.substringBefore(str, find));
+    }
+
+    public static Sequence substringAfter(Sequence arg1, Sequence arg2) {
+        return substringAfter(arg1, arg2, null);
+    }
+
+    public static Sequence substringAfter(Sequence arg1, Sequence arg2, Sequence collationSeq) {
+        String str = requireStringOrUntyped(arg1);
+        String find = requireStringOrUntyped(arg2);
+        if (str.isEmpty()) return StringValue.EMPTY;
+        if (find.isEmpty()) return StringValue.of(str);
+        Collation collation = resolveCollation(collationSeq);
+        return StringValue.of(collation.substringAfter(str, find));
+    }
+
+    public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
+        if (argSeq == null || argSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String arg = requireStringOrUntyped(argSeq);
+        String mapString = requireStringOrUntyped(mapSeq);
+        String transString = BuiltInFunctions.toString(transSeq);
+        if (arg.isEmpty() || mapString.isEmpty()) {
+            return StringValue.of(arg);
+        }
+        StringBuilder sb = new StringBuilder(arg.length());
+        for (int i = 0; i < arg.length(); ) {
+            int cp = arg.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            int idx = -1;
+            int mapIdx = 0;
+            for (int j = 0; j < mapString.length(); ) {
+                int mcp = mapString.codePointAt(j);
+                int mCount = Character.charCount(mcp);
+                if (mcp == cp) {
+                    idx = mapIdx;
+                    break;
+                }
+                mapIdx++;
+                j += mCount;
+            }
+            if (idx == -1) {
+                sb.appendCodePoint(cp);
+            } else {
+                int transIdx = 0;
+                for (int k = 0; k < transString.length(); ) {
+                    int tcp = transString.codePointAt(k);
+                    int tCount = Character.charCount(tcp);
+                    if (transIdx == idx) {
+                        sb.appendCodePoint(tcp);
+                        break;
+                    }
+                    transIdx++;
+                    k += tCount;
+                }
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence stringLength(Sequence seq) {
+        String str = BuiltInFunctions.toString(seq);
+        return IntegerValue.of(str.length());
+    }
+
+    public static Sequence normalizeSpace(Sequence seq) {
+        String str = BuiltInFunctions.toString(seq).strip();
+        String normalized = str.replaceAll("\\s+", " ");
+        return StringValue.of(normalized);
+    }
+
+    public static Sequence contains(Sequence sourceSeq, Sequence subSeq) {
+        return contains(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence contains(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
+        String src = BuiltInFunctions.toString(sourceSeq);
+        String sub = BuiltInFunctions.toString(subSeq);
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.contains(src, sub));
+    }
+
+    public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq) {
+        return startsWith(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
+        String src = BuiltInFunctions.toString(sourceSeq);
+        String sub = BuiltInFunctions.toString(subSeq);
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.startsWith(src, sub));
+    }
+
+    public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq) {
+        return endsWith(sourceSeq, subSeq, null);
+    }
+
+    public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
+        String src = BuiltInFunctions.toString(sourceSeq);
+        String sub = BuiltInFunctions.toString(subSeq);
+        Collation collation = resolveCollation(collationSeq);
+        return BooleanValue.of(collation.endsWith(src, sub));
+    }
+
+    public static int parseRegexFlags(Sequence flagsSeq) {
+        if (flagsSeq == null || flagsSeq.isEmpty()) {
+            return 0;
+        }
+        String f = BuiltInFunctions.toString(flagsSeq);
+        int flags = 0;
+        boolean[] seen = new boolean[128];
+        for (int i = 0; i < f.length(); i++) {
+            char ch = f.charAt(i);
+            if (ch >= 128 || seen[ch]) {
+                throw new XsltDynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
+            }
+            seen[ch] = true;
+            switch (ch) {
+                case 's' -> flags |= Pattern.DOTALL;
+                case 'm' -> flags |= Pattern.MULTILINE;
+                case 'i' -> {
+                    flags |= Pattern.CASE_INSENSITIVE;
+                    flags |= Pattern.UNICODE_CASE;
+                }
+                case 'x' -> flags |= Pattern.COMMENTS;
+                case 'q' -> flags |= Pattern.LITERAL;
+                default -> throw new XsltDynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
+            }
+        }
+        return flags;
+    }
+
+    private static Pattern compileXPathRegex(String regex, int flags) {
+        try {
+            String translated = XPathRegexTranslator.translate(regex, flags);
+            return Pattern.compile(translated, flags | Pattern.UNIX_LINES);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
+        }
+    }
+
+    public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
+        return matches(inputSeq, patternSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence matches(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
+        String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : BuiltInFunctions.toString(inputSeq);
+        String regex = BuiltInFunctions.toString(patternSeq);
+        int flags = parseRegexFlags(flagsSeq);
+        Pattern pattern = compileXPathRegex(regex, flags);
+        return BooleanValue.of(pattern.matcher(input).find());
+    }
+
+    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq) {
+        return replace(inputSeq, patternSeq, replacementSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, Sequence flagsSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return StringValue.of("");
+        }
+        String input = BuiltInFunctions.toString(inputSeq);
+        String regex = BuiltInFunctions.toString(patternSeq);
+        String replacement = BuiltInFunctions.toString(replacementSeq);
+        int flags = parseRegexFlags(flagsSeq);
+        boolean isQuote = (flags & Pattern.LITERAL) != 0;
+
+        Pattern pattern;
+        if (isQuote) {
+            pattern = Pattern.compile(regex, flags | Pattern.UNIX_LINES);
+        } else {
+            pattern = compileXPathRegex(regex, flags);
+        }
+
+        if (isQuote) {
+            StringBuilder repBuf = new StringBuilder(replacement.length());
+            for (int i = 0; i < replacement.length(); i++) {
+                char ch = replacement.charAt(i);
+                if (ch == '\\' && i + 1 < replacement.length()) {
+                    char next = replacement.charAt(i + 1);
+                    if (next == '$' || next == '\\') {
+                        repBuf.append(next);
+                        i++;
+                        continue;
+                    }
+                }
+                repBuf.append(ch);
+            }
+            String literalReplacement = repBuf.toString();
+            Matcher m = pattern.matcher(input);
+            return StringValue.of(m.replaceAll(Matcher.quoteReplacement(literalReplacement)));
+        }
+
+        for (int i = 0; i < replacement.length(); i++) {
+            char ch = replacement.charAt(i);
+            if (ch == '$') {
+                if (i == 0 || replacement.charAt(i - 1) != '\\') {
+                    if (i + 1 >= replacement.length() || !Character.isDigit(replacement.charAt(i + 1))) {
+                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
+                    }
+                }
+            } else if (ch == '\\') {
+                if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
+                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
+                }
+                i++;
+            }
+        }
+
+        Matcher m = pattern.matcher(input);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            StringBuilder rep = new StringBuilder();
+            for (int i = 0; i < replacement.length(); i++) {
+                char ch = replacement.charAt(i);
+                if (ch == '$') {
+                    int firstDigit = replacement.charAt(i + 1) - '0';
+                    int twoDigit = -1;
+                    if (i + 2 < replacement.length() && Character.isDigit(replacement.charAt(i + 2))) {
+                        twoDigit = firstDigit * 10 + (replacement.charAt(i + 2) - '0');
+                    }
+                    if (twoDigit != -1 && twoDigit <= m.groupCount()) {
+                        String g = m.group(twoDigit);
+                        if (g != null) rep.append(g);
+                        i += 2;
+                    } else if (firstDigit <= m.groupCount()) {
+                        String g = m.group(firstDigit);
+                        if (g != null) rep.append(g);
+                        i += 1;
+                    } else {
+                        i += 1;
+                    }
+                } else if (ch == '\\') {
+                    i++;
+                    rep.append(replacement.charAt(i));
+                } else {
+                    rep.append(ch);
+                }
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(rep.toString()));
+        }
+        m.appendTail(sb);
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence tokenize(Sequence inputSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String input = BuiltInFunctions.toString(inputSeq).trim();
+        if (input.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String[] parts = input.split("\\s+");
+        Item[] items = new Item[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            items[i] = StringValue.of(parts[i]);
+        }
+        return Sequence.of(items);
+    }
+
+    public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq) {
+        return tokenize(inputSeq, patternSeq, EmptySequence.INSTANCE);
+    }
+
+    public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String input = BuiltInFunctions.toString(inputSeq);
+        if (input.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String pattern = BuiltInFunctions.toString(patternSeq);
+        int flags = parseRegexFlags(flagsSeq);
+        Pattern p = compileXPathRegex(pattern, flags);
+        if (p.matcher("").matches()) {
+            throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
+        }
+        String[] parts = p.split(input, -1);
+        Item[] items = new Item[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            items[i] = StringValue.of(parts[i]);
+        }
+        return Sequence.of(items);
+    }
+
+    public static Sequence upperCase(Sequence seq) {
+        return StringValue.of(requireStringOrUntyped(seq).toUpperCase());
+    }
+
+    public static Sequence lowerCase(Sequence seq) {
+        return StringValue.of(requireStringOrUntyped(seq).toLowerCase());
+    }
+
+
+}

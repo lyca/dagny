@@ -31,6 +31,7 @@ public final class PackageLinker {
 
     private final PackageRegistry packageRegistry;
     private final URIResolver uriResolver;
+    private final ThreadLocal<Boolean> isSecondaryPackage = ThreadLocal.withInitial(() -> false);
 
     public PackageLinker(PackageRegistry packageRegistry, URIResolver uriResolver) {
         this.packageRegistry = packageRegistry != null ? packageRegistry : new PackageRegistry();
@@ -92,7 +93,7 @@ public final class PackageLinker {
                         throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
                     }
                     String vis = childEl.getAttribute("visibility").trim();
-                    if ("abstract".equals(vis) && !isSecondaryPackage) {
+                    if ("abstract".equals(vis) && !this.isSecondaryPackage.get()) {
                         throw new XsltStaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept in executable package");
                     }
                     if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
@@ -1037,9 +1038,9 @@ public final class PackageLinker {
         }
     }
 
-    private Stylesheet loadPackageEntry(PackageRegistry.Entry entry, boolean isSecondaryPackage, Set<String> packageLoadingStack) {
-        boolean oldSecondary = isSecondaryPackage;
-        
+    private Stylesheet loadPackageEntry(PackageRegistry.Entry entry, boolean isSecondary, Set<String> packageLoadingStack) {
+        boolean oldSecondary = this.isSecondaryPackage.get();
+        this.isSecondaryPackage.set(true);
         try {
             if (entry.source() instanceof File f) {
                 try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
@@ -1058,7 +1059,7 @@ public final class PackageLinker {
         } catch (Exception e) {
             throw new XsltStaticError("XTSE3000", "Failed to load package " + entry.uri() + ": " + e.getMessage(), e);
         } finally {
-            
+            this.isSecondaryPackage.set(oldSecondary);
         }
     }
 

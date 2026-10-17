@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -142,6 +143,9 @@ public final class CopyRuntime {
             }
             return true;
         } else if (kind == NodeKind.DOCUMENT) {
+            if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                cs.recordItem(NodeItem.of(store, contextNode));
+            }
             return true;
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
@@ -279,6 +283,8 @@ public final class CopyRuntime {
             } else {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
             }
+        } else if (item instanceof de.lyca.dagny.runtime.xdm.DoeStringValue doe) {
+            serializer.characters(doe.stringValue(), true);
         } else {
             serializer.atomicValue(item.stringValue());
         }

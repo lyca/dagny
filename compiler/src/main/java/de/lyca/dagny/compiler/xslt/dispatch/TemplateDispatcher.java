@@ -1,6 +1,6 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
@@ -74,7 +74,7 @@ public final class TemplateDispatcher {
 
         if (nodeId >= 1_000_000_000) {
             Controller controller = Controller.current();
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();
@@ -121,7 +121,7 @@ public final class TemplateDispatcher {
 
         if (nodeId >= 1_000_000_000) {
             Controller controller = Controller.current();
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();
@@ -168,7 +168,7 @@ public final class TemplateDispatcher {
 
         if (nodeId >= 1_000_000_000) {
             Controller controller = Controller.current();
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();

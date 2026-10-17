@@ -75,7 +75,7 @@ public final class KeyRuntime {
     }
 
     public static Sequence lookupKey(Controller ctrl, NodeStore store, int contextNode, Sequence keyNameSeq, Sequence keyValSeq, Sequence topSeq) {
-        return lookupKey(ctrl, store, contextNode, keyNameSeq, keyValSeq, topSeq, ctrl != null ? ctrl.stylesheetNamespaces() : Map.of());
+        return lookupKey(ctrl, store, contextNode, keyNameSeq, keyValSeq, topSeq, ctrl != null && ctrl.stylesheetNamespaces() != null ? ctrl.stylesheetNamespaces() : Map.of());
     }
 
     public static Sequence lookupKey(Controller ctrl, NodeStore store, int contextNode, Sequence keyNameSeq, Sequence keyValSeq, Sequence topSeq, Map<String, String> namespaces) {
@@ -86,7 +86,10 @@ public final class KeyRuntime {
         if (!isValidQName(rawKeyName)) {
             throw new XsltDynamicError("XTDE1260", "Invalid QName in key() function: " + rawKeyName);
         }
-        Map<String, String> nsMap = namespaces != null ? namespaces : (ctrl != null ? ctrl.stylesheetNamespaces() : Map.of());
+        Map<String, String> nsMap = namespaces != null ? namespaces : (ctrl != null && ctrl.stylesheetNamespaces() != null ? ctrl.stylesheetNamespaces() : Map.of());
+        if (nsMap == null) {
+            nsMap = Map.of();
+        }
         String resolvedKeyName;
         if (rawKeyName.startsWith("Q{")) {
             resolvedKeyName = rawKeyName;

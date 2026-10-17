@@ -270,7 +270,8 @@ public final class PrecedenceResolver {
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, declaredModeNames,
                             false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates);
-                    context = context.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets());
+                    context = context.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets())
+                            .withDeclaredModeNames(declaredModeNames);
                 } else if ("global-context-item".equals(localName)) {
                     globalContextItemCount++;
                     if (globalContextItemCount > 1) {
@@ -788,7 +789,8 @@ public final class PrecedenceResolver {
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, loaded.declaredModeNames(),
                             false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates);
-                    incContext = incContext.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets());
+                    incContext = incContext.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets())
+                            .withDeclaredModeNames(loaded.declaredModeNames());
                 } else if ("character-map".equals(localName)) {
                     characterMaps.add(modelBuilder.parseCharacterMap(elem, precedence, incContext));
                 } else if ("output".equals(localName)) {

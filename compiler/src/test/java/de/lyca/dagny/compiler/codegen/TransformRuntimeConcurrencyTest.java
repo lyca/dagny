@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+
 import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -20,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class BytecodeRuntimeHelperConcurrencyTest {
+class TransformRuntimeConcurrencyTest {
 
     @Test
     @DisplayName("initTransform on parallel virtual threads does not clear concurrent synthetic items")
@@ -36,9 +38,9 @@ class BytecodeRuntimeHelperConcurrencyTest {
                 startLatch.await();
 
                 new Controller().run(() -> {
-                    BytecodeRuntimeHelper.initTransform();
+                    TransformRuntime.initTransform();
                     String testStr = "val-" + index;
-                    int id = BytecodeRuntimeHelper.registerSyntheticItem(StringValue.of(testStr));
+                    int id = TransformRuntime.registerSyntheticItem(StringValue.of(testStr));
 
                     // Small delay to allow interleaved initTransform calls from other threads
                     try {
@@ -47,7 +49,7 @@ class BytecodeRuntimeHelperConcurrencyTest {
                         Thread.currentThread().interrupt();
                     }
 
-                    Item retrieved = BytecodeRuntimeHelper.getSyntheticItem(id);
+                    Item retrieved = TransformRuntime.getSyntheticItem(id);
                     assertThat(retrieved).isNotNull();
                     assertThat(retrieved.stringValue()).isEqualTo(testStr);
                 });
@@ -92,9 +94,9 @@ class BytecodeRuntimeHelperConcurrencyTest {
 
                 ctrl.run(() -> {
                     // Running inside ScopedValue
-                    BytecodeRuntimeHelper.initTransform();
+                    TransformRuntime.initTransform();
 
-                    assertThat(BytecodeRuntimeHelper.getController()).isSameAs(ctrl);
+                    assertThat(TransformRuntime.getController()).isSameAs(ctrl);
                     assertThat(ctrl.currentKeys()).hasSize(1);
                     assertThat(ctrl.currentKeys().get(0).name()).isEqualTo("key-" + index);
 
@@ -102,8 +104,8 @@ class BytecodeRuntimeHelperConcurrencyTest {
                     assertThat(cached).isNotNull();
                     assertThat(cached.before().get(0).head().stringValue()).isEqualTo("acc-" + index);
 
-                    int synthId = BytecodeRuntimeHelper.registerSyntheticItem(StringValue.of("item-" + index));
-                    assertThat(BytecodeRuntimeHelper.getSyntheticItem(synthId).stringValue()).isEqualTo("item-" + index);
+                    int synthId = TransformRuntime.registerSyntheticItem(StringValue.of("item-" + index));
+                    assertThat(TransformRuntime.getSyntheticItem(synthId).stringValue()).isEqualTo("item-" + index);
                 });
 
                 return true;

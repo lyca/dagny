@@ -119,12 +119,10 @@ public class CaptureSerializer extends XmlSerializer {
             throw new XsltDynamicError("XTDE0420", "Cannot create attribute node as child of a document node");
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
-            b.startDocument();
             int colon = name.indexOf(":");
             String prefix = colon > 0 ? name.substring(0, colon) : "";
             String local = colon > 0 ? name.substring(colon + 1) : name;
             int attrId = b.addRootAttribute(prefix, "", local, value != null ? value : "");
-            b.endDocument();
             FlatNodeStore attrStore = b.build();
             recordItem(NodeItem.of(attrStore, attrId));
         }
@@ -140,11 +138,37 @@ public class CaptureSerializer extends XmlSerializer {
             throw new XsltDynamicError("XTDE0420", "Cannot create namespace node as child of a document node");
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder();
-            b.startDocument();
             int nsId = b.addRootNamespace(prefix, uri);
-            b.endDocument();
             FlatNodeStore nsStore = b.build();
             recordItem(NodeItem.of(nsStore, nsId));
+        }
+    }
+
+    @Override
+    public void comment(CharSequence text) {
+        if (isInsideTag()) {
+            super.comment(text);
+        } else if (hasAsType) {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            int cId = b.addRootComment(text != null ? text : "");
+            FlatNodeStore commentStore = b.build();
+            recordItem(NodeItem.of(commentStore, cId));
+        } else {
+            super.comment(text);
+        }
+    }
+
+    @Override
+    public void processingInstruction(String target, CharSequence data) {
+        if (isInsideTag()) {
+            super.processingInstruction(target, data);
+        } else if (hasAsType) {
+            FlatNodeStoreBuilder b = FlatNodeStore.builder();
+            int piId = b.addRootProcessingInstruction(target != null ? target : "", data != null ? data : "");
+            FlatNodeStore piStore = b.build();
+            recordItem(NodeItem.of(piStore, piId));
+        } else {
+            super.processingInstruction(target, data);
         }
     }
 

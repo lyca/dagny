@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
@@ -50,7 +51,7 @@ public record AccumulatorDefinition(
         XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, rootNode, 1, 1, vars);
         Sequence res = XPathEvaluator.eval(initialValueAst, ctx);
         if (asSequenceType != null) {
-            res = BytecodeRuntimeHelper.validateAndCoerce(name, res, asType, "XPTY0004");
+            res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
         }
         return res;
     }
@@ -99,7 +100,7 @@ public record AccumulatorDefinition(
                 ctrl.pushFrame();
                 ctrl.bindVariable("value", currentVal);
                 try {
-                    BytecodeRuntimeHelper.evaluateFunctionInstructions(store, nodeId, rule.body(), items);
+                    AstInstructionEvaluator.evaluateFunctionInstructions(store, nodeId, rule.body(), items);
                     res = Sequence.of(items.toArray(new Item[0]));
                 } finally {
                     ctrl.popFrame();
@@ -112,7 +113,7 @@ public record AccumulatorDefinition(
         }
 
         if (asSequenceType != null) {
-            res = BytecodeRuntimeHelper.validateAndCoerce(name, res, asType, "XPTY0004");
+            res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
         }
         return res;
     }

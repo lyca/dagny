@@ -4,7 +4,7 @@ import de.lyca.dagny.runtime.transform.Controller;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -53,7 +53,7 @@ public final class PatternMatcher {
         }
         Item current = null;
         if (nodeId >= 1_000_000_000) {
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 current = ni;
             } else {
@@ -79,7 +79,7 @@ public final class PatternMatcher {
         }
 
         if (current == null && nodeId >= 1_000_000_000) {
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 current = ni;
             } else {
@@ -90,7 +90,7 @@ public final class PatternMatcher {
         }
 
         if (nodeId >= 1_000_000_000) {
-            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : BytecodeRuntimeHelper.getSyntheticItem(nodeId);
+            Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 nodeId = ni.nodeId();

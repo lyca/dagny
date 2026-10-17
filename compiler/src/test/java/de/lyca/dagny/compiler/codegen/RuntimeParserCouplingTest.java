@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -20,14 +22,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RuntimeParserCouplingTest {
 
     @Test
-    @DisplayName("BytecodeRuntimeHelper has no COMPILED_XPATHS, COMPILED_PATTERNS or string-based pattern methods")
+    @DisplayName("TransformRuntime has no COMPILED_XPATHS, COMPILED_PATTERNS or string-based pattern methods")
     void testNoCompiledCachesOrStringOverloads() {
-        Class<?> helperClass = BytecodeRuntimeHelper.class;
+        Class<?> helperClass = TransformRuntime.class;
 
         // Verify fields: COMPILED_XPATHS and COMPILED_PATTERNS must not exist
         for (Field f : helperClass.getDeclaredFields()) {
             assertThat(f.getName())
-                    .as("Field %s should not exist in BytecodeRuntimeHelper", f.getName())
+                    .as("Field %s should not exist in TransformRuntime", f.getName())
                     .isNotEqualTo("COMPILED_XPATHS")
                     .isNotEqualTo("COMPILED_PATTERNS");
         }

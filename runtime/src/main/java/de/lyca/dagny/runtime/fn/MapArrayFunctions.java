@@ -1,0 +1,483 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.json.JsonParser;
+import de.lyca.dagny.runtime.json.JsonToXmlConverter;
+import de.lyca.dagny.runtime.json.XmlToJsonConverter;
+import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.Instant;
+import java.math.MathContext;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import de.lyca.dagny.runtime.collation.*;
+import java.util.Arrays;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
+
+public final class MapArrayFunctions {
+    private MapArrayFunctions() {}
+
+    // --- Map Functions ---
+    public static Sequence mapEntry(Sequence key, Sequence value) {
+        if (key == null || key.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:entry");
+        }
+        if (key.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:entry");
+        }
+        if (key.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:entry");
+        }
+        Sequence atomKey = XdmCoercion.atomize(key);
+        if (atomKey.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:entry");
+        }
+        Item keyItem = atomKey.head();
+        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:entry");
+        }
+        return MapItem.of(keyItem, value != null ? value : EmptySequence.INSTANCE);
+    }
+
+    public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be a function item");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            return EmptySequence.INSTANCE;
+        }
+        return mapItem.get(atomKey.head());
+    }
+
+    public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            throw new XsltTypeError("XPTY0004", "Expected map item in map:put");
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:put");
+        }
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:put");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:put");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:put");
+        }
+        Item keyItem = atomKey.head();
+        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:put");
+        }
+        return mapItem.put(keyItem, valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
+    }
+
+    public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return BooleanValue.FALSE;
+        }
+        if (keySeq == null || keySeq.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            return BooleanValue.FALSE;
+        }
+        return BooleanValue.of(mapItem.contains(atomKey.head()));
+    }
+
+    public static Sequence mapRemove(Sequence mapSeq, Sequence keysSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        if (keysSeq == null || keysSeq.isEmpty()) {
+            return mapItem;
+        }
+        MapItem current = mapItem;
+        SequenceIterator it = keysSeq.iterate();
+        while (it.hasNext()) {
+            Item key = it.next();
+            if (key instanceof FunctionItem) {
+                throw new XsltTypeError("XPTY0004", "Key in map:remove cannot be a function item");
+            }
+            Sequence atomKey = XdmCoercion.atomize(Sequence.of(key));
+            if (atomKey.size() == 1) {
+                current = current.remove(atomKey.head());
+            }
+        }
+        return current;
+    }
+
+    public static Sequence mapKeys(Sequence mapSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return EmptySequence.INSTANCE;
+        }
+        Sequence.Builder builder = Sequence.builder();
+        for (Item k : mapItem.keys()) {
+            builder.add(k);
+        }
+        return builder.build();
+    }
+
+    public static Sequence mapSize(Sequence mapSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
+            return IntegerValue.ZERO;
+        }
+        return IntegerValue.of(mapItem.mapSize());
+    }
+
+    public static Sequence mapMerge(Sequence mapsSeq) {
+        return mapMerge(mapsSeq, null);
+    }
+
+    public static Sequence mapMerge(Sequence mapsSeq, Sequence options) {
+        if (mapsSeq == null || mapsSeq.isEmpty()) {
+            return MapItem.EMPTY;
+        }
+        String duplicates = "use-first";
+        if (options != null && !options.isEmpty() && options.head() instanceof MapItem optMap) {
+            Sequence dupSeq = optMap.get(StringValue.of("duplicates"));
+            if (dupSeq != null && !dupSeq.isEmpty()) {
+                duplicates = dupSeq.head().stringValue().trim();
+            }
+        }
+        MapItem.Builder builder = MapItem.builder();
+        SequenceIterator it = mapsSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (!(item instanceof MapItem mapItem)) {
+                throw new XsltTypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
+            }
+            for (var entry : mapItem.getEntries().entrySet()) {
+                if ("use-last".equals(duplicates)) {
+                    builder.put(entry.getKey(), entry.getValue());
+                } else if ("combine".equals(duplicates)) {
+                    Sequence existing = builder.get(entry.getKey());
+                    builder.put(entry.getKey(), existing == null ? entry.getValue() : Sequence.concat(existing, entry.getValue()));
+                } else if ("reject".equals(duplicates)) {
+                    if (builder.containsKey(entry.getKey())) {
+                        throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
+                    }
+                    builder.put(entry.getKey(), entry.getValue());
+                } else { // "use-first" (default)
+                    if (!builder.containsKey(entry.getKey())) {
+                        builder.put(entry.getKey(), entry.getValue());
+                    }
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence mapForEach(Sequence mapSeq, Sequence actionSeq) {
+        if (mapSeq == null || mapSeq.isEmpty() || actionSeq == null || actionSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item mapItem = mapSeq.head();
+        if (!(mapItem instanceof MapItem mi)) {
+            throw new XsltTypeError("XPTY0004", "First argument to map:for-each must be a map, found: " + mapItem);
+        }
+        Item actionItem = actionSeq.head();
+        if (!(actionItem instanceof FunctionItem fi)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
+        }
+        List<Item> result = new ArrayList<>();
+        for (java.util.Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
+            Sequence res = fi.invoke(List.of(Sequence.of(entry.getKey()), entry.getValue()));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator it = res.iterate();
+                while (it.hasNext()) {
+                    result.add(it.next());
+                }
+            }
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence mapFind(Sequence input, Sequence keySeq) {
+        if (input == null || input.isEmpty() || keySeq == null || keySeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Item key = keySeq.head();
+        Sequence.Builder builder = Sequence.builder();
+        collectMapFind(input, key, builder);
+        return builder.build();
+    }
+
+    private static void collectMapFind(Sequence seq, Item key, Sequence.Builder builder) {
+        if (seq == null || seq.isEmpty()) return;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof MapItem mapItem) {
+                if (mapItem.contains(key)) {
+                    builder.addSequence(mapItem.get(key));
+                }
+                for (Sequence val : mapItem.asMap().values()) {
+                    collectMapFind(val, key, builder);
+                }
+            }
+        }
+    }
+
+    // --- Array Functions ---
+    public static Sequence arraySize(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return IntegerValue.ZERO;
+        }
+        return IntegerValue.of(arrayItem.arrayLength());
+    }
+
+    public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return Sequence.empty();
+        }
+        int pos = (int) Math.round(toDouble(posSeq));
+        return arrayItem.get(pos);
+    }
+
+    public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:put");
+        }
+        int pos = (int) Math.round(toDouble(posSeq));
+        return arrayItem.put(pos, member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayAppend(Sequence arraySeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:append");
+        }
+        return arrayItem.append(member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayInsertBefore(Sequence arraySeq, Sequence posSeq, Sequence member) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:insert-before");
+        }
+        int pos = (int) Math.round(Double.parseDouble(posSeq.head().stringValue()));
+        return arrayItem.insertBefore(pos, member != null ? member : Sequence.empty());
+    }
+
+    public static Sequence arrayRemove(Sequence arraySeq, Sequence posSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new IllegalArgumentException("XPTY0004: Expected array in array:remove");
+        }
+        List<Integer> positions = new ArrayList<>();
+        SequenceIterator it = posSeq.iterate();
+        while (it.hasNext()) {
+            positions.add((int) Math.round(Double.parseDouble(it.next().stringValue())));
+        }
+        positions.sort(Collections.reverseOrder());
+        ArrayItem result = arrayItem;
+        for (int p : positions) {
+            result = result.remove(p);
+        }
+        return result;
+    }
+
+    public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        int start = (int) Math.round(toDouble(startSeq));
+        return arrayItem.subarray(start, arrayItem.arrayLength() - start + 1);
+    }
+
+    public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq, Sequence lenSeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        int start = (int) Math.round(toDouble(startSeq));
+        int len = (int) Math.round(toDouble(lenSeq));
+        return arrayItem.subarray(start, len);
+    }
+
+    public static Sequence arrayHead(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return Sequence.empty();
+        }
+        return arrayItem.get(1);
+    }
+
+    public static Sequence arrayTail(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        if (arrayItem.arrayLength() <= 1) return ArrayItem.EMPTY;
+        return arrayItem.subarray(2, arrayItem.arrayLength() - 1);
+    }
+
+    public static Sequence arrayReverse(Sequence arraySeq) {
+        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            return ArrayItem.EMPTY;
+        }
+        List<Sequence> rev = new ArrayList<>(arrayItem.members());
+        Collections.reverse(rev);
+        return new ArrayItem(rev);
+    }
+
+    public static Sequence arrayJoin(Sequence arraysSeq) {
+        if (arraysSeq == null || arraysSeq.isEmpty()) {
+            return ArrayItem.EMPTY;
+        }
+        List<Sequence> all = new ArrayList<>();
+        SequenceIterator it = arraysSeq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof ArrayItem arr) {
+                all.addAll(arr.members());
+            }
+        }
+        return new ArrayItem(all);
+    }
+
+    public static Sequence arrayFlatten(Sequence input) {
+        if (input == null || input.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence.Builder builder = Sequence.builder();
+        flattenInput(input, builder);
+        return builder.build();
+    }
+
+    private static void flattenInput(Sequence seq, Sequence.Builder builder) {
+        if (seq == null || seq.isEmpty()) return;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof ArrayItem arr) {
+                for (Sequence member : arr.members()) {
+                    flattenInput(member, builder);
+                }
+            } else {
+                builder.add(item);
+            }
+        }
+    }
+
+    public static Sequence stringJoin(Sequence seq) {
+        return stringJoin(seq, StringValue.EMPTY);
+    }
+
+    public static Sequence stringToCodepoints(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return Sequence.empty();
+        }
+        String str = arg.head().stringValue();
+        int len = str.length();
+        if (len == 0) {
+            return Sequence.empty();
+        }
+        Sequence.Builder builder = Sequence.builder();
+        for (int i = 0; i < len; ) {
+            int cp = str.codePointAt(i);
+            builder.add(IntegerValue.of(cp));
+            i += Character.charCount(cp);
+        }
+        return builder.build();
+    }
+
+    public static Sequence codepointsToString(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        int size = arg.size();
+        StringBuilder sb = size > 0 ? new StringBuilder(size) : new StringBuilder();
+        SequenceIterator it = arg.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            long cp;
+            if (item instanceof AtomicItem ai) {
+                cp = ai.asLong();
+            } else {
+                cp = Long.parseLong(item.stringValue());
+            }
+            sb.appendCodePoint((int) cp);
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
+        if (seq == null || seq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String sep = (sepSeq != null && !sepSeq.isEmpty()) ? sepSeq.head().stringValue() : "";
+        StringBuilder sb = new StringBuilder();
+        SequenceIterator it = seq.iterate();
+        boolean first = true;
+        while (it.hasNext()) {
+            if (!first) sb.append(sep);
+            sb.append(it.next().stringValue());
+            first = false;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    // --- JSON Functions ---
+    public static Sequence parseJson(Sequence jsonSeq) {
+        return JsonParser.parse(jsonSeq, null);
+    }
+
+    public static Sequence parseJson(Sequence jsonSeq, Sequence optionsSeq) {
+        return JsonParser.parse(jsonSeq, optionsSeq);
+    }
+
+    public static Sequence jsonToXml(Sequence jsonSeq) {
+        return JsonToXmlConverter.convert(jsonSeq, null);
+    }
+
+    public static Sequence jsonToXml(Sequence jsonSeq, Sequence optionsSeq) {
+        return JsonToXmlConverter.convert(jsonSeq, optionsSeq);
+    }
+
+    public static Sequence xmlToJson(Sequence nodeSeq) {
+        return XmlToJsonConverter.convert(nodeSeq, null);
+    }
+
+    public static Sequence xmlToJson(Sequence nodeSeq, Sequence optionsSeq) {
+        return XmlToJsonConverter.convert(nodeSeq, optionsSeq);
+    }
+
+
+}

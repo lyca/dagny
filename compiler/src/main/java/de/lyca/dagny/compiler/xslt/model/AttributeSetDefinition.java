@@ -41,6 +41,15 @@ public record AttributeSetDefinition(
                         sb.append(lt.text());
                     } else if (child instanceof TextInstruction ti) {
                         sb.append(ti.text());
+                    } else if (child instanceof ValueOfInstruction voi && voi.selectAst() != null && c != null) {
+                        de.lyca.dagny.runtime.xdm.Sequence vseq = c.evalSequence(store, contextNode, voi.selectAst());
+sb.append(vseq.head() != null ? vseq.head().stringValue() : "");
+                    } else {
+                        java.util.List<de.lyca.dagny.runtime.xdm.Item> temp = new java.util.ArrayList<>();
+                        de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, contextNode, java.util.List.of(child), temp);
+                        for (de.lyca.dagny.runtime.xdm.Item it : temp) {
+                            sb.append(it.stringValue());
+                        }
                     }
                 }
                 val = sb.toString();

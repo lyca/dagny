@@ -241,7 +241,7 @@ public final class MergePreparer {
         TransformRuntime.enterTemporaryOutputState();
         try {
             List<Item> items = new ArrayList<>();
-            BytecodeRuntimeHelper.evaluateFunctionInstructions(store, contextNode, instructions, items);
+            de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, contextNode, instructions, items);
             return Sequence.of(items.toArray(Item[]::new));
         } finally {
             TransformRuntime.exitTemporaryOutputState();

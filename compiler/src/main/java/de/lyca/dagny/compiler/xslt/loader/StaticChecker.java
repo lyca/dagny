@@ -1,6 +1,6 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.model.*;
@@ -331,7 +331,7 @@ public final class StaticChecker {
                                         }
                                     } else if (!targetParam.asType().matches(staticVal)) {
                                         try {
-                                            BytecodeRuntimeHelper.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
+                                            TypeValidator.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
                                         } catch (Exception e) {
                                             throw new XsltTypeError("XTTE0590",
                                                     "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());

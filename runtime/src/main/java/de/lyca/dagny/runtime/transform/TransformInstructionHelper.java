@@ -16,6 +16,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Comparator;
 
 
 /**
@@ -102,6 +103,17 @@ final class TransformInstructionHelper {
             }
         }
 
+        if (TransformRuntime.isTemplateReturningSequence()) {
+            try {
+                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
+                FlatNodeStore attrStore = b.build();
+                TransformRuntime.recordTemplateItem(NodeItem.of(attrStore, aid));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+
         if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
             if (uri != null && !uri.isEmpty() && !prefix.isEmpty()) {
                 serializer.namespace(prefix, uri);
@@ -130,8 +142,7 @@ final class TransformInstructionHelper {
 
         try {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
-            int cid = b.addComment(text);
-            b.endDocument();
+            int cid = b.addRootComment(text);
             FlatNodeStore commentStore = b.build();
             TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, cid));
         } catch (Exception ignored) {
@@ -195,7 +206,7 @@ final class TransformInstructionHelper {
     }
 
     static Sequence parseXmlNodesFromLiteral(Controller ctrl, String text, String asTypeStr) {
-        if (text == null || asTypeStr == null || (!asTypeStr.contains("element") && !asTypeStr.contains("node"))) {
+        if (text == null || asTypeStr == null || (!asTypeStr.contains("element") && !asTypeStr.contains("node") && !asTypeStr.contains("comment") && !asTypeStr.contains("processing-instruction"))) {
             return null;
         }
         try {
@@ -210,6 +221,10 @@ final class TransformInstructionHelper {
                 byte kind = ns.getNodeKind(child);
                 if (asTypeStr.contains("element") && kind == NodeKind.ELEMENT) {
                     items.add(NodeItem.of(CopyRuntime.createRootlessElementStore(ctrl, ns, child), 0));
+                } else if (asTypeStr.contains("comment") && kind == NodeKind.COMMENT) {
+                    items.add(NodeItem.of(ns, child));
+                } else if (asTypeStr.contains("processing-instruction") && kind == NodeKind.PROCESSING_INSTRUCTION) {
+                    items.add(NodeItem.of(ns, child));
                 } else if (asTypeStr.contains("node")) {
                     items.add(NodeItem.of(ns, child));
                 }
@@ -228,23 +243,46 @@ final class TransformInstructionHelper {
         if (parsed != null) {
             return parsed;
         }
-        if (text != null && (asTypeStr == null || asTypeStr.contains("node") || asTypeStr.contains("element")) && text.trim().startsWith("<")) {
+        if (text != null && text.trim().startsWith("<") && text.trim().endsWith(">")) {
             try {
                 String trimmed = text.trim();
                 NodeStore ns = DocumentRuntime.loadXmlFragment(ctrl, trimmed);
-                if (asTypeStr != null && asTypeStr.contains("element")) {
-                    int elem = ns.getFirstChild(ns.getDocumentNode());
-                    while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
-                        elem = ns.getNextSibling(elem);
-                    }
-                    return elem != -1
-                            ? Sequence.of(NodeItem.of(CopyRuntime.createRootlessElementStore(ctrl, ns, elem), 0))
-                            : Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
-                } else {
+                if (asTypeStr == null || asTypeStr.contains("document") || asTypeStr.contains("node") || asTypeStr.contains("item")) {
                     return Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                } else if (asTypeStr.contains("element")) {
+                    int root = ns.getDocumentNode();
+                    int child = ns.getFirstChild(root);
+                    List<Item> elements = new ArrayList<>();
+                    while (child != NodeStore.NULL_NODE) {
+                        if (ns.getNodeKind(child) == NodeKind.ELEMENT) {
+                            elements.add(NodeItem.of(ns, child));
+                        }
+                        child = ns.getNextSibling(child);
+                    }
+                    return !elements.isEmpty()
+                            ? Sequence.of(elements.toArray(Item[]::new))
+                            : Sequence.of(NodeItem.of(ns, root));
+                } else {
+                    String strVal = ns.getStringValue(ns.getDocumentNode());
+                    return de.lyca.dagny.runtime.xdm.StringValue.of(strVal);
                 }
             } catch (Exception ignored) {
             }
+        }
+        if (asTypeStr != null && asTypeStr.contains("text()")) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            int tid = b.addRootText(text != null ? text : "");
+            return Sequence.of(NodeItem.of(b.build(), tid));
+        }
+        if (asTypeStr != null && asTypeStr.contains("comment()")) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            int cid = b.addRootComment(text != null ? text : "");
+            return Sequence.of(NodeItem.of(b.build(), cid));
+        }
+        if (asTypeStr != null && asTypeStr.contains("attribute()")) {
+            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+            int aid = b.addRootAttribute("", "", "attr", text != null ? text : "");
+            return Sequence.of(NodeItem.of(b.build(), aid));
         }
         if (asTypeStr == null && text != null) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
@@ -262,5 +300,124 @@ final class TransformInstructionHelper {
         return (text == null || text.isEmpty()) && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))
                 ? Sequence.empty()
                 : de.lyca.dagny.runtime.xdm.StringValue.of(text != null ? text : "");
+    }
+    public static void applyAttributeSets(List<AttributeSetDefinition> allSets, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer, Controller ctrl) {
+        if (setNames == null || setNames.length == 0 || allSets == null || allSets.isEmpty()) return;
+        for (String setName : setNames) {
+            if (setName != null && !setName.isBlank()) {
+                applyAttributeSetRecursive(allSets, setName.trim(), store, contextNode, serializer, ctrl);
+            }
+        }
+    }
+
+    private static boolean attributeSetNameMatches(String defName, String requestedName) {
+        if (defName == null || requestedName == null) return false;
+        if (defName.equals(requestedName)) return true;
+        if (defName.startsWith("##pkg_") != requestedName.startsWith("##pkg_")) return false;
+        String defLocal = defName.contains("}") ? defName.substring(defName.indexOf('}') + 1) : (defName.contains(":") ? defName.substring(defName.indexOf(':') + 1) : defName);
+        String reqLocal = requestedName.contains("}") ? requestedName.substring(requestedName.indexOf('}') + 1) : (requestedName.contains(":") ? requestedName.substring(requestedName.indexOf(':') + 1) : requestedName);
+        return defLocal.equals(reqLocal);
+    }
+
+    private static void applyAttributeSetRecursive(List<AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
+        List<AttributeSetDefinition> matching = new ArrayList<>();
+        for (AttributeSetDefinition def : allSets) {
+            if (attributeSetNameMatches(def.name(), setName)) {
+                matching.add(def);
+            }
+        }
+        matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
+        for (AttributeSetDefinition def : matching) {
+            if ("abstract".equals(def.visibility())) {
+                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
+            }
+            if (def.useAttributeSets() != null) {
+                for (String used : def.useAttributeSets()) {
+                    applyAttributeSetRecursive(allSets, used, store, contextNode, serializer, ctrl);
+                }
+            }
+            def.apply(store, contextNode, serializer, ctrl);
+        }
+    }
+    static String bindErrorVariables(Throwable t, Controller ctrl) {
+        String msg = t != null ? t.getMessage() : "";
+        if (msg == null) msg = "";
+        String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
+        String desc = msg;
+        Sequence errVal = Sequence.empty();
+        Sequence errMod = Sequence.empty();
+        Sequence errLine = Sequence.empty();
+        Sequence errCol = Sequence.empty();
+
+        if (t instanceof de.lyca.dagny.runtime.error.XsltException xe) {
+            String rawCode = xe.errorCode();
+            if (rawCode == null && xe.code() != null) rawCode = xe.code().localName();
+            if (rawCode != null) code = rawCode;
+            if (xe.errorObject() != null && !xe.errorObject().isEmpty()) errVal = xe.errorObject();
+            if (xe.location() != null && xe.location().isKnown()) {
+                if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
+                    errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(xe.location().moduleUri()));
+                }
+                if (xe.location().line() >= 0) errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(xe.location().line()));
+                if (xe.location().column() >= 0) errCol = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(xe.location().column()));
+            }
+            desc = t.getMessage();
+            if (desc != null && rawCode != null) {
+                if (desc.startsWith("[" + rawCode + "] ")) {
+                    desc = desc.substring(rawCode.length() + 3).trim();
+                } else if (desc.startsWith(rawCode + ": ")) {
+                    desc = desc.substring(rawCode.length() + 2).trim();
+                } else if (desc.contains("[" + rawCode + "] ")) {
+                    int idx = desc.indexOf("[" + rawCode + "] ");
+                    desc = desc.substring(idx + rawCode.length() + 3).trim();
+                }
+            }
+        } else if (t instanceof de.lyca.dagny.runtime.error.XPathException xpe) {
+            String rawCode = xpe.errorCode();
+            if (rawCode != null) code = rawCode;
+            desc = t.getMessage();
+            if (desc != null && rawCode != null) {
+                if (desc.startsWith("[" + rawCode + "] ")) {
+                    desc = desc.substring(rawCode.length() + 3).trim();
+                } else if (desc.startsWith(rawCode + ": ")) {
+                    desc = desc.substring(rawCode.length() + 2).trim();
+                } else if (desc.contains("[" + rawCode + "] ")) {
+                    int idx = desc.indexOf("[" + rawCode + "] ");
+                    desc = desc.substring(idx + rawCode.length() + 3).trim();
+                }
+            }
+        } else {
+            int colonIdx = msg.indexOf(":");
+            if (colonIdx > 0) {
+                String candidateCode = msg.substring(0, colonIdx).trim();
+                if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
+                    code = candidateCode;
+                    desc = msg.substring(colonIdx + 1).trim();
+                }
+            }
+        }
+        de.lyca.dagny.runtime.xdm.QNameValue qname;
+        if (code.startsWith("Q{") && code.contains("}")) {
+            int closeIdx = code.indexOf("}");
+            qname = de.lyca.dagny.runtime.xdm.QNameValue.of("", code.substring(2, closeIdx), code.substring(closeIdx + 1));
+        } else if (code.contains(":")) {
+            int idx = code.indexOf(":");
+            String pfx = code.substring(0, idx);
+            qname = de.lyca.dagny.runtime.xdm.QNameValue.of(pfx, "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "", code.substring(idx + 1));
+        } else {
+            qname = de.lyca.dagny.runtime.xdm.QNameValue.of("", "", code);
+        }
+        Sequence qnameSeq = Sequence.of(qname);
+        Sequence descSeq = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(desc != null ? desc : ""));
+        for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
+            ctrl.bindVariable(pfx + "code", qnameSeq);
+            ctrl.bindVariable(pfx + "description", descSeq);
+            ctrl.bindVariable(pfx + "value", errVal);
+            ctrl.bindVariable(pfx + "module", errMod);
+            ctrl.bindVariable(pfx + "line-number", errLine);
+            ctrl.bindVariable(pfx + "column-number", errCol);
+            ctrl.bindVariable(pfx + "additional", Sequence.empty());
+        }
+        return code;
     }
 }

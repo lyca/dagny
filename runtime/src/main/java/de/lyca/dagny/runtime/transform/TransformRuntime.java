@@ -15,6 +15,7 @@ import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
@@ -96,14 +97,27 @@ public final class TransformRuntime {
             if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
                 return;
             }
-            Sequence val = Sequence.empty();
-            if (ast != null) {
-                val = ctrl.evalSequence(store, contextNode, ast);
+            if (isGlobal) {
+                if (!ctrl.currentlyEvaluatingVariables().add(name)) {
+                    throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+                }
             }
-            if (asTypeStr != null) {
-                val = validateAndCoerce(name, val, asTypeStr);
+            try {
+                Sequence val = (ast != null)
+                        ? ctrl.evalSequence(store, contextNode, ast)
+                        : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+                if (asTypeStr != null) {
+                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+                }
+                ctrl.currentFrame().setVariable(name, val);
+            } catch (XsltDynamicError e) {
+                ErrorSequence errSeq = new ErrorSequence(name, e);
+                ctrl.currentFrame().setVariable(name, errSeq);
+            } finally {
+                if (isGlobal) {
+                    ctrl.currentlyEvaluatingVariables().remove(name);
+                }
             }
-            ctrl.currentFrame().setVariable(name, val);
         }
 
         @Override
@@ -112,11 +126,23 @@ public final class TransformRuntime {
             if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
                 return;
             }
-            Sequence val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
-            if (asTypeStr != null) {
-                val = validateAndCoerce(name, val, asTypeStr);
+            Sequence captured = ctrl.lastCapturedSequence();
+            ctrl.setLastCapturedSequence(null);
+            try {
+                Sequence val;
+                if (captured != null) {
+                    val = captured;
+                } else {
+                    val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+                }
+                if (asTypeStr != null) {
+                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+                }
+                ctrl.currentFrame().setVariable(name, val);
+            } catch (XsltDynamicError e) {
+                ErrorSequence errSeq = new ErrorSequence(name, e);
+                ctrl.currentFrame().setVariable(name, errSeq);
             }
-            ctrl.currentFrame().setVariable(name, val);
         }
     };
 
@@ -141,6 +167,7 @@ public final class TransformRuntime {
         Controller ambient = UNMANAGED_CONTROLLER.get();
         if (ambient != null && ambient != target) {
             target.setInitialContextNode(ambient.initialContextNode());
+            target.setAssertionsEnabled(ambient.assertionsEnabled());
             if (ambient.initialDocument() != null) {
                 target.setInitialDocument(ambient.initialDocument());
             }
@@ -159,6 +186,8 @@ public final class TransformRuntime {
         if (ambient != null && ambient != source) {
             ambient.setRawResultSequence(source.rawResultSequence());
             ambient.setPrimaryWrittenByResultDoc(source.primaryWrittenByResultDoc());
+            ambient.recordedMessages().clear();
+            ambient.recordedMessages().addAll(source.recordedMessages());
         }
     }
 
@@ -405,13 +434,26 @@ public final class TransformRuntime {
 
     // --- Template Frame Operations ---
 
-    public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
+    public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
         Controller ctrl = controller != null ? controller : getController();
-        ctrl.precedenceStack().push(precedence);
-        ctrl.minPrecedenceStack().push(minPrecedence);
-        ctrl.ruleRankStack().push(ruleRank);
-        ctrl.declarationIdStack().push(declId);
-        ctrl.priorityStack().push(priority);
+        if (ctrl.frameCount() > 500) {
+            throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
+        }
+        int effPrec = !ctrl.precedenceStack().isEmpty() ? ctrl.precedenceStack().peek() : precedence;
+        int effMinPrec = !ctrl.minPrecedenceStack().isEmpty() ? ctrl.minPrecedenceStack().peek() : minPrecedence;
+        int effRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
+        int effDeclId = !ctrl.declarationIdStack().isEmpty() ? ctrl.declarationIdStack().peek() : declId;
+        double effPriority = !ctrl.priorityStack().isEmpty() ? ctrl.priorityStack().peek() : priority;
+        int effNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
+
+        ctrl.precedenceStack().push(ruleRank >= 0 ? precedence : effPrec);
+        ctrl.minPrecedenceStack().push(ruleRank >= 0 ? minPrecedence : effMinPrec);
+        ctrl.ruleRankStack().push(ruleRank >= 0 ? ruleRank : effRank);
+        ctrl.declarationIdStack().push(ruleRank >= 0 ? declId : effDeclId);
+        ctrl.priorityStack().push(ruleRank >= 0 ? priority : effPriority);
+        ctrl.templateContextNodeStack().push(ruleRank >= 0 ? contextNode : effNode);
+        ctrl.focusResetStack().push(ruleRank >= 0 ? false : (!ctrl.focusResetStack().isEmpty() ? ctrl.focusResetStack().peek() : false));
+        ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
         ctrl.pushTemplateFrame(16);
         Deque<Map<String, Sequence>> pendingStack = ctrl.pendingParamsStack();
         if (!pendingStack.isEmpty()) {
@@ -431,21 +473,62 @@ public final class TransformRuntime {
     }
 
     public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, String asTypeStr) {
-        enterTemplate(getController(), precedence, minPrecedence, ruleRank, 0, 0.0, asTypeStr);
+        enterTemplate(getController(), precedence, minPrecedence, ruleRank, -1, 0.0, asTypeStr);
+    }
+
+    public static void enterTemplate(int precedence, String asTypeStr) {
+        enterTemplate(getController(), precedence, precedence, -1, -1, 0.0, asTypeStr);
     }
 
     public static void enterTemplate() {
-        enterTemplate(getController(), 0, 0, 0, 0, 0.0, null);
+        enterTemplate(getController(), 0, 0, -1, -1, 0.0, null);
+    }
+
+    public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
+        enterTemplate(controller, -1, precedence, minPrecedence, ruleRank, declId, priority, asTypeStr);
+    }
+
+    public static void validateApplyImportsContext(Controller controller, int contextNode) {
+        Controller ctrl = controller != null ? controller : getController();
+        if (ctrl.isFocusReset()) {
+            throw new XsltDynamicError("XTDE0560", "Context item is absent for xsl:apply-imports");
+        }
+        int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
+        if (currentRank < 0) {
+            throw new XsltDynamicError("XTDE0560", "No current template rule found for xsl:apply-imports");
+        }
+        int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
+        if (expectedNode != -1 && contextNode != expectedNode) {
+            throw new XsltDynamicError("XTDE0560", "Context item for xsl:apply-imports (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
+        }
+    }
+
+    public static void validateNextMatchContext(Controller controller, int contextNode) {
+        Controller ctrl = controller != null ? controller : getController();
+        if (ctrl.isFocusReset()) {
+            throw new XsltDynamicError("XTDE0560", "Context item is absent for xsl:next-match");
+        }
+        int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
+        if (currentRank < 0) {
+            throw new XsltDynamicError("XTDE0560", "No current template rule found for xsl:next-match");
+        }
+        int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
+        if (expectedNode != -1 && contextNode != expectedNode) {
+            throw new XsltDynamicError("XTDE0560", "Context item for xsl:next-match (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
+        }
     }
 
     public static void exitTemplate(Controller controller, XmlSerializer serializer) {
         Controller ctrl = controller != null ? controller : getController();
+        if (!ctrl.templateContextNodeStack().isEmpty()) ctrl.templateContextNodeStack().pop();
+        if (!ctrl.focusResetStack().isEmpty()) ctrl.focusResetStack().pop();
         TemplateFrame frame = !ctrl.templateFrameStack().isEmpty() ? ctrl.templateFrameStack().pop() : null;
         if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
         if (!ctrl.minPrecedenceStack().isEmpty()) ctrl.minPrecedenceStack().pop();
         if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
         if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
         if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
+        ctrl.popMergeContext();
         ctrl.popFrame();
         if (!ctrl.pendingParamsStack().isEmpty()) {
             ctrl.pendingParamsStack().pop();
@@ -456,12 +539,46 @@ public final class TransformRuntime {
             Sequence result = items != null ? Sequence.of(items.toArray(Item[]::new)) : Sequence.empty();
             SequenceType st = frame.asType();
             Sequence coerced = validateAndCoerceTemplateReturn("template return", result, st);
-            ctrl.recordTemplateItems(coerced);
-            if (serializer != null && !ctrl.isTemplateReturningSequence()) {
+            List<Item> itemsToPropagate = new ArrayList<>();
+            SequenceIterator it = coerced.iterate();
+            while (it.hasNext()) {
+                itemsToPropagate.add(it.next());
+            }
+            boolean propagated = false;
+            Deque<TemplateFrame> frameStack = ctrl.templateFrameStack();
+            if (!frameStack.isEmpty()) {
+                for (TemplateFrame parentFrame : frameStack) {
+                    if (parentFrame != null) {
+                        if (parentFrame.barrier()) break;
+                        if (parentFrame.outputItems() != null) {
+                            parentFrame.outputItems().addAll(itemsToPropagate);
+                            if (frame.hasDoe()) parentFrame.setHasDoe(true);
+                            propagated = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!propagated && serializer != null) {
                 if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
                     cs.recordSequence(coerced);
                 } else {
-                    emitSequence(coerced, serializer);
+                    boolean first = true;
+                    for (Item itm : itemsToPropagate) {
+                        if (itm instanceof NodeItem ni) {
+                            if (frame != null && frame.hasDoe() && ni.nodeKind() == NodeKind.TEXT) {
+                                serializer.characters(ni.stringValue(), true);
+                            } else {
+                                CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
+                            }
+                            first = true;
+                        } else {
+                            if (!first) serializer.characters(" ", false);
+                            boolean doe = (itm instanceof DoeStringValue) || (frame != null && frame.hasDoe());
+                            serializer.characters(itm.stringValue(), doe);
+                            first = false;
+                        }
+                    }
                 }
             }
         }
@@ -476,16 +593,7 @@ public final class TransformRuntime {
     }
 
     public static void emitSequence(Sequence seq, XmlSerializer serializer) {
-        if (seq == null || serializer == null) return;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof NodeItem ni) {
-                CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), true, serializer);
-            } else if (item != null) {
-                serializer.characters(item.stringValue(), false);
-            }
-        }
+        CopyRuntime.emitSequence(seq, serializer);
     }
 
     // --- Mode Management ---
@@ -509,14 +617,14 @@ public final class TransformRuntime {
     public static String getModeOnMultipleMatch(String className, String mode) {
         ModeConfig cfg = STYLESHEET_MODES.get(className);
         if (cfg != null && cfg.backwardsCompatible) return "use-last";
-        if (cfg == null || cfg.modeNames == null) return "fail";
+        if (cfg == null || cfg.modeNames == null) return "use-last";
         String norm = normalizeMode(mode);
         for (int i = 0; i < cfg.modeNames.length; i++) {
             if (Objects.equals(norm, normalizeMode(cfg.modeNames[i]))) {
-                return (cfg.onMultipleMatches != null && i < cfg.onMultipleMatches.length) ? cfg.onMultipleMatches[i] : "fail";
+                return (cfg.onMultipleMatches != null && i < cfg.onMultipleMatches.length && cfg.onMultipleMatches[i] != null) ? cfg.onMultipleMatches[i] : "use-last";
             }
         }
-        return "fail";
+        return "use-last";
     }
 
     public static String getModeOnNoMatch(String className, String mode) {
@@ -559,7 +667,7 @@ public final class TransformRuntime {
 
     public static int getCurrentPrecedence() {
         Deque<Integer> s = getController().precedenceStack();
-        return !s.isEmpty() ? s.peek() : 0;
+        return !s.isEmpty() ? s.peek() : Integer.MAX_VALUE;
     }
 
     public static int getCurrentMinPrecedence() {
@@ -569,17 +677,17 @@ public final class TransformRuntime {
 
     public static int getCurrentRuleRank() {
         Deque<Integer> s = getController().ruleRankStack();
-        return !s.isEmpty() ? s.peek() : 0;
+        return !s.isEmpty() ? s.peek() : -1;
     }
 
     public static int getCurrentDeclarationId() {
         Deque<Integer> s = getController().declarationIdStack();
-        return !s.isEmpty() ? s.peek() : 0;
+        return !s.isEmpty() ? s.peek() : -1;
     }
 
     public static double getCurrentPriority() {
         Deque<Double> s = getController().priorityStack();
-        return !s.isEmpty() ? s.peek() : 0.0;
+        return !s.isEmpty() ? s.peek() : Double.NEGATIVE_INFINITY;
     }
 
     // --- Scopes, Params & Variables ---
@@ -617,7 +725,7 @@ public final class TransformRuntime {
     }
 
     public static void passParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = StringValue.of(text != null ? text : "");
+        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr);
         }
@@ -717,7 +825,7 @@ public final class TransformRuntime {
     }
 
     public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = StringValue.of(text != null ? text : "");
+        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr);
         }
@@ -807,8 +915,45 @@ public final class TransformRuntime {
         }
     }
 
+    public static final class ErrorSequence implements Sequence {
+        private final String name;
+        private final XsltDynamicError error;
+
+        public ErrorSequence(String name, XsltDynamicError error) {
+            this.name = name;
+            this.error = error;
+        }
+
+        public String name() { return name; }
+        public XsltDynamicError error() { return error; }
+
+        @Override public int size() { throw error; }
+        @Override public Item head() { throw error; }
+        @Override public Item itemAt(int index) { throw error; }
+        @Override public SequenceIterator iterate() { throw error; }
+    }
+
+    public static final class AbstractVariableSequence implements Sequence {
+        private final String name;
+
+        public AbstractVariableSequence(String name) {
+            this.name = name;
+        }
+
+        public String name() { return name; }
+
+        private XsltDynamicError error() {
+            return new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + name);
+        }
+
+        @Override public int size() { throw error(); }
+        @Override public Item head() { throw error(); }
+        @Override public Item itemAt(int index) { throw error(); }
+        @Override public SequenceIterator iterate() { throw error(); }
+    }
+
     public static void bindAbstractVariable(String name) {
-        throw new XsltDynamicError("XTDE3052", "Cannot reference abstract variable: " + name);
+        getController().bindVariable(name, new AbstractVariableSequence(name));
     }
 
     public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) {
@@ -818,7 +963,16 @@ public final class TransformRuntime {
                 val = cs.getCapturedSequence();
             } else if (capturedSerializer != null) {
                 String text = capturedSerializer.toString();
-                val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+                if (asTypeStr == null && text != null) {
+                    try {
+                        NodeStore ns = DocumentRuntime.loadXmlFragment(getController(), text);
+                        val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
+                    } catch (Exception ignored) {
+                        val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+                    }
+                } else {
+                    val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+                }
             }
             if (asTypeStr != null) {
                 val = validateAndCoerce(name, val, asTypeStr);
@@ -827,6 +981,7 @@ public final class TransformRuntime {
             ctrl.bindVariable(name, val);
             ctrl.globalFrame().setVariable(name, val);
         } finally {
+            exitTemporaryOutputState();
             finishEvaluatingVariable(name);
         }
     }
@@ -917,82 +1072,51 @@ public final class TransformRuntime {
     }
 
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] sortAsts, String[] orders, String[] dataTypes, String[] collations, String[] emptyOrders) {
-        if (nodes == null || nodes.length <= 1) return nodes;
-        Controller ctrl = getController();
-        Integer[] boxed = new Integer[nodes.length];
-        for (int i = 0; i < nodes.length; i++) boxed[i] = nodes[i];
-
-        Arrays.sort(boxed, (a, b) -> {
-            for (int k = 0; k < (sortAsts != null ? sortAsts.length : 0); k++) {
-                Object ast = sortAsts[k];
-                Sequence valA = ast != null ? ctrl.evalSequenceWithFocus(resolveStore(store, a), resolveNodeId(a), 1, 1, ast) : Sequence.empty();
-                Sequence valB = ast != null ? ctrl.evalSequenceWithFocus(resolveStore(store, b), resolveNodeId(b), 1, 1, ast) : Sequence.empty();
-                int cmp = compareSortValues(valA, valB, orders != null && k < orders.length ? orders[k] : "ascending");
-                if (cmp != 0) return cmp;
-            }
-            return 0;
-        });
-
-        int[] result = new int[nodes.length];
-        for (int i = 0; i < nodes.length; i++) result[i] = boxed[i];
-        return result;
-    }
-
-    private static int compareSortValues(Sequence a, Sequence b, String order) {
-        String strA = a != null && !a.isEmpty() ? a.head().stringValue() : "";
-        String strB = b != null && !b.isEmpty() ? b.head().stringValue() : "";
-        int cmp = strA.compareTo(strB);
-        return "descending".equalsIgnoreCase(order) ? -cmp : cmp;
+        return NodeSorter.sortNodes(store, contextNode, nodes, sortAsts, orders, dataTypes, null, null, collations, null);
     }
 
     public static void pushIterateScope() {
-        getController().iterateStack().push(new HashMap<String, Sequence>());
+        IterateRuntime.pushIterateScope(getController());
     }
 
     public static void popIterateScope() {
-        if (!getController().iterateStack().isEmpty()) {
-            getController().iterateStack().pop();
-        }
+        IterateRuntime.popIterateScope(getController());
     }
 
-    @SuppressWarnings("unchecked")
     public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast) {
-        Sequence val = ast != null ? getController().evalSequence(store, contextNode, ast) : Sequence.empty();
-        getController().currentFrame().setVariable(name, val);
-        Map<String, Sequence> scope = (Map<String, Sequence>) getController().iterateStack().peek();
-        if (scope != null) scope.put(name, val);
+        IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, null);
     }
 
-    @SuppressWarnings("unchecked")
+    public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+        IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, asTypeStr);
+    }
+
     public static void bindIterateParamLiteral(String name, String value) {
-        Sequence val = StringValue.of(value != null ? value : "");
-        getController().currentFrame().setVariable(name, val);
-        Map<String, Sequence> scope = (Map<String, Sequence>) getController().iterateStack().peek();
-        if (scope != null) scope.put(name, val);
+        IterateRuntime.bindIterateParamLiteral(getController(), name, value, null);
     }
 
-    @SuppressWarnings("unchecked")
+    public static void bindIterateParamLiteral(String name, String value, String asTypeStr) {
+        IterateRuntime.bindIterateParamLiteral(getController(), name, value, asTypeStr);
+    }
+
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast) {
-        Sequence val = ast != null ? getController().evalSequence(store, contextNode, ast) : Sequence.empty();
-        Map<String, Sequence> scope = (Map<String, Sequence>) getController().iterateStack().peek();
-        if (scope != null) scope.put(name, val);
+        IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, null);
     }
 
-    @SuppressWarnings("unchecked")
+    public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+        IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, asTypeStr);
+    }
+
     public static void setNextIterateParamLiteral(String name, String value) {
-        Sequence val = StringValue.of(value != null ? value : "");
-        Map<String, Sequence> scope = (Map<String, Sequence>) getController().iterateStack().peek();
-        if (scope != null) scope.put(name, val);
+        IterateRuntime.setNextIterateParamLiteral(getController(), name, value, null);
     }
 
-    @SuppressWarnings("unchecked")
+    public static void setNextIterateParamLiteral(String name, String value, String asTypeStr) {
+        IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asTypeStr);
+    }
+
     public static void advanceIterateParams() {
-        Map<String, Sequence> scope = (Map<String, Sequence>) getController().iterateStack().peek();
-        if (scope != null) {
-            for (var e : scope.entrySet()) {
-                getController().currentFrame().setVariable(e.getKey(), e.getValue());
-            }
-        }
+        IterateRuntime.advanceIterateParams(getController());
     }
 
     public static void enterIterateBody() {
@@ -1004,100 +1128,21 @@ public final class TransformRuntime {
     }
 
     public static void triggerIterateBreak() {
-        getController().setAttachment("iterateBreak", Boolean.TRUE);
+        IterateRuntime.triggerIterateBreak(getController());
     }
 
     public static boolean isIterateBreak() {
-        return Boolean.TRUE.equals(getController().getAttachment("iterateBreak"));
+        return IterateRuntime.isIterateBreak(getController());
     }
 
     public static void clearIterateBreak() {
-        getController().setAttachment("iterateBreak", null);
+        IterateRuntime.clearIterateBreak(getController());
     }
 
     // --- Error Variables & Pattern Matching ---
 
     public static String bindErrorVariables(Throwable t) {
-        String msg = t != null ? t.getMessage() : "";
-        if (msg == null) msg = "";
-        String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
-        String desc = msg;
-        Sequence errVal = Sequence.empty();
-        Sequence errMod = Sequence.empty();
-        Sequence errLine = Sequence.empty();
-        Sequence errCol = Sequence.empty();
-
-        if (t instanceof XsltException xe) {
-            String rawCode = xe.errorCode();
-            if (rawCode == null && xe.code() != null) rawCode = xe.code().localName();
-            if (rawCode != null) code = rawCode;
-            if (xe.errorObject() != null && !xe.errorObject().isEmpty()) errVal = xe.errorObject();
-            if (xe.location() != null && xe.location().isKnown()) {
-                if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
-                    errMod = Sequence.of(StringValue.of(xe.location().moduleUri()));
-                }
-                if (xe.location().line() >= 0) errLine = Sequence.of(IntegerValue.of(xe.location().line()));
-                if (xe.location().column() >= 0) errCol = Sequence.of(IntegerValue.of(xe.location().column()));
-            }
-            desc = t.getMessage();
-            if (desc != null && rawCode != null) {
-                if (desc.startsWith("[" + rawCode + "] ")) {
-                    desc = desc.substring(rawCode.length() + 3).trim();
-                } else if (desc.startsWith(rawCode + ": ")) {
-                    desc = desc.substring(rawCode.length() + 2).trim();
-                } else if (desc.contains("[" + rawCode + "] ")) {
-                    int idx = desc.indexOf("[" + rawCode + "] ");
-                    desc = desc.substring(idx + rawCode.length() + 3).trim();
-                }
-            }
-        } else if (t instanceof XPathException xpe) {
-            String rawCode = xpe.errorCode();
-            if (rawCode != null) code = rawCode;
-            desc = t.getMessage();
-            if (desc != null && rawCode != null) {
-                if (desc.startsWith("[" + rawCode + "] ")) {
-                    desc = desc.substring(rawCode.length() + 3).trim();
-                } else if (desc.startsWith(rawCode + ": ")) {
-                    desc = desc.substring(rawCode.length() + 2).trim();
-                } else if (desc.contains("[" + rawCode + "] ")) {
-                    int idx = desc.indexOf("[" + rawCode + "] ");
-                    desc = desc.substring(idx + rawCode.length() + 3).trim();
-                }
-            }
-        } else {
-            int colonIdx = msg.indexOf(":");
-            if (colonIdx > 0) {
-                String candidateCode = msg.substring(0, colonIdx).trim();
-                if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
-                    code = candidateCode;
-                    desc = msg.substring(colonIdx + 1).trim();
-                }
-            }
-        }
-        QNameValue qname;
-        if (code.startsWith("Q{") && code.contains("}")) {
-            int closeIdx = code.indexOf("}");
-            qname = QNameValue.of("", code.substring(2, closeIdx), code.substring(closeIdx + 1));
-        } else if (code.contains(":")) {
-            int idx = code.indexOf(":");
-            String pfx = code.substring(0, idx);
-            qname = QNameValue.of(pfx, "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "", code.substring(idx + 1));
-        } else {
-            qname = QNameValue.of("", "", code);
-        }
-        Sequence qnameSeq = Sequence.of(qname);
-        Sequence descSeq = Sequence.of(StringValue.of(desc != null ? desc : ""));
-        Controller ctrl = getController();
-        for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
-            ctrl.bindVariable(pfx + "code", qnameSeq);
-            ctrl.bindVariable(pfx + "description", descSeq);
-            ctrl.bindVariable(pfx + "value", errVal);
-            ctrl.bindVariable(pfx + "module", errMod);
-            ctrl.bindVariable(pfx + "line-number", errLine);
-            ctrl.bindVariable(pfx + "column-number", errCol);
-            ctrl.bindVariable(pfx + "additional", Sequence.empty());
-        }
-        return code;
+        return TransformInstructionHelper.bindErrorVariables(t, getController());
     }
 
     public static boolean matchesErrorCode(String errorCode, String errorsPattern) {
@@ -1145,10 +1190,12 @@ public final class TransformRuntime {
     }
 
     public static XmlSerializer createCaptureSerializer(boolean hasAsType) {
+        enterTemporaryOutputState();
         return new CaptureSerializer(new StringWriter(), hasAsType);
     }
 
     public static String finishCaptureSerializer(XmlSerializer serializer) {
+        exitTemporaryOutputState();
         if (serializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
             return formatSequence(cs.getCapturedSequence());
         }
@@ -1172,8 +1219,7 @@ public final class TransformRuntime {
     }
 
     public static void pushValueOfCaptureFrame() {
-        SequenceType asType = SEQUENCE_TYPE_CACHE.computeIfAbsent("xs:string", SequenceTypeParser::parse);
-        getController().templateFrameStack().push(new TemplateFrame(asType, new ArrayList<>()));
+        getController().templateFrameStack().push(new TemplateFrame(null, new ArrayList<>()));
     }
 
     public static String popValueOfCapture(String separator, String recordedText) {
@@ -1235,9 +1281,28 @@ public final class TransformRuntime {
 
     public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
         String prefix = evaluateAvt(store, contextNode, prefixAvt);
+        prefix = prefix != null ? prefix.trim() : "";
         String uri = selectAst != null ? evaluateString(store, contextNode, selectAst) : (defaultText != null ? defaultText : "");
+        uri = uri != null ? uri.trim() : "";
+
+        if (!prefix.isEmpty() && (!isValidNCName(prefix) || "xmlns".equals(prefix))) {
+            throw new XsltDynamicError("XTDE0920", "The evaluated prefix of xsl:namespace is not a valid NCName or is 'xmlns': '" + prefix + "'");
+        }
+        if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
+            throw new XsltDynamicError("XTDE0925", "The prefix 'xml' cannot be bound to any URI other than 'http://www.w3.org/XML/1998/namespace'");
+        }
+        if (!"xml".equals(prefix) && "http://www.w3.org/XML/1998/namespace".equals(uri)) {
+            throw new XsltDynamicError("XTDE0925", "The URI 'http://www.w3.org/XML/1998/namespace' can only be bound to the prefix 'xml'");
+        }
+        if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
+            throw new XsltDynamicError("XTDE0905", "The namespace URI 'http://www.w3.org/2000/xmlns/' is not permitted in xsl:namespace");
+        }
+        if (uri.isEmpty()) {
+            throw new XsltDynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
+        }
+
         if (serializer != null && !isTemplateReturningSequence()) {
-            serializer.namespace(prefix != null ? prefix.trim() : "", uri != null ? uri.trim() : "");
+            serializer.namespace(prefix, uri);
         }
     }
 
@@ -1306,18 +1371,51 @@ public final class TransformRuntime {
     }
 
     public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) {
-        Sequence seq = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();
-        StringBuilder sb = new StringBuilder();
-        String sep = separator != null ? separator : " ";
-        boolean first = true;
+        if (selectAst == null) {
+            String val = store != null ? store.getStringValue(contextNode) : "";
+            emitText(serializer, val, doe);
+            return;
+        }
+        Sequence seq = getController().evalSequence(store, contextNode, selectAst);
+        if (seq == null || seq.isEmpty()) return;
+        List<Item> merged = new ArrayList<>();
+        StringBuilder pendingText = null;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
-            Item item = it.next();
-            if (!first) sb.append(sep);
-            first = false;
-            sb.append(item.stringValue());
+            Item itm = it.next();
+            if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                String str = ni.stringValue();
+                if (!str.isEmpty()) {
+                    if (pendingText == null) pendingText = new StringBuilder(str);
+                    else pendingText.append(str);
+                }
+            } else {
+                if (pendingText != null) {
+                    merged.add(StringValue.of(pendingText.toString()));
+                    pendingText = null;
+                }
+                merged.add(itm);
+            }
         }
-        emitText(serializer, sb.toString(), doe);
+        if (pendingText != null) merged.add(StringValue.of(pendingText.toString()));
+        if (merged.isEmpty()) return;
+        Sequence.Builder mb = Sequence.builder();
+        for (Item item : merged) mb.add(item);
+        Sequence result = XdmCoercion.atomize(mb.build());
+        if (result.size() == 1) {
+            emitText(serializer, result.head().stringValue(), doe);
+        } else {
+            String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
+            StringBuilder sb = new StringBuilder();
+            SequenceIterator iter = result.iterate();
+            boolean first = true;
+            while (iter.hasNext()) {
+                if (!first) sb.append(sep);
+                sb.append(iter.next().stringValue());
+                first = false;
+            }
+            emitText(serializer, sb.toString(), doe);
+        }
     }
 
     public static void emitDocument(NodeStore store, int contextNode, int docId, XmlSerializer serializer) {
@@ -1332,6 +1430,19 @@ public final class TransformRuntime {
         if (p != null) {
             Sequence seq = p.produce(store, contextNode);
             recordTemplateItems(seq);
+            if (serializer != null && seq != null && !seq.isEmpty()) {
+                Item item = seq.head();
+                if (serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer rxs) {
+                    rxs.recordItem(item);
+                } else if (serializer instanceof CaptureSerializer cs) {
+                    cs.recordItem(item);
+                } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                           "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                    serializer.characters(CopyRuntime.serializeJson((MapItem) item, serializer.getProperties().allowDuplicateNames()), false);
+                } else {
+                    throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+                }
+            }
         }
     }
 
@@ -1340,6 +1451,19 @@ public final class TransformRuntime {
         if (p != null) {
             Sequence seq = p.produce(store, contextNode);
             recordTemplateItems(seq);
+            if (serializer != null && seq != null && !seq.isEmpty()) {
+                Item item = seq.head();
+                if (serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer rxs) {
+                    rxs.recordItem(item);
+                } else if (serializer instanceof CaptureSerializer cs) {
+                    cs.recordItem(item);
+                } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                           "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                    serializer.characters(CopyRuntime.serializeJson((MapItem) item, serializer.getProperties().allowDuplicateNames()), false);
+                } else {
+                    throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+                }
+            }
         }
     }
 
@@ -1386,7 +1510,7 @@ public final class TransformRuntime {
     }
 
     public static byte getNodeKind(NodeStore store, int contextNode) {
-        if (contextNode < 0) {
+        if (contextNode < 0 || contextNode >= 1_000_000_000) {
             Item item = getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
                 return ni.nodeStore().getNodeKind(ni.nodeId());
@@ -1395,6 +1519,15 @@ public final class TransformRuntime {
         }
         if (store == null) return -1;
         return store.getNodeKind(contextNode);
+    }
+
+    public static void outputAtomicItem(int contextNode, XmlSerializer serializer) {
+        if (contextNode >= 1_000_000_000 || contextNode < 0) {
+            Item synth = getSyntheticItem(contextNode);
+            if (synth != null && serializer != null) {
+                serializer.characters(synth.stringValue(), false);
+            }
+        }
     }
 
     // --- Dynamic Expressions, Messages & Assertions ---
@@ -1435,41 +1568,19 @@ public final class TransformRuntime {
     }
 
     public static String formatSequence(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        boolean first = true;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item itm = it.next();
-            if (!first) sb.append(" ");
-            first = false;
-            sb.append(itm != null ? itm.stringValue() : "");
-        }
-        return sb.toString();
+        return MessageRuntime.formatSequence(seq);
     }
 
     public static String combineMessage(String selectMsg, String bodyMsg) {
-        if (selectMsg != null && !selectMsg.isEmpty() && bodyMsg != null && !bodyMsg.isEmpty()) {
-            return selectMsg + bodyMsg;
-        }
-        return selectMsg != null && !selectMsg.isEmpty() ? selectMsg : (bodyMsg != null ? bodyMsg : "");
+        return MessageRuntime.combineMessage(selectMsg, bodyMsg);
     }
 
     public static void emitMessage(String message, String terminate, String errorCode) {
-        boolean term = "yes".equalsIgnoreCase(terminate) || "true".equalsIgnoreCase(terminate);
-        getController().recordedMessages().add(message != null ? message : "");
-        if (term) {
-            String code = errorCode != null && !errorCode.isBlank() ? errorCode : "XTMM9000";
-            throw new XsltDynamicError(code, message != null ? message : "Transformation terminated by xsl:message");
-        }
+        MessageRuntime.emitMessage(getController(), message, terminate, errorCode);
     }
 
     public static void executeAssert(boolean testResult, String message, String errorCode) {
-        if (!getController().assertionsEnabled()) return;
-        if (!testResult) {
-            String code = errorCode != null && !errorCode.isBlank() ? errorCode : "XTMM9001";
-            throw new XsltDynamicError(code, message != null ? message : "Assertion failed");
-        }
+        MessageRuntime.executeAssert(getController(), testResult, message, errorCode);
     }
 
     public static boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
@@ -1509,51 +1620,13 @@ public final class TransformRuntime {
     }
 
     public static void applyAttributeSets(String className, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) {
-        if (setNames == null || setNames.length == 0) return;
-        List<AttributeSetDefinition> allSets = STYLESHEET_ATTRIBUTE_SETS.get(className);
-        if (allSets == null || allSets.isEmpty()) return;
-        Controller ctrl = getController();
-        for (String setName : setNames) {
-            if (setName != null && !setName.isBlank()) {
-                applyAttributeSetRecursive(allSets, setName.trim(), store, contextNode, serializer, ctrl);
-            }
-        }
-    }
-
-    private static boolean attributeSetNameMatches(String defName, String requestedName) {
-        if (defName == null || requestedName == null) return false;
-        if (defName.equals(requestedName)) return true;
-        if (defName.startsWith("##pkg_") != requestedName.startsWith("##pkg_")) return false;
-        String defLocal = defName.contains("}") ? defName.substring(defName.indexOf('}') + 1) : (defName.contains(":") ? defName.substring(defName.indexOf(':') + 1) : defName);
-        String reqLocal = requestedName.contains("}") ? requestedName.substring(requestedName.indexOf('}') + 1) : (requestedName.contains(":") ? requestedName.substring(requestedName.indexOf(':') + 1) : requestedName);
-        return defLocal.equals(reqLocal);
-    }
-
-    private static void applyAttributeSetRecursive(List<AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
-        List<AttributeSetDefinition> matching = new ArrayList<>();
-        for (AttributeSetDefinition def : allSets) {
-            if (attributeSetNameMatches(def.name(), setName)) {
-                matching.add(def);
-            }
-        }
-        matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
-        for (AttributeSetDefinition def : matching) {
-            if ("abstract".equals(def.visibility())) {
-                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
-            }
-            if (def.useAttributeSets() != null) {
-                for (String used : def.useAttributeSets()) {
-                    applyAttributeSetRecursive(allSets, used, store, contextNode, serializer, ctrl);
-                }
-            }
-            def.apply(store, contextNode, serializer, ctrl);
-        }
+        TransformInstructionHelper.applyAttributeSets(STYLESHEET_ATTRIBUTE_SETS.get(className), store, contextNode, setNames, serializer, getController());
     }
 
     // --- Type Validation & Coercion ---
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
-        return TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        return TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0570");
     }
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) {
@@ -1561,7 +1634,7 @@ public final class TransformRuntime {
     }
 
     public static Sequence validateAndCoerceTemplateReturn(String templateName, Sequence result, SequenceType expectedType) {
-        return TypeValidator.validateAndCoerce(templateName, result, expectedType, "XTTE0505");
+        return TypeValidator.validateAndCoerceTemplateReturn(templateName, result, expectedType);
     }
 
     public static Sequence validateAndCoerceTemplateReturn(String name, Sequence result, SequenceType expectedType, String errorCode) {
@@ -1572,12 +1645,14 @@ public final class TransformRuntime {
 
     public static void pushDefaultCollation(String uri) {
         getController().defaultCollationStack().push(uri);
+        de.lyca.dagny.runtime.collation.CollationContext.setDefaultCollation(uri);
     }
 
     public static void popDefaultCollation() {
         if (!getController().defaultCollationStack().isEmpty()) {
             getController().defaultCollationStack().pop();
         }
+        de.lyca.dagny.runtime.collation.CollationContext.setDefaultCollation(getController().defaultCollation());
     }
 
     public static void pushBackwardsCompatible(boolean bc) {
@@ -1596,6 +1671,11 @@ public final class TransformRuntime {
 
     public static void clearInstructionBackwardsCompatible() {
         popBackwardsCompatible();
+    }
+
+    public static boolean isCurrentBackwardsCompatible() {
+        java.util.Deque<Boolean> stack = getController().backwardsCompatibleStack();
+        return !stack.isEmpty() && stack.peek();
     }
 
     public static void pushBaseUri(String uri) {
@@ -1682,6 +1762,14 @@ public final class TransformRuntime {
     public static FlatNodeStore getCurrentStylesheetStore() {
         if (currentStylesheetStore != null) return currentStylesheetStore;
         return (FlatNodeStore) getController().stylesheetStore();
+    }
+
+    public static void setCurrentStylesheet(Object stylesheet) {
+        getController().setAttachment("stylesheet", stylesheet);
+    }
+
+    public static Object getCurrentStylesheet() {
+        return getController().getAttachment("stylesheet");
     }
 
     // --- Delegation to Domain Runtimes ---
@@ -1823,7 +1911,7 @@ public final class TransformRuntime {
     }
 
     public static void raiseUnsupportedInstruction(String name) {
-        throw new XsltDynamicError("XTDE0000", "Unsupported XSLT instruction: " + name);
+        throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
     }
 
     private static int[] toIntArray(List<Integer> list) {
@@ -1849,22 +1937,11 @@ public final class TransformRuntime {
     // --- Validation Helpers ---
 
     public static boolean isValidQName(String name) {
-        if (name == null || name.isEmpty()) return false;
-        String[] parts = name.split(":", -1);
-        if (parts.length > 2) return false;
-        for (String part : parts) {
-            if (part.isEmpty() || !isValidNCName(part)) return false;
-        }
-        return true;
+        return TypeValidator.isValidQName(name);
     }
 
     public static boolean isValidNCName(String s) {
-        if (s == null || s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
-        for (int i = 1; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
-        }
-        return true;
+        return TypeValidator.isValidNCName(s);
     }
 
     // --- Dynamic Attribute, Comment, PI, Assert Overloads ---

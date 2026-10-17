@@ -200,7 +200,13 @@ public record ParseContext(
 
     public static ParseContext root(org.w3c.dom.Element elem, String baseUri, String version) {
         Map<String, String> ns = elem != null ? LoaderUtils.getInScopeNamespaces(elem) : Map.of();
-        return createRoot(baseUri != null ? baseUri : "", ns, version != null ? version : "3.0");
+        boolean expandText = elem != null && LoaderUtils.getInScopeExpandText(elem);
+        String defaultCollation = elem != null ? LoaderUtils.getInScopeDefaultCollation(elem) : null;
+        return new ParseContext(
+                baseUri != null ? baseUri : "", ns,
+                null, "#default", expandText, version != null ? version : "3.0",
+                0, 0
+        ).withDefaultCollation(defaultCollation);
     }
 
 }

@@ -5,7 +5,7 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.jaxp.DagnyTransformer;
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
@@ -62,7 +62,7 @@ public final class W3cTestSuiteRunner {
 
     public void clearCache() {
         templatesCache.clear();
-        BytecodeRuntimeHelper.clearAllStylesheetRegistrations();
+        TransformRuntime.clearAllStylesheetRegistrations();
     }
 
     private static class BoundedStringWriter extends Writer {
@@ -99,6 +99,7 @@ public final class W3cTestSuiteRunner {
 
     public TestResult runTestCase(W3cTestCase tc) {
         long start = System.nanoTime();
+        TransformRuntime.clearUnboundController();
         Transformer transformer = null;
         TemplatesCacheKey cacheKey = cachingEnabled ? TemplatesCacheKey.of(tc) : null;
         try {
@@ -185,9 +186,9 @@ public final class W3cTestSuiteRunner {
                         : new StreamSource(new StringReader(tc.inputXml()));
             }
             InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
-            BytecodeRuntimeHelper.setCurrentResultDocumentHandler(resultDocHandler);
-            BytecodeRuntimeHelper.clearRecordedMessages();
-            BytecodeRuntimeHelper.setAssertionsEnabled(tc.assertionsEnabled());
+            TransformRuntime.setCurrentResultDocumentHandler(resultDocHandler);
+            TransformRuntime.clearRecordedMessages();
+            TransformRuntime.setAssertionsEnabled(tc.assertionsEnabled());
             if (tc.assertion() != null && tc.assertion().requiresXml()) {
                 transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");
             }
@@ -196,7 +197,7 @@ public final class W3cTestSuiteRunner {
             if (tc.baseOutputUri() != null) {
                 streamResult.setSystemId(tc.baseOutputUri());
                 transformer.setParameter("base-output-uri", tc.baseOutputUri());
-                BytecodeRuntimeHelper.setBaseOutputUri(tc.baseOutputUri());
+                TransformRuntime.setBaseOutputUri(tc.baseOutputUri());
             }
 
             if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
@@ -211,7 +212,7 @@ public final class W3cTestSuiteRunner {
                         var selAst = XPathParser.parse(tc.sourceSelect());
                         Sequence selSeq = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
                         if (selSeq != null && !selSeq.isEmpty() && selSeq.head() instanceof NodeItem ni) {
-                            BytecodeRuntimeHelper.setInitialContextNode(ni.nodeId());
+                            TransformRuntime.setInitialContextNode(ni.nodeId());
                         }
                     }
                 } catch (Exception ignored) {}
@@ -222,14 +223,16 @@ public final class W3cTestSuiteRunner {
             long duration = System.nanoTime() - start;
             String actual = writer.toString();
             Map<String, String> secondaryDocs = resultDocHandler.getResults();
-            List<String> messages = BytecodeRuntimeHelper.getRecordedMessages();
+            List<String> messages = (transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null)
+                    ? new java.util.ArrayList<>(dt.controller().recordedMessages())
+                    : TransformRuntime.getRecordedMessages();
 
             Sequence rawResult = null;
             if (transformer instanceof DagnyTransformer dt) {
                 rawResult = dt.getLastRawResult();
             }
             if (rawResult == null) {
-                rawResult = BytecodeRuntimeHelper.getRawResultSequence();
+                rawResult = TransformRuntime.getRawResultSequence();
             }
             ResultAssertion assertion = tc.assertion();
             if (assertion != null) {
@@ -251,7 +254,7 @@ public final class W3cTestSuiteRunner {
             }
             long duration = System.nanoTime() - start;
             String errorCode = extractErrorCode(e);
-            List<String> messages = BytecodeRuntimeHelper.getRecordedMessages();
+            List<String> messages = TransformRuntime.getRecordedMessages();
             ResultAssertion assertion = tc.assertion();
             if (assertion != null && assertion.matchesError(errorCode, e, messages)) {
                 return TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration);
@@ -267,10 +270,10 @@ public final class W3cTestSuiteRunner {
         } finally {
             if (cacheKey == null) {
                 if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
-                    BytecodeRuntimeHelper.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
+                    TransformRuntime.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
                 }
             }
-            BytecodeRuntimeHelper.cleanupTransform();
+            TransformRuntime.cleanupTransform();
         }
     }
 

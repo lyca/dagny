@@ -1,6 +1,5 @@
 package de.lyca.dagny.harness.w3c;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicContainer;
@@ -16,6 +15,7 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -214,8 +214,10 @@ class W3cConformanceTest {
             }
 
             String caseFilter = System.getProperty("dagny.w3c.caseFilter", "");
+            List<String> caseFilters = caseFilter.isBlank() ? List.of()
+                    : Arrays.stream(caseFilter.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
             return cases.stream()
-                    .filter(tc -> caseFilter.isBlank() || tc.id().contains(caseFilter))
+                    .filter(tc -> caseFilters.isEmpty() || caseFilters.stream().anyMatch(f -> tc.id().contains(f)))
                     .map(tc -> DynamicTest.dynamicTest(tc.id(), () -> {
                 TestResult result = runner.runTestCase(tc);
                 setTotal.incrementAndGet();

@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -224,6 +225,8 @@ public final class Controller {
 
     // --- Frames & Loop Stacks ---
     private final Deque<TemplateFrame> templateFrameStack = new ArrayDeque<>();
+    private final Deque<Integer> templateContextNodeStack = new ArrayDeque<>();
+    public Deque<Integer> templateContextNodeStack() { return templateContextNodeStack; }
     private final Deque<Object> iterateStack = new ArrayDeque<>();
 
     // --- Generic Attachments ---
@@ -237,6 +240,9 @@ public final class Controller {
     public Controller(Executable exec, DynamicContext dynamicContext) {
         this.exec = exec != null ? exec : Executable.empty();
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
+        if (this.exec.staticContext() != null && this.exec.staticContext().defaultCollation() != null) {
+            this.defaultCollation = this.exec.staticContext().defaultCollation();
+        }
         this.variableBinder = defaultVariableBinder;
         // Initialize root global frame
         this.globalFrame = new Frame(null, 32);
@@ -290,7 +296,12 @@ public final class Controller {
         if (ast == null) return Sequence.empty();
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
-            return bridge.evaluate(ast, store, contextNode, 1, 1, currentVariables());
+            try {
+                return bridge.evaluate(ast, store, contextNode, 1, 1, currentVariables());
+            } catch (Exception e) {
+                if (messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
         }
         return Sequence.empty();
     }
@@ -299,7 +310,12 @@ public final class Controller {
         if (ast == null) return Sequence.empty();
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
-            return bridge.evaluate(ast, store, contextNode, position, last, currentVariables());
+            try {
+                return bridge.evaluate(ast, store, contextNode, position, last, currentVariables());
+            } catch (Exception e) {
+                if (messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
         }
         return Sequence.empty();
     }
@@ -318,7 +334,12 @@ public final class Controller {
         if (avt instanceof String s && !s.contains("{")) return s;
         AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
         if (eval != null) {
-            return eval.evaluate(store, contextNode, avt);
+            try {
+                return eval.evaluate(store, contextNode, avt);
+            } catch (Exception e) {
+                if (messageDepth() > 0) return "";
+                throw e;
+            }
         }
         return avt.toString();
     }
@@ -331,6 +352,10 @@ public final class Controller {
         if (!focusResetStack.isEmpty()) {
             focusResetStack.pop();
         }
+    }
+
+    public Deque<Boolean> focusResetStack() {
+        return focusResetStack;
     }
 
     public boolean isFocusReset() {
@@ -408,6 +433,10 @@ public final class Controller {
     public Sequence currentOutputUri() {
         if (currentOutputUriSupplier != null) {
             return currentOutputUriSupplier.get();
+        }
+        Sequence res = DocumentRuntime.currentResultDocument(this);
+        if (res != null && !res.isEmpty()) {
+            return res;
         }
         if (dynamicContext != null && dynamicContext.currentOutputUri() != null) {
             return StringValue.of(dynamicContext.currentOutputUri());
@@ -622,6 +651,16 @@ public final class Controller {
         return backwardsCompatibleStack;
     }
 
+    public boolean isBackwardsCompatible() {
+        if (!backwardsCompatibleStack.isEmpty()) {
+            return backwardsCompatibleStack.peek();
+        }
+        if (exec != null && exec.staticContext() != null) {
+            return exec.staticContext().backwardsCompatible();
+        }
+        return false;
+    }
+
     // --- Parameters ---
 
     public Map<String, Sequence> suppliedParameters() {
@@ -726,8 +765,10 @@ public final class Controller {
                 if (frame.outputItems() != null) {
                     if (disableOutputEscaping) {
                         frame.setHasDoe(true);
+                        frame.outputItems().add(DoeStringValue.of(text.toString()));
+                    } else {
+                        frame.outputItems().add(StringValue.of(text.toString()));
                     }
-                    frame.outputItems().add(StringValue.of(text.toString()));
                     break;
                 }
             }
@@ -1308,6 +1349,7 @@ public final class Controller {
         temporaryOutputDepth = 0;
         stylesheetStore = null;
         templateFrameStack.clear();
+        templateContextNodeStack.clear();
         iterateStack.clear();
         attachments.clear();
     }

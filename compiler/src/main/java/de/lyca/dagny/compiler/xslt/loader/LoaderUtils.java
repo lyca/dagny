@@ -1,6 +1,10 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TypeValidator;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
@@ -178,18 +182,22 @@ public final class LoaderUtils {
     }
 
     public static String extractVersion(Element elem) {
-        if (elem == null) return null;
-        if (XSLT_NS.equals(elem.getNamespaceURI())) {
-            if (elem.hasAttribute("version")) {
-                return elem.getAttribute("version").trim();
+        Node curr = elem;
+        while (curr != null && curr.getNodeType() == Node.ELEMENT_NODE) {
+            Element el = (Element) curr;
+            if (XSLT_NS.equals(el.getNamespaceURI())) {
+                if (el.hasAttribute("version")) {
+                    return el.getAttribute("version").trim();
+                }
             }
-        }
-        if (elem.hasAttributeNS(XSLT_NS, "version")) {
-            return elem.getAttributeNS(XSLT_NS, "version").trim();
-        } else if (elem.hasAttribute("xsl:version")) {
-            return elem.getAttribute("xsl:version").trim();
-        } else if (elem.hasAttribute("version")) {
-            return elem.getAttribute("version").trim();
+            if (el.hasAttributeNS(XSLT_NS, "version")) {
+                return el.getAttributeNS(XSLT_NS, "version").trim();
+            } else if (el.hasAttribute("xsl:version")) {
+                return el.getAttribute("xsl:version").trim();
+            } else if (el.hasAttribute("version")) {
+                return el.getAttribute("version").trim();
+            }
+            curr = curr.getParentNode();
         }
         return null;
     }
@@ -228,6 +236,20 @@ public final class LoaderUtils {
             return elem.getAttribute("xsl:expand-text").trim();
         }
         return null;
+    }
+
+    public static boolean getInScopeExpandText(Element elem) {
+        Node curr = elem;
+        while (curr != null) {
+            if (curr instanceof Element el) {
+                String exp = extractExpandText(el);
+                if (exp != null) {
+                    return parseExpandTextValue(exp);
+                }
+            }
+            curr = curr.getParentNode();
+        }
+        return false;
     }
 
     public static boolean parseExpandTextValue(String val) {
@@ -537,7 +559,7 @@ public final class LoaderUtils {
     }
 
     public static boolean parseBooleanAttribute(String val, String attrName) {
-        if (val == null || val.isBlank()) return false;
+        if (val == null) return false;
         String trimmed = val.trim();
         if ("yes".equals(trimmed) || "true".equals(trimmed) || "1".equals(trimmed)) {
             return true;
@@ -551,9 +573,9 @@ public final class LoaderUtils {
     public static void validateValidationAttribute(String rawVal, String elemName) {
         if (rawVal == null) return;
         String val = rawVal.trim();
-        if ("strict".equals(val) || "lax".equals(val)) {
+        if ("strict".equals(val)) {
             throw new XsltStaticError("XTSE1660", "Schema-aware validation='" + val + "' on " + elemName + " is not supported");
-        } else if (!"preserve".equals(val) && !"strip".equals(val)) {
+        } else if (!"preserve".equals(val) && !"strip".equals(val) && !"lax".equals(val)) {
             throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": '" + rawVal + "'");
         }
     }
@@ -731,7 +753,7 @@ public final class LoaderUtils {
                 if (!asType.matches(staticVal)) {
                     String errCode = isParam ? "XTTE0590" : "XTTE0570";
                     try {
-                        BytecodeRuntimeHelper.validateAndCoerce(name, staticVal, asType.toString(), errCode);
+                        TypeValidator.validateAndCoerce(name, staticVal, asType.toString(), errCode);
                     } catch (Exception e) {
                         throw new XsltTypeError(errCode,
                                 "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
@@ -778,4 +800,35 @@ public final class LoaderUtils {
         return false;
     }
 
+    public static String evaluateStaticAvt(String avtPattern, Map<String, Sequence> staticVars, NodeStore dummyStore, String defaultNamespace) {
+        if (avtPattern == null || !avtPattern.contains("{")) {
+            return avtPattern != null ? avtPattern : "";
+        }
+        AttributeValueTemplate avt = AttributeValueTemplate.parse(avtPattern, defaultNamespace);
+        StringBuilder sb = new StringBuilder();
+        for (var part : avt.parts()) {
+            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
+                sb.append(lit.text());
+            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
+                if (exp.ast() == null || exp.expr().isEmpty()) {
+                    continue;
+                }
+                try {
+                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), staticVars);
+                    res = XdmCoercion.atomize(res);
+                    var it = res.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
+                } catch (Exception e) {
+                    if (e instanceof XsltException xe) throw xe;
+                    throw new XsltStaticError("XTSE0350", "Error evaluating shadow attribute AVT '{" + exp.expr() + "}': " + e.getMessage(), e);
+                }
+            }
+        }
+        return sb.toString();
+    }
 }

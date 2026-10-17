@@ -423,6 +423,31 @@ public CopyOfInstruction parseCopyOf(Element elem, ParseContext context) {
     }
 
 public Map<String, String> getLiteralResultNamespaces(Element elem) {
+        return getLiteralResultNamespaces(elem, null);
+    }
+
+    private NamespaceAliasDefinition findApplicableAlias(ParseContext context, String prefix, String uri) {
+        if (context == null || context.namespaceAliases() == null || context.namespaceAliases().isEmpty()) {
+            return null;
+        }
+        NamespaceAliasDefinition best = null;
+        for (NamespaceAliasDefinition alias : context.namespaceAliases()) {
+            boolean match = (prefix != null && !prefix.isEmpty() && prefix.equals(alias.stylesheetPrefix()))
+                    || (uri != null && !uri.isEmpty() && uri.equals(alias.stylesheetUri()));
+            if (match) {
+                if (best == null || alias.importPrecedence() > best.importPrecedence()) {
+                    best = alias;
+                } else if (alias.importPrecedence() == best.importPrecedence()) {
+                    if (!Objects.equals(alias.resultUri(), best.resultUri())) {
+                        throw new XsltStaticError("XTSE0810", "Conflicting namespace-alias declarations with same import precedence");
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    public Map<String, String> getLiteralResultNamespaces(Element elem, ParseContext context) {
         Map<String, String> nsMap = LoaderUtils.getInScopeNamespaces(elem);
         Set<String> excludedPrefixes = new HashSet<>();
         boolean excludeAll = false;
@@ -471,6 +496,15 @@ public Map<String, String> getLiteralResultNamespaces(Element elem) {
         for (var entry : nsMap.entrySet()) {
             String p = entry.getKey();
             String u = entry.getValue();
+
+            NamespaceAliasDefinition alias = findApplicableAlias(context, p, u);
+            if (alias != null) {
+                String resPrefix = alias.resultPrefix() != null ? alias.resultPrefix() : "";
+                String resUri = alias.resultUri() != null ? alias.resultUri() : "";
+                result.put(resPrefix, resUri);
+                continue;
+            }
+
             if (LoaderUtils.XSLT_NS.equals(u)) {
                 continue;
             }
@@ -929,13 +963,10 @@ public LiteralResultElement parseLiteralResultElement(Element elem, ParseContext
         String localName = elem.getLocalName();
         String uri = elem.getNamespaceURI();
 
-        for (NamespaceAliasDefinition alias : context.namespaceAliases()) {
-            if ((prefix != null && prefix.equals(alias.stylesheetPrefix())) ||
-                    (uri != null && uri.equals(alias.stylesheetUri()))) {
-                prefix = alias.resultPrefix().isEmpty() ? null : alias.resultPrefix();
-                uri = alias.resultUri();
-                break;
-            }
+        NamespaceAliasDefinition elemAlias = findApplicableAlias(context, prefix, uri);
+        if (elemAlias != null) {
+            prefix = elemAlias.resultPrefix().isEmpty() ? null : elemAlias.resultPrefix();
+            uri = elemAlias.resultUri();
         }
 
         List<String> useAttributeSets = List.of();
@@ -979,18 +1010,15 @@ public LiteralResultElement parseLiteralResultElement(Element elem, ParseContext
             String attrName = attr.getNodeName();
             String attrPrefix = attr.getPrefix();
             String attrUri = attr.getNamespaceURI();
-            for (NamespaceAliasDefinition alias : context.namespaceAliases()) {
-                if ((attrPrefix != null && attrPrefix.equals(alias.stylesheetPrefix())) ||
-                        (attrUri != null && attrUri.equals(alias.stylesheetUri()))) {
-                    String local = attr.getLocalName() != null ? attr.getLocalName() : attrName;
-                    attrName = alias.resultPrefix().isEmpty() ? local : alias.resultPrefix() + ":" + local;
-                    break;
-                }
+            NamespaceAliasDefinition attrAlias = findApplicableAlias(context, attrPrefix, attrUri);
+            if (attrAlias != null) {
+                String local = attr.getLocalName() != null ? attr.getLocalName() : attrName;
+                attrName = attrAlias.resultPrefix().isEmpty() ? local : attrAlias.resultPrefix() + ":" + local;
             }
             attributes.put(attrName, AttributeValueTemplate.parse(attr.getNodeValue(), context.xpathDefaultNamespace(), LoaderUtils.getInScopeNamespaces(elem)));
         }
 
-        Map<String, String> inScopeNs = getLiteralResultNamespaces(elem);
+        Map<String, String> inScopeNs = getLiteralResultNamespaces(elem, context);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(elem, context);
         Boolean backwardsCompatible = null;
         String elemVer = LoaderUtils.extractVersion(elem);

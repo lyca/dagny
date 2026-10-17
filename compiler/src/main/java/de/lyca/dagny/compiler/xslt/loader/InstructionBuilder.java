@@ -6,7 +6,7 @@ import de.lyca.dagny.compiler.xslt.model.*;
 
 
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import org.w3c.dom.Element;
@@ -218,10 +218,10 @@ public class InstructionBuilder {
         }
     }
 
-        public XsltInstruction handleUnknownXsltInstruction(Element elem, ParseContext context) {
+    public XsltInstruction handleUnknownXsltInstruction(Element elem, ParseContext context) {
         if (LoaderUtils.isForwardsCompatible(elem, context.version())) {
-            List<XsltInstruction> fallbacks = extractFallbacks(elem, context);
-            if (fallbacks != null && !fallbacks.isEmpty()) {
+            if (hasFallbackChildren(elem)) {
+                List<XsltInstruction> fallbacks = extractFallbacks(elem, context);
                 return new FallbackInstruction(fallbacks);
             }
             throw new XsltStaticError("XTSE0010", "Unknown XSLT instruction <xsl:" + elem.getLocalName() + "> has no xsl:fallback children");
@@ -230,11 +230,24 @@ public class InstructionBuilder {
     }
 
     public XsltInstruction handleExtensionInstruction(Element elem, ParseContext context) {
-        List<XsltInstruction> fallbacks = extractFallbacks(elem, context);
-        if (fallbacks != null && !fallbacks.isEmpty()) {
+        if (hasFallbackChildren(elem)) {
+            List<XsltInstruction> fallbacks = extractFallbacks(elem, context);
             return new FallbackInstruction(fallbacks);
         }
         return new UnsupportedInstruction(elem.getNodeName());
+    }
+
+    private boolean hasFallbackChildren(Element elem) {
+        NodeList children = elem.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node node = children.item(i);
+            if (node.getNodeType() == Node.ELEMENT_NODE &&
+                    LoaderUtils.XSLT_NS.equals(node.getNamespaceURI()) &&
+                    "fallback".equals(node.getLocalName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public List<XsltInstruction> extractFallbacks(Element elem, ParseContext context) {
@@ -998,18 +1011,18 @@ public VariableInstruction parseVariable(Element elem, ParseContext context) {
             throw new XsltStaticError("XTSE0080", "xsl:variable name cannot be in XSLT namespace: " + name);
         }
         String select = elem.hasAttribute("select") ? elem.getAttribute("select").trim() : null;
-        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        List<XsltInstruction> body = parseInstructionList(elem, context);
+        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, varContext.xpathDefaultNamespace(), varContext.namespaces()) : null;
+        List<XsltInstruction> body = parseInstructionList(elem, varContext);
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
-            selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
+            selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, varContext.xpathDefaultNamespace(), varContext.namespaces());
             body = List.of();
         }
         boolean isParam = "param".equals(elem.getLocalName()) || "with-param".equals(elem.getLocalName());
-        SequenceType asType = elem.hasAttribute("as") ? LoaderUtils.parseSequenceType(elem.getAttribute("as").trim(), elem, context.xpathDefaultNamespace()) : null;
+        SequenceType asType = elem.hasAttribute("as") ? LoaderUtils.parseSequenceType(elem.getAttribute("as").trim(), elem, varContext.xpathDefaultNamespace()) : null;
         String asTypeStr = elem.hasAttribute("as") ? elem.getAttribute("as").trim() : null;
         String visibility = elem.hasAttribute("visibility") ? elem.getAttribute("visibility").trim() : null;
-        if (visibility == null && context.isPackage() && isParam && !"with-param".equals(elem.getLocalName())) {
+        if (visibility == null && varContext.isPackage() && isParam && !"with-param".equals(elem.getLocalName())) {
             parentNode = elem.getParentNode();
             boolean inOverride = parentNode != null && "override".equals(parentNode.getLocalName());
             if (!inOverride) {
@@ -1021,7 +1034,7 @@ public VariableInstruction parseVariable(Element elem, ParseContext context) {
                 throw new XsltStaticError("XTSE0020", "Invalid visibility on variable: " + visibility);
             }
             if ("abstract".equals(visibility)) {
-                if (!context.isPackage()) {
+                if (!varContext.isPackage()) {
                     throw new XsltStaticError("XTSE0020", "visibility='abstract' on variable only allowed at package level");
                 }
                 if (select != null || (body != null && !body.isEmpty())) {
@@ -1040,10 +1053,10 @@ public VariableInstruction parseVariable(Element elem, ParseContext context) {
             } catch (Exception ignored) {}
         } else {
             try {
-                backwardsCompatible = Double.parseDouble(context.version()) < 2.0;
+                backwardsCompatible = Double.parseDouble(varContext.version()) < 2.0;
             } catch (Exception ignored) {}
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, context.baseUri(), backwardsCompatible);
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible);
     }
 
 public MessageInstruction parseMessage(Element elem, ParseContext context) {
@@ -1237,7 +1250,7 @@ public EvaluateInstruction parseEvaluate(Element elem, ParseContext context) {
                 xpathDefaultNs,
                 defaultCollation
         );
-        BytecodeRuntimeHelper.registerEvaluateInstruction(evalId, inst);
+        AstInstructionEvaluator.registerEvaluateInstruction(evalId, inst);
         return inst;
     }
 }

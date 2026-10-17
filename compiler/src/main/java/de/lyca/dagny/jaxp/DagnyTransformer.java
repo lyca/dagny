@@ -1,6 +1,7 @@
 package de.lyca.dagny.jaxp;
 
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -23,6 +24,10 @@ import java.util.Properties;
  * Standard JAXP {@link Transformer} implementation delegating to a {@link CompiledStylesheet}.
  */
 public final class DagnyTransformer extends Transformer {
+
+    static {
+        de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge.initialize();
+    }
 
     private final CompiledStylesheet compiledStylesheet;
     private final de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet;
@@ -51,6 +56,9 @@ public final class DagnyTransformer extends Transformer {
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.controller = controller != null ? controller : new Controller();
+        if (stylesheet != null && stylesheet.namespaces() != null) {
+            this.controller.setStylesheetNamespaces(stylesheet.namespaces());
+        }
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
@@ -74,7 +82,7 @@ public final class DagnyTransformer extends Transformer {
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 } finally {
-                    BytecodeRuntimeHelper.exportAmbientState(controller);
+                    TransformRuntime.exportAmbientState(controller);
                 }
             });
         } catch (RuntimeException e) {
@@ -100,7 +108,7 @@ public final class DagnyTransformer extends Transformer {
         controller.setInitialDocument(store);
         int defaultInitNode = store != null ? store.getDocumentNode() : -1;
         controller.setInitialContextNode(defaultInitNode);
-        BytecodeRuntimeHelper.inheritAmbientState(controller);
+        TransformRuntime.inheritAmbientState(controller);
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
@@ -168,7 +176,7 @@ public final class DagnyTransformer extends Transformer {
                 local = initialFunction;
             }
 
-            de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = BytecodeRuntimeHelper.getFunctionByQName(uri, local, arity);
+            de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = AstInstructionEvaluator.getFunctionByQName(uri, local, arity);
             if (func == null) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
             }
@@ -179,7 +187,7 @@ public final class DagnyTransformer extends Transformer {
 
             Sequence result;
             try {
-                result = BytecodeRuntimeHelper.executeFunction(store, -1, func.name(), funcArgs);
+                result = AstInstructionEvaluator.executeFunction(store, -1, func.name(), funcArgs);
             } catch (de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltDynamicError e) {
                 if ("XTTE0790".equals(e.errorCode())) {
                     throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", e.getMessage(), e);
@@ -188,7 +196,7 @@ public final class DagnyTransformer extends Transformer {
             }
             this.lastRawResult = result;
             controller.setRawResultSequence(result);
-            BytecodeRuntimeHelper.emitSequence(result, serializer);
+            TransformRuntime.emitSequence(result, serializer);
             serializer.ensureDocumentEnded();
             writer.flush();
             return;

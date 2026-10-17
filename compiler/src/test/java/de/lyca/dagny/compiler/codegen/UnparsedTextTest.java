@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -77,7 +79,7 @@ class UnparsedTextTest {
 
     @Test
     void testFragmentThrowsFOUT1170() {
-        assertThatThrownBy(() -> BytecodeRuntimeHelper.unparsedText("test.txt#fragment", null))
+        assertThatThrownBy(() -> TransformRuntime.unparsedText("test.txt#fragment", null))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("FOUT1170");
     }
@@ -87,7 +89,7 @@ class UnparsedTextTest {
         File file = new File(tempDir, "nul.txt");
         Files.write(file.toPath(), new byte[] {'a', 0, 'b'});
 
-        assertThatThrownBy(() -> BytecodeRuntimeHelper.unparsedText(file.toURI().toASCIIString(), "utf-8"))
+        assertThatThrownBy(() -> TransformRuntime.unparsedText(file.toURI().toASCIIString(), "utf-8"))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("FOUT1190");
     }

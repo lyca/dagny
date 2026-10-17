@@ -48,7 +48,7 @@ public final class BuiltInFunctions {
         return c != null ? c.implicitTimezone() : ZoneOffset.UTC;
     }
 
-    private static ZoneOffset currentImplicitTimezone() {
+    static ZoneOffset currentImplicitTimezone() {
         return currentImplicitZoneOffset();
     }
 
@@ -145,439 +145,110 @@ public final class BuiltInFunctions {
 
     // --- String Functions ---
     public static Sequence string(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        Item item = seq.head();
-        if (item instanceof DoubleValue dv) {
-            return StringValue.of(formatDoubleForXPath(dv.value()));
-        } else if (item instanceof FloatValue fv) {
-            return StringValue.of(formatFloatForXPath(fv.value()));
-        }
-        return StringValue.of(item.stringValue());
+        return StringFunctions.string(seq);
     }
-
     public static String formatDoubleForXPath(double value) {
-        if (Double.isNaN(value)) return "NaN";
-        if (value == Double.POSITIVE_INFINITY) return "INF";
-        if (value == Double.NEGATIVE_INFINITY) return "-INF";
-        if (value == 0.0) return (1.0 / value < 0) ? "-0" : "0";
-        if (value == (long) value && Math.abs(value) >= 0.000_001 && Math.abs(value) < 1_000_000) {
-            return Long.toString((long) value);
-        }
-        return Double.toString(value);
+        return StringFunctions.formatDoubleForXPath(value);
     }
-
     public static String formatFloatForXPath(float value) {
-        if (Float.isNaN(value)) return "NaN";
-        if (value == Float.POSITIVE_INFINITY) return "INF";
-        if (value == Float.NEGATIVE_INFINITY) return "-INF";
-        if (value == 0.0f) return (1.0f / value < 0) ? "-0" : "0";
-        if (value == (long) value && Math.abs(value) >= 0.000_001f && Math.abs(value) < 1_000_000f) {
-            return Long.toString((long) value);
-        }
-        return Float.toString(value);
+        return StringFunctions.formatFloatForXPath(value);
     }
-
     public static Sequence concat(Sequence... seqs) {
-        StringBuilder sb = new StringBuilder();
-        for (Sequence seq : seqs) {
-            if (seq != null && !seq.isEmpty()) {
-                sb.append(seq.head().stringValue());
-            }
-        }
-        return StringValue.of(sb.toString());
+        return StringFunctions.concat(seqs);
     }
-
     public static Sequence substring(Sequence strSeq, Sequence startSeq) {
-        return substring(strSeq, startSeq, null);
+        return StringFunctions.substring(strSeq, startSeq);
     }
-
     public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lenSeq) {
-        String str = toString(strSeq);
-        int start = (int) Math.round(toDouble(startSeq)) - 1; // 1-based XPath indexing
-        if (start < 0) start = 0;
-        if (start >= str.length()) return StringValue.EMPTY;
-
-        if (lenSeq == null) {
-            return StringValue.of(str.substring(start));
-        }
-
-        int len = (int) Math.round(toDouble(lenSeq));
-        if (len <= 0) return StringValue.EMPTY;
-        int end = Math.min(start + len, str.length());
-        return StringValue.of(str.substring(start, end));
+        return StringFunctions.substring(strSeq, startSeq, lenSeq);
     }
-
     public static Collation resolveCollation(Sequence collationSeq) {
-        if (collationSeq == null || collationSeq.isEmpty()) {
-            return CollationRegistry.getCollation(CollationContext.getDefaultCollation());
-        }
-        String uri = collationSeq.head().stringValue();
-        return CollationRegistry.getCollation(uri);
+        return StringFunctions.resolveCollation(collationSeq);
     }
-
     public static Sequence defaultCollation() {
-        return StringValue.of(CollationContext.getDefaultCollation());
+        return StringFunctions.defaultCollation();
     }
-
     public static Sequence compare(Sequence s1, Sequence s2) {
-        return compare(s1, s2, null);
+        return StringFunctions.compare(s1, s2);
     }
-
     public static Sequence compare(Sequence s1, Sequence s2, Sequence collationSeq) {
-        if (s1 == null || s1.isEmpty() || s2 == null || s2.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        Collation collation = resolveCollation(collationSeq);
-        String str1 = s1.head().stringValue();
-        String str2 = s2.head().stringValue();
-        int cmp = collation.compare(str1, str2);
-        return IntegerValue.of(Integer.signum(cmp));
+        return StringFunctions.compare(s1, s2, collationSeq);
     }
-
     public static Sequence indexOf(Sequence seq, Sequence search) {
-        return indexOf(seq, search, null);
+        return StringFunctions.indexOf(seq, search);
     }
-
     public static Sequence indexOf(Sequence seq, Sequence search, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty() || search == null || search.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        Item target = search.head();
-        Collation collation = resolveCollation(collationSeq);
-        boolean isStringTarget = target instanceof StringValue || target instanceof UntypedAtomic || target instanceof AnyUriValue || target instanceof NodeItem;
-        String targetStr = target.stringValue();
-
-        Sequence.Builder builder = Sequence.builder();
-        SequenceIterator it = seq.iterate();
-        long idx = 1;
-        while (it.hasNext()) {
-            Item item = it.next();
-            boolean match = false;
-            if (isStringTarget && (item instanceof StringValue || item instanceof UntypedAtomic || item instanceof AnyUriValue || item instanceof NodeItem)) {
-                match = collation.equals(item.stringValue(), targetStr);
-            } else if (item.equals(target)) {
-                match = true;
-            } else if (isNumeric(item) && isNumeric(target)) {
-                try {
-                    match = Double.compare(Double.parseDouble(item.stringValue()), Double.parseDouble(targetStr)) == 0;
-                } catch (Exception ignored) {}
-            }
-            if (match) {
-                builder.add(IntegerValue.of(idx));
-            }
-            idx++;
-        }
-        return builder.build();
+        return StringFunctions.indexOf(seq, search, collationSeq);
     }
-
     public static Sequence substringBefore(Sequence arg1, Sequence arg2) {
-        return substringBefore(arg1, arg2, null);
+        return StringFunctions.substringBefore(arg1, arg2);
     }
-
     public static Sequence substringBefore(Sequence arg1, Sequence arg2, Sequence collationSeq) {
-        String str = requireStringOrUntyped(arg1);
-        String find = requireStringOrUntyped(arg2);
-        if (str.isEmpty() || find.isEmpty()) return StringValue.EMPTY;
-        Collation collation = resolveCollation(collationSeq);
-        return StringValue.of(collation.substringBefore(str, find));
+        return StringFunctions.substringBefore(arg1, arg2, collationSeq);
     }
-
     public static Sequence substringAfter(Sequence arg1, Sequence arg2) {
-        return substringAfter(arg1, arg2, null);
+        return StringFunctions.substringAfter(arg1, arg2);
     }
-
     public static Sequence substringAfter(Sequence arg1, Sequence arg2, Sequence collationSeq) {
-        String str = requireStringOrUntyped(arg1);
-        String find = requireStringOrUntyped(arg2);
-        if (str.isEmpty()) return StringValue.EMPTY;
-        if (find.isEmpty()) return StringValue.of(str);
-        Collation collation = resolveCollation(collationSeq);
-        return StringValue.of(collation.substringAfter(str, find));
+        return StringFunctions.substringAfter(arg1, arg2, collationSeq);
     }
-
     public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
-        if (argSeq == null || argSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String arg = requireStringOrUntyped(argSeq);
-        String mapString = requireStringOrUntyped(mapSeq);
-        String transString = toString(transSeq);
-        if (arg.isEmpty() || mapString.isEmpty()) {
-            return StringValue.of(arg);
-        }
-        StringBuilder sb = new StringBuilder(arg.length());
-        for (int i = 0; i < arg.length(); ) {
-            int cp = arg.codePointAt(i);
-            int charCount = Character.charCount(cp);
-            int idx = -1;
-            int mapIdx = 0;
-            for (int j = 0; j < mapString.length(); ) {
-                int mcp = mapString.codePointAt(j);
-                int mCount = Character.charCount(mcp);
-                if (mcp == cp) {
-                    idx = mapIdx;
-                    break;
-                }
-                mapIdx++;
-                j += mCount;
-            }
-            if (idx == -1) {
-                sb.appendCodePoint(cp);
-            } else {
-                int transIdx = 0;
-                for (int k = 0; k < transString.length(); ) {
-                    int tcp = transString.codePointAt(k);
-                    int tCount = Character.charCount(tcp);
-                    if (transIdx == idx) {
-                        sb.appendCodePoint(tcp);
-                        break;
-                    }
-                    transIdx++;
-                    k += tCount;
-                }
-            }
-            i += charCount;
-        }
-        return StringValue.of(sb.toString());
+        return StringFunctions.translate(argSeq, mapSeq, transSeq);
     }
-
     public static Sequence stringLength(Sequence seq) {
-        String str = toString(seq);
-        return IntegerValue.of(str.length());
+        return StringFunctions.stringLength(seq);
     }
-
     public static Sequence normalizeSpace(Sequence seq) {
-        String str = toString(seq).strip();
-        String normalized = str.replaceAll("\\s+", " ");
-        return StringValue.of(normalized);
+        return StringFunctions.normalizeSpace(seq);
     }
-
     public static Sequence contains(Sequence sourceSeq, Sequence subSeq) {
-        return contains(sourceSeq, subSeq, null);
+        return StringFunctions.contains(sourceSeq, subSeq);
     }
-
     public static Sequence contains(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = toString(sourceSeq);
-        String sub = toString(subSeq);
-        Collation collation = resolveCollation(collationSeq);
-        return BooleanValue.of(collation.contains(src, sub));
+        return StringFunctions.contains(sourceSeq, subSeq, collationSeq);
     }
-
     public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq) {
-        return startsWith(sourceSeq, subSeq, null);
+        return StringFunctions.startsWith(sourceSeq, subSeq);
     }
-
     public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = toString(sourceSeq);
-        String sub = toString(subSeq);
-        Collation collation = resolveCollation(collationSeq);
-        return BooleanValue.of(collation.startsWith(src, sub));
+        return StringFunctions.startsWith(sourceSeq, subSeq, collationSeq);
     }
-
     public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq) {
-        return endsWith(sourceSeq, subSeq, null);
+        return StringFunctions.endsWith(sourceSeq, subSeq);
     }
-
     public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = toString(sourceSeq);
-        String sub = toString(subSeq);
-        Collation collation = resolveCollation(collationSeq);
-        return BooleanValue.of(collation.endsWith(src, sub));
+        return StringFunctions.endsWith(sourceSeq, subSeq, collationSeq);
     }
-
     public static int parseRegexFlags(Sequence flagsSeq) {
-        if (flagsSeq == null || flagsSeq.isEmpty()) {
-            return 0;
-        }
-        String f = toString(flagsSeq);
-        int flags = 0;
-        boolean[] seen = new boolean[128];
-        for (int i = 0; i < f.length(); i++) {
-            char ch = f.charAt(i);
-            if (ch >= 128 || seen[ch]) {
-                throw new XsltDynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
-            }
-            seen[ch] = true;
-            switch (ch) {
-                case 's' -> flags |= Pattern.DOTALL;
-                case 'm' -> flags |= Pattern.MULTILINE;
-                case 'i' -> {
-                    flags |= Pattern.CASE_INSENSITIVE;
-                    flags |= Pattern.UNICODE_CASE;
-                }
-                case 'x' -> flags |= Pattern.COMMENTS;
-                case 'q' -> flags |= Pattern.LITERAL;
-                default -> throw new XsltDynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
-            }
-        }
-        return flags;
+        return StringFunctions.parseRegexFlags(flagsSeq);
     }
-
-    private static Pattern compileXPathRegex(String regex, int flags) {
-        try {
-            String translated = XPathRegexTranslator.translate(regex, flags);
-            return Pattern.compile(translated, flags | Pattern.UNIX_LINES);
-        } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
-        }
-    }
-
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
-        return matches(inputSeq, patternSeq, EmptySequence.INSTANCE);
+        return StringFunctions.matches(inputSeq, patternSeq);
     }
-
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
-        String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : toString(inputSeq);
-        String regex = toString(patternSeq);
-        int flags = parseRegexFlags(flagsSeq);
-        Pattern pattern = compileXPathRegex(regex, flags);
-        return BooleanValue.of(pattern.matcher(input).find());
+        return StringFunctions.matches(inputSeq, patternSeq, flagsSeq);
     }
-
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq) {
-        return replace(inputSeq, patternSeq, replacementSeq, EmptySequence.INSTANCE);
+        return StringFunctions.replace(inputSeq, patternSeq, replacementSeq);
     }
-
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, Sequence flagsSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return StringValue.of("");
-        }
-        String input = toString(inputSeq);
-        String regex = toString(patternSeq);
-        String replacement = toString(replacementSeq);
-        int flags = parseRegexFlags(flagsSeq);
-        boolean isQuote = (flags & Pattern.LITERAL) != 0;
-
-        Pattern pattern;
-        if (isQuote) {
-            pattern = Pattern.compile(regex, flags | Pattern.UNIX_LINES);
-        } else {
-            pattern = compileXPathRegex(regex, flags);
-        }
-
-        if (isQuote) {
-            StringBuilder repBuf = new StringBuilder(replacement.length());
-            for (int i = 0; i < replacement.length(); i++) {
-                char ch = replacement.charAt(i);
-                if (ch == '\\' && i + 1 < replacement.length()) {
-                    char next = replacement.charAt(i + 1);
-                    if (next == '$' || next == '\\') {
-                        repBuf.append(next);
-                        i++;
-                        continue;
-                    }
-                }
-                repBuf.append(ch);
-            }
-            String literalReplacement = repBuf.toString();
-            Matcher m = pattern.matcher(input);
-            return StringValue.of(m.replaceAll(Matcher.quoteReplacement(literalReplacement)));
-        }
-
-        for (int i = 0; i < replacement.length(); i++) {
-            char ch = replacement.charAt(i);
-            if (ch == '$') {
-                if (i == 0 || replacement.charAt(i - 1) != '\\') {
-                    if (i + 1 >= replacement.length() || !Character.isDigit(replacement.charAt(i + 1))) {
-                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
-                    }
-                }
-            } else if (ch == '\\') {
-                if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
-                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
-                }
-                i++;
-            }
-        }
-
-        Matcher m = pattern.matcher(input);
-        StringBuilder sb = new StringBuilder();
-        while (m.find()) {
-            StringBuilder rep = new StringBuilder();
-            for (int i = 0; i < replacement.length(); i++) {
-                char ch = replacement.charAt(i);
-                if (ch == '$') {
-                    int firstDigit = replacement.charAt(i + 1) - '0';
-                    int twoDigit = -1;
-                    if (i + 2 < replacement.length() && Character.isDigit(replacement.charAt(i + 2))) {
-                        twoDigit = firstDigit * 10 + (replacement.charAt(i + 2) - '0');
-                    }
-                    if (twoDigit != -1 && twoDigit <= m.groupCount()) {
-                        String g = m.group(twoDigit);
-                        if (g != null) rep.append(g);
-                        i += 2;
-                    } else if (firstDigit <= m.groupCount()) {
-                        String g = m.group(firstDigit);
-                        if (g != null) rep.append(g);
-                        i += 1;
-                    } else {
-                        i += 1;
-                    }
-                } else if (ch == '\\') {
-                    i++;
-                    rep.append(replacement.charAt(i));
-                } else {
-                    rep.append(ch);
-                }
-            }
-            m.appendReplacement(sb, Matcher.quoteReplacement(rep.toString()));
-        }
-        m.appendTail(sb);
-        return StringValue.of(sb.toString());
+        return StringFunctions.replace(inputSeq, patternSeq, replacementSeq, flagsSeq);
     }
-
     public static Sequence tokenize(Sequence inputSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String input = toString(inputSeq).trim();
-        if (input.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String[] parts = input.split("\\s+");
-        Item[] items = new Item[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            items[i] = StringValue.of(parts[i]);
-        }
-        return Sequence.of(items);
+        return StringFunctions.tokenize(inputSeq);
     }
-
     public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq) {
-        return tokenize(inputSeq, patternSeq, EmptySequence.INSTANCE);
+        return StringFunctions.tokenize(inputSeq, patternSeq);
     }
-
     public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String input = toString(inputSeq);
-        if (input.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String pattern = toString(patternSeq);
-        int flags = parseRegexFlags(flagsSeq);
-        Pattern p = compileXPathRegex(pattern, flags);
-        if (p.matcher("").matches()) {
-            throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
-        }
-        String[] parts = p.split(input, -1);
-        Item[] items = new Item[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            items[i] = StringValue.of(parts[i]);
-        }
-        return Sequence.of(items);
+        return StringFunctions.tokenize(inputSeq, patternSeq, flagsSeq);
     }
-
     public static Sequence upperCase(Sequence seq) {
-        return StringValue.of(requireStringOrUntyped(seq).toUpperCase());
+        return StringFunctions.upperCase(seq);
     }
-
     public static Sequence lowerCase(Sequence seq) {
-        return StringValue.of(requireStringOrUntyped(seq).toLowerCase());
+        return StringFunctions.lowerCase(seq);
     }
-
     // --- Boolean Functions ---
 
     public static Sequence booleanFn(Sequence seq) {
@@ -691,767 +362,94 @@ public final class BuiltInFunctions {
     }
 
     // --- Numeric Functions ---
-
     public static Sequence number(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return DoubleValue.of(Double.NaN);
-        }
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) {
-            return DoubleValue.of(Double.NaN);
-        }
-        try {
-            return DoubleValue.of(Double.parseDouble(atom.head().stringValue().trim()));
-        } catch (NumberFormatException e) {
-            return DoubleValue.of(Double.NaN);
-        }
+        return MathFunctions.number(seq);
     }
-
     public static Sequence abs(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return Sequence.empty();
-        }
-        Item item = seq.head();
-        if (item instanceof IntegerValue iv) {
-            long v = iv.asLong();
-            if (v == Long.MIN_VALUE) {
-                return BigIntegerValue.of(NumericOperations.BIG_LONG_MIN.abs());
-            }
-            return IntegerValue.of(Math.abs(v));
-        }
-        if (item instanceof BigIntegerValue bv) {
-            return NumericOperations.toIntegerItem(bv.value().abs());
-        }
-        if (item instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().abs());
-        }
-        if (item instanceof FloatValue fv) {
-            return FloatValue.of(Math.abs(fv.value()));
-        }
-        if (item instanceof DoubleValue dv) {
-            return DoubleValue.of(Math.abs(dv.value()));
-        }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.abs(d));
+        return MathFunctions.abs(seq);
     }
-
     public static Sequence round(Sequence seq) {
-        return round(seq, null);
+        return MathFunctions.round(seq);
     }
-
     public static Sequence round(Sequence seq, Sequence precisionSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        int prec = 0;
-        if (precisionSeq != null && !precisionSeq.isEmpty()) {
-            prec = (int) toDouble(precisionSeq);
-        }
-        Item head = seq.head();
-        if (head instanceof IntegerItem iv) {
-            if (prec >= 0) return iv;
-            BigDecimal bd = new BigDecimal(iv.asBigInteger());
-            bd = bd.setScale(prec, java.math.RoundingMode.HALF_UP);
-            return NumericOperations.toIntegerItem(bd.toBigInteger());
-        }
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_UP));
-        }
-        if (head instanceof FloatValue fv) {
-            float f = fv.value();
-            if (Float.isNaN(f) || Float.isInfinite(f) || f == 0.0f) {
-                return fv;
-            }
-            BigDecimal bd = BigDecimal.valueOf((double) f).setScale(prec, java.math.RoundingMode.HALF_UP);
-            return FloatValue.of(bd.floatValue());
-        }
-        double d = toDouble(seq);
-        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) {
-            return DoubleValue.of(d);
-        }
-        BigDecimal bd = BigDecimal.valueOf(d).setScale(prec, java.math.RoundingMode.HALF_UP);
-        return DoubleValue.of(bd.doubleValue());
+        return MathFunctions.round(seq, precisionSeq);
     }
-
     public static Sequence floor(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item head = seq.head();
-        if (head instanceof IntegerItem) return head;
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.FLOOR));
-        }
-        if (head instanceof FloatValue fv) {
-            return FloatValue.of((float) Math.floor(fv.value()));
-        }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.floor(d));
+        return MathFunctions.floor(seq);
     }
-
     public static Sequence ceiling(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item head = seq.head();
-        if (head instanceof IntegerItem) return head;
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.CEILING));
-        }
-        if (head instanceof FloatValue fv) {
-            return FloatValue.of((float) Math.ceil(fv.value()));
-        }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.ceil(d));
+        return MathFunctions.ceiling(seq);
     }
-
     public static Sequence avg(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return Sequence.empty();
-        }
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) {
-            return Sequence.empty();
-        }
-        Item first = atom.head();
-        if (first instanceof DurationValue dvFirst) {
-            boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
-            int totalM = 0;
-            double totalS = 0.0;
-            int count = 0;
-            for (int i = 0; i < atom.size(); i++) {
-                Item item = atom.itemAt(i);
-                if (item instanceof DurationValue dv && dv.durationType() == dvFirst.durationType()) {
-                    if (isYM) totalM += dv.totalMonths();
-                    else totalS += dv.totalSeconds();
-                    count++;
-                } else {
-                    throw new XsltTypeError("FORG0006", "Cannot average mixed or invalid duration types in fn:avg");
-                }
-            }
-            if (count == 0) return Sequence.empty();
-            if (isYM) return DurationValue.ofMonths((int) Math.round((double) totalM / count));
-            return DurationValue.ofSeconds(totalS / count);
-        }
-        AtomicItem acc;
-        if (first instanceof UntypedAtomic ua) {
-            try {
-                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-            } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
-            }
-        } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
-            acc = ai;
-        } else {
-            throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + first);
-        }
-
-        int count = atom.size();
-        for (int i = 1; i < count; i++) {
-            Item item = atom.itemAt(i);
-            AtomicItem next;
-            if (item instanceof UntypedAtomic ua) {
-                try {
-                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
-                }
-            } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
-                next = ai;
-            } else {
-                throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + item);
-            }
-            acc = NumericOperations.add(acc, next);
-        }
-        return NumericOperations.divide(acc, IntegerValue.of(count));
+        return MathFunctions.avg(seq);
     }
-
     public static Sequence sum(Sequence seq) {
-        return sum(seq, IntegerValue.ZERO);
+        return MathFunctions.sum(seq);
     }
-
     public static Sequence min(Sequence seq) {
-        return min(seq, null);
+        return MathFunctions.min(seq);
     }
-
-    private static int compareAtomicItems(Item i1, Item i2, Collation collation) {
-        if (isNumeric(i1) && isNumeric(i2) && i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
-            return NumericOperations.compare(a1, a2);
-        }
-        if (i1 instanceof DateTimeValue dt1 && i2 instanceof DateTimeValue dt2) {
-            ZoneOffset off1 = dt1.offset();
-            ZoneOffset off2 = dt2.offset();
-            ZoneOffset def = currentImplicitTimezone();
-            Instant inst1 = dt1.asLocalDateTime().atOffset(off1 != null ? off1 : def).toInstant();
-            Instant inst2 = dt2.asLocalDateTime().atOffset(off2 != null ? off2 : def).toInstant();
-            return inst1.compareTo(inst2);
-        }
-        if (i1 instanceof DateValue dv1 && i2 instanceof DateValue dv2) {
-            ZoneOffset off1 = dv1.offset();
-            ZoneOffset off2 = dv2.offset();
-            ZoneOffset def = currentImplicitTimezone();
-            Instant inst1 = dv1.asLocalDate().atStartOfDay().atOffset(off1 != null ? off1 : def).toInstant();
-            Instant inst2 = dv2.asLocalDate().atStartOfDay().atOffset(off2 != null ? off2 : def).toInstant();
-            return inst1.compareTo(inst2);
-        }
-        if (i1 instanceof TimeValue tv1 && i2 instanceof TimeValue tv2) {
-            ZoneOffset off1 = tv1.offset();
-            ZoneOffset off2 = tv2.offset();
-            ZoneOffset def = currentImplicitTimezone();
-            LocalDate epoch = LocalDate.of(1972, 1, 1);
-            Instant inst1 = epoch.atTime(tv1.asLocalTime()).atOffset(off1 != null ? off1 : def).toInstant();
-            Instant inst2 = epoch.atTime(tv2.asLocalTime()).atOffset(off2 != null ? off2 : def).toInstant();
-            return inst1.compareTo(inst2);
-        }
-        if (i1 instanceof DurationValue d1 && i2 instanceof DurationValue d2) {
-            if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
-                return Integer.compare(d1.totalMonths(), d2.totalMonths());
-            }
-            if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
-                return Double.compare(d1.totalSeconds(), d2.totalSeconds());
-            }
-            throw new XsltDynamicError("FORG0006", "Cannot compare duration values with fn:min/fn:max: " + d1.durationType() + " and " + d2.durationType());
-        }
-        return collation.compare(i1.stringValue(), i2.stringValue());
-    }
-
     public static Sequence min(Sequence seq, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) return Sequence.empty();
-        Item minItem = atom.head();
-        Collation collation = resolveCollation(collationSeq);
-        for (int i = 1; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            if (isNumeric(minItem) && isNumeric(item)) {
-                if (minItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                        return DoubleValue.NaN;
-                    }
-                    if (NumericOperations.compare(a2, a1) < 0) {
-                        minItem = item;
-                    }
-                }
-            } else {
-                if (compareAtomicItems(item, minItem, collation) < 0) {
-                    minItem = item;
-                }
-            }
-        }
-        return Sequence.of(minItem);
+        return MathFunctions.min(seq, collationSeq);
     }
-
     public static Sequence max(Sequence seq) {
-        return max(seq, null);
+        return MathFunctions.max(seq);
     }
-
     public static Sequence max(Sequence seq, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) return Sequence.empty();
-        Item maxItem = atom.head();
-        Collation collation = resolveCollation(collationSeq);
-        for (int i = 1; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            if (isNumeric(maxItem) && isNumeric(item)) {
-                if (maxItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                        return DoubleValue.NaN;
-                    }
-                    if (NumericOperations.compare(a2, a1) > 0) {
-                        maxItem = item;
-                    }
-                }
-            } else {
-                if (compareAtomicItems(item, maxItem, collation) > 0) {
-                    maxItem = item;
-                }
-            }
-        }
-        return Sequence.of(maxItem);
+        return MathFunctions.max(seq, collationSeq);
     }
-
-    private static boolean isNumeric(Item item) {
-        if (item instanceof IntegerItem || item instanceof DecimalValue || item instanceof DoubleValue || item instanceof FloatValue) {
-            return true;
-        }
-        try {
-            Double.parseDouble(item.stringValue());
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     public static Sequence sum(Sequence seq, Sequence zero) {
-        if (seq == null || seq.isEmpty()) {
-            return zero != null ? zero : IntegerValue.ZERO;
-        }
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) {
-            return zero != null ? zero : IntegerValue.ZERO;
-        }
-        Item first = atom.head();
-        if (first instanceof DurationValue dvFirst) {
-            boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
-            int totalM = 0;
-            double totalS = 0.0;
-            for (int i = 0; i < atom.size(); i++) {
-                Item item = atom.itemAt(i);
-                if (item instanceof DurationValue dv && dv.durationType() == dvFirst.durationType()) {
-                    if (isYM) totalM += dv.totalMonths();
-                    else totalS += dv.totalSeconds();
-                } else {
-                    throw new XsltTypeError("FORG0006", "Cannot sum mixed or invalid duration types in fn:sum");
-                }
-            }
-            if (isYM) return DurationValue.ofMonths(totalM);
-            return DurationValue.ofSeconds(totalS);
-        }
-        AtomicItem acc;
-        if (first instanceof UntypedAtomic ua) {
-            try {
-                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-            } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
-            }
-        } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
-            acc = ai;
-        } else {
-            throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + first);
-        }
-
-        for (int i = 1; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            AtomicItem next;
-            if (item instanceof UntypedAtomic ua) {
-                try {
-                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
-                }
-            } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
-                next = ai;
-            } else {
-                throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + item);
-            }
-            acc = NumericOperations.add(acc, next);
-        }
-        return acc;
+        return MathFunctions.sum(seq, zero);
     }
-
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
-        DecimalFormatSymbolsDefinition symbols = DecimalFormatSymbolsDefinition.DEFAULT;
-        Controller c = Controller.current();
-        DecimalFormatResolver resolver = c != null ? c.getDecimalFormatResolver() : null;
-        if (formatName != null && !formatName.isEmpty()) {
-            String name = formatName.head().stringValue().trim();
-            symbols = resolver != null ? resolver.resolve(name) : null;
-            if (symbols == null) {
-                throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
-            }
-        } else {
-            if (resolver != null) {
-                DecimalFormatSymbolsDefinition resolved = resolver.resolve(null);
-                if (resolved != null) {
-                    symbols = resolved;
-                }
-            }
-        }
-
-        if (picture == null || picture.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Empty decimal format picture");
-        }
-        String pic = picture.head().stringValue();
-
-        if (value == null || value.isEmpty()) {
-            return StringValue.of(symbols.nan());
-        }
-
-        Item item = value.head();
-        double d;
-        if (item instanceof DoubleValue dv) {
-            d = dv.value();
-        } else if (item instanceof FloatValue fv) {
-            d = fv.value();
-        } else if (item instanceof IntegerItem iv) {
-            d = iv.asDouble();
-        } else if (item instanceof DecimalValue dec) {
-            d = dec.asDouble();
-        } else {
-            try {
-                d = Double.parseDouble(item.stringValue().trim());
-            } catch (Exception e) {
-                return StringValue.of(symbols.nan());
-            }
-        }
-
-        return StringValue.of(XsltDecimalFormatter.format(d, pic, symbols));
+        return MathFunctions.formatNumber(value, picture, formatName);
     }
-
     // --- Higher-Order Functions ---
-
     public static Sequence forEach(Sequence seq, Sequence fnSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a function item");
-        }
-        Sequence.Builder builder = Sequence.builder();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            Sequence res = fn.invoke(List.of(item));
-            if (res != null && !res.isEmpty()) {
-                SequenceIterator resIt = res.iterate();
-                while (resIt.hasNext()) {
-                    builder.add(resIt.next());
-                }
-            }
-        }
-        return builder.build();
+        return HigherOrderFunctions.forEach(seq, fnSeq);
     }
-
     public static Sequence filter(Sequence seq, Sequence fnSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a function item");
-        }
-        Sequence.Builder builder = Sequence.builder();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            Sequence res = fn.invoke(List.of(item));
-            if (XdmCoercion.effectiveBooleanValue(res)) {
-                builder.add(item);
-            }
-        }
-        return builder.build();
+        return HigherOrderFunctions.filter(seq, fnSeq);
     }
-
     public static Sequence distinctValues(Sequence seq) {
-        return distinctValues(seq, null);
+        return HigherOrderFunctions.distinctValues(seq);
     }
-
     public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Collation collation = resolveCollation(collationSeq);
-        List<Item> result = new ArrayList<>();
-        Set<Object> seen = new HashSet<>();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            Item atomic = (item instanceof NodeItem ni)
-                    ? StringValue.of(ni.nodeStore().getStringValue(ni.nodeId()))
-                    : item;
-            Object key;
-            if (atomic instanceof AtomicItem ai && (ai.atomicType() == AtomicType.INTEGER || ai.atomicType() == AtomicType.DECIMAL || ai.atomicType() == AtomicType.DOUBLE || ai.atomicType() == AtomicType.FLOAT)) {
-                double d = ai.asDouble();
-                key = Double.isNaN(d) ? "NaN" : Double.valueOf(d);
-            } else if (atomic instanceof BooleanValue bv) {
-                key = Boolean.valueOf(bv.asBoolean());
-            } else {
-                key = CollationKeyWrapper.of(atomic.stringValue(), collation);
-            }
-            if (seen.add(key)) {
-                result.add(atomic);
-            }
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return HigherOrderFunctions.distinctValues(seq, collationSeq);
     }
-
     public static Sequence sort(Sequence input) {
-        return sort(input, null, null);
+        return HigherOrderFunctions.sort(input);
     }
-
     public static Sequence sort(Sequence input, Sequence collationSeq) {
-        return sort(input, collationSeq, null);
+        return HigherOrderFunctions.sort(input, collationSeq);
     }
-
     public static Sequence sort(Sequence input, Sequence collationSeq, Sequence keySeq) {
-        if (input == null || input.isEmpty()) return Sequence.empty();
-        Collation collation = resolveCollation(collationSeq);
-        FunctionItem keyFunc = (keySeq != null && keySeq.head() instanceof FunctionItem fi) ? fi : null;
-
-        List<Item> items = new ArrayList<>();
-        SequenceIterator it = input.iterate();
-        while (it.hasNext()) {
-            items.add(it.next());
-        }
-
-        int n = items.size();
-        List<Sequence> keys = new ArrayList<>(n);
-        for (Item item : items) {
-            if (keyFunc != null) {
-                keys.add(keyFunc.invoke(List.of(Sequence.of(item))));
-            } else {
-                keys.add(XdmCoercion.atomize(Sequence.of(item)));
-            }
-        }
-
-        Integer[] indices = new Integer[n];
-        for (int i = 0; i < n; i++) indices[i] = i;
-
-        Arrays.sort(indices, (i1, i2) -> {
-            Sequence k1 = keys.get(i1);
-            Sequence k2 = keys.get(i2);
-            int len1 = k1.size(), len2 = k2.size();
-            int minLen = Math.min(len1, len2);
-            for (int k = 0; k < minLen; k++) {
-                Item it1 = k1.itemAt(k);
-                Item it2 = k2.itemAt(k);
-                int cmp;
-                if (isNumeric(it1) && isNumeric(it2)) {
-                    cmp = Double.compare(Double.parseDouble(it1.stringValue()), Double.parseDouble(it2.stringValue()));
-                } else {
-                    cmp = collation.compare(it1.stringValue(), it2.stringValue());
-                }
-                if (cmp != 0) return cmp;
-            }
-            if (len1 != len2) {
-                return Integer.compare(len1, len2);
-            }
-            return Integer.compare(i1, i2);
-        });
-
-        Item[] sorted = new Item[n];
-        for (int i = 0; i < n; i++) {
-            sorted[i] = items.get(indices[i]);
-        }
-        return Sequence.of(sorted);
+        return HigherOrderFunctions.sort(input, collationSeq, keySeq);
     }
-
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a function item");
-        }
-        Sequence result = zero != null ? zero : Sequence.empty();
-        if (seq == null || seq.isEmpty()) return result;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            result = fn.invoke(List.of(result, item));
-        }
-        return result;
+        return HigherOrderFunctions.foldLeft(seq, zero, fnSeq);
     }
-
     public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a function item");
-        }
-        Sequence result = zero != null ? zero : Sequence.empty();
-        if (seq == null || seq.isEmpty()) return result;
-        List<Item> items = new ArrayList<>();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            items.add(it.next());
-        }
-        for (int i = items.size() - 1; i >= 0; i--) {
-            result = fn.invoke(List.of(items.get(i), result));
-        }
-        return result;
+        return HigherOrderFunctions.foldRight(seq, zero, fnSeq);
     }
-
     public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
-        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a function item");
-        }
-        Sequence.Builder builder = Sequence.builder();
-        SequenceIterator it1 = seq1.iterate();
-        SequenceIterator it2 = seq2.iterate();
-        while (it1.hasNext() && it2.hasNext()) {
-            Item item1 = it1.next();
-            Item item2 = it2.next();
-            Sequence res = fn.invoke(List.of(item1, item2));
-            if (res != null && !res.isEmpty()) {
-                SequenceIterator resIt = res.iterate();
-                while (resIt.hasNext()) {
-                    builder.add(resIt.next());
-                }
-            }
-        }
-        return builder.build();
+        return HigherOrderFunctions.forEachPair(seq1, seq2, fnSeq);
     }
-
     public static Sequence functionName(Sequence fnSeq) {
-        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a function item");
-        }
-        QNameValue name = fn.functionName();
-        return name != null ? name : Sequence.empty();
+        return HigherOrderFunctions.functionName(fnSeq);
     }
-
     public static Sequence functionArity(Sequence fnSeq) {
-        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a function item");
-        }
-        return IntegerValue.of(fn.arity());
+        return HigherOrderFunctions.functionArity(fnSeq);
     }
-
     public static Sequence roundHalfToEven(Sequence val, Sequence precisionSeq) {
-        if (val == null || val.isEmpty()) return Sequence.empty();
-        int prec = 0;
-        if (precisionSeq != null && !precisionSeq.isEmpty()) {
-            prec = (int) toDouble(precisionSeq);
-        }
-        Item head = val.head();
-        if (head instanceof IntegerItem iv) {
-            if (prec >= 0) return iv;
-            BigDecimal bd = new BigDecimal(iv.asBigInteger());
-            bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
-            return NumericOperations.toIntegerItem(bd.toBigInteger());
-        }
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_EVEN));
-        }
-        double d = toDouble(val);
-        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) return DoubleValue.of(d);
-        BigDecimal bd = BigDecimal.valueOf(d);
-        bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
-        return DoubleValue.of(bd.doubleValue());
+        return HigherOrderFunctions.roundHalfToEven(val, precisionSeq);
     }
-
     public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
-        return deepEqual(seq1, seq2, null);
+        return HigherOrderFunctions.deepEqual(seq1, seq2);
     }
-
     public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collationSeq) {
-        if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
-            throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
-        }
-        if (seq1 == null || seq1.isEmpty()) {
-            return BooleanValue.of(seq2 == null || seq2.isEmpty());
-        }
-        if (seq2 == null || seq2.isEmpty()) {
-            return BooleanValue.FALSE;
-        }
-        if (seq1.size() != seq2.size()) {
-            return BooleanValue.FALSE;
-        }
-        Collation collation = resolveCollation(collationSeq);
-        SequenceIterator it1 = seq1.iterate();
-        SequenceIterator it2 = seq2.iterate();
-        while (it1.hasNext() && it2.hasNext()) {
-            Item i1 = it1.next();
-            Item i2 = it2.next();
-            if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
-                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation)) {
-                    return BooleanValue.FALSE;
-                }
-            } else if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
-                if (m1.mapSize() != m2.mapSize()) return BooleanValue.FALSE;
-                for (Map.Entry<Item, Sequence> entry : m1.asMap().entrySet()) {
-                    Sequence v2 = m2.get(entry.getKey());
-                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2, collationSeq))) {
-                        return BooleanValue.FALSE;
-                    }
-                }
-            } else if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
-                if (a1.arrayLength() != a2.arrayLength()) return BooleanValue.FALSE;
-                for (int i = 1; i <= a1.arrayLength(); i++) {
-                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i), collationSeq))) {
-                        return BooleanValue.FALSE;
-                    }
-                }
-            } else {
-                if (!collation.equals(i1.stringValue(), i2.stringValue())) {
-                    return BooleanValue.FALSE;
-                }
-            }
-        }
-        return BooleanValue.TRUE;
+        return HigherOrderFunctions.deepEqual(seq1, seq2, collationSeq);
     }
-
-    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2, Collation collation) {
-        byte k1 = s1.getNodeKind(n1);
-        byte k2 = s2.getNodeKind(n2);
-        if (k1 != k2) return false;
-        switch (k1) {
-            case NodeKind.DOCUMENT, NodeKind.ELEMENT -> {
-                if (k1 == NodeKind.ELEMENT) {
-                    int code1 = s1.getNameCode(n1);
-                    int code2 = s2.getNameCode(n2);
-                    String local1 = s1.getNamePool().getLocalName(code1);
-                    String local2 = s2.getNamePool().getLocalName(code2);
-                    String uri1 = s1.getNamePool().getUri(code1);
-                    String uri2 = s2.getNamePool().getUri(code2);
-                    if (!local1.equals(local2) || !Objects.equals(uri1, uri2)) return false;
-
-                    Map<String, String> attrs1 = new HashMap<>();
-                    for (int a = s1.getFirstAttribute(n1); a != -1; a = s1.getNextAttribute(a)) {
-                        int ac = s1.getNameCode(a);
-                        String qn = "{" + Objects.toString(s1.getNamePool().getUri(ac), "") + "}" + s1.getNamePool().getLocalName(ac);
-                        attrs1.put(qn, s1.getRawValue(a).toString());
-                    }
-                    Map<String, String> attrs2 = new HashMap<>();
-                    for (int a = s2.getFirstAttribute(n2); a != -1; a = s2.getNextAttribute(a)) {
-                        int ac = s2.getNameCode(a);
-                        String qn = "{" + Objects.toString(s2.getNamePool().getUri(ac), "") + "}" + s2.getNamePool().getLocalName(ac);
-                        attrs2.put(qn, s2.getRawValue(a).toString());
-                    }
-                    if (attrs1.size() != attrs2.size()) return false;
-                    for (Map.Entry<String, String> entry : attrs1.entrySet()) {
-                        String v2 = attrs2.get(entry.getKey());
-                        if (v2 == null || !collation.equals(entry.getValue(), v2)) return false;
-                    }
-                }
-
-                int c1 = nextSignificantChild(s1, s1.getFirstChild(n1));
-                int c2 = nextSignificantChild(s2, s2.getFirstChild(n2));
-                while (c1 != -1 && c2 != -1) {
-                    if (!nodeDeepEqual(s1, c1, s2, c2, collation)) return false;
-                    c1 = nextSignificantChild(s1, s1.getNextSibling(c1));
-                    c2 = nextSignificantChild(s2, s2.getNextSibling(c2));
-                }
-                return c1 == -1 && c2 == -1;
-            }
-            case NodeKind.TEXT, NodeKind.COMMENT -> {
-                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int code1 = s1.getNameCode(n1);
-                int code2 = s2.getNameCode(n2);
-                String local1 = s1.getNamePool().getLocalName(code1);
-                String local2 = s2.getNamePool().getLocalName(code2);
-                String uri1 = s1.getNamePool().getUri(code1);
-                String uri2 = s2.getNamePool().getUri(code2);
-                return local1.equals(local2) && Objects.equals(uri1, uri2) &&
-                        collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                String t1 = s1.getNamePool().getLocalName(s1.getNameCode(n1));
-                String t2 = s2.getNamePool().getLocalName(s2.getNameCode(n2));
-                return t1.equals(t2) && collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            default -> {
-                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-        }
-    }
-
-    private static int nextSignificantChild(NodeStore s, int c) {
-        while (c != -1) {
-            byte k = s.getNodeKind(c);
-            if (k == NodeKind.ELEMENT || k == NodeKind.TEXT) {
-                if (k == NodeKind.TEXT && s.getRawValue(c).length() == 0) {
-                    c = s.getNextSibling(c);
-                    continue;
-                }
-                return c;
-            }
-            c = s.getNextSibling(c);
-        }
-        return -1;
-    }
-
-    private static boolean containsFunctionItem(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return false;
-        if (seq instanceof FunctionItem) return true;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            if (it.next() instanceof FunctionItem) return true;
-        }
-        return false;
-    }
-
     // --- Helpers ---
 
     public static String toString(Sequence seq) {
@@ -2363,445 +1361,109 @@ public final class BuiltInFunctions {
         }
     }
 
-    // --- Map Functions ---
+    // --- Map & Array Functions ---
     public static Sequence mapEntry(Sequence key, Sequence value) {
-        if (key == null || key.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:entry");
-        }
-        if (key.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:entry");
-        }
-        if (key.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:entry");
-        }
-        Sequence atomKey = XdmCoercion.atomize(key);
-        if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:entry");
-        }
-        Item keyItem = atomKey.head();
-        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:entry");
-        }
-        return MapItem.of(keyItem, value != null ? value : EmptySequence.INSTANCE);
+        return MapArrayFunctions.mapEntry(key, value);
     }
-
     public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return EmptySequence.INSTANCE;
-        }
-        if (keySeq == null || keySeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
-        }
-        if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be a function item");
-        }
-        Sequence atomKey = XdmCoercion.atomize(keySeq);
-        if (atomKey.size() != 1) {
-            return EmptySequence.INSTANCE;
-        }
-        return mapItem.get(atomKey.head());
+        return MapArrayFunctions.mapGet(mapSeq, keySeq);
     }
-
     public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected map item in map:put");
-        }
-        if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:put");
-        }
-        if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:put");
-        }
-        if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:put");
-        }
-        Sequence atomKey = XdmCoercion.atomize(keySeq);
-        if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:put");
-        }
-        Item keyItem = atomKey.head();
-        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:put");
-        }
-        return mapItem.put(keyItem, valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
+        return MapArrayFunctions.mapPut(mapSeq, keySeq, valueSeq);
     }
-
     public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return BooleanValue.FALSE;
-        }
-        if (keySeq == null || keySeq.isEmpty()) {
-            return BooleanValue.FALSE;
-        }
-        if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
-        }
-        if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
-        }
-        Sequence atomKey = XdmCoercion.atomize(keySeq);
-        if (atomKey.size() != 1) {
-            return BooleanValue.FALSE;
-        }
-        return BooleanValue.of(mapItem.contains(atomKey.head()));
+        return MapArrayFunctions.mapContains(mapSeq, keySeq);
     }
-
     public static Sequence mapRemove(Sequence mapSeq, Sequence keysSeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return EmptySequence.INSTANCE;
-        }
-        if (keysSeq == null || keysSeq.isEmpty()) {
-            return mapItem;
-        }
-        MapItem current = mapItem;
-        SequenceIterator it = keysSeq.iterate();
-        while (it.hasNext()) {
-            Item key = it.next();
-            if (key instanceof FunctionItem) {
-                throw new XsltTypeError("XPTY0004", "Key in map:remove cannot be a function item");
-            }
-            Sequence atomKey = XdmCoercion.atomize(Sequence.of(key));
-            if (atomKey.size() == 1) {
-                current = current.remove(atomKey.head());
-            }
-        }
-        return current;
+        return MapArrayFunctions.mapRemove(mapSeq, keysSeq);
     }
-
     public static Sequence mapKeys(Sequence mapSeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return EmptySequence.INSTANCE;
-        }
-        Sequence.Builder builder = Sequence.builder();
-        for (Item k : mapItem.keys()) {
-            builder.add(k);
-        }
-        return builder.build();
+        return MapArrayFunctions.mapKeys(mapSeq);
     }
-
     public static Sequence mapSize(Sequence mapSeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return IntegerValue.ZERO;
-        }
-        return IntegerValue.of(mapItem.mapSize());
+        return MapArrayFunctions.mapSize(mapSeq);
     }
-
     public static Sequence mapMerge(Sequence mapsSeq) {
-        return mapMerge(mapsSeq, null);
+        return MapArrayFunctions.mapMerge(mapsSeq);
     }
-
     public static Sequence mapMerge(Sequence mapsSeq, Sequence options) {
-        if (mapsSeq == null || mapsSeq.isEmpty()) {
-            return MapItem.EMPTY;
-        }
-        String duplicates = "use-first";
-        if (options != null && !options.isEmpty() && options.head() instanceof MapItem optMap) {
-            Sequence dupSeq = optMap.get(StringValue.of("duplicates"));
-            if (dupSeq != null && !dupSeq.isEmpty()) {
-                duplicates = dupSeq.head().stringValue().trim();
-            }
-        }
-        MapItem.Builder builder = MapItem.builder();
-        SequenceIterator it = mapsSeq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (!(item instanceof MapItem mapItem)) {
-                throw new XsltTypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
-            }
-            for (var entry : mapItem.getEntries().entrySet()) {
-                if ("use-last".equals(duplicates)) {
-                    builder.put(entry.getKey(), entry.getValue());
-                } else if ("combine".equals(duplicates)) {
-                    Sequence existing = builder.get(entry.getKey());
-                    builder.put(entry.getKey(), existing == null ? entry.getValue() : Sequence.concat(existing, entry.getValue()));
-                } else if ("reject".equals(duplicates)) {
-                    if (builder.containsKey(entry.getKey())) {
-                        throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
-                    }
-                    builder.put(entry.getKey(), entry.getValue());
-                } else { // "use-first" (default)
-                    if (!builder.containsKey(entry.getKey())) {
-                        builder.put(entry.getKey(), entry.getValue());
-                    }
-                }
-            }
-        }
-        return builder.build();
+        return MapArrayFunctions.mapMerge(mapsSeq, options);
     }
-
     public static Sequence mapForEach(Sequence mapSeq, Sequence actionSeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || actionSeq == null || actionSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-        Item mapItem = mapSeq.head();
-        if (!(mapItem instanceof MapItem mi)) {
-            throw new XsltTypeError("XPTY0004", "First argument to map:for-each must be a map, found: " + mapItem);
-        }
-        Item actionItem = actionSeq.head();
-        if (!(actionItem instanceof FunctionItem fi)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
-        }
-        List<Item> result = new ArrayList<>();
-        for (java.util.Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
-            Sequence res = fi.invoke(List.of(Sequence.of(entry.getKey()), entry.getValue()));
-            if (res != null && !res.isEmpty()) {
-                SequenceIterator it = res.iterate();
-                while (it.hasNext()) {
-                    result.add(it.next());
-                }
-            }
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return MapArrayFunctions.mapForEach(mapSeq, actionSeq);
     }
-
     public static Sequence mapFind(Sequence input, Sequence keySeq) {
-        if (input == null || input.isEmpty() || keySeq == null || keySeq.isEmpty()) {
-            return Sequence.empty();
-        }
-        Item key = keySeq.head();
-        Sequence.Builder builder = Sequence.builder();
-        collectMapFind(input, key, builder);
-        return builder.build();
+        return MapArrayFunctions.mapFind(input, keySeq);
     }
-
-    private static void collectMapFind(Sequence seq, Item key, Sequence.Builder builder) {
-        if (seq == null || seq.isEmpty()) return;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof MapItem mapItem) {
-                if (mapItem.contains(key)) {
-                    builder.addSequence(mapItem.get(key));
-                }
-                for (Sequence val : mapItem.asMap().values()) {
-                    collectMapFind(val, key, builder);
-                }
-            }
-        }
-    }
-
-    // --- Array Functions ---
     public static Sequence arraySize(Sequence arraySeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return IntegerValue.ZERO;
-        }
-        return IntegerValue.of(arrayItem.arrayLength());
+        return MapArrayFunctions.arraySize(arraySeq);
     }
-
     public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return Sequence.empty();
-        }
-        int pos = (int) Math.round(toDouble(posSeq));
-        return arrayItem.get(pos);
+        return MapArrayFunctions.arrayGet(arraySeq, posSeq);
     }
-
     public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:put");
-        }
-        int pos = (int) Math.round(toDouble(posSeq));
-        return arrayItem.put(pos, member != null ? member : Sequence.empty());
+        return MapArrayFunctions.arrayPut(arraySeq, posSeq, member);
     }
-
     public static Sequence arrayAppend(Sequence arraySeq, Sequence member) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:append");
-        }
-        return arrayItem.append(member != null ? member : Sequence.empty());
+        return MapArrayFunctions.arrayAppend(arraySeq, member);
     }
-
     public static Sequence arrayInsertBefore(Sequence arraySeq, Sequence posSeq, Sequence member) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:insert-before");
-        }
-        int pos = (int) Math.round(Double.parseDouble(posSeq.head().stringValue()));
-        return arrayItem.insertBefore(pos, member != null ? member : Sequence.empty());
+        return MapArrayFunctions.arrayInsertBefore(arraySeq, posSeq, member);
     }
-
     public static Sequence arrayRemove(Sequence arraySeq, Sequence posSeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:remove");
-        }
-        List<Integer> positions = new ArrayList<>();
-        SequenceIterator it = posSeq.iterate();
-        while (it.hasNext()) {
-            positions.add((int) Math.round(Double.parseDouble(it.next().stringValue())));
-        }
-        positions.sort(Collections.reverseOrder());
-        ArrayItem result = arrayItem;
-        for (int p : positions) {
-            result = result.remove(p);
-        }
-        return result;
+        return MapArrayFunctions.arrayRemove(arraySeq, posSeq);
     }
-
     public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return ArrayItem.EMPTY;
-        }
-        int start = (int) Math.round(toDouble(startSeq));
-        return arrayItem.subarray(start, arrayItem.arrayLength() - start + 1);
+        return MapArrayFunctions.arraySubarray(arraySeq, startSeq);
     }
-
     public static Sequence arraySubarray(Sequence arraySeq, Sequence startSeq, Sequence lenSeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return ArrayItem.EMPTY;
-        }
-        int start = (int) Math.round(toDouble(startSeq));
-        int len = (int) Math.round(toDouble(lenSeq));
-        return arrayItem.subarray(start, len);
+        return MapArrayFunctions.arraySubarray(arraySeq, startSeq, lenSeq);
     }
-
     public static Sequence arrayHead(Sequence arraySeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return Sequence.empty();
-        }
-        return arrayItem.get(1);
+        return MapArrayFunctions.arrayHead(arraySeq);
     }
-
     public static Sequence arrayTail(Sequence arraySeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return ArrayItem.EMPTY;
-        }
-        if (arrayItem.arrayLength() <= 1) return ArrayItem.EMPTY;
-        return arrayItem.subarray(2, arrayItem.arrayLength() - 1);
+        return MapArrayFunctions.arrayTail(arraySeq);
     }
-
     public static Sequence arrayReverse(Sequence arraySeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return ArrayItem.EMPTY;
-        }
-        List<Sequence> rev = new ArrayList<>(arrayItem.members());
-        Collections.reverse(rev);
-        return new ArrayItem(rev);
+        return MapArrayFunctions.arrayReverse(arraySeq);
     }
-
     public static Sequence arrayJoin(Sequence arraysSeq) {
-        if (arraysSeq == null || arraysSeq.isEmpty()) {
-            return ArrayItem.EMPTY;
-        }
-        List<Sequence> all = new ArrayList<>();
-        SequenceIterator it = arraysSeq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof ArrayItem arr) {
-                all.addAll(arr.members());
-            }
-        }
-        return new ArrayItem(all);
+        return MapArrayFunctions.arrayJoin(arraysSeq);
     }
-
     public static Sequence arrayFlatten(Sequence input) {
-        if (input == null || input.isEmpty()) {
-            return Sequence.empty();
-        }
-        Sequence.Builder builder = Sequence.builder();
-        flattenInput(input, builder);
-        return builder.build();
+        return MapArrayFunctions.arrayFlatten(input);
     }
-
-    private static void flattenInput(Sequence seq, Sequence.Builder builder) {
-        if (seq == null || seq.isEmpty()) return;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof ArrayItem arr) {
-                for (Sequence member : arr.members()) {
-                    flattenInput(member, builder);
-                }
-            } else {
-                builder.add(item);
-            }
-        }
-    }
-
     public static Sequence stringJoin(Sequence seq) {
-        return stringJoin(seq, StringValue.EMPTY);
+        return MapArrayFunctions.stringJoin(seq);
     }
-
     public static Sequence stringToCodepoints(Sequence arg) {
-        if (arg == null || arg.isEmpty()) {
-            return Sequence.empty();
-        }
-        String str = arg.head().stringValue();
-        int len = str.length();
-        if (len == 0) {
-            return Sequence.empty();
-        }
-        Sequence.Builder builder = Sequence.builder();
-        for (int i = 0; i < len; ) {
-            int cp = str.codePointAt(i);
-            builder.add(IntegerValue.of(cp));
-            i += Character.charCount(cp);
-        }
-        return builder.build();
+        return MapArrayFunctions.stringToCodepoints(arg);
     }
-
     public static Sequence codepointsToString(Sequence arg) {
-        if (arg == null || arg.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        int size = arg.size();
-        StringBuilder sb = size > 0 ? new StringBuilder(size) : new StringBuilder();
-        SequenceIterator it = arg.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            long cp;
-            if (item instanceof AtomicItem ai) {
-                cp = ai.asLong();
-            } else {
-                cp = Long.parseLong(item.stringValue());
-            }
-            sb.appendCodePoint((int) cp);
-        }
-        return StringValue.of(sb.toString());
+        return MapArrayFunctions.codepointsToString(arg);
     }
-
     public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
-        if (seq == null || seq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String sep = (sepSeq != null && !sepSeq.isEmpty()) ? sepSeq.head().stringValue() : "";
-        StringBuilder sb = new StringBuilder();
-        SequenceIterator it = seq.iterate();
-        boolean first = true;
-        while (it.hasNext()) {
-            if (!first) sb.append(sep);
-            sb.append(it.next().stringValue());
-            first = false;
-        }
-        return StringValue.of(sb.toString());
+        return MapArrayFunctions.stringJoin(seq, sepSeq);
     }
-
-    // --- JSON Functions ---
     public static Sequence parseJson(Sequence jsonSeq) {
-        return JsonParser.parse(jsonSeq, null);
+        return MapArrayFunctions.parseJson(jsonSeq);
     }
-
     public static Sequence parseJson(Sequence jsonSeq, Sequence optionsSeq) {
-        return JsonParser.parse(jsonSeq, optionsSeq);
+        return MapArrayFunctions.parseJson(jsonSeq, optionsSeq);
     }
-
     public static Sequence jsonToXml(Sequence jsonSeq) {
-        return JsonToXmlConverter.convert(jsonSeq, null);
+        return MapArrayFunctions.jsonToXml(jsonSeq);
     }
-
     public static Sequence jsonToXml(Sequence jsonSeq, Sequence optionsSeq) {
-        return JsonToXmlConverter.convert(jsonSeq, optionsSeq);
+        return MapArrayFunctions.jsonToXml(jsonSeq, optionsSeq);
     }
-
     public static Sequence xmlToJson(Sequence nodeSeq) {
-        return XmlToJsonConverter.convert(nodeSeq, null);
+        return MapArrayFunctions.xmlToJson(nodeSeq);
     }
-
     public static Sequence xmlToJson(Sequence nodeSeq, Sequence optionsSeq) {
-        return XmlToJsonConverter.convert(nodeSeq, optionsSeq);
+        return MapArrayFunctions.xmlToJson(nodeSeq, optionsSeq);
     }
-
     // --- Sequence Cardinality Functions ---
     public static Sequence zeroOrOne(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
@@ -3101,1180 +1763,178 @@ public final class BuiltInFunctions {
     }
 
     // --- XPath 3.1 Standard & Node Functions ---
-
     public static Sequence name(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:name must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        if (code == -1) return StringValue.EMPTY;
-        String prefix = ni.nodeStore().getNamePool().getPrefix(code);
-        String local = ni.nodeStore().getNamePool().getLocalName(code);
-        return StringValue.of(prefix.isEmpty() ? local : prefix + ":" + local);
+        return NodePathFunctions.name(seq);
     }
-
     public static Sequence localName(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:local-name must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        return StringValue.of(code != -1 ? ni.nodeStore().getNamePool().getLocalName(code) : "");
+        return NodePathFunctions.localName(seq);
     }
-
     public static Sequence namespaceUri(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        if (code == -1) return StringValue.EMPTY;
-        String uri = ni.nodeStore().getNamePool().getUri(code);
-        return StringValue.of(uri != null ? uri : "");
+        return NodePathFunctions.namespaceUri(seq);
     }
-
     public static Sequence nodeName(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:node-name must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        byte kind = store.getNodeKind(nodeId);
-        if (kind == NodeKind.DOCUMENT || kind == NodeKind.TEXT || kind == NodeKind.COMMENT) {
-            return Sequence.empty();
-        }
-        if (kind == NodeKind.PROCESSING_INSTRUCTION) {
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return Sequence.empty();
-            String local = store.getNamePool().getLocalName(code);
-            return QNameValue.of(null, null, local);
-        }
-        if (kind == NodeKind.NAMESPACE) {
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return Sequence.empty();
-            String local = store.getNamePool().getLocalName(code);
-            if (local == null || local.isEmpty()) {
-                return Sequence.empty();
-            }
-            return QNameValue.of(null, null, local);
-        }
-        int code = store.getNameCode(nodeId);
-        if (code == -1) return Sequence.empty();
-        String prefix = store.getNamePool().getPrefix(code);
-        String uri = store.getNamePool().getUri(code);
-        String local = store.getNamePool().getLocalName(code);
-        return QNameValue.of(prefix, uri, local);
+        return NodePathFunctions.nodeName(seq);
     }
-
     public static Sequence inScopePrefixes(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new XsltDynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be an element node");
-        }
-        Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-        List<Item> prefixes = new ArrayList<>();
-        prefixes.add(StringValue.of("xml"));
-        for (Map.Entry<String, String> entry : inScope.entrySet()) {
-            String p = entry.getKey();
-            String u = entry.getValue();
-            if (p.isEmpty()) {
-                if (u != null && !u.isEmpty()) {
-                    prefixes.add(StringValue.EMPTY);
-                }
-            } else if (!"xml".equals(p)) {
-                prefixes.add(StringValue.of(p));
-            }
-        }
-        return Sequence.of(prefixes.toArray(Item[]::new));
+        return NodePathFunctions.inScopePrefixes(seq);
     }
-
     public static Sequence namespaceUriForPrefix(Sequence prefixSeq, Sequence elementSeq) {
-        if (elementSeq == null || elementSeq.isEmpty()) return Sequence.empty();
-        Item item = elementSeq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be an element node");
-        }
-        String prefix = prefixSeq != null && !prefixSeq.isEmpty() ? prefixSeq.head().stringValue() : "";
-        if ("xml".equals(prefix)) {
-            return StringValue.of("http://www.w3.org/XML/1998/namespace");
-        }
-        Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-        String uri = inScope.get(prefix);
-        if (uri != null && (!prefix.isEmpty() || !uri.isEmpty())) {
-            return StringValue.of(uri);
-        }
-        return Sequence.empty();
+        return NodePathFunctions.namespaceUriForPrefix(prefixSeq, elementSeq);
     }
-
     public static Sequence resolveQName(Sequence qnameSeq, Sequence elementSeq) {
-        if (qnameSeq == null || qnameSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-        if (elementSeq == null || elementSeq.isEmpty() || !(elementSeq.head() instanceof NodeItem ni)) {
-            throw new XsltDynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
-        }
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new XsltDynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
-        }
-        String qname = qnameSeq.head().stringValue().trim();
-        String prefix = "";
-        String local = qname;
-        int colon = qname.indexOf(':');
-        if (colon >= 0) {
-            prefix = qname.substring(0, colon);
-            local = qname.substring(colon + 1);
-            if (prefix.isEmpty() || local.isEmpty() || local.indexOf(':') >= 0 || !isValidNCName(prefix) || !isValidNCName(local)) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
-            }
-        } else {
-            if (qname.isEmpty() || !isValidNCName(qname)) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
-            }
-        }
-        String uri;
-        if ("xml".equals(prefix)) {
-            uri = "http://www.w3.org/XML/1998/namespace";
-        } else {
-            Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-            uri = inScope.get(prefix);
-            if (uri == null) {
-                if (prefix.isEmpty()) {
-                    uri = "";
-                } else {
-                    throw new XsltDynamicError("FONS0004", "No namespace in scope for prefix: " + prefix);
-                }
-            }
-        }
-        return QNameValue.of(prefix, uri, local);
+        return NodePathFunctions.resolveQName(qnameSeq, elementSeq);
     }
-
-    private static boolean isValidNCName(String s) {
-        if (s == null || s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
-        for (int i = 1; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
-        }
-        return true;
-    }
-
     public static Sequence root(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:root must be a node");
-        NodeStore store = ni.nodeStore();
-        int cur = ni.nodeId();
-        while (true) {
-            int p = store.getParent(cur);
-            if (p == -1 || p == NodeStore.NULL_NODE) break;
-            cur = p;
-        }
-        return NodeItem.of(store, cur);
+        return NodePathFunctions.root(seq);
     }
-
     public static Sequence baseUri(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
-        String uri = ni.nodeStore().getBaseUri(ni.nodeId());
-        return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
+        return NodePathFunctions.baseUri(seq);
     }
-
     public static Sequence copyOf(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return Sequence.empty();
-        }
-        List<Item> result = new ArrayList<>();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof NodeItem ni) {
-                result.add(deepCopyNode(ni));
-            } else {
-                result.add(item);
-            }
-        }
-        if (result.size() == 1) {
-            return result.get(0);
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return NodePathFunctions.copyOf(seq);
     }
-
     public static NodeItem deepCopyNode(NodeItem ni) {
-        NodeStore src = ni.nodeStore();
-        int srcId = ni.nodeId();
-        byte kind = src.getNodeKind(srcId);
-
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
-        int rootId;
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                builder.startDocument();
-                copyChildren(src, srcId, builder);
-                builder.endDocument();
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, 0);
-            }
-            case NodeKind.ELEMENT -> {
-                rootId = copyElementSubtree(src, srcId, builder, true);
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, rootId);
-            }
-            case NodeKind.ATTRIBUTE -> {
-                rootId = copyStandaloneAttribute(src, srcId, builder);
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, rootId);
-            }
-            case NodeKind.TEXT -> {
-                rootId = builder.addRootText(src.getRawValue(srcId));
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, rootId);
-            }
-            case NodeKind.COMMENT -> {
-                rootId = builder.addRootComment(src.getRawValue(srcId));
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, rootId);
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int code = src.getNameCode(srcId);
-                String target = src.getNamePool().getLocalName(code);
-                rootId = builder.addRootProcessingInstruction(target, src.getRawValue(srcId));
-                FlatNodeStore store = builder.build();
-                return NodeItem.of(store, rootId);
-            }
-            default -> {
-                return ni;
-            }
-        }
+        return NodePathFunctions.deepCopyNode(ni);
     }
-
     public static Sequence snapshot(Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return Sequence.empty();
-        }
-        List<Item> result = new ArrayList<>();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof NodeItem ni) {
-                result.add(snapshotNode(ni));
-            } else {
-                result.add(item);
-            }
-        }
-        if (result.size() == 1) {
-            return result.get(0);
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return NodePathFunctions.snapshot(seq);
     }
-
     public static NodeItem snapshotNode(NodeItem ni) {
-        NodeStore src = ni.nodeStore();
-        int srcId = ni.nodeId();
-        byte kind = src.getNodeKind(srcId);
-        if (kind == NodeKind.DOCUMENT) {
-            return deepCopyNode(ni);
-        }
-
-        List<Integer> ancestors = new ArrayList<>();
-        int p = src.getParent(srcId);
-        while (p != -1 && p != NodeStore.NULL_NODE) {
-            ancestors.add(0, p);
-            p = src.getParent(p);
-        }
-
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault());
-        boolean hasDoc = false;
-        for (int a : ancestors) {
-            byte ak = src.getNodeKind(a);
-            if (ak == NodeKind.DOCUMENT) {
-                builder.startDocument();
-                hasDoc = true;
-            } else if (ak == NodeKind.ELEMENT) {
-                int code = src.getNameCode(a);
-                String prefix = src.getNamePool().getPrefix(code);
-                String uri = src.getNamePool().getUri(code);
-                String local = src.getNamePool().getLocalName(code);
-                int aid;
-                if (builder.stackDepth() == 0 && !hasDoc) {
-                    aid = builder.startRootElement(prefix, uri, local);
-                } else {
-                    aid = builder.startElement(prefix, uri, local);
-                }
-                Map<String, String> ns = src.getInScopeNamespaces(a);
-                builder.setElementNamespaces(aid, ns);
-                for (int at = src.getFirstAttribute(a); at != -1; at = src.getNextAttribute(at)) {
-                    int atc = src.getNameCode(at);
-                    String ap = src.getNamePool().getPrefix(atc);
-                    String au = src.getNamePool().getUri(atc);
-                    String al = src.getNamePool().getLocalName(atc);
-                    builder.addAttribute(ap, au, al, src.getRawValue(at));
-                }
-            }
-        }
-
-        int targetNodeId;
-        byte nk = src.getNodeKind(srcId);
-        if (nk == NodeKind.ELEMENT) {
-            int code = src.getNameCode(srcId);
-            String prefix = src.getNamePool().getPrefix(code);
-            String uri = src.getNamePool().getUri(code);
-            String local = src.getNamePool().getLocalName(code);
-            if (builder.stackDepth() == 0 && !hasDoc) {
-                targetNodeId = builder.startRootElement(prefix, uri, local);
-            } else {
-                targetNodeId = builder.startElement(prefix, uri, local);
-            }
-            Map<String, String> ns = src.getInScopeNamespaces(srcId);
-            builder.setElementNamespaces(targetNodeId, ns);
-            for (int at = src.getFirstAttribute(srcId); at != -1; at = src.getNextAttribute(at)) {
-                int atc = src.getNameCode(at);
-                String ap = src.getNamePool().getPrefix(atc);
-                String au = src.getNamePool().getUri(atc);
-                String al = src.getNamePool().getLocalName(atc);
-                builder.addAttribute(ap, au, al, src.getRawValue(at));
-            }
-            for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-                copySubtree(src, c, builder);
-            }
-            builder.endElement();
-        } else if (nk == NodeKind.ATTRIBUTE) {
-            int atc = src.getNameCode(srcId);
-            String ap = src.getNamePool().getPrefix(atc);
-            String au = src.getNamePool().getUri(atc);
-            String al = src.getNamePool().getLocalName(atc);
-            if (builder.stackDepth() > 0) {
-                targetNodeId = builder.addAttribute(ap, au, al, src.getRawValue(srcId));
-            } else {
-                targetNodeId = builder.addRootAttribute(ap, au, al, src.getRawValue(srcId));
-            }
-        } else if (nk == NodeKind.TEXT) {
-            targetNodeId = builder.addText(src.getRawValue(srcId));
-        } else if (nk == NodeKind.COMMENT) {
-            targetNodeId = builder.addComment(src.getRawValue(srcId));
-        } else if (nk == NodeKind.PROCESSING_INSTRUCTION) {
-            int code = src.getNameCode(srcId);
-            String target = src.getNamePool().getLocalName(code);
-            targetNodeId = builder.addProcessingInstruction(target, src.getRawValue(srcId));
-        } else {
-            return ni;
-        }
-
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            int a = ancestors.get(i);
-            byte ak = src.getNodeKind(a);
-            if (ak == NodeKind.ELEMENT) {
-                builder.endElement();
-            } else if (ak == NodeKind.DOCUMENT) {
-                builder.endDocument();
-            }
-        }
-        FlatNodeStore store = builder.build();
-        return NodeItem.of(store, targetNodeId);
+        return NodePathFunctions.snapshotNode(ni);
     }
-
-    private static void copySubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
-        byte kind = src.getNodeKind(srcId);
-        switch (kind) {
-            case NodeKind.ELEMENT -> {
-                int code = src.getNameCode(srcId);
-                String prefix = src.getNamePool().getPrefix(code);
-                String uri = src.getNamePool().getUri(code);
-                String local = src.getNamePool().getLocalName(code);
-                int elemId = builder.startElement(prefix, uri, local);
-                Map<String, String> ns = src.getInScopeNamespaces(srcId);
-                builder.setElementNamespaces(elemId, ns);
-                for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
-                    int ac = src.getNameCode(a);
-                    String ap = src.getNamePool().getPrefix(ac);
-                    String au = src.getNamePool().getUri(ac);
-                    String al = src.getNamePool().getLocalName(ac);
-                    builder.addAttribute(ap, au, al, src.getRawValue(a));
-                }
-                for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-                    copySubtree(src, c, builder);
-                }
-                builder.endElement();
-            }
-            case NodeKind.TEXT -> builder.addText(src.getRawValue(srcId));
-            case NodeKind.COMMENT -> builder.addComment(src.getRawValue(srcId));
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int code = src.getNameCode(srcId);
-                String target = src.getNamePool().getLocalName(code);
-                builder.addProcessingInstruction(target, src.getRawValue(srcId));
-            }
-            default -> {}
-        }
-    }
-
-    private static void copyChildren(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
-        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-            copySubtree(src, c, builder);
-        }
-    }
-
-    private static int copyStandaloneAttribute(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
-        int code = src.getNameCode(srcId);
-        String prefix = src.getNamePool().getPrefix(code);
-        String uri = src.getNamePool().getUri(code);
-        String local = src.getNamePool().getLocalName(code);
-        return builder.addRootAttribute(prefix, uri, local, src.getRawValue(srcId));
-    }
-
-    private static int copyElementSubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder, boolean isRoot) {
-        int code = src.getNameCode(srcId);
-        String prefix = src.getNamePool().getPrefix(code);
-        String uri = src.getNamePool().getUri(code);
-        String local = src.getNamePool().getLocalName(code);
-        int elemId;
-        if (isRoot) {
-            elemId = builder.startRootElement(prefix, uri, local);
-        } else {
-            elemId = builder.startElement(prefix, uri, local);
-        }
-        Map<String, String> ns = src.getInScopeNamespaces(srcId);
-        builder.setElementNamespaces(elemId, ns);
-        for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
-            int ac = src.getNameCode(a);
-            String ap = src.getNamePool().getPrefix(ac);
-            String au = src.getNamePool().getUri(ac);
-            String al = src.getNamePool().getLocalName(ac);
-            builder.addAttribute(ap, au, al, src.getRawValue(a));
-        }
-        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-            copySubtree(src, c, builder);
-        }
-        builder.endElement();
-        return elemId;
-    }
-
     public static Sequence outermost(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        List<NodeItem> nodes = getDistinctDocumentOrderedNodes(seq);
-        if (nodes.isEmpty()) return Sequence.empty();
-        List<NodeItem> result = new ArrayList<>();
-        Set<NodeItem> allNodes = new HashSet<>(nodes);
-        for (NodeItem ni : nodes) {
-            NodeStore store = ni.nodeStore();
-            int cur = store.getParent(ni.nodeId());
-            boolean hasAncestorInSet = false;
-            while (cur != -1 && cur != NodeStore.NULL_NODE) {
-                if (allNodes.contains(NodeItem.of(store, cur))) {
-                    hasAncestorInSet = true;
-                    break;
-                }
-                cur = store.getParent(cur);
-            }
-            if (!hasAncestorInSet) {
-                result.add(ni);
-            }
-        }
-        return toDocumentOrderedNodeSequence(result);
+        return NodePathFunctions.outermost(seq);
     }
-
     public static Sequence innermost(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        List<NodeItem> nodes = getDistinctDocumentOrderedNodes(seq);
-        if (nodes.isEmpty()) return Sequence.empty();
-        List<NodeItem> result = new ArrayList<>();
-        for (NodeItem ni : nodes) {
-            boolean isAncestorOfAnother = false;
-            for (NodeItem other : nodes) {
-                if (other.equals(ni)) continue;
-                if (other.nodeStore() != ni.nodeStore()) continue;
-                int cur = other.nodeStore().getParent(other.nodeId());
-                while (cur != -1 && cur != NodeStore.NULL_NODE) {
-                    if (cur == ni.nodeId()) {
-                        isAncestorOfAnother = true;
-                        break;
-                    }
-                    cur = other.nodeStore().getParent(cur);
-                }
-                if (isAncestorOfAnother) break;
-            }
-            if (!isAncestorOfAnother) {
-                result.add(ni);
-            }
-        }
-        return toDocumentOrderedNodeSequence(result);
+        return NodePathFunctions.innermost(seq);
     }
-
-    private static List<NodeItem> getDistinctDocumentOrderedNodes(Sequence seq) {
-        List<NodeItem> list = new ArrayList<>();
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0004", "Expected node, but got " + item.getClass().getSimpleName());
-            }
-            list.add(ni);
-        }
-        List<NodeItem> distinct = new ArrayList<>();
-        Set<NodeItem> seen = new HashSet<>();
-        for (NodeItem ni : list) {
-            if (seen.add(ni)) distinct.add(ni);
-        }
-        distinct.sort((a, b) -> {
-            if (a.nodeStore() == b.nodeStore()) {
-                return Integer.compare(a.nodeId(), b.nodeId());
-            }
-            return Integer.compare(System.identityHashCode(a.nodeStore()), System.identityHashCode(b.nodeStore()));
-        });
-        return distinct;
-    }
-
     public static Sequence toDocumentOrderedNodeSequence(List<NodeItem> nodes) {
-        if (nodes.isEmpty()) {
-            return Sequence.empty();
-        }
-        NodeStore firstStore = nodes.get(0).nodeStore();
-        boolean allSameStore = true;
-        for (NodeItem ni : nodes) {
-            if (ni.nodeStore() != firstStore) {
-                allSameStore = false;
-                break;
-            }
-        }
-        if (allSameStore) {
-            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
-            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
-        }
-        return Sequence.of(nodes.toArray(Item[]::new));
+        return NodePathFunctions.toDocumentOrderedNodeSequence(nodes);
     }
-
     public static Sequence hasChildren(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return BooleanValue.FALSE;
-        Item head = seq.head();
-        if (!(head instanceof NodeItem ni)) {
-            throw new XsltDynamicError("XPTY0004", "Argument to fn:has-children must be a node");
-        }
-        byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
-        if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
-            return BooleanValue.of(ni.nodeStore().getFirstChild(ni.nodeId()) != -1);
-        }
-        return BooleanValue.FALSE;
+        return NodePathFunctions.hasChildren(seq);
     }
-
     public static Sequence path(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item head = seq.head();
-        if (!(head instanceof NodeItem ni)) {
-            throw new XsltDynamicError("XPTY0004", "Argument to fn:path must be a node");
-        }
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        byte kind = store.getNodeKind(nodeId);
-        if (kind == NodeKind.DOCUMENT) {
-            return StringValue.of("/");
-        }
-        List<String> steps = new ArrayList<>();
-        int cur = nodeId;
-        boolean hasDocumentRoot = false;
-        while (cur != -1 && cur != NodeStore.NULL_NODE) {
-            byte curKind = store.getNodeKind(cur);
-            if (curKind == NodeKind.DOCUMENT) {
-                hasDocumentRoot = true;
-                break;
-            }
-            int p = store.getParent(cur);
-            if (p == -1 || p == NodeStore.NULL_NODE) {
-                // If this node has no parent and is not a document node, it is the root of the tree.
-                // XPath 3.1: if the root of the tree is not a document node, no step is added for the root node itself.
-                break;
-            }
-            if (curKind == NodeKind.ELEMENT) {
-                int code = store.getNameCode(cur);
-                String local = store.getNamePool().getLocalName(code);
-                String uri = store.getNamePool().getUri(code);
-                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.ELEMENT && store.getNameCode(s) == code) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, eqName + "[" + pos + "]");
-            } else if (curKind == NodeKind.ATTRIBUTE) {
-                int code = store.getNameCode(cur);
-                String local = store.getNamePool().getLocalName(code);
-                String uri = store.getNamePool().getUri(code);
-                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
-                steps.add(0, "@" + eqName);
-            } else if (curKind == NodeKind.TEXT) {
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.TEXT) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "text()[" + pos + "]");
-            } else if (curKind == NodeKind.COMMENT) {
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.COMMENT) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "comment()[" + pos + "]");
-            } else if (curKind == NodeKind.PROCESSING_INSTRUCTION) {
-                String target = store.getNamePool().getLocalName(store.getNameCode(cur));
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.PROCESSING_INSTRUCTION &&
-                                target.equals(store.getNamePool().getLocalName(store.getNameCode(s)))) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "processing-instruction(" + target + ")[" + pos + "]");
-            }
-            cur = p;
-        }
-        if (hasDocumentRoot) {
-            return StringValue.of("/" + String.join("/", steps));
-        } else {
-            return steps.isEmpty()
-                    ? StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()")
-                    : StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()/" + String.join("/", steps));
-        }
+        return NodePathFunctions.path(seq);
     }
-
     public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {
-        if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
-        String token = tokenSeq.head().stringValue().trim();
-        if (token.isEmpty() || token.matches(".*\s+.*")) {
-            return BooleanValue.FALSE;
-        }
-        if (input == null || input.isEmpty()) return BooleanValue.FALSE;
-        Collation collation = resolveCollation(collationSeq);
-        SequenceIterator it = input.iterate();
-        while (it.hasNext()) {
-            String val = it.next().stringValue();
-            String[] parts = val.trim().split("\s+");
-            for (String part : parts) {
-                if (collation.equals(part, token)) {
-                    return BooleanValue.TRUE;
-                }
-            }
-        }
-        return BooleanValue.FALSE;
+        return NodePathFunctions.containsToken(input, tokenSeq, collationSeq);
     }
-
     public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {
-        if (keySeq == null || keySeq.isEmpty()) return StringValue.of("");
-        String key = keySeq.head().stringValue();
-        Collation collation = resolveCollation(collationSeq);
-        byte[] bytes = collation.getCollationKey(key);
-        return StringValue.of(java.util.Base64.getEncoder().encodeToString(bytes));
+        return NodePathFunctions.collationKey(keySeq, collationSeq);
     }
-
     public static Sequence randomNumberGenerator(Sequence seedSeq) {
-        long seed;
-        if (seedSeq == null || seedSeq.isEmpty()) {
-            seed = System.nanoTime();
-        } else {
-            seed = seedSeq.head().stringValue().hashCode();
-        }
-        return makeRngMap(seed);
+        return NodePathFunctions.randomNumberGenerator(seedSeq);
     }
-
-    private static MapItem makeRngMap(long seed) {
-        java.util.Random rnd = new java.util.Random(seed);
-        double d = rnd.nextDouble();
-        long nextSeed = rnd.nextLong();
-
-        Map<Item, Sequence> map = new LinkedHashMap<>();
-        map.put(StringValue.of("number"), DoubleValue.of(d));
-        map.put(StringValue.of("next"), new FunctionItem() {
-            @Override
-            public Sequence invoke(List<Sequence> args) {
-                return makeRngMap(nextSeed);
-            }
-            @Override
-            public int arity() {
-                return 0;
-            }
-        });
-        map.put(StringValue.of("permute"), new FunctionItem() {
-            @Override
-            public Sequence invoke(List<Sequence> args) {
-                if (args.isEmpty() || args.get(0).isEmpty()) return Sequence.empty();
-                List<Item> items = new ArrayList<>();
-                SequenceIterator it = args.get(0).iterate();
-                while (it.hasNext()) items.add(it.next());
-                java.util.Collections.shuffle(items, new java.util.Random(seed));
-                return Sequence.of(items.toArray(Item[]::new));
-            }
-            @Override
-            public int arity() {
-                return 1;
-            }
-        });
-        return MapItem.of(map);
-    }
-
     public static Sequence environmentVariable(Sequence nameSeq) {
-        if (nameSeq == null || nameSeq.isEmpty()) return Sequence.empty();
-        String name = nameSeq.head().stringValue();
-        String val = System.getenv(name);
-        return val != null ? StringValue.of(val) : Sequence.empty();
+        return NodePathFunctions.environmentVariable(nameSeq);
     }
-
     public static Sequence availableEnvironmentVariables() {
-        Set<String> keys = System.getenv().keySet();
-        List<Item> items = new ArrayList<>();
-        for (String k : keys) {
-            items.add(StringValue.of(k));
-        }
-        return Sequence.of(items.toArray(Item[]::new));
+        return NodePathFunctions.availableEnvironmentVariables();
     }
-
     public static Sequence remove(Sequence target, Sequence posSeq) {
-        if (target == null || target.isEmpty()) return Sequence.empty();
-        if (posSeq == null || posSeq.isEmpty()) return target;
-        long pos = (long) toDouble(posSeq);
-        if (pos < 1 || pos > target.size()) return target;
-        List<Item> result = new ArrayList<>();
-        SequenceIterator it = target.iterate();
-        long idx = 1;
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (idx != pos) {
-                result.add(item);
-            }
-            idx++;
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return NodePathFunctions.remove(target, posSeq);
     }
-
     public static Sequence insertBefore(Sequence target, Sequence posSeq, Sequence inserts) {
-        if (inserts == null || inserts.isEmpty()) return target != null ? target : Sequence.empty();
-        if (target == null || target.isEmpty()) return inserts;
-        long pos = (long) toDouble(posSeq);
-        List<Item> result = new ArrayList<>();
-        if (pos <= 1) {
-            SequenceIterator insIt = inserts.iterate();
-            while (insIt.hasNext()) result.add(insIt.next());
-            SequenceIterator it = target.iterate();
-            while (it.hasNext()) result.add(it.next());
-            return Sequence.of(result.toArray(Item[]::new));
-        }
-        SequenceIterator it = target.iterate();
-        long idx = 1;
-        boolean inserted = false;
-        while (it.hasNext()) {
-            if (idx == pos) {
-                SequenceIterator insIt = inserts.iterate();
-                while (insIt.hasNext()) result.add(insIt.next());
-                inserted = true;
-            }
-            result.add(it.next());
-            idx++;
-        }
-        if (!inserted) {
-            SequenceIterator insIt = inserts.iterate();
-            while (insIt.hasNext()) result.add(insIt.next());
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return NodePathFunctions.insertBefore(target, posSeq, inserts);
     }
-
     public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
-        if (relSeq == null || relSeq.isEmpty()) return Sequence.empty();
-        String rel = relSeq.head().stringValue();
-        try {
-            java.net.URI r = new java.net.URI(rel);
-            if (r.isAbsolute()) {
-                return AnyUriValue.of(r.toString());
-            }
-            if (baseSeq == null || baseSeq.isEmpty()) {
-                throw new XsltDynamicError("FONS0005", "Base URI is not provided");
-            }
-            String base = baseSeq.head().stringValue();
-            java.net.URI b = new java.net.URI(base);
-            if (!b.isAbsolute()) {
-                throw new XsltDynamicError("FORG0002", "Base URI must be absolute: " + base);
-            }
-            if (rel.isEmpty()) {
-                return AnyUriValue.of(b.toString());
-            }
-            return AnyUriValue.of(b.resolve(r).toString());
-        } catch (XsltDynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
-        }
+        return NodePathFunctions.resolveUri(relSeq, baseSeq);
     }
-
-    private static final String HEX_DIGITS = "0123456789ABCDEF";
-
     public static Sequence encodeForUri(Sequence uriSeq) {
-        if (uriSeq == null || uriSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String s = uriSeq.head().stringValue();
-        StringBuilder sb = new StringBuilder();
-        int len = s.length();
-        for (int i = 0; i < len; ) {
-            int cp = s.codePointAt(i);
-            int charCount = Character.charCount(cp);
-            if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
-                    || cp == '-' || cp == '_' || cp == '.' || cp == '~') {
-                sb.appendCodePoint(cp);
-            } else {
-                String sub = s.substring(i, i + charCount);
-                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                for (byte b : bytes) {
-                    int bVal = b & 0xFF;
-                    sb.append('%');
-                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
-                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
-                }
-            }
-            i += charCount;
-        }
-        return StringValue.of(sb.toString());
+        return NodePathFunctions.encodeForUri(uriSeq);
     }
-
     public static Sequence iriToUri(Sequence uriSeq) {
-        if (uriSeq == null || uriSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String s = uriSeq.head().stringValue();
-        StringBuilder sb = new StringBuilder();
-        int len = s.length();
-        for (int i = 0; i < len; ) {
-            int cp = s.codePointAt(i);
-            int charCount = Character.charCount(cp);
-            if (cp < 32 || cp > 126 || cp == ' ' || cp == '<' || cp == '>' || cp == '"'
-                    || cp == '{' || cp == '}' || cp == '|' || cp == '\\' || cp == '^' || cp == '`') {
-                String sub = s.substring(i, i + charCount);
-                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                for (byte b : bytes) {
-                    int bVal = b & 0xFF;
-                    sb.append('%');
-                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
-                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
-                }
-            } else {
-                sb.appendCodePoint(cp);
-            }
-            i += charCount;
-        }
-        return StringValue.of(sb.toString());
+        return NodePathFunctions.iriToUri(uriSeq);
     }
-
     public static Sequence escapeHtmlUri(Sequence uriSeq) {
-        if (uriSeq == null || uriSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String s = uriSeq.head().stringValue();
-        StringBuilder sb = new StringBuilder();
-        int len = s.length();
-        for (int i = 0; i < len; ) {
-            int cp = s.codePointAt(i);
-            int charCount = Character.charCount(cp);
-            if (cp < 32 || cp > 126) {
-                String sub = s.substring(i, i + charCount);
-                byte[] bytes = sub.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                for (byte b : bytes) {
-                    int bVal = b & 0xFF;
-                    sb.append('%');
-                    sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
-                    sb.append(HEX_DIGITS.charAt(bVal & 0xF));
-                }
-            } else {
-                sb.appendCodePoint(cp);
-            }
-            i += charCount;
-        }
-        return StringValue.of(sb.toString());
+        return NodePathFunctions.escapeHtmlUri(uriSeq);
     }
-
-    private static DateTimeValue toDateTimeValue(Sequence arg, String fnName) {
-        if (arg == null || arg.isEmpty()) return null;
-        Item head = arg.head();
-        if (head instanceof DateTimeValue dtv) return dtv;
-        if (head instanceof UntypedAtomic ua) return DateTimeValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:dateTime?, got " + head.getClass().getSimpleName());
-    }
-
-    private static DateValue toDateValue(Sequence arg, String fnName) {
-        if (arg == null || arg.isEmpty()) return null;
-        Item head = arg.head();
-        if (head instanceof DateValue dv) return dv;
-        if (head instanceof UntypedAtomic ua) return DateValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:date?, got " + head.getClass().getSimpleName());
-    }
-
-    private static TimeValue toTimeValue(Sequence arg, String fnName) {
-        if (arg == null || arg.isEmpty()) return null;
-        Item head = arg.head();
-        if (head instanceof TimeValue tv) return tv;
-        if (head instanceof UntypedAtomic ua) return TimeValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:time?, got " + head.getClass().getSimpleName());
-    }
-
-    private static DurationValue toDurationValue(Sequence arg, String fnName) {
-        if (arg == null || arg.isEmpty()) return null;
-        Item head = arg.head();
-        if (head instanceof DurationValue dur) return dur;
-        if (head instanceof UntypedAtomic ua) return DurationValue.parse(ua.stringValue(), AtomicType.DURATION);
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:duration?, got " + head.getClass().getSimpleName());
-    }
-
     public static Sequence yearFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:year-from-dateTime");
-        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getYear());
+        return NodePathFunctions.yearFromDateTime(arg);
     }
-
     public static Sequence monthFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:month-from-dateTime");
-        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getMonthValue());
+        return NodePathFunctions.monthFromDateTime(arg);
     }
-
     public static Sequence dayFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:day-from-dateTime");
-        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getDayOfMonth());
+        return NodePathFunctions.dayFromDateTime(arg);
     }
-
     public static Sequence hoursFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:hours-from-dateTime");
-        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getHour());
+        return NodePathFunctions.hoursFromDateTime(arg);
     }
-
     public static Sequence minutesFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:minutes-from-dateTime");
-        return dtv == null ? Sequence.empty() : IntegerValue.of(dtv.asLocalDateTime().getMinute());
+        return NodePathFunctions.minutesFromDateTime(arg);
     }
-
     public static Sequence secondsFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:seconds-from-dateTime");
-        if (dtv == null) return Sequence.empty();
-        int sec = dtv.asLocalDateTime().getSecond();
-        int nano = dtv.asLocalDateTime().getNano();
-        if (nano == 0) return DecimalValue.of(BigDecimal.valueOf(sec));
-        BigDecimal frac = BigDecimal.valueOf(nano).divide(BigDecimal.valueOf(1_000_000_000L), MathContext.DECIMAL128).stripTrailingZeros();
-        return DecimalValue.of(BigDecimal.valueOf(sec).add(frac));
+        return NodePathFunctions.secondsFromDateTime(arg);
     }
-
     public static Sequence timezoneFromDateTime(Sequence arg) {
-        DateTimeValue dtv = toDateTimeValue(arg, "fn:timezone-from-dateTime");
-        if (dtv == null || dtv.offset() == null) return Sequence.empty();
-        return DurationValue.ofSeconds(dtv.offset().getTotalSeconds());
+        return NodePathFunctions.timezoneFromDateTime(arg);
     }
-
     public static Sequence yearFromDate(Sequence arg) {
-        DateValue dv = toDateValue(arg, "fn:year-from-date");
-        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getYear());
+        return NodePathFunctions.yearFromDate(arg);
     }
-
     public static Sequence monthFromDate(Sequence arg) {
-        DateValue dv = toDateValue(arg, "fn:month-from-date");
-        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getMonthValue());
+        return NodePathFunctions.monthFromDate(arg);
     }
-
     public static Sequence dayFromDate(Sequence arg) {
-        DateValue dv = toDateValue(arg, "fn:day-from-date");
-        return dv == null ? Sequence.empty() : IntegerValue.of(dv.asLocalDate().getDayOfMonth());
+        return NodePathFunctions.dayFromDate(arg);
     }
-
     public static Sequence timezoneFromDate(Sequence arg) {
-        DateValue dv = toDateValue(arg, "fn:timezone-from-date");
-        if (dv == null || dv.offset() == null) return Sequence.empty();
-        return DurationValue.ofSeconds(dv.offset().getTotalSeconds());
+        return NodePathFunctions.timezoneFromDate(arg);
     }
-
     public static Sequence hoursFromTime(Sequence arg) {
-        TimeValue tv = toTimeValue(arg, "fn:hours-from-time");
-        return tv == null ? Sequence.empty() : IntegerValue.of(tv.asLocalTime().getHour());
+        return NodePathFunctions.hoursFromTime(arg);
     }
-
     public static Sequence minutesFromTime(Sequence arg) {
-        TimeValue tv = toTimeValue(arg, "fn:minutes-from-time");
-        return tv == null ? Sequence.empty() : IntegerValue.of(tv.asLocalTime().getMinute());
+        return NodePathFunctions.minutesFromTime(arg);
     }
-
     public static Sequence secondsFromTime(Sequence arg) {
-        TimeValue tv = toTimeValue(arg, "fn:seconds-from-time");
-        if (tv == null) return Sequence.empty();
-        int sec = tv.asLocalTime().getSecond();
-        int nano = tv.asLocalTime().getNano();
-        if (nano == 0) return DecimalValue.of(BigDecimal.valueOf(sec));
-        BigDecimal frac = BigDecimal.valueOf(nano).divide(BigDecimal.valueOf(1_000_000_000L), MathContext.DECIMAL128).stripTrailingZeros();
-        return DecimalValue.of(BigDecimal.valueOf(sec).add(frac));
+        return NodePathFunctions.secondsFromTime(arg);
     }
-
     public static Sequence timezoneFromTime(Sequence arg) {
-        TimeValue tv = toTimeValue(arg, "fn:timezone-from-time");
-        if (tv == null || tv.offset() == null) return Sequence.empty();
-        return DurationValue.ofSeconds(tv.offset().getTotalSeconds());
+        return NodePathFunctions.timezoneFromTime(arg);
     }
-
     public static Sequence yearsFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:years-from-duration");
-        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.years());
+        return NodePathFunctions.yearsFromDuration(arg);
     }
-
     public static Sequence monthsFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:months-from-duration");
-        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.months());
+        return NodePathFunctions.monthsFromDuration(arg);
     }
-
     public static Sequence daysFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:days-from-duration");
-        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.days());
+        return NodePathFunctions.daysFromDuration(arg);
     }
-
     public static Sequence hoursFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:hours-from-duration");
-        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.hours());
+        return NodePathFunctions.hoursFromDuration(arg);
     }
-
     public static Sequence minutesFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:minutes-from-duration");
-        return dur == null ? Sequence.empty() : IntegerValue.of(dur.sign() * dur.minutes());
+        return NodePathFunctions.minutesFromDuration(arg);
     }
-
     public static Sequence secondsFromDuration(Sequence arg) {
-        DurationValue dur = toDurationValue(arg, "fn:seconds-from-duration");
-        if (dur == null) return Sequence.empty();
-        double s = dur.sign() * dur.seconds();
-        return DecimalValue.of(BigDecimal.valueOf(s).stripTrailingZeros());
+        return NodePathFunctions.secondsFromDuration(arg);
     }
-
     public static Sequence parseXml(Sequence arg) {
-        if (arg == null || arg.isEmpty()) {
-            return Sequence.empty();
-        }
-        String xml = arg.head().stringValue();
-        try {
-            XmlTreeLoader loader = new XmlTreeLoader();
-            FlatNodeStore store = loader.load(new java.io.StringReader(xml));
-            return new NodeItem(store, 0);
-        } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Error parsing XML in parse-xml(): " + e.getMessage(), e);
-        }
+        return NodePathFunctions.parseXml(arg);
     }
-
     public static Sequence codepointEqual(Sequence seq1, Sequence seq2) {
-        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) {
-            return Sequence.empty();
-        }
-        return BooleanValue.of(seq1.head().stringValue().equals(seq2.head().stringValue()));
+        return NodePathFunctions.codepointEqual(seq1, seq2);
     }
-
     public static Sequence normalizeUnicode(Sequence strSeq, Sequence formSeq) {
-        if (strSeq == null || strSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String str = strSeq.head().stringValue();
-        String form = "NFC";
-        if (formSeq != null && !formSeq.isEmpty()) {
-            form = formSeq.head().stringValue().trim().toUpperCase(java.util.Locale.ROOT);
-        }
-        if (form.isEmpty()) {
-            return StringValue.of(str);
-        }
-        java.text.Normalizer.Form nForm = switch (form) {
-            case "NFC" -> java.text.Normalizer.Form.NFC;
-            case "NFD" -> java.text.Normalizer.Form.NFD;
-            case "NFKC" -> java.text.Normalizer.Form.NFKC;
-            case "NFKD" -> java.text.Normalizer.Form.NFKD;
-            default -> throw new XsltDynamicError("FOCH0003", "Unsupported normalization form: " + form);
-        };
-        return StringValue.of(java.text.Normalizer.normalize(str, nForm));
+        return NodePathFunctions.normalizeUnicode(strSeq, formSeq);
     }
-
     public static Sequence documentUri(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:document-uri must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        if (store.getNodeKind(nodeId) != NodeKind.DOCUMENT) {
-            return Sequence.empty();
-        }
-        String uri = store.getDocumentUri();
-        return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
+        return NodePathFunctions.documentUri(seq);
     }
-
     public static Sequence nilled(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:nilled must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            return Sequence.empty();
-        }
-        for (int attr = store.getFirstAttribute(nodeId); attr >= 0; attr = store.getNextAttribute(attr)) {
-            int nameCode = store.getNameCode(attr);
-            String local = store.getNamePool().getLocalName(nameCode);
-            String uri = store.getNamePool().getUri(nameCode);
-            if ("nil".equals(local) && "http://www.w3.org/2001/XMLSchema-instance".equals(uri)) {
-                String val = store.getStringValue(attr).trim();
-                return BooleanValue.of("true".equals(val) || "1".equals(val));
-            }
-        }
-        return BooleanValue.FALSE;
+        return NodePathFunctions.nilled(seq);
     }
-
     public static Sequence unparsedEntityUri(Sequence entityNameSeq, Sequence nodeSeq) {
-        if (nodeSeq != null && !nodeSeq.isEmpty()) {
-            Item item = nodeSeq.head();
-            if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-uri must be a node");
-            }
-            NodeStore store = ni.nodeStore();
-            int root = getDocRootNodeId(store, ni.nodeId());
-            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1370", "Root node of context tree is not a document node");
-            }
-        }
-        return StringValue.EMPTY;
+        return NodePathFunctions.unparsedEntityUri(entityNameSeq, nodeSeq);
     }
-
     public static Sequence unparsedEntityPublicId(Sequence entityNameSeq, Sequence nodeSeq) {
-        if (nodeSeq != null && !nodeSeq.isEmpty()) {
-            Item item = nodeSeq.head();
-            if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-public-id must be a node");
-            }
-            NodeStore store = ni.nodeStore();
-            int root = getDocRootNodeId(store, ni.nodeId());
-            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1380", "Root node of context tree is not a document node");
-            }
-        }
-        return StringValue.EMPTY;
+        return NodePathFunctions.unparsedEntityPublicId(entityNameSeq, nodeSeq);
     }
-
-    private static int getDocRootNodeId(NodeStore store, int nodeId) {
-        int cur = nodeId;
-        while (true) {
-            int p = store.getParent(cur);
-            if (p == -1 || p == NodeStore.NULL_NODE) break;
-            cur = p;
-        }
-        return cur;
-    }
-
     public static Sequence trace(Sequence value, Sequence label) {
-        String lbl = label != null && !label.isEmpty() ? label.head().stringValue() : "";
-        System.err.println("trace [" + lbl + "]: " + (value != null ? value.toString() : "()"));
-        return value != null ? value : Sequence.empty();
+        return NodePathFunctions.trace(value, label);
     }
 }

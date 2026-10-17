@@ -1,0 +1,409 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.json.JsonParser;
+import de.lyca.dagny.runtime.json.JsonToXmlConverter;
+import de.lyca.dagny.runtime.json.XmlToJsonConverter;
+import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.Instant;
+import java.math.MathContext;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import de.lyca.dagny.runtime.collation.*;
+import java.util.Arrays;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
+
+public final class HigherOrderFunctions {
+    private HigherOrderFunctions() {}
+
+    // --- Higher-Order Functions ---
+
+    public static Sequence forEach(Sequence seq, Sequence fnSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Sequence res = fn.invoke(List.of(item));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator resIt = res.iterate();
+                while (resIt.hasNext()) {
+                    builder.add(resIt.next());
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence filter(Sequence seq, Sequence fnSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Sequence res = fn.invoke(List.of(item));
+            if (XdmCoercion.effectiveBooleanValue(res)) {
+                builder.add(item);
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence distinctValues(Sequence seq) {
+        return distinctValues(seq, null);
+    }
+
+    public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        Collation collation = resolveCollation(collationSeq);
+        List<Item> result = new ArrayList<>();
+        Set<Object> seen = new HashSet<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            Item atomic = (item instanceof NodeItem ni)
+                    ? StringValue.of(ni.nodeStore().getStringValue(ni.nodeId()))
+                    : item;
+            Object key;
+            if (atomic instanceof AtomicItem ai && (ai.atomicType() == AtomicType.INTEGER || ai.atomicType() == AtomicType.DECIMAL || ai.atomicType() == AtomicType.DOUBLE || ai.atomicType() == AtomicType.FLOAT)) {
+                double d = ai.asDouble();
+                key = Double.isNaN(d) ? "NaN" : Double.valueOf(d);
+            } else if (atomic instanceof BooleanValue bv) {
+                key = Boolean.valueOf(bv.asBoolean());
+            } else {
+                key = CollationKeyWrapper.of(atomic.stringValue(), collation);
+            }
+            if (seen.add(key)) {
+                result.add(atomic);
+            }
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence sort(Sequence input) {
+        return sort(input, null, null);
+    }
+
+    public static Sequence sort(Sequence input, Sequence collationSeq) {
+        return sort(input, collationSeq, null);
+    }
+
+    public static Sequence sort(Sequence input, Sequence collationSeq, Sequence keySeq) {
+        if (input == null || input.isEmpty()) return Sequence.empty();
+        Collation collation = resolveCollation(collationSeq);
+        FunctionItem keyFunc = (keySeq != null && keySeq.head() instanceof FunctionItem fi) ? fi : null;
+
+        List<Item> items = new ArrayList<>();
+        SequenceIterator it = input.iterate();
+        while (it.hasNext()) {
+            items.add(it.next());
+        }
+
+        int n = items.size();
+        List<Sequence> keys = new ArrayList<>(n);
+        for (Item item : items) {
+            if (keyFunc != null) {
+                keys.add(keyFunc.invoke(List.of(Sequence.of(item))));
+            } else {
+                keys.add(XdmCoercion.atomize(Sequence.of(item)));
+            }
+        }
+
+        Integer[] indices = new Integer[n];
+        for (int i = 0; i < n; i++) indices[i] = i;
+
+        Arrays.sort(indices, (i1, i2) -> {
+            Sequence k1 = keys.get(i1);
+            Sequence k2 = keys.get(i2);
+            int len1 = k1.size(), len2 = k2.size();
+            int minLen = Math.min(len1, len2);
+            for (int k = 0; k < minLen; k++) {
+                Item it1 = k1.itemAt(k);
+                Item it2 = k2.itemAt(k);
+                int cmp;
+                if (MathFunctions.isNumeric(it1) && MathFunctions.isNumeric(it2)) {
+                    cmp = Double.compare(Double.parseDouble(it1.stringValue()), Double.parseDouble(it2.stringValue()));
+                } else {
+                    cmp = collation.compare(it1.stringValue(), it2.stringValue());
+                }
+                if (cmp != 0) return cmp;
+            }
+            if (len1 != len2) {
+                return Integer.compare(len1, len2);
+            }
+            return Integer.compare(i1, i2);
+        });
+
+        Item[] sorted = new Item[n];
+        for (int i = 0; i < n; i++) {
+            sorted[i] = items.get(indices[i]);
+        }
+        return Sequence.of(sorted);
+    }
+
+    public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a function item");
+        }
+        Sequence result = zero != null ? zero : Sequence.empty();
+        if (seq == null || seq.isEmpty()) return result;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            result = fn.invoke(List.of(result, item));
+        }
+        return result;
+    }
+
+    public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a function item");
+        }
+        Sequence result = zero != null ? zero : Sequence.empty();
+        if (seq == null || seq.isEmpty()) return result;
+        List<Item> items = new ArrayList<>();
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            items.add(it.next());
+        }
+        for (int i = items.size() - 1; i >= 0; i--) {
+            result = fn.invoke(List.of(items.get(i), result));
+        }
+        return result;
+    }
+
+    public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
+        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
+        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a function item");
+        }
+        Sequence.Builder builder = Sequence.builder();
+        SequenceIterator it1 = seq1.iterate();
+        SequenceIterator it2 = seq2.iterate();
+        while (it1.hasNext() && it2.hasNext()) {
+            Item item1 = it1.next();
+            Item item2 = it2.next();
+            Sequence res = fn.invoke(List.of(item1, item2));
+            if (res != null && !res.isEmpty()) {
+                SequenceIterator resIt = res.iterate();
+                while (resIt.hasNext()) {
+                    builder.add(resIt.next());
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    public static Sequence functionName(Sequence fnSeq) {
+        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a function item");
+        }
+        QNameValue name = fn.functionName();
+        return name != null ? name : Sequence.empty();
+    }
+
+    public static Sequence functionArity(Sequence fnSeq) {
+        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a function item");
+        }
+        return IntegerValue.of(fn.arity());
+    }
+
+    public static Sequence roundHalfToEven(Sequence val, Sequence precisionSeq) {
+        if (val == null || val.isEmpty()) return Sequence.empty();
+        int prec = 0;
+        if (precisionSeq != null && !precisionSeq.isEmpty()) {
+            prec = (int) toDouble(precisionSeq);
+        }
+        Item head = val.head();
+        if (head instanceof IntegerItem iv) {
+            if (prec >= 0) return iv;
+            BigDecimal bd = new BigDecimal(iv.asBigInteger());
+            bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
+            return NumericOperations.toIntegerItem(bd.toBigInteger());
+        }
+        if (head instanceof DecimalValue dv) {
+            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_EVEN));
+        }
+        double d = toDouble(val);
+        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) return DoubleValue.of(d);
+        BigDecimal bd = BigDecimal.valueOf(d);
+        bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
+        return DoubleValue.of(bd.doubleValue());
+    }
+
+    public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
+        return deepEqual(seq1, seq2, null);
+    }
+
+    public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collationSeq) {
+        if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
+            throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
+        }
+        if (seq1 == null || seq1.isEmpty()) {
+            return BooleanValue.of(seq2 == null || seq2.isEmpty());
+        }
+        if (seq2 == null || seq2.isEmpty()) {
+            return BooleanValue.FALSE;
+        }
+        if (seq1.size() != seq2.size()) {
+            return BooleanValue.FALSE;
+        }
+        Collation collation = resolveCollation(collationSeq);
+        SequenceIterator it1 = seq1.iterate();
+        SequenceIterator it2 = seq2.iterate();
+        while (it1.hasNext() && it2.hasNext()) {
+            Item i1 = it1.next();
+            Item i2 = it2.next();
+            if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
+                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation)) {
+                    return BooleanValue.FALSE;
+                }
+            } else if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
+                if (m1.mapSize() != m2.mapSize()) return BooleanValue.FALSE;
+                for (Map.Entry<Item, Sequence> entry : m1.asMap().entrySet()) {
+                    Sequence v2 = m2.get(entry.getKey());
+                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2, collationSeq))) {
+                        return BooleanValue.FALSE;
+                    }
+                }
+            } else if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
+                if (a1.arrayLength() != a2.arrayLength()) return BooleanValue.FALSE;
+                for (int i = 1; i <= a1.arrayLength(); i++) {
+                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i), collationSeq))) {
+                        return BooleanValue.FALSE;
+                    }
+                }
+            } else {
+                if (!collation.equals(i1.stringValue(), i2.stringValue())) {
+                    return BooleanValue.FALSE;
+                }
+            }
+        }
+        return BooleanValue.TRUE;
+    }
+
+    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2, Collation collation) {
+        byte k1 = s1.getNodeKind(n1);
+        byte k2 = s2.getNodeKind(n2);
+        if (k1 != k2) return false;
+        switch (k1) {
+            case NodeKind.DOCUMENT, NodeKind.ELEMENT -> {
+                if (k1 == NodeKind.ELEMENT) {
+                    int code1 = s1.getNameCode(n1);
+                    int code2 = s2.getNameCode(n2);
+                    String local1 = s1.getNamePool().getLocalName(code1);
+                    String local2 = s2.getNamePool().getLocalName(code2);
+                    String uri1 = s1.getNamePool().getUri(code1);
+                    String uri2 = s2.getNamePool().getUri(code2);
+                    if (!local1.equals(local2) || !Objects.equals(uri1, uri2)) return false;
+
+                    Map<String, String> attrs1 = new HashMap<>();
+                    for (int a = s1.getFirstAttribute(n1); a != -1; a = s1.getNextAttribute(a)) {
+                        int ac = s1.getNameCode(a);
+                        String qn = "{" + Objects.toString(s1.getNamePool().getUri(ac), "") + "}" + s1.getNamePool().getLocalName(ac);
+                        attrs1.put(qn, s1.getRawValue(a).toString());
+                    }
+                    Map<String, String> attrs2 = new HashMap<>();
+                    for (int a = s2.getFirstAttribute(n2); a != -1; a = s2.getNextAttribute(a)) {
+                        int ac = s2.getNameCode(a);
+                        String qn = "{" + Objects.toString(s2.getNamePool().getUri(ac), "") + "}" + s2.getNamePool().getLocalName(ac);
+                        attrs2.put(qn, s2.getRawValue(a).toString());
+                    }
+                    if (attrs1.size() != attrs2.size()) return false;
+                    for (Map.Entry<String, String> entry : attrs1.entrySet()) {
+                        String v2 = attrs2.get(entry.getKey());
+                        if (v2 == null || !collation.equals(entry.getValue(), v2)) return false;
+                    }
+                }
+
+                int c1 = nextSignificantChild(s1, s1.getFirstChild(n1));
+                int c2 = nextSignificantChild(s2, s2.getFirstChild(n2));
+                while (c1 != -1 && c2 != -1) {
+                    if (!nodeDeepEqual(s1, c1, s2, c2, collation)) return false;
+                    c1 = nextSignificantChild(s1, s1.getNextSibling(c1));
+                    c2 = nextSignificantChild(s2, s2.getNextSibling(c2));
+                }
+                return c1 == -1 && c2 == -1;
+            }
+            case NodeKind.TEXT, NodeKind.COMMENT -> {
+                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int code1 = s1.getNameCode(n1);
+                int code2 = s2.getNameCode(n2);
+                String local1 = s1.getNamePool().getLocalName(code1);
+                String local2 = s2.getNamePool().getLocalName(code2);
+                String uri1 = s1.getNamePool().getUri(code1);
+                String uri2 = s2.getNamePool().getUri(code2);
+                return local1.equals(local2) && Objects.equals(uri1, uri2) &&
+                        collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                String t1 = s1.getNamePool().getLocalName(s1.getNameCode(n1));
+                String t2 = s2.getNamePool().getLocalName(s2.getNameCode(n2));
+                return t1.equals(t2) && collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
+            }
+            default -> {
+                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
+            }
+        }
+    }
+
+    private static int nextSignificantChild(NodeStore s, int c) {
+        while (c != -1) {
+            byte k = s.getNodeKind(c);
+            if (k == NodeKind.ELEMENT || k == NodeKind.TEXT) {
+                if (k == NodeKind.TEXT && s.getRawValue(c).length() == 0) {
+                    c = s.getNextSibling(c);
+                    continue;
+                }
+                return c;
+            }
+            c = s.getNextSibling(c);
+        }
+        return -1;
+    }
+
+    private static boolean containsFunctionItem(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return false;
+        if (seq instanceof FunctionItem) return true;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            if (it.next() instanceof FunctionItem) return true;
+        }
+        return false;
+    }
+
+
+}

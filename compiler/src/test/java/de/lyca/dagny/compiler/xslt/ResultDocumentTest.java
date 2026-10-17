@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.codegen.BytecodeRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -29,8 +29,8 @@ public class ResultDocumentTest {
         XmlSerializer serializer = new XmlSerializer(principalWriter, props);
 
         InMemoryResultDocumentHandler handler = new InMemoryResultDocumentHandler();
-        BytecodeRuntimeHelper.setCurrentResultDocumentHandler(handler);
-        BytecodeRuntimeHelper.setCurrentStylesheet(stylesheet);
+        TransformRuntime.setCurrentResultDocumentHandler(handler);
+        TransformRuntime.setCurrentStylesheet(stylesheet);
 
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);

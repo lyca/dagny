@@ -2,11 +2,17 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.FunctionTest;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.TypedFunctionTest;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.*;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -18,6 +24,215 @@ public final class TypeValidator {
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
     private TypeValidator() {}
+
+    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
+        return validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+    }
+
+    public static Sequence validateAndCoerce(String name, Sequence val, SequenceType st) {
+        return validateAndCoerce(name, val, st, "XTTE0570");
+    }
+
+    public static Sequence validateAndCoerceFunctionParam(String desc, Sequence val, SequenceType asType) {
+        if (asType == null) {
+            return val != null ? val : Sequence.empty();
+        }
+        boolean allowsEmpty = asType.allowsEmpty();
+        if (val == null || val.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
+        }
+        if (asType.itemType() instanceof TypedFunctionTest) {
+            return coerceFunctionSequence(val, asType, desc, false);
+        }
+        if (asType.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, asType.toString());
+        if (coerced.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
+        }
+        if (!asType.matches(coerced)) {
+            if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
+                throw new XsltTypeError("XPTY0004", "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
+            }
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            throw new XsltTypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
+        }
+        return coerced;
+    }
+
+    public static Sequence validateAndCoerceFunctionReturn(String desc, Sequence val, SequenceType asType) {
+        if (asType == null) {
+            return val != null ? val : Sequence.empty();
+        }
+        boolean allowsEmpty = asType.allowsEmpty();
+        if (val == null || val.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
+        }
+        if (asType.itemType() instanceof TypedFunctionTest) {
+            return coerceFunctionSequence(val, asType, desc, true);
+        }
+        if (asType.matches(val)) {
+            return val;
+        }
+        Sequence coerced = coerceToType(val, asType.toString());
+        if (coerced.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
+        }
+        if (!asType.matches(coerced)) {
+            if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
+                throw new XsltTypeError("XPTY0004", "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
+            }
+            String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
+            throw new XsltTypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
+        }
+        return coerced;
+    }
+
+    private static Sequence coerceFunctionSequence(Sequence val, SequenceType asType, String desc, boolean isReturn) {
+        if (asType == null || !(asType.itemType() instanceof TypedFunctionTest tft)) {
+            return val;
+        }
+        if (val == null || val.isEmpty()) {
+            if (asType.occurrence() == Occurrence.ZERO_OR_ONE || asType.occurrence() == Occurrence.ZERO_OR_MORE) {
+                return val;
+            }
+            throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " is empty sequence, expected " + asType);
+        }
+        if (asType.occurrence() == Occurrence.EXACTLY_ONE || asType.occurrence() == Occurrence.ZERO_OR_ONE) {
+            if (val.size() > 1) {
+                throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " has " + val.size() + " items, expected at most one");
+            }
+        }
+        List<Item> coercedItems = new ArrayList<>();
+        SequenceIterator it = val.iterate();
+        while (it.hasNext()) {
+            Item itm = it.next();
+            if (!(itm instanceof FunctionItem fn)) {
+                throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " item " + itm + " is not a function item");
+            }
+            if (fn.arity() != -1 && fn.arity() != tft.paramTypes().size()) {
+                throw new XsltTypeError("XPTY0004", "Function arity " + fn.arity() + " does not match expected arity " + tft.paramTypes().size());
+            }
+
+            FunctionItem coercedFn = new FunctionItem() {
+                @Override
+                public int arity() {
+                    return tft.paramTypes().size();
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return fn.functionName();
+                }
+
+                @Override
+                public List<SequenceType> parameterTypes() {
+                    return tft.paramTypes();
+                }
+
+                @Override
+                public SequenceType returnType() {
+                    return tft.returnType();
+                }
+
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    List<Sequence> fnArgs = new ArrayList<>();
+                    List<SequenceType> expectedArgTypes = (fn.parameterTypes() != null && fn.parameterTypes().size() == tft.paramTypes().size())
+                            ? fn.parameterTypes()
+                            : tft.paramTypes();
+
+                    for (int i = 0; i < args.size(); i++) {
+                        Sequence a = args.get(i);
+                        if (i < tft.paramTypes().size()) {
+                            SequenceType wrapperType = tft.paramTypes().get(i);
+                            if (wrapperType != null && !wrapperType.matches(a)) {
+                                Sequence coercedArg = coerceToType(a, wrapperType.toString());
+                                if (!wrapperType.matches(coercedArg)) {
+                                    throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType);
+                                }
+                                a = coercedArg;
+                            }
+                        }
+                        if (i < expectedArgTypes.size()) {
+                            SequenceType fnType = expectedArgTypes.get(i);
+                            if (fnType != null && !fnType.matches(a)) {
+                                Sequence coercedArg = coerceToType(a, fnType.toString());
+                                if (!fnType.matches(coercedArg)) {
+                                    throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType);
+                                }
+                                a = coercedArg;
+                            }
+                        }
+                        fnArgs.add(a);
+                    }
+
+                    Sequence res = fn.invoke(fnArgs);
+
+                    if (tft.returnType() != null && !tft.returnType().matches(res)) {
+                        Sequence coercedRes = coerceToType(res, tft.returnType().toString());
+                        if (!tft.returnType().matches(coercedRes)) {
+                            throw new XsltTypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType());
+                        }
+                        res = coercedRes;
+                    }
+                    return res;
+                }
+            };
+            coercedItems.add(coercedFn);
+        }
+        return Sequence.of(coercedItems.toArray(Item[]::new));
+    }
+
+    public static Sequence validateAndCoerceTemplateReturn(String templateName, Sequence result, SequenceType expectedType) {
+        if (expectedType == null) return result != null ? result : Sequence.empty();
+        Sequence seq = result != null ? result : Sequence.empty();
+        if (seq.isEmpty()) {
+            if (expectedType.allowsEmpty()) return Sequence.empty();
+            throw new XsltDynamicError("XTTE0505", "Template result must not be empty");
+        }
+        if (expectedType.matches(seq)) return seq;
+        if (expectedType.toString().contains("text()")) {
+            List<Item> textItems = new ArrayList<>();
+            SequenceIterator it = seq.iterate();
+            boolean allText = true;
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                    textItems.add(item);
+                } else if (item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic) {
+                    FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                    int tid = b.addRootText(item.stringValue());
+                    textItems.add(NodeItem.of(b.build(), tid));
+                } else {
+                    allText = false;
+                    break;
+                }
+            }
+            if (allText) {
+                Sequence textSeq = Sequence.of(textItems.toArray(Item[]::new));
+                if (expectedType.matches(textSeq)) return textSeq;
+            }
+        }
+        return validateAndCoerce(templateName, seq, expectedType, "XTTE0505");
+    }
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) {
         if (asTypeStr == null || asTypeStr.isBlank()) {
@@ -46,6 +261,28 @@ public final class TypeValidator {
         }
         if (st.matches(val)) {
             return val;
+        }
+        if (st.toString().contains("text()")) {
+            List<Item> textItems = new ArrayList<>();
+            SequenceIterator it = val.iterate();
+            boolean allText = true;
+            while (it.hasNext()) {
+                Item item = it.next();
+                if (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                    textItems.add(item);
+                } else if (item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic) {
+                    FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+                    int tid = b.addRootText(item.stringValue());
+                    textItems.add(NodeItem.of(b.build(), tid));
+                } else {
+                    allText = false;
+                    break;
+                }
+            }
+            if (allText) {
+                Sequence textSeq = Sequence.of(textItems.toArray(Item[]::new));
+                if (st.matches(textSeq)) return textSeq;
+            }
         }
         Sequence coerced = coerceToType(val, st.toString());
         if (!st.matches(coerced)) {
@@ -96,7 +333,7 @@ public final class TypeValidator {
         return changed ? b.build() : seq;
     }
 
-    private static Item coerceItemToType(Item item, String baseType) {
+    public static Item coerceItemToType(Item item, String baseType) {
         if (item == null) return null;
         if (baseType.equals("item()") || baseType.startsWith("node") || baseType.startsWith("element")
                 || baseType.startsWith("document-node") || baseType.startsWith("attribute") || baseType.startsWith("text") || baseType.startsWith("comment")) {
@@ -160,6 +397,37 @@ public final class TypeValidator {
             }
             return item;
         }
+        if (item instanceof FloatValue fv) {
+            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+                return DoubleValue.of(fv.asDouble());
+            }
+            return item;
+        }
+        if (item instanceof AnyUriValue au) {
+            if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
+                return StringValue.of(au.stringValue());
+            }
+            return item;
+        }
         return item;
+    }
+
+    public static boolean isValidQName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String[] parts = name.split(":", -1);
+        if (parts.length > 2) return false;
+        for (String part : parts) {
+            if (part.isEmpty() || !isValidNCName(part)) return false;
+        }
+        return true;
+    }
+
+    public static boolean isValidNCName(String s) {
+        if (s == null || s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
+        }
+        return true;
     }
 }

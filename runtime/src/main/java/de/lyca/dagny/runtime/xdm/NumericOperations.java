@@ -26,10 +26,20 @@ public final class NumericOperations {
         return false;
     }
 
+    public static boolean isBackwardsCompatible() {
+        de.lyca.dagny.runtime.transform.Controller c = de.lyca.dagny.runtime.transform.Controller.current();
+        return c != null && c.isBackwardsCompatible();
+    }
+
     public static boolean isNumericOrUntyped(Item item) {
         if (item instanceof AtomicItem ai) {
             AtomicType t = ai.atomicType();
-            return t == AtomicType.INTEGER || t == AtomicType.DECIMAL || t == AtomicType.FLOAT || t == AtomicType.DOUBLE || t == AtomicType.UNTYPED_ATOMIC;
+            if (t == AtomicType.INTEGER || t == AtomicType.DECIMAL || t == AtomicType.FLOAT || t == AtomicType.DOUBLE || t == AtomicType.UNTYPED_ATOMIC) {
+                return true;
+            }
+            if ((t == AtomicType.STRING || t == AtomicType.ANY_URI) && isBackwardsCompatible()) {
+                return true;
+            }
         }
         return false;
     }
@@ -57,6 +67,13 @@ public final class NumericOperations {
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }
+        if ((item instanceof StringValue || item instanceof AnyUriValue) && isBackwardsCompatible()) {
+            try {
+                return Double.parseDouble(item.stringValue().trim());
+            } catch (Exception e) {
+                return Double.NaN;
+            }
+        }
         if (item instanceof IntegerItem || item instanceof DecimalValue) {
             return item.asDouble();
         }
@@ -72,6 +89,13 @@ public final class NumericOperations {
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to float: " + ua.stringValue());
             }
         }
+        if ((item instanceof StringValue || item instanceof AnyUriValue) && isBackwardsCompatible()) {
+            try {
+                return Float.parseFloat(item.stringValue().trim());
+            } catch (Exception e) {
+                return Float.NaN;
+            }
+        }
         if (item instanceof IntegerItem || item instanceof DecimalValue) {
             return item.asFloat();
         }
@@ -82,7 +106,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             return DoubleValue.of(toPrecisionDouble(a) + toPrecisionDouble(b));
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
@@ -105,7 +131,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             return DoubleValue.of(toPrecisionDouble(a) - toPrecisionDouble(b));
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
@@ -128,7 +156,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             return DoubleValue.of(toPrecisionDouble(a) * toPrecisionDouble(b));
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
@@ -151,7 +181,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             return DoubleValue.of(toPrecisionDouble(a) / toPrecisionDouble(b));
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
@@ -174,6 +206,8 @@ public final class NumericOperations {
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue ||
                 a instanceof FloatValue || b instanceof FloatValue) {
             double d1 = toPrecisionDouble(a);
             double d2 = toPrecisionDouble(b);
@@ -218,7 +252,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             return DoubleValue.of(toPrecisionDouble(a) % toPrecisionDouble(b));
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
@@ -279,7 +315,9 @@ public final class NumericOperations {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue) {
+                a instanceof DoubleValue || b instanceof DoubleValue ||
+                a instanceof StringValue || b instanceof StringValue ||
+                a instanceof AnyUriValue || b instanceof AnyUriValue) {
             double d1 = toPrecisionDouble(a);
             double d2 = toPrecisionDouble(b);
             if (d1 == 0.0 && d2 == 0.0) return 0;
