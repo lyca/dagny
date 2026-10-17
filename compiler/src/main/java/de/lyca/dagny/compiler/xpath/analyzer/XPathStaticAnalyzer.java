@@ -8,12 +8,13 @@ import de.lyca.dagny.runtime.transform.StaticContext;
  * Multi-pass static analysis pipeline for XPath ASTs:
  * Pass 1: StaticNameResolver (name resolution, slot binding, XPST0008/XPST0017)
  * Pass 2: StaticTypeInferencer (bottom-up sequence type inference, XPTY0004/XPTY0019)
- * Pass 3: ConstantFolder (constant folding and normalization, added in AP 4)
+ * Pass 3: ConstantFolder (constant folding and normalization)
  */
 public final class XPathStaticAnalyzer {
 
     private final StaticNameResolver nameResolver;
     private final StaticTypeInferencer typeInferencer;
+    private final ConstantFolder constantFolder;
 
     public XPathStaticAnalyzer() {
         this(StaticContext.empty(), FunctionRegistry.standard(), null);
@@ -26,6 +27,7 @@ public final class XPathStaticAnalyzer {
     public XPathStaticAnalyzer(StaticContext staticContext, FunctionRegistry registry, StaticNameResolver.FunctionChecker fnChecker) {
         this.nameResolver = new StaticNameResolver(staticContext, registry, fnChecker);
         this.typeInferencer = new StaticTypeInferencer(registry);
+        this.constantFolder = new ConstantFolder();
     }
 
     public static XPathNode analyzeExpression(XPathNode node) {
@@ -34,6 +36,14 @@ public final class XPathStaticAnalyzer {
 
     public static XPathNode analyzeExpression(XPathNode node, StaticContext staticContext) {
         return new XPathStaticAnalyzer(staticContext).analyze(node);
+    }
+
+    public static XPathNode foldExpression(XPathNode node) {
+        return ConstantFolder.foldExpression(node);
+    }
+
+    public ConstantFolder constantFolder() {
+        return constantFolder;
     }
 
     public XPathNode analyze(XPathNode node) {
@@ -47,6 +57,7 @@ public final class XPathStaticAnalyzer {
     public XPathNode analyze(XPathNode node, StaticVariableScope varScope, StaticTypeScope typeScope) {
         if (node == null) return null;
         XPathNode resolved = nameResolver.resolve(node, varScope);
-        return typeInferencer.infer(resolved, typeScope);
+        XPathNode typed = typeInferencer.infer(resolved, typeScope);
+        return constantFolder.fold(typed);
     }
 }

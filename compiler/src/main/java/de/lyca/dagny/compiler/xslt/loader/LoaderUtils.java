@@ -36,64 +36,7 @@ public final class LoaderUtils {
     // imports
 
     public static Sequence inferStaticSequence(XPathNode node) {
-        if (node == null) {
-            return null;
-        }
-        if (node instanceof EmptySequenceExpr) {
-            return Sequence.empty();
-        }
-        if (node instanceof LiteralExpr lit) {
-            return lit.value();
-        }
-        if (node instanceof SequenceConstructorExpr seq) {
-            Sequence.Builder builder = Sequence.builder();
-            for (XPathNode child : seq.items()) {
-                Sequence s = inferStaticSequence(child);
-                if (s == null) {
-                    return null;
-                }
-                builder.addSequence(s);
-            }
-            return builder.build();
-        }
-        if (node instanceof UnaryExpr unary) {
-            Sequence operand = inferStaticSequence(unary.operand());
-            if (operand instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
-                if (unary.op() == UnaryOp.MINUS) {
-                    try {
-                        return NumericOperations.negate(ai);
-                    } catch (Exception ignored) {
-                        return null;
-                    }
-                } else if (unary.op() == UnaryOp.PLUS) {
-                    return ai;
-                }
-            }
-        }
-        if (node instanceof BinaryExpr binary) {
-            Sequence leftSeq = inferStaticSequence(binary.left());
-            Sequence rightSeq = inferStaticSequence(binary.right());
-            if (leftSeq instanceof AtomicItem left && rightSeq instanceof AtomicItem right &&
-                    NumericOperations.isNumeric(left) && NumericOperations.isNumeric(right)) {
-                try {
-                    return switch (binary.op()) {
-                        case PLUS -> NumericOperations.add(left, right);
-                        case MINUS -> NumericOperations.subtract(left, right);
-                        case MULTIPLY -> NumericOperations.multiply(left, right);
-                        case DIV -> NumericOperations.divide(left, right);
-                        case IDIV -> NumericOperations.integerDivide(left, right);
-                        case MOD -> NumericOperations.mod(left, right);
-                        default -> null;
-                    };
-                } catch (Exception ignored) {
-                    return null;
-                }
-            }
-            if (binary.op() == BinaryOp.CONCAT && leftSeq != null && rightSeq != null && !leftSeq.isEmpty() && !rightSeq.isEmpty()) {
-                return StringValue.of(leftSeq.head().stringValue() + rightSeq.head().stringValue());
-            }
-        }
-        return null;
+        return de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder.evaluateConstant(node);
     }
 
     public static final java.util.concurrent.atomic.AtomicInteger INSTRUCTION_ID_COUNTER = new java.util.concurrent.atomic.AtomicInteger();
