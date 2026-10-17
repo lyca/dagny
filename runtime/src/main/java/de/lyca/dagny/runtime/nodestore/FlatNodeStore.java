@@ -1,18 +1,24 @@
 package de.lyca.dagny.runtime.nodestore;
 
+import de.lyca.dagny.runtime.axis.NodeFilter;
+
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.IntConsumer;
 
 /**
  * High-performance Struct-of-Arrays (SoA) implementation of {@link NodeStore}.
  * Stores topology, metadata, and string offsets in primitive flat arrays.
  */
 public final class FlatNodeStore implements NodeStore {
+
+    public static final int VIRTUAL_NS_BIT = 0x4000_0000;
 
     private final int[] parent;
     private final int[] firstChild;
@@ -31,6 +37,15 @@ public final class FlatNodeStore implements NodeStore {
     private final int[] nsDeclCount;
     private final int[] nsPrefixCodes;
     private final int[] nsUriCodes;
+
+    // Virtual namespace node state (lazily populated per element on namespace access)
+    private final Object virtualNsLock = new Object();
+    private volatile int[][] elemVirtualNs;
+    private volatile int[] virtualNsElem;
+    private volatile int[] virtualNsPrefixCode;
+    private volatile int[] virtualNsUriCode;
+    private volatile int[] virtualNsNameCode;
+    private volatile int virtualNsTotal = 0;
 
     private final char[] textBuffer;
     private final MemorySegment memorySegment;
@@ -143,6 +158,201 @@ public final class FlatNodeStore implements NodeStore {
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
     }
 
+    public static boolean isVirtualNamespace(int nodeId) {
+        return (nodeId & VIRTUAL_NS_BIT) != 0 && nodeId >= 0;
+    }
+
+    private void checkVirtualNsIndex(int nsIndex) {
+        if (nsIndex < 0 || nsIndex >= virtualNsTotal) {
+            throw new IndexOutOfBoundsException("virtual nsIndex: " + nsIndex + ", total: " + virtualNsTotal);
+        }
+    }
+
+    private int getVirtualNsParent(int virtualId) {
+        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
+        checkVirtualNsIndex(nsIndex);
+        return virtualNsElem[nsIndex];
+    }
+
+    private int getVirtualNsPrefixCode(int virtualId) {
+        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
+        checkVirtualNsIndex(nsIndex);
+        return virtualNsPrefixCode[nsIndex];
+    }
+
+    private int getVirtualNsUriCode(int virtualId) {
+        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
+        checkVirtualNsIndex(nsIndex);
+        return virtualNsUriCode[nsIndex];
+    }
+
+    private int getVirtualNsNameCode(int virtualId) {
+        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
+        checkVirtualNsIndex(nsIndex);
+        return virtualNsNameCode[nsIndex];
+    }
+
+    private String getVirtualNsUri(int virtualId) {
+        int uCode = getVirtualNsUriCode(virtualId);
+        String uri = namePool.getUriByCode(uCode);
+        return uri != null ? uri : "";
+    }
+
+    private void ensureVirtualNsCapacity(int required) {
+        if (virtualNsElem == null) {
+            int cap = Math.max(16, required);
+            virtualNsElem = new int[cap];
+            virtualNsPrefixCode = new int[cap];
+            virtualNsUriCode = new int[cap];
+            virtualNsNameCode = new int[cap];
+            return;
+        }
+        if (required > virtualNsElem.length) {
+            int newCap = Math.max(virtualNsElem.length * 2, required + 16);
+            virtualNsElem = Arrays.copyOf(virtualNsElem, newCap);
+            virtualNsPrefixCode = Arrays.copyOf(virtualNsPrefixCode, newCap);
+            virtualNsUriCode = Arrays.copyOf(virtualNsUriCode, newCap);
+            virtualNsNameCode = Arrays.copyOf(virtualNsNameCode, newCap);
+        }
+    }
+
+    private int[] getOrCreateVirtualNamespaces(int elemId) {
+        int[][] table = this.elemVirtualNs;
+        if (table != null) {
+            int[] cached = table[elemId];
+            if (cached != null) {
+                return cached;
+            }
+        }
+        synchronized (virtualNsLock) {
+            if (this.elemVirtualNs == null) {
+                this.elemVirtualNs = new int[nodeCount][];
+            }
+            int[] cached = this.elemVirtualNs[elemId];
+            if (cached != null) {
+                return cached;
+            }
+            int[] computed = computeVirtualNamespaces(elemId);
+            this.elemVirtualNs[elemId] = computed;
+            return computed;
+        }
+    }
+
+    private int[] computeVirtualNamespaces(int elemId) {
+        int[] prefixBuf = new int[16];
+        int[] uriBuf = new int[16];
+        int count = 0;
+
+        int curr = elemId;
+        while (curr != NULL_NODE) {
+            if (nodeKind[curr] == NodeKind.ELEMENT) {
+                int countDecl = nsDeclCount[curr];
+                if (countDecl > 0) {
+                    int start = nsDeclStart[curr];
+                    int end = start + countDecl;
+                    for (int i = start; i < end; i++) {
+                        int pCode = nsPrefixCodes[i];
+                        int uCode = nsUriCodes[i];
+                        boolean seen = false;
+                        for (int j = 0; j < count; j++) {
+                            if (prefixBuf[j] == pCode) {
+                                seen = true;
+                                break;
+                            }
+                        }
+                        if (!seen) {
+                            if (count == prefixBuf.length) {
+                                prefixBuf = Arrays.copyOf(prefixBuf, prefixBuf.length * 2);
+                                uriBuf = Arrays.copyOf(uriBuf, uriBuf.length * 2);
+                            }
+                            prefixBuf[count] = pCode;
+                            uriBuf[count] = uCode;
+                            count++;
+                        }
+                    }
+                }
+            }
+            curr = parent[curr];
+        }
+
+        int xmlPrefixCode = namePool.allocatePrefixCode("xml");
+        boolean seenXml = false;
+        for (int j = 0; j < count; j++) {
+            if (prefixBuf[j] == xmlPrefixCode) {
+                seenXml = true;
+                break;
+            }
+        }
+        if (!seenXml) {
+            if (count == prefixBuf.length) {
+                prefixBuf = Arrays.copyOf(prefixBuf, prefixBuf.length * 2);
+                uriBuf = Arrays.copyOf(uriBuf, uriBuf.length * 2);
+            }
+            prefixBuf[count] = xmlPrefixCode;
+            uriBuf[count] = NamePool.URI_XML;
+            count++;
+        }
+
+        int validCount = 0;
+        for (int i = 0; i < count; i++) {
+            int uCode = uriBuf[i];
+            if (uCode != NamePool.URI_NONE) {
+                String uri = namePool.getUriByCode(uCode);
+                if (uri != null && !uri.isEmpty()) {
+                    validCount++;
+                }
+            }
+        }
+
+        int[] result = new int[validCount];
+        int idx = 0;
+        for (int i = 0; i < count; i++) {
+            int uCode = uriBuf[i];
+            if (uCode != NamePool.URI_NONE) {
+                String uri = namePool.getUriByCode(uCode);
+                if (uri != null && !uri.isEmpty()) {
+                    int pCode = prefixBuf[i];
+                    String prefix = namePool.getPrefixByCode(pCode);
+                    int code = namePool.allocate("", "", prefix != null ? prefix : "");
+
+                    int nsIndex = virtualNsTotal++;
+                    ensureVirtualNsCapacity(virtualNsTotal);
+                    virtualNsElem[nsIndex] = elemId;
+                    virtualNsPrefixCode[nsIndex] = pCode;
+                    virtualNsUriCode[nsIndex] = uCode;
+                    virtualNsNameCode[nsIndex] = code;
+
+                    result[idx++] = VIRTUAL_NS_BIT | nsIndex;
+                }
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public void iterateNamespaces(int elemId, NodeFilter filter, IntConsumer consumer) {
+        if (elemId < 0 || elemId >= nodeCount || nodeKind[elemId] != NodeKind.ELEMENT) {
+            return;
+        }
+        int[] nsNodes = getOrCreateVirtualNamespaces(elemId);
+        for (int id : nsNodes) {
+            if (filter.test(this, id)) {
+                consumer.accept(id);
+            }
+        }
+    }
+
+    @Override
+    public void iterateNamespaces(int elemId, IntConsumer consumer) {
+        if (elemId < 0 || elemId >= nodeCount || nodeKind[elemId] != NodeKind.ELEMENT) {
+            return;
+        }
+        int[] nsNodes = getOrCreateVirtualNamespaces(elemId);
+        for (int id : nsNodes) {
+            consumer.accept(id);
+        }
+    }
+
     @Override
     public String getDocumentUri() {
         return documentUri;
@@ -150,7 +360,7 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public String getBaseUri(int nodeId) {
-        if (nodeId == NULL_NODE || nodeId < 0 || nodeId >= nodeCount) {
+        if (nodeId == NULL_NODE || nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount) {
             return null;
         }
         byte kind = nodeKind[nodeId];
@@ -241,60 +451,90 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public int getFirstChild(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NULL_NODE;
+        }
         checkNodeId(nodeId);
         return firstChild[nodeId];
     }
 
     @Override
     public int getNextSibling(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NULL_NODE;
+        }
         checkNodeId(nodeId);
         return nextSibling[nodeId];
     }
 
     @Override
     public int getPrevSibling(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NULL_NODE;
+        }
         checkNodeId(nodeId);
         return prevSibling[nodeId];
     }
 
     @Override
     public int getParent(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return getVirtualNsParent(nodeId);
+        }
         checkNodeId(nodeId);
         return parent[nodeId];
     }
 
     @Override
     public int getFirstAttribute(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NULL_NODE;
+        }
         checkNodeId(nodeId);
         return firstAttribute[nodeId];
     }
 
     @Override
     public int getNextAttribute(int attrId) {
+        if (isVirtualNamespace(attrId)) {
+            return NULL_NODE;
+        }
         checkNodeId(attrId);
         return nextAttribute[attrId];
     }
 
     @Override
     public byte getNodeKind(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NodeKind.NAMESPACE;
+        }
         checkNodeId(nodeId);
         return nodeKind[nodeId];
     }
 
     @Override
     public int getNameCode(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return getVirtualNsNameCode(nodeId);
+        }
         checkNodeId(nodeId);
         return nameCode[nodeId];
     }
 
     @Override
     public int getLocalNameCode(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return namePool.getLocalNameCode(getNameCode(nodeId));
+        }
         int code = getNameCode(nodeId);
         return code != NamePool.NULL_NAME ? namePool.getLocalNameCode(code) : -1;
     }
 
     @Override
     public int getUriCode(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return NamePool.URI_NONE;
+        }
         int code = getNameCode(nodeId);
         return code != NamePool.NULL_NAME ? namePool.getUriCode(code) : -1;
     }
@@ -303,6 +543,44 @@ public final class FlatNodeStore implements NodeStore {
     public int getFingerprint(int nodeId) {
         int code = getNameCode(nodeId);
         return code != NamePool.NULL_NAME ? namePool.getFingerprint(code) : -1;
+    }
+
+    @Override
+    public String getLocalName(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            int pCode = getVirtualNsPrefixCode(nodeId);
+            String prefix = namePool.getPrefixByCode(pCode);
+            return prefix != null ? prefix : "";
+        }
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getLocalName(code) : null;
+    }
+
+    @Override
+    public String getPrefix(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return "";
+        }
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getPrefix(code) : null;
+    }
+
+    @Override
+    public String getUri(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return "";
+        }
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getUri(code) : null;
+    }
+
+    @Override
+    public String getQName(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return getLocalName(nodeId);
+        }
+        int code = getNameCode(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getQName(code) : null;
     }
 
     @Override
@@ -327,18 +605,24 @@ public final class FlatNodeStore implements NodeStore {
     }
 
     public int getNsDeclStart(int elemId) {
+        if (isVirtualNamespace(elemId)) {
+            return -1;
+        }
         checkNodeId(elemId);
         return nsDeclStart[elemId];
     }
 
     public int getNsDeclCount(int elemId) {
+        if (isVirtualNamespace(elemId)) {
+            return 0;
+        }
         checkNodeId(elemId);
         return nsDeclCount[elemId];
     }
 
     @Override
     public Map<String, String> getInScopeNamespaces(int nodeId) {
-        if (nodeId == NULL_NODE || nodeId < 0 || nodeId >= nodeCount || nsPrefixCodes.length == 0) {
+        if (nodeId == NULL_NODE || nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount || nsPrefixCodes.length == 0) {
             return Map.of();
         }
         Map<String, String> inScope = null;
@@ -368,6 +652,9 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public CharSequence getRawValue(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return getVirtualNsUri(nodeId);
+        }
         checkNodeId(nodeId);
         byte kind = nodeKind[nodeId];
         if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
@@ -396,7 +683,22 @@ public final class FlatNodeStore implements NodeStore {
     }
 
     @Override
+    public String getStringValue(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return getVirtualNsUri(nodeId);
+        }
+        return NodeStore.super.getStringValue(nodeId);
+    }
+
+    @Override
     public void writeStringValue(int nodeId, Appendable out) throws IOException {
+        if (isVirtualNamespace(nodeId)) {
+            String uri = getVirtualNsUri(nodeId);
+            if (!uri.isEmpty()) {
+                out.append(uri);
+            }
+            return;
+        }
         checkNodeId(nodeId);
         byte kind = nodeKind[nodeId];
         if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
@@ -433,13 +735,49 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public int compareDocumentOrder(int node1, int node2) {
-        checkNodeId(node1);
-        checkNodeId(node2);
-        return Integer.compare(node1, node2);
+        if (node1 == node2) {
+            return 0;
+        }
+        boolean v1 = isVirtualNamespace(node1);
+        boolean v2 = isVirtualNamespace(node2);
+
+        if (!v1 && !v2) {
+            checkNodeId(node1);
+            checkNodeId(node2);
+            return Integer.compare(node1, node2);
+        }
+
+        if (v1 && v2) {
+            int p1 = getParent(node1);
+            int p2 = getParent(node2);
+            if (p1 != p2) {
+                return compareDocumentOrder(p1, p2);
+            }
+            return Integer.compare(node1, node2);
+        }
+
+        if (v1) {
+            int p1 = getParent(node1);
+            if (p1 == node2) {
+                // Element precedes its namespace nodes in document order
+                return 1;
+            }
+            checkNodeId(node2);
+            if (parent[node2] == p1 && nodeKind[node2] == NodeKind.ATTRIBUTE) {
+                // Namespace nodes precede attributes of the same element
+                return -1;
+            }
+            return Integer.compare(p1, node2);
+        } else {
+            return -compareDocumentOrder(node2, node1);
+        }
     }
 
     @Override
     public int getSubtreeEnd(int nodeId) {
+        if (isVirtualNamespace(nodeId)) {
+            return nodeId;
+        }
         checkNodeId(nodeId);
         return subtreeEnd[nodeId];
     }

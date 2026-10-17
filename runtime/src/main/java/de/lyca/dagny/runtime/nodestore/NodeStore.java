@@ -1,7 +1,10 @@
 package de.lyca.dagny.runtime.nodestore;
 
+import de.lyca.dagny.runtime.axis.NodeFilter;
+
 import java.io.IOException;
 import java.util.Map;
+import java.util.function.IntConsumer;
 
 /**
  * Minimal primitive interface for tree navigation, node tests, and payload retrieval
@@ -71,6 +74,17 @@ public interface NodeStore {
 
     default Map<String, String> getInScopeNamespaces(int nodeId) {
         return Map.of();
+    }
+
+    default void iterateNamespaces(int nodeId, IntConsumer consumer) {
+    }
+
+    default void iterateNamespaces(int nodeId, NodeFilter filter, IntConsumer consumer) {
+        iterateNamespaces(nodeId, id -> {
+            if (filter.test(this, id)) {
+                consumer.accept(id);
+            }
+        });
     }
 
     // --- Payload ---

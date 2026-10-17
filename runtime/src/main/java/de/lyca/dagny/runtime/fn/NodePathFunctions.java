@@ -578,9 +578,9 @@ public final class NodePathFunctions {
         }
         distinct.sort((a, b) -> {
             if (a.nodeStore() == b.nodeStore()) {
-                return Integer.compare(a.nodeId(), b.nodeId());
+                return a.nodeStore().compareDocumentOrder(a.nodeId(), b.nodeId());
             }
-            return Integer.compare(System.identityHashCode(a.nodeStore()), System.identityHashCode(b.nodeStore()));
+            return Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId());
         });
         return distinct;
     }
@@ -598,10 +598,40 @@ public final class NodePathFunctions {
             }
         }
         if (allSameStore) {
-            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
+            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().toArray();
+            boolean hasVirtual = false;
+            for (int id : nodeIds) {
+                if (FlatNodeStore.isVirtualNamespace(id)) {
+                    hasVirtual = true;
+                    break;
+                }
+            }
+            if (!hasVirtual) {
+                Arrays.sort(nodeIds);
+            } else {
+                Integer[] boxed = new Integer[nodeIds.length];
+                for (int i = 0; i < nodeIds.length; i++) {
+                    boxed[i] = nodeIds[i];
+                }
+                Arrays.sort(boxed, firstStore::compareDocumentOrder);
+                for (int i = 0; i < nodeIds.length; i++) {
+                    nodeIds[i] = boxed[i];
+                }
+            }
             return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
         }
-        return Sequence.of(nodes.toArray(Item[]::new));
+        List<NodeItem> distinct = new ArrayList<>();
+        Set<NodeItem> seen = new HashSet<>();
+        for (NodeItem ni : nodes) {
+            if (seen.add(ni)) distinct.add(ni);
+        }
+        distinct.sort((a, b) -> {
+            if (a.nodeStore() == b.nodeStore()) {
+                return a.nodeStore().compareDocumentOrder(a.nodeId(), b.nodeId());
+            }
+            return Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId());
+        });
+        return Sequence.of(distinct.toArray(Item[]::new));
     }
 
     public static Sequence hasChildren(Sequence seq) {

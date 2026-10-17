@@ -13,6 +13,7 @@ public final class NodeFilters {
     private static final NodeFilter ANY_NODE = (store, nodeId) -> true;
     private static final NodeFilter ELEMENTS = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.ELEMENT;
     private static final NodeFilter ATTRIBUTES = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.ATTRIBUTE;
+    private static final NodeFilter NAMESPACES = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.NAMESPACE;
     private static final NodeFilter TEXT = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.TEXT;
     private static final NodeFilter COMMENTS = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.COMMENT;
     private static final NodeFilter PROCESSING_INSTRUCTIONS = (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.PROCESSING_INSTRUCTION;
@@ -29,6 +30,10 @@ public final class NodeFilters {
 
     public static NodeFilter attributes() {
         return ATTRIBUTES;
+    }
+
+    public static NodeFilter namespaces() {
+        return NAMESPACES;
     }
 
     public static NodeFilter text() {

@@ -144,4 +144,37 @@ class AxisNavigatorTest {
         seq.forEachNodeId(list::add);
         return list;
     }
+    @Test
+    void testNamespaceAxis() {
+        // Test selecting all namespaces from b2
+        NodeSequence nsSeq = AxisNavigator.select(AxisKind.NAMESPACE, store, b2Id, NodeFilters.anyNode());
+        List<Integer> nsList = toList(nsSeq);
+        // Should contain at least xml namespace
+        assertThat(nsList).isNotEmpty();
+        int xmlNs = -1;
+        for (int nsId : nsList) {
+            assertThat(FlatNodeStore.isVirtualNamespace(nsId)).isTrue();
+            if ("xml".equals(store.getLocalName(nsId))) {
+                xmlNs = nsId;
+            }
+        }
+        assertThat(xmlNs).isNotEqualTo(-1);
+        assertThat(store.getStringValue(xmlNs)).isEqualTo("http://www.w3.org/XML/1998/namespace");
+
+        // Test filtering by namespaces filter
+        NodeSequence nsFiltered = AxisNavigator.select(AxisKind.NAMESPACE, store, b2Id, NodeFilters.namespaces());
+        assertThat(toList(nsFiltered)).isEqualTo(nsList);
+
+        // Test PARENT axis from namespace node
+        NodeSequence parentSeq = AxisNavigator.select(AxisKind.PARENT, store, xmlNs, NodeFilters.anyNode());
+        assertThat(toList(parentSeq)).containsExactly(b2Id);
+
+        // Test FOLLOWING axis from namespace node on b2: should visit elements after b2
+        NodeSequence followingSeq = AxisNavigator.select(AxisKind.FOLLOWING, store, xmlNs, NodeFilters.elements());
+        assertThat(toList(followingSeq)).contains(a4Id);
+
+        // Test PRECEDING axis from namespace node on b2: should visit elements before b2
+        NodeSequence precedingSeq = AxisNavigator.select(AxisKind.PRECEDING, store, xmlNs, NodeFilters.elements());
+        assertThat(toList(precedingSeq)).contains(a1Id);
+    }
 }

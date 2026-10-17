@@ -100,7 +100,13 @@ public final class AxisNavigator {
                 }
             }
             case FOLLOWING -> {
-                int start = store.getSubtreeEnd(contextNode) + 1;
+                int start;
+                if (store.getNodeKind(contextNode) == NodeKind.NAMESPACE) {
+                    int p = store.getParent(contextNode);
+                    start = p != -1 ? p + 1 : store.nodeCount();
+                } else {
+                    start = store.getSubtreeEnd(contextNode) + 1;
+                }
                 int total = store.nodeCount();
                 for (int id = start; id < total; id++) {
                     byte kind = store.getNodeKind(id);
@@ -112,10 +118,17 @@ public final class AxisNavigator {
                 }
             }
             case PRECEDING -> {
-                for (int id = contextNode - 1; id >= 1; id--) {
+                int fromNode = contextNode;
+                int targetSubtreeCheck = contextNode;
+                if (store.getNodeKind(contextNode) == NodeKind.NAMESPACE) {
+                    int p = store.getParent(contextNode);
+                    fromNode = p != -1 ? p : 0;
+                    targetSubtreeCheck = p != -1 ? p : 0;
+                }
+                for (int id = fromNode - 1; id >= 1; id--) {
                     byte kind = store.getNodeKind(id);
                     if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
-                        boolean isAncestor = store.getSubtreeEnd(id) >= contextNode;
+                        boolean isAncestor = store.getSubtreeEnd(id) >= targetSubtreeCheck;
                         if (!isAncestor && filter.test(store, id)) {
                             consumer.accept(id);
                         }
@@ -146,7 +159,9 @@ public final class AxisNavigator {
                 }
             }
             case NAMESPACE -> {
-                // Namespaces if present
+                if (store.getNodeKind(contextNode) == NodeKind.ELEMENT) {
+                    store.iterateNamespaces(contextNode, filter, consumer);
+                }
             }
         }
     }

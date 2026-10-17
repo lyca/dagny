@@ -20,7 +20,6 @@ import de.lyca.dagny.runtime.fn.XPathFunction;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.collation.*;
 import java.time.LocalDate;
@@ -762,52 +761,6 @@ public final class XPathEvaluator {
     }
 
     private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
-        if (step.axis() == Axis.NAMESPACE) {
-            List<NodeItem> result = new ArrayList<>();
-            for (NodeItem c : contextNodes) {
-                NodeStore store = c.nodeStore();
-                if (store.getNodeKind(c.nodeId()) == NodeKind.ELEMENT) {
-                    Map<String, String> inScope = new LinkedHashMap<>(store.getInScopeNamespaces(c.nodeId()));
-                    inScope.putIfAbsent("xml", "http://www.w3.org/XML/1998/namespace");
-                    NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
-                    List<NodeItem> currentCandidates = new ArrayList<>();
-                    for (Map.Entry<String, String> entry : inScope.entrySet()) {
-                        String prefix = entry.getKey();
-                        String uri = entry.getValue();
-                        FlatNodeStoreBuilder b = FlatNodeStore.builder();
-                        b.startDocument();
-                        int nsId = b.addRootNamespace(prefix, uri);
-                        b.endDocument();
-                        FlatNodeStore nsStore = b.build();
-                        if (filter.test(nsStore, nsId)) {
-                            currentCandidates.add(NodeItem.of(nsStore, nsId, c));
-                        }
-                    }
-                    for (XPathNode pred : step.predicates()) {
-                        List<NodeItem> nextCandidates = new ArrayList<>();
-                        int count = currentCandidates.size();
-                        for (int i = 0; i < count; i++) {
-                            NodeItem ni = currentCandidates.get(i);
-                            DynamicContext stepCtx = new DynamicContext(ctx.controller(), ni.nodeStore(), ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
-                            Sequence res = eval(pred, stepCtx);
-                            Item head = res.head();
-                            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                                long pos = Math.round(ai.asDouble());
-                                if (pos == i + 1) {
-                                    nextCandidates.add(ni);
-                                }
-                            } else if (XdmCoercion.effectiveBooleanValue(res)) {
-                                nextCandidates.add(ni);
-                            }
-                        }
-                        currentCandidates = nextCandidates;
-                    }
-                    result.addAll(currentCandidates);
-                }
-            }
-            return result;
-        }
-
         AxisKind axis = toRuntimeAxis(step.axis());
         NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
 
@@ -986,9 +939,9 @@ public final class XPathEvaluator {
                     throw new XsltDynamicError("XPTY0004", "Operands to '<<' must be nodes");
                 }
                 if (ln.nodeStore() != rn.nodeStore()) {
-                    yield BooleanValue.of(System.identityHashCode(ln.nodeStore()) < System.identityHashCode(rn.nodeStore()));
+                    yield BooleanValue.of(ln.nodeStore().documentId() < rn.nodeStore().documentId());
                 }
-                yield BooleanValue.of(ln.nodeId() < rn.nodeId());
+                yield BooleanValue.of(ln.nodeStore().compareDocumentOrder(ln.nodeId(), rn.nodeId()) < 0);
             }
             case NODE_AFTER -> {
                 Sequence right = eval(rightNode, ctx);
@@ -1002,9 +955,9 @@ public final class XPathEvaluator {
                     throw new XsltDynamicError("XPTY0004", "Operands to '>>' must be nodes");
                 }
                 if (ln.nodeStore() != rn.nodeStore()) {
-                    yield BooleanValue.of(System.identityHashCode(ln.nodeStore()) > System.identityHashCode(rn.nodeStore()));
+                    yield BooleanValue.of(ln.nodeStore().documentId() > rn.nodeStore().documentId());
                 }
-                yield BooleanValue.of(ln.nodeId() > rn.nodeId());
+                yield BooleanValue.of(ln.nodeStore().compareDocumentOrder(ln.nodeId(), rn.nodeId()) > 0);
             }
             default -> Sequence.empty();
         };
@@ -1032,7 +985,26 @@ public final class XPathEvaluator {
                 }
             }
             if (allSameStore) {
-                int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().sorted().toArray();
+                int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().toArray();
+                boolean hasVirtual = false;
+                for (int id : nodeIds) {
+                    if (FlatNodeStore.isVirtualNamespace(id)) {
+                        hasVirtual = true;
+                        break;
+                    }
+                }
+                if (!hasVirtual) {
+                    Arrays.sort(nodeIds);
+                } else {
+                    Integer[] boxed = new Integer[nodeIds.length];
+                    for (int i = 0; i < nodeIds.length; i++) {
+                        boxed[i] = nodeIds[i];
+                    }
+                    Arrays.sort(boxed, firstStore::compareDocumentOrder);
+                    for (int i = 0; i < nodeIds.length; i++) {
+                        nodeIds[i] = boxed[i];
+                    }
+                }
                 return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
             }
         }
@@ -1045,7 +1017,7 @@ public final class XPathEvaluator {
         }
         distinct.sort((a, b) -> {
             if (a.nodeStore() == b.nodeStore()) {
-                return Integer.compare(a.nodeId(), b.nodeId());
+                return a.nodeStore().compareDocumentOrder(a.nodeId(), b.nodeId());
             }
             return Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId());
         });

@@ -178,4 +178,27 @@ class XPathEvaluatorTest {
         Sequence everyRes = XPathEvaluator.eval(everyExpr, ctx);
         assertThat(everyRes.head()).isEqualTo(BooleanValue.TRUE);
     }
+    @Test
+    void testNamespaceAxisEvaluation() {
+        XPathNode astAll = XPathParser.parse("catalog/namespace::*");
+        Sequence resAll = XPathEvaluator.eval(astAll, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(resAll.isEmpty()).isFalse();
+
+        XPathNode astXml = XPathParser.parse("catalog/namespace::xml");
+        Sequence resXml = XPathEvaluator.eval(astXml, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(resXml.size()).isEqualTo(1);
+        assertThat(resXml.head().stringValue()).isEqualTo("http://www.w3.org/XML/1998/namespace");
+
+        XPathNode astParent = XPathParser.parse("catalog/namespace::xml/..");
+        Sequence resParent = XPathEvaluator.eval(astParent, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(resParent.size()).isEqualTo(1);
+
+        XPathNode astBefore = XPathParser.parse("catalog << catalog/namespace::xml");
+        Sequence resBefore = XPathEvaluator.eval(astBefore, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(resBefore.head()).isEqualTo(BooleanValue.TRUE);
+
+        XPathNode astAfter = XPathParser.parse("catalog/item[1] >> catalog/namespace::xml");
+        Sequence resAfter = XPathEvaluator.eval(astAfter, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(resAfter.head()).isEqualTo(BooleanValue.TRUE);
+    }
 }

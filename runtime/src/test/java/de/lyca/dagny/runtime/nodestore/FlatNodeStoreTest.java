@@ -8,6 +8,8 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.List;
+import java.util.ArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -322,5 +324,124 @@ class FlatNodeStoreTest {
         assertThat(store.getNsDeclStart(root)).isEqualTo(-1);
         assertThat(store.getNsDeclCount(root)).isEqualTo(0);
         assertThat(store.getInScopeNamespaces(root)).isEmpty();
+    }
+    @Test
+    void testVirtualNamespaceNodesAccessors() throws IOException {
+        NamePool pool = new NamePool();
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
+        builder.startDocument();
+        int root = builder.startElement("root");
+        builder.addNamespaceDeclaration(root, "", "http://example.com/default");
+        builder.addNamespaceDeclaration(root, "pre", "http://example.com/pre");
+        int attr = builder.addAttribute("id", "rootId");
+
+        int child = builder.startElement("child");
+        builder.endElement(); // child
+
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        List<Integer> nsNodes = new ArrayList<>();
+        store.iterateNamespaces(root, (s, id) -> true, nsNodes::add);
+
+        // Expect 3 namespaces: "", "pre", and standard "xml"
+        assertThat(nsNodes).hasSize(3);
+
+        boolean foundDefault = false;
+        boolean foundPre = false;
+        boolean foundXml = false;
+
+        for (int nsId : nsNodes) {
+            assertThat(FlatNodeStore.isVirtualNamespace(nsId)).isTrue();
+            assertThat(store.getNodeKind(nsId)).isEqualTo(NodeKind.NAMESPACE);
+            assertThat(store.getParent(nsId)).isEqualTo(root);
+            assertThat(store.getFirstChild(nsId)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getNextSibling(nsId)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getPrevSibling(nsId)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getFirstAttribute(nsId)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getNextAttribute(nsId)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getPrefix(nsId)).isEmpty();
+            assertThat(store.getUri(nsId)).isEmpty();
+            assertThat(store.getBaseUri(nsId)).isNull();
+            assertThat(store.getSubtreeEnd(nsId)).isEqualTo(nsId);
+            assertThat(store.getQName(nsId)).isEqualTo(store.getLocalName(nsId));
+
+            String local = store.getLocalName(nsId);
+            String val = store.getStringValue(nsId);
+            assertThat(store.getRawValue(nsId).toString()).isEqualTo(val);
+
+            StringWriter sw = new StringWriter();
+            store.writeStringValue(nsId, sw);
+            assertThat(sw.toString()).isEqualTo(val);
+
+            if (local.isEmpty()) {
+                foundDefault = true;
+                assertThat(val).isEqualTo("http://example.com/default");
+            } else if ("pre".equals(local)) {
+                foundPre = true;
+                assertThat(val).isEqualTo("http://example.com/pre");
+            } else if ("xml".equals(local)) {
+                foundXml = true;
+                assertThat(val).isEqualTo("http://www.w3.org/XML/1998/namespace");
+            }
+        }
+
+        assertThat(foundDefault).isTrue();
+        assertThat(foundPre).isTrue();
+        assertThat(foundXml).isTrue();
+
+        // Stable identity test
+        List<Integer> secondCall = new ArrayList<>();
+        store.iterateNamespaces(root, (s, id) -> true, secondCall::add);
+        assertThat(secondCall).isEqualTo(nsNodes);
+    }
+
+    @Test
+    void testVirtualNamespaceDocumentOrder() {
+        NamePool pool = new NamePool();
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
+        builder.startDocument();
+        int root = builder.startElement("root");
+        builder.addNamespaceDeclaration(root, "pre", "http://example.com/pre");
+        int attr = builder.addAttribute("id", "rootId");
+
+        int child = builder.startElement("child");
+        builder.addNamespaceDeclaration(child, "childNs", "http://example.com/child");
+        builder.endElement(); // child
+
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        List<Integer> rootNs = new ArrayList<>();
+        store.iterateNamespaces(root, (s, id) -> true, rootNs::add);
+
+        List<Integer> childNs = new ArrayList<>();
+        store.iterateNamespaces(child, (s, id) -> true, childNs::add);
+
+        int rootNs0 = rootNs.get(0);
+        int childNs0 = childNs.get(0);
+
+        // Element precedes its namespace nodes
+        assertThat(store.compareDocumentOrder(root, rootNs0)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(rootNs0, root)).isGreaterThan(0);
+
+        // Namespace nodes precede attributes on the same element
+        assertThat(store.compareDocumentOrder(rootNs0, attr)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(attr, rootNs0)).isGreaterThan(0);
+
+        // Namespace nodes precede child element
+        assertThat(store.compareDocumentOrder(rootNs0, child)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(child, rootNs0)).isGreaterThan(0);
+
+        // Namespace nodes of parent precede namespace nodes of child
+        assertThat(store.compareDocumentOrder(rootNs0, childNs0)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(childNs0, rootNs0)).isGreaterThan(0);
+
+        // Same namespace node
+        assertThat(store.compareDocumentOrder(rootNs0, rootNs0)).isEqualTo(0);
     }
 }
