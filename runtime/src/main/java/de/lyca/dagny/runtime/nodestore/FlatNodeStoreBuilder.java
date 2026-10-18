@@ -28,8 +28,7 @@ public final class FlatNodeStoreBuilder {
     private int[] nextAttribute;
     private byte[] nodeKind;
     private int[] nameCode;
-    private int[] valueOffset;
-    private int[] valueLength;
+    private int[] textOffset;
     private int[] subtreeEnd;
 
     // Optional Source Location Tracking
@@ -121,8 +120,7 @@ public final class FlatNodeStoreBuilder {
         this.nextAttribute = new int[capacity];
         this.nodeKind = new byte[capacity];
         this.nameCode = new int[capacity];
-        this.valueOffset = new int[capacity];
-        this.valueLength = new int[capacity];
+        this.textOffset = new int[capacity + 1];
         this.subtreeEnd = new int[capacity];
 
         Arrays.fill(parent, NodeStore.NULL_NODE);
@@ -187,8 +185,7 @@ public final class FlatNodeStoreBuilder {
             nextAttribute = Arrays.copyOf(nextAttribute, newCap);
             nodeKind = Arrays.copyOf(nodeKind, newCap);
             nameCode = Arrays.copyOf(nameCode, newCap);
-            valueOffset = Arrays.copyOf(valueOffset, newCap);
-            valueLength = Arrays.copyOf(valueLength, newCap);
+            textOffset = Arrays.copyOf(textOffset, newCap + 1);
             subtreeEnd = Arrays.copyOf(subtreeEnd, newCap);
 
             Arrays.fill(parent, capacity, newCap, NodeStore.NULL_NODE);
@@ -247,8 +244,7 @@ public final class FlatNodeStoreBuilder {
         nodeKind[docId] = NodeKind.DOCUMENT;
         nameCode[docId] = NamePool.NULL_NAME;
         parent[docId] = NodeStore.NULL_NODE;
-        valueOffset[docId] = 0;
-        valueLength[docId] = 0;
+        textOffset[docId] = textLength;
         subtreeEnd[docId] = docId;
         recordLocation(docId, 1, 1);
 
@@ -284,8 +280,7 @@ public final class FlatNodeStoreBuilder {
         int elemId = nodeCount++;
         nodeKind[elemId] = NodeKind.ELEMENT;
         nameCode[elemId] = elemNameCode;
-        valueOffset[elemId] = 0;
-        valueLength[elemId] = 0;
+        textOffset[elemId] = textLength;
         subtreeEnd[elemId] = elemId;
         parent[elemId] = NodeStore.NULL_NODE;
         recordLocation(elemId, line, column);
@@ -307,8 +302,7 @@ public final class FlatNodeStoreBuilder {
         int elemId = nodeCount++;
         nodeKind[elemId] = NodeKind.ELEMENT;
         nameCode[elemId] = elemNameCode;
-        valueOffset[elemId] = 0;
-        valueLength[elemId] = 0;
+        textOffset[elemId] = textLength;
         subtreeEnd[elemId] = elemId;
         recordLocation(elemId, line, column);
 
@@ -378,17 +372,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[attrId] = attrId;
         recordLocation(attrId, line, column);
 
+        textOffset[attrId] = textLength;
         int valLen = value != null ? value.length() : 0;
         if (valLen > 0) {
             ensureTextCapacity(valLen);
-            valueOffset[attrId] = textLength;
-            valueLength[attrId] = valLen;
             for (int i = 0; i < valLen; i++) {
                 textBuffer[textLength++] = value.charAt(i);
             }
-        } else {
-            valueOffset[attrId] = textLength;
-            valueLength[attrId] = 0;
         }
 
         if (firstAttribute[elemId] == NodeStore.NULL_NODE) {
@@ -440,17 +430,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[attrId] = attrId;
         recordLocation(attrId, line, column);
 
+        textOffset[attrId] = textLength;
         int valLen = value != null ? value.length() : 0;
         if (valLen > 0) {
             ensureTextCapacity(valLen);
-            valueOffset[attrId] = textLength;
-            valueLength[attrId] = valLen;
             for (int i = 0; i < valLen; i++) {
                 textBuffer[textLength++] = value.charAt(i);
             }
-        } else {
-            valueOffset[attrId] = textLength;
-            valueLength[attrId] = 0;
         }
         return attrId;
     }
@@ -469,17 +455,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[nsId] = nsId;
         recordLocation(nsId, line, column);
 
+        textOffset[nsId] = textLength;
         int valLen = uri != null ? uri.length() : 0;
         if (valLen > 0) {
             ensureTextCapacity(valLen);
-            valueOffset[nsId] = textLength;
-            valueLength[nsId] = valLen;
             for (int i = 0; i < valLen; i++) {
                 textBuffer[textLength++] = uri.charAt(i);
             }
-        } else {
-            valueOffset[nsId] = textLength;
-            valueLength[nsId] = 0;
         }
         return nsId;
     }
@@ -510,7 +492,6 @@ public final class FlatNodeStoreBuilder {
             for (int i = 0; i < appendLen; i++) {
                 textBuffer[textLength++] = text.charAt(i);
             }
-            valueLength[prevChild] += appendLen;
             if (!isCdata && cdataNodes != null) {
                 cdataNodes.clear(prevChild);
             }
@@ -527,8 +508,7 @@ public final class FlatNodeStoreBuilder {
 
         int len = text.length();
         ensureTextCapacity(len);
-        valueOffset[textId] = textLength;
-        valueLength[textId] = len;
+        textOffset[textId] = textLength;
         for (int i = 0; i < len; i++) {
             textBuffer[textLength++] = text.charAt(i);
         }
@@ -566,8 +546,7 @@ public final class FlatNodeStoreBuilder {
 
         int len = text.length();
         ensureTextCapacity(len);
-        valueOffset[textId] = textLength;
-        valueLength[textId] = len;
+        textOffset[textId] = textLength;
         for (int i = 0; i < len; i++) {
             textBuffer[textLength++] = text.charAt(i);
         }
@@ -593,7 +572,6 @@ public final class FlatNodeStoreBuilder {
             ensureTextCapacity(length);
             System.arraycopy(ch, start, textBuffer, textLength, length);
             textLength += length;
-            valueLength[prevChild] += length;
             return prevChild;
         }
 
@@ -606,8 +584,7 @@ public final class FlatNodeStoreBuilder {
         recordLocation(textId, line, column);
 
         ensureTextCapacity(length);
-        valueOffset[textId] = textLength;
-        valueLength[textId] = length;
+        textOffset[textId] = textLength;
         System.arraycopy(ch, start, textBuffer, textLength, length);
         textLength += length;
 
@@ -640,17 +617,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[commentId] = commentId;
         recordLocation(commentId, line, column);
 
+        textOffset[commentId] = textLength;
         int len = text != null ? text.length() : 0;
         if (len > 0) {
             ensureTextCapacity(len);
-            valueOffset[commentId] = textLength;
-            valueLength[commentId] = len;
             for (int i = 0; i < len; i++) {
                 textBuffer[textLength++] = text.charAt(i);
             }
-        } else {
-            valueOffset[commentId] = textLength;
-            valueLength[commentId] = 0;
         }
 
         if (prevChild == NodeStore.NULL_NODE) {
@@ -677,12 +650,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[commentId] = commentId;
         recordLocation(commentId, line, column);
 
+        textOffset[commentId] = textLength;
         int len = text.length();
-        ensureTextCapacity(len);
-        valueOffset[commentId] = textLength;
-        valueLength[commentId] = len;
-        for (int i = 0; i < len; i++) {
-            textBuffer[textLength++] = text.charAt(i);
+        if (len > 0) {
+            ensureTextCapacity(len);
+            for (int i = 0; i < len; i++) {
+                textBuffer[textLength++] = text.charAt(i);
+            }
         }
         return commentId;
     }
@@ -706,17 +680,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[piId] = piId;
         recordLocation(piId, line, column);
 
+        textOffset[piId] = textLength;
         int len = data != null ? data.length() : 0;
         if (len > 0) {
             ensureTextCapacity(len);
-            valueOffset[piId] = textLength;
-            valueLength[piId] = len;
             for (int i = 0; i < len; i++) {
                 textBuffer[textLength++] = data.charAt(i);
             }
-        } else {
-            valueOffset[piId] = textLength;
-            valueLength[piId] = 0;
         }
 
         if (prevChild == NodeStore.NULL_NODE) {
@@ -751,17 +721,13 @@ public final class FlatNodeStoreBuilder {
         subtreeEnd[piId] = piId;
         recordLocation(piId, line, column);
 
+        textOffset[piId] = textLength;
         int len = data != null ? data.length() : 0;
         if (len > 0) {
             ensureTextCapacity(len);
-            valueOffset[piId] = textLength;
-            valueLength[piId] = len;
             for (int i = 0; i < len; i++) {
                 textBuffer[textLength++] = data.charAt(i);
             }
-        } else {
-            valueOffset[piId] = textLength;
-            valueLength[piId] = 0;
         }
         return piId;
     }
@@ -782,8 +748,8 @@ public final class FlatNodeStoreBuilder {
         int[] finalNextAttribute = Arrays.copyOf(nextAttribute, nodeCount);
         byte[] finalNodeKind = Arrays.copyOf(nodeKind, nodeCount);
         int[] finalNameCode = Arrays.copyOf(nameCode, nodeCount);
-        int[] finalValueOffset = Arrays.copyOf(valueOffset, nodeCount);
-        int[] finalValueLength = Arrays.copyOf(valueLength, nodeCount);
+        int[] finalTextOffset = Arrays.copyOf(textOffset, nodeCount + 1);
+        finalTextOffset[nodeCount] = textLength;
         int[] finalSubtreeEnd = Arrays.copyOf(subtreeEnd, nodeCount);
         char[] finalTextBuffer = Arrays.copyOf(textBuffer, textLength);
 
@@ -857,8 +823,7 @@ public final class FlatNodeStoreBuilder {
                 finalNextAttribute,
                 finalNodeKind,
                 finalNameCode,
-                finalValueOffset,
-                finalValueLength,
+                finalTextOffset,
                 finalSubtreeEnd,
                 finalNsDeclStart,
                 finalNsDeclCount,

@@ -28,8 +28,7 @@ public final class FlatNodeStore implements NodeStore {
     private final int[] nextAttribute;
     private final byte[] nodeKind;
     private final int[] nameCode;
-    private final int[] valueOffset;
-    private final int[] valueLength;
+    private final int[] textOffset;
     private final int[] subtreeEnd;
 
     // SoA Namespace storage
@@ -69,8 +68,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nextAttribute,
             byte[] nodeKind,
             int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
+            int[] textOffset,
             int[] subtreeEnd,
             int[] nsDeclStart,
             int[] nsDeclCount,
@@ -81,7 +79,7 @@ public final class FlatNodeStore implements NodeStore {
             int nodeCount
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, null, null, null, null);
     }
@@ -95,8 +93,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nextAttribute,
             byte[] nodeKind,
             int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
+            int[] textOffset,
             int[] subtreeEnd,
             int[] nsDeclStart,
             int[] nsDeclCount,
@@ -108,7 +105,7 @@ public final class FlatNodeStore implements NodeStore {
             String documentUri
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, documentUri, null, null);
     }
@@ -122,8 +119,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nextAttribute,
             byte[] nodeKind,
             int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
+            int[] textOffset,
             int[] subtreeEnd,
             int[] nsDeclStart,
             int[] nsDeclCount,
@@ -136,7 +132,7 @@ public final class FlatNodeStore implements NodeStore {
             String baseUri
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, baseUri, null, null);
     }
@@ -150,8 +146,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nextAttribute,
             byte[] nodeKind,
             int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
+            int[] textOffset,
             int[] subtreeEnd,
             int[] nsDeclStart,
             int[] nsDeclCount,
@@ -166,7 +161,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] columnNumbers
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
-                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
     }
@@ -180,8 +175,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nextAttribute,
             byte[] nodeKind,
             int[] nameCode,
-            int[] valueOffset,
-            int[] valueLength,
+            int[] textOffset,
             int[] subtreeEnd,
             int[] nsDeclStart,
             int[] nsDeclCount,
@@ -204,8 +198,7 @@ public final class FlatNodeStore implements NodeStore {
         this.nextAttribute = Objects.requireNonNull(nextAttribute);
         this.nodeKind = Objects.requireNonNull(nodeKind);
         this.nameCode = Objects.requireNonNull(nameCode);
-        this.valueOffset = Objects.requireNonNull(valueOffset);
-        this.valueLength = Objects.requireNonNull(valueLength);
+        this.textOffset = Objects.requireNonNull(textOffset);
         this.subtreeEnd = Objects.requireNonNull(subtreeEnd);
         this.nsDeclStart = Objects.requireNonNull(nsDeclStart);
         this.nsDeclCount = Objects.requireNonNull(nsDeclCount);
@@ -652,6 +645,10 @@ public final class FlatNodeStore implements NodeStore {
         return namePool;
     }
 
+    public int[] getTextOffset() {
+        return textOffset;
+    }
+
     public int[] getNsDeclStart() {
         return nsDeclStart;
     }
@@ -727,11 +724,11 @@ public final class FlatNodeStore implements NodeStore {
         checkNodeId(nodeId);
         byte kind = nodeKind[nodeId];
         if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
-            int len = valueLength[nodeId];
+            int off = textOffset[nodeId];
+            int len = textOffset[nodeId + 1] - off;
             if (len == 0) {
                 return CharSequenceSlice.EMPTY;
             }
-            int off = valueOffset[nodeId];
             if (textBuffer != null) {
                 return new CharSequenceSlice(textBuffer, off, len);
             }
@@ -780,9 +777,9 @@ public final class FlatNodeStore implements NodeStore {
     }
 
     private void writeDirectValue(int nodeId, Appendable out) throws IOException {
-        int len = valueLength[nodeId];
+        int off = textOffset[nodeId];
+        int len = textOffset[nodeId + 1] - off;
         if (len == 0) return;
-        int off = valueOffset[nodeId];
         if (textBuffer != null) {
             if (out instanceof StringBuilder sb) {
                 sb.append(textBuffer, off, len);
