@@ -22,7 +22,6 @@ public final class FlatNodeStoreBuilder {
 
     private int[] parent;
     private int[] firstChild;
-    private int[] nextSibling;
     private int[] prevSibling;
     private int[] firstAttribute;
     private int[] nextAttribute;
@@ -114,7 +113,6 @@ public final class FlatNodeStoreBuilder {
 
         this.parent = new int[capacity];
         this.firstChild = new int[capacity];
-        this.nextSibling = new int[capacity];
         this.prevSibling = new int[capacity];
         this.firstAttribute = new int[capacity];
         this.nextAttribute = new int[capacity];
@@ -125,7 +123,6 @@ public final class FlatNodeStoreBuilder {
 
         Arrays.fill(parent, NodeStore.NULL_NODE);
         Arrays.fill(firstChild, NodeStore.NULL_NODE);
-        Arrays.fill(nextSibling, NodeStore.NULL_NODE);
         Arrays.fill(prevSibling, NodeStore.NULL_NODE);
         Arrays.fill(firstAttribute, NodeStore.NULL_NODE);
         Arrays.fill(nextAttribute, NodeStore.NULL_NODE);
@@ -179,7 +176,6 @@ public final class FlatNodeStoreBuilder {
             int newCap = capacity * 2;
             parent = Arrays.copyOf(parent, newCap);
             firstChild = Arrays.copyOf(firstChild, newCap);
-            nextSibling = Arrays.copyOf(nextSibling, newCap);
             prevSibling = Arrays.copyOf(prevSibling, newCap);
             firstAttribute = Arrays.copyOf(firstAttribute, newCap);
             nextAttribute = Arrays.copyOf(nextAttribute, newCap);
@@ -190,7 +186,6 @@ public final class FlatNodeStoreBuilder {
 
             Arrays.fill(parent, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(firstChild, capacity, newCap, NodeStore.NULL_NODE);
-            Arrays.fill(nextSibling, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(prevSibling, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(firstAttribute, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(nextAttribute, capacity, newCap, NodeStore.NULL_NODE);
@@ -313,7 +308,6 @@ public final class FlatNodeStoreBuilder {
         if (prevChild == NodeStore.NULL_NODE) {
             firstChild[currentParent] = elemId;
         } else {
-            nextSibling[prevChild] = elemId;
             prevSibling[elemId] = prevChild;
         }
         lastChildStack[stackTop] = elemId;
@@ -516,7 +510,6 @@ public final class FlatNodeStoreBuilder {
         if (prevChild == NodeStore.NULL_NODE) {
             firstChild[currentParent] = textId;
         } else {
-            nextSibling[prevChild] = textId;
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
@@ -591,7 +584,6 @@ public final class FlatNodeStoreBuilder {
         if (prevChild == NodeStore.NULL_NODE) {
             firstChild[currentParent] = textId;
         } else {
-            nextSibling[prevChild] = textId;
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
@@ -629,7 +621,6 @@ public final class FlatNodeStoreBuilder {
         if (prevChild == NodeStore.NULL_NODE) {
             firstChild[currentParent] = commentId;
         } else {
-            nextSibling[prevChild] = commentId;
             prevSibling[commentId] = prevChild;
         }
         lastChildStack[stackTop] = commentId;
@@ -692,7 +683,6 @@ public final class FlatNodeStoreBuilder {
         if (prevChild == NodeStore.NULL_NODE) {
             firstChild[currentParent] = piId;
         } else {
-            nextSibling[prevChild] = piId;
             prevSibling[piId] = prevChild;
         }
         lastChildStack[stackTop] = piId;
@@ -742,7 +732,6 @@ public final class FlatNodeStoreBuilder {
 
         int[] finalParent = Arrays.copyOf(parent, nodeCount);
         int[] finalFirstChild = Arrays.copyOf(firstChild, nodeCount);
-        int[] finalNextSibling = Arrays.copyOf(nextSibling, nodeCount);
         int[] finalPrevSibling = Arrays.copyOf(prevSibling, nodeCount);
         int[] finalFirstAttribute = Arrays.copyOf(firstAttribute, nodeCount);
         int[] finalNextAttribute = Arrays.copyOf(nextAttribute, nodeCount);
@@ -817,7 +806,6 @@ public final class FlatNodeStoreBuilder {
         return new FlatNodeStore(
                 finalParent,
                 finalFirstChild,
-                finalNextSibling,
                 finalPrevSibling,
                 finalFirstAttribute,
                 finalNextAttribute,

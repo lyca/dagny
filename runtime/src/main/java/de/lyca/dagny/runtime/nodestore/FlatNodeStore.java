@@ -22,7 +22,6 @@ public final class FlatNodeStore implements NodeStore {
 
     private final int[] parent;
     private final int[] firstChild;
-    private final int[] nextSibling;
     private final int[] prevSibling;
     private final int[] firstAttribute;
     private final int[] nextAttribute;
@@ -62,7 +61,6 @@ public final class FlatNodeStore implements NodeStore {
     public FlatNodeStore(
             int[] parent,
             int[] firstChild,
-            int[] nextSibling,
             int[] prevSibling,
             int[] firstAttribute,
             int[] nextAttribute,
@@ -78,7 +76,7 @@ public final class FlatNodeStore implements NodeStore {
             NamePool namePool,
             int nodeCount
     ) {
-        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+        this(parent, firstChild, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, null, null, null, null);
@@ -87,7 +85,6 @@ public final class FlatNodeStore implements NodeStore {
     public FlatNodeStore(
             int[] parent,
             int[] firstChild,
-            int[] nextSibling,
             int[] prevSibling,
             int[] firstAttribute,
             int[] nextAttribute,
@@ -104,7 +101,7 @@ public final class FlatNodeStore implements NodeStore {
             int nodeCount,
             String documentUri
     ) {
-        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+        this(parent, firstChild, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, documentUri, null, null);
@@ -113,7 +110,6 @@ public final class FlatNodeStore implements NodeStore {
     public FlatNodeStore(
             int[] parent,
             int[] firstChild,
-            int[] nextSibling,
             int[] prevSibling,
             int[] firstAttribute,
             int[] nextAttribute,
@@ -131,7 +127,7 @@ public final class FlatNodeStore implements NodeStore {
             String documentUri,
             String baseUri
     ) {
-        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+        this(parent, firstChild, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, baseUri, null, null);
@@ -140,7 +136,6 @@ public final class FlatNodeStore implements NodeStore {
     public FlatNodeStore(
             int[] parent,
             int[] firstChild,
-            int[] nextSibling,
             int[] prevSibling,
             int[] firstAttribute,
             int[] nextAttribute,
@@ -160,7 +155,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] lineNumbers,
             int[] columnNumbers
     ) {
-        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+        this(parent, firstChild, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
                 textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
@@ -169,7 +164,6 @@ public final class FlatNodeStore implements NodeStore {
     public FlatNodeStore(
             int[] parent,
             int[] firstChild,
-            int[] nextSibling,
             int[] prevSibling,
             int[] firstAttribute,
             int[] nextAttribute,
@@ -192,7 +186,6 @@ public final class FlatNodeStore implements NodeStore {
     ) {
         this.parent = Objects.requireNonNull(parent);
         this.firstChild = Objects.requireNonNull(firstChild);
-        this.nextSibling = Objects.requireNonNull(nextSibling);
         this.prevSibling = Objects.requireNonNull(prevSibling);
         this.firstAttribute = Objects.requireNonNull(firstAttribute);
         this.nextAttribute = Objects.requireNonNull(nextAttribute);
@@ -521,7 +514,18 @@ public final class FlatNodeStore implements NodeStore {
             return NULL_NODE;
         }
         checkNodeId(nodeId);
-        return nextSibling[nodeId];
+        if (nodeKind[nodeId] == NodeKind.ATTRIBUTE) {
+            return NULL_NODE;
+        }
+        int p = parent[nodeId];
+        if (p == NULL_NODE) {
+            return NULL_NODE;
+        }
+        int cand = subtreeEnd[nodeId] + 1;
+        if (cand < nodeCount && parent[cand] == p && nodeKind[cand] != NodeKind.ATTRIBUTE) {
+            return cand;
+        }
+        return NULL_NODE;
     }
 
     @Override
