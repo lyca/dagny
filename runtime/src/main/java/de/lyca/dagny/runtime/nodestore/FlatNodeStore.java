@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.nodestore;
 
 import de.lyca.dagny.runtime.axis.NodeFilter;
+import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +36,10 @@ public final class FlatNodeStore implements NodeStore {
     private final int[] nsDeclCount;
     private final int[] nsPrefixCodes;
     private final int[] nsUriCodes;
+
+    // Optional Source Location Tracking (line and column per node ID)
+    private final int[] lineNumbers;
+    private final int[] columnNumbers;
 
     // Virtual namespace node state (lazily populated per element on namespace access)
     private final Object virtualNsLock = new Object();
@@ -76,7 +81,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, null, null);
+                textBuffer, namePool, nodeCount, null, null, null, null);
     }
 
     public FlatNodeStore(
@@ -103,7 +108,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, documentUri);
+                textBuffer, namePool, nodeCount, documentUri, documentUri, null, null);
     }
 
     public FlatNodeStore(
@@ -128,6 +133,36 @@ public final class FlatNodeStore implements NodeStore {
             String documentUri,
             String baseUri
     ) {
+        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
+                textBuffer, namePool, nodeCount, documentUri, baseUri, null, null);
+    }
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            int[] nsDeclStart,
+            int[] nsDeclCount,
+            int[] nsPrefixCodes,
+            int[] nsUriCodes,
+            char[] textBuffer,
+            NamePool namePool,
+            int nodeCount,
+            String documentUri,
+            String baseUri,
+            int[] lineNumbers,
+            int[] columnNumbers
+    ) {
         this.parent = Objects.requireNonNull(parent);
         this.firstChild = Objects.requireNonNull(firstChild);
         this.nextSibling = Objects.requireNonNull(nextSibling);
@@ -148,6 +183,8 @@ public final class FlatNodeStore implements NodeStore {
         this.nodeCount = nodeCount;
         this.documentUri = documentUri;
         this.baseUri = baseUri;
+        this.lineNumbers = lineNumbers;
+        this.columnNumbers = columnNumbers;
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
     }
 
@@ -776,6 +813,76 @@ public final class FlatNodeStore implements NodeStore {
 
     public char[] getTextBuffer() {
         return textBuffer;
+    }
+
+    public boolean hasSourceLocations() {
+        return lineNumbers != null && columnNumbers != null;
+    }
+
+    public int[] getLineNumbers() {
+        return lineNumbers;
+    }
+
+    public int[] getColumnNumbers() {
+        return columnNumbers;
+    }
+
+    @Override
+    public int getLineNumber(int nodeId) {
+        if (nodeId == NULL_NODE || nodeId < 0) {
+            return -1;
+        }
+        if (isVirtualNamespace(nodeId)) {
+            int p = getParent(nodeId);
+            return p != NULL_NODE ? getLineNumber(p) : -1;
+        }
+        if (lineNumbers == null || nodeId >= nodeCount) {
+            return -1;
+        }
+        return lineNumbers[nodeId];
+    }
+
+    @Override
+    public int getColumnNumber(int nodeId) {
+        if (nodeId == NULL_NODE || nodeId < 0) {
+            return -1;
+        }
+        if (isVirtualNamespace(nodeId)) {
+            int p = getParent(nodeId);
+            return p != NULL_NODE ? getColumnNumber(p) : -1;
+        }
+        if (columnNumbers == null || nodeId >= nodeCount) {
+            return -1;
+        }
+        return columnNumbers[nodeId];
+    }
+
+    @Override
+    public SourceLocation getSourceLocation(int nodeId) {
+        if (nodeId == NULL_NODE || nodeId < 0) {
+            return SourceLocation.UNKNOWN;
+        }
+        if (isVirtualNamespace(nodeId)) {
+            int p = getParent(nodeId);
+            return p != NULL_NODE ? getSourceLocation(p) : SourceLocation.UNKNOWN;
+        }
+        if (nodeId >= nodeCount) {
+            return SourceLocation.UNKNOWN;
+        }
+        int line = lineNumbers != null ? lineNumbers[nodeId] : -1;
+        int col = columnNumbers != null ? columnNumbers[nodeId] : -1;
+        if (line < 0 && parent[nodeId] != NULL_NODE) {
+            int p = parent[nodeId];
+            if (lineNumbers != null && lineNumbers[p] >= 0) {
+                line = lineNumbers[p];
+                col = columnNumbers[p];
+            }
+        }
+        String uri = documentUri != null ? documentUri : baseUri;
+        if (uri == null && line < 0 && col < 0) {
+            return SourceLocation.UNKNOWN;
+        }
+        return SourceLocation.of(uri, line, col);
     }
 
     private void checkNodeId(int nodeId) {

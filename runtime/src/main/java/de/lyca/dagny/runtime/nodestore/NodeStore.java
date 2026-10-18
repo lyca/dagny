@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.nodestore;
 
 import de.lyca.dagny.runtime.axis.NodeFilter;
+import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
 import java.util.Map;
@@ -116,5 +117,19 @@ public interface NodeStore {
 
     default long documentId() {
         return System.identityHashCode(this);
+    }
+
+    // --- Source Location Tracking ---
+
+    default int getLineNumber(int nodeId) {
+        return -1;
+    }
+
+    default int getColumnNumber(int nodeId) {
+        return -1;
+    }
+
+    default SourceLocation getSourceLocation(int nodeId) {
+        return SourceLocation.UNKNOWN;
     }
 }

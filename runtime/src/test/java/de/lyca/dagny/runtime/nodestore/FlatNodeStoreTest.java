@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.nodestore;
 
+import de.lyca.dagny.runtime.error.SourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -532,6 +533,157 @@ class FlatNodeStoreTest {
         assertThat(store.compareDocumentOrder(sub1, sub1FirstNs)).isLessThan(0);
         assertThat(store.compareDocumentOrder(sub1FirstNs, sub2)).isLessThan(0);
         assertThat(store.compareDocumentOrder(sub2, leafFirstNs)).isLessThan(0);
+    }
+
+    @Test
+    void testSourceLocationsDisabledByDefault() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.setDocumentUri("file:///example.xml");
+        int doc = builder.startDocument();
+        int root = builder.startElement("root");
+        builder.addAttribute("attr", "val");
+        builder.endElement();
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+        assertThat(store.hasSourceLocations()).isFalse();
+        assertThat(store.getLineNumbers()).isNull();
+        assertThat(store.getColumnNumbers()).isNull();
+        assertThat(store.getLineNumber(root)).isEqualTo(-1);
+        assertThat(store.getColumnNumber(root)).isEqualTo(-1);
+
+        SourceLocation loc = store.getSourceLocation(root);
+        assertThat(loc.line()).isEqualTo(-1);
+        assertThat(loc.column()).isEqualTo(-1);
+        assertThat(loc.moduleUri()).isEqualTo("file:///example.xml");
+    }
+
+    @Test
+    void testSourceLocationsTrackingEnabled() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder()
+                .trackSourceLocations(true)
+                .setDocumentUri("file:///test.xsl");
+
+        assertThat(builder.isTrackingSourceLocations()).isTrue();
+
+        int doc = builder.startDocument();
+        int root = builder.startElement("stylesheet", 2, 5);
+        builder.addNamespaceDeclaration(root, "xsl", "http://www.w3.org/1999/XSL/Transform");
+        int attr = builder.addAttribute("version", "3.0", 2, 25);
+
+        int tmpl = builder.startElement("template", 10, 3);
+        int matchAttr = builder.addAttribute("match", "/", 10, 18);
+        int text = builder.addText("Hello World", 11, 7);
+        int comment = builder.addComment("note", 12, 5);
+        int pi = builder.addProcessingInstruction("target", "data", 13, 2);
+        builder.endElement(); // template
+
+        builder.endElement(); // stylesheet
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.hasSourceLocations()).isTrue();
+        assertThat(store.getLineNumbers()).isNotNull().hasSize(store.nodeCount());
+        assertThat(store.getColumnNumbers()).isNotNull().hasSize(store.nodeCount());
+
+        // Check document node
+        assertThat(store.getLineNumber(doc)).isEqualTo(1);
+        assertThat(store.getColumnNumber(doc)).isEqualTo(1);
+
+        // Check root element
+        assertThat(store.getLineNumber(root)).isEqualTo(2);
+        assertThat(store.getColumnNumber(root)).isEqualTo(5);
+        assertThat(store.getSourceLocation(root)).isEqualTo(SourceLocation.of("file:///test.xsl", 2, 5));
+
+        // Check attribute
+        assertThat(store.getLineNumber(attr)).isEqualTo(2);
+        assertThat(store.getColumnNumber(attr)).isEqualTo(25);
+        assertThat(store.getSourceLocation(attr)).isEqualTo(SourceLocation.of("file:///test.xsl", 2, 25));
+
+        // Check template element
+        assertThat(store.getLineNumber(tmpl)).isEqualTo(10);
+        assertThat(store.getColumnNumber(tmpl)).isEqualTo(3);
+        assertThat(store.getSourceLocation(tmpl)).isEqualTo(SourceLocation.of("file:///test.xsl", 10, 3));
+
+        // Check template attribute
+        assertThat(store.getLineNumber(matchAttr)).isEqualTo(10);
+        assertThat(store.getColumnNumber(matchAttr)).isEqualTo(18);
+
+        // Check text
+        assertThat(store.getLineNumber(text)).isEqualTo(11);
+        assertThat(store.getColumnNumber(text)).isEqualTo(7);
+        assertThat(store.getSourceLocation(text)).isEqualTo(SourceLocation.of("file:///test.xsl", 11, 7));
+
+        // Check comment
+        assertThat(store.getLineNumber(comment)).isEqualTo(12);
+        assertThat(store.getColumnNumber(comment)).isEqualTo(5);
+        assertThat(store.getSourceLocation(comment)).isEqualTo(SourceLocation.of("file:///test.xsl", 12, 5));
+
+        // Check PI
+        assertThat(store.getLineNumber(pi)).isEqualTo(13);
+        assertThat(store.getColumnNumber(pi)).isEqualTo(2);
+        assertThat(store.getSourceLocation(pi)).isEqualTo(SourceLocation.of("file:///test.xsl", 13, 2));
+
+        // Check virtual namespace inherits location from element
+        List<Integer> nsList = new ArrayList<>();
+        store.iterateNamespaces(root, (s, id) -> true, nsList::add);
+        for (int nsId : nsList) {
+            assertThat(store.getLineNumber(nsId)).isEqualTo(2);
+            assertThat(store.getColumnNumber(nsId)).isEqualTo(5);
+            assertThat(store.getSourceLocation(nsId)).isEqualTo(SourceLocation.of("file:///test.xsl", 2, 5));
+        }
+
+        // Check invalid node ID
+        assertThat(store.getLineNumber(-1)).isEqualTo(-1);
+        assertThat(store.getSourceLocation(-1)).isEqualTo(SourceLocation.UNKNOWN);
+        assertThat(store.getSourceLocation(9999)).isEqualTo(SourceLocation.UNKNOWN);
+    }
+
+    @Test
+    void testSourceLocationTrackingWithCapacityExpansion() {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(NamePool.getDefault(), 16);
+        builder.trackSourceLocations(true);
+        builder.setDocumentUri("file:///large.xml");
+
+        builder.startDocument();
+        int root = builder.startElement("items", 1, 1);
+
+        int count = 500;
+        for (int i = 0; i < count; i++) {
+            int line = 2 + i;
+            int elem = builder.startElement("item", line, 5);
+            builder.addAttribute("id", String.valueOf(i), line, 15);
+            builder.addText("val", line, 25);
+            builder.endElement();
+        }
+        builder.endElement();
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+        assertThat(store.hasSourceLocations()).isTrue();
+        assertThat(store.getLineNumbers()).hasSize(store.nodeCount());
+
+        int current = store.getFirstChild(root);
+        int idx = 0;
+        while (current != NodeStore.NULL_NODE) {
+            int line = 2 + idx;
+            assertThat(store.getLineNumber(current)).isEqualTo(line);
+            assertThat(store.getColumnNumber(current)).isEqualTo(5);
+            assertThat(store.getSourceLocation(current)).isEqualTo(SourceLocation.of("file:///large.xml", line, 5));
+
+            int attr = store.getFirstAttribute(current);
+            assertThat(store.getLineNumber(attr)).isEqualTo(line);
+            assertThat(store.getColumnNumber(attr)).isEqualTo(15);
+
+            int text = store.getFirstChild(current);
+            assertThat(store.getLineNumber(text)).isEqualTo(line);
+            assertThat(store.getColumnNumber(text)).isEqualTo(25);
+
+            idx++;
+            current = store.getNextSibling(current);
+        }
+        assertThat(idx).isEqualTo(count);
     }
 
     private static int sub1VirtualNs(FlatNodeStore store, int elem) {

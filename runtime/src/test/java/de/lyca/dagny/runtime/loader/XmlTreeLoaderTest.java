@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.loader;
 
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -166,5 +167,67 @@ class XmlTreeLoaderTest {
 
         assertThatThrownBy(() -> loader.load(new StringReader(badXml)))
                 .isInstanceOf(XMLStreamException.class);
+    }
+
+    @Test
+    void testLoadWithoutSourceLocationsDefault() throws Exception {
+        String xml = "<root><child/></root>";
+        XmlTreeLoader loader = new XmlTreeLoader();
+        FlatNodeStore store = loader.load(new StringReader(xml));
+        assertThat(store.hasSourceLocations()).isFalse();
+    }
+
+    @Test
+    void testLoadWithSourceLocations() throws Exception {
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <root id="main">
+                    <title>Test Document</title>
+                    <!-- Some comment -->
+                    <?target instruction?>
+                </root>
+                """;
+
+        XmlTreeLoader loader = new XmlTreeLoader(true);
+        FlatNodeStore store = loader.load(new StringReader(xml), null, "file:///doc.xml");
+
+        assertThat(store.hasSourceLocations()).isTrue();
+
+        int doc = store.getDocumentNode();
+        int root = store.getFirstChild(doc);
+        assertThat(store.getLocalName(root)).isEqualTo("root");
+        assertThat(store.getLineNumber(root)).isEqualTo(2);
+        assertThat(store.getSourceLocation(root).line()).isEqualTo(2);
+        assertThat(store.getSourceLocation(root).moduleUri()).isEqualTo("file:///doc.xml");
+
+        int attr = store.getFirstAttribute(root);
+        assertThat(store.getLocalName(attr)).isEqualTo("id");
+        assertThat(store.getLineNumber(attr)).isEqualTo(2);
+
+        int title = store.getFirstChild(root);
+        while (title != NodeStore.NULL_NODE && store.getNodeKind(title) == NodeKind.TEXT && store.getStringValue(title).isBlank()) {
+            title = store.getNextSibling(title);
+        }
+        assertThat(store.getLocalName(title)).isEqualTo("title");
+        assertThat(store.getLineNumber(title)).isEqualTo(3);
+
+        int text = store.getFirstChild(title);
+        assertThat(store.getNodeKind(text)).isEqualTo(NodeKind.TEXT);
+        assertThat(store.getStringValue(text)).isEqualTo("Test Document");
+        assertThat(store.getLineNumber(text)).isEqualTo(3);
+
+        int comment = store.getNextSibling(title);
+        while (comment != NodeStore.NULL_NODE && store.getNodeKind(comment) == NodeKind.TEXT && store.getStringValue(comment).isBlank()) {
+            comment = store.getNextSibling(comment);
+        }
+        assertThat(store.getNodeKind(comment)).isEqualTo(NodeKind.COMMENT);
+        assertThat(store.getLineNumber(comment)).isEqualTo(4);
+
+        int pi = store.getNextSibling(comment);
+        while (pi != NodeStore.NULL_NODE && store.getNodeKind(pi) == NodeKind.TEXT && store.getStringValue(pi).isBlank()) {
+            pi = store.getNextSibling(pi);
+        }
+        assertThat(store.getNodeKind(pi)).isEqualTo(NodeKind.PROCESSING_INSTRUCTION);
+        assertThat(store.getLineNumber(pi)).isEqualTo(5);
     }
 }

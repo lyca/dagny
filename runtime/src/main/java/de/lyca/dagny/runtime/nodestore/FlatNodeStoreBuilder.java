@@ -30,6 +30,11 @@ public final class FlatNodeStoreBuilder {
     private int[] valueLength;
     private int[] subtreeEnd;
 
+    // Optional Source Location Tracking
+    private boolean trackSourceLocations = false;
+    private int[] lineNumbers;
+    private int[] columnNumbers;
+
     private char[] textBuffer;
     private int textLength = 0;
 
@@ -62,6 +67,36 @@ public final class FlatNodeStoreBuilder {
 
     public String getBaseUri() {
         return baseUri;
+    }
+
+    public FlatNodeStoreBuilder trackSourceLocations(boolean track) {
+        this.trackSourceLocations = track;
+        if (track && this.lineNumbers == null) {
+            this.lineNumbers = new int[capacity];
+            this.columnNumbers = new int[capacity];
+            Arrays.fill(lineNumbers, -1);
+            Arrays.fill(columnNumbers, -1);
+        }
+        return this;
+    }
+
+    public boolean isTrackingSourceLocations() {
+        return trackSourceLocations;
+    }
+
+    public FlatNodeStoreBuilder setNodeLocation(int nodeId, int line, int column) {
+        if (trackSourceLocations && lineNumbers != null && nodeId >= 0 && nodeId < nodeCount) {
+            lineNumbers[nodeId] = line;
+            columnNumbers[nodeId] = column;
+        }
+        return this;
+    }
+
+    private void recordLocation(int nodeId, int line, int column) {
+        if (trackSourceLocations && lineNumbers != null && nodeId >= 0 && nodeId < lineNumbers.length) {
+            lineNumbers[nodeId] = line;
+            columnNumbers[nodeId] = column;
+        }
     }
 
     public FlatNodeStoreBuilder() {
@@ -161,6 +196,20 @@ public final class FlatNodeStoreBuilder {
             Arrays.fill(firstAttribute, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(nextAttribute, capacity, newCap, NodeStore.NULL_NODE);
 
+            if (trackSourceLocations) {
+                if (lineNumbers != null) {
+                    lineNumbers = Arrays.copyOf(lineNumbers, newCap);
+                    columnNumbers = Arrays.copyOf(columnNumbers, newCap);
+                    Arrays.fill(lineNumbers, capacity, newCap, -1);
+                    Arrays.fill(columnNumbers, capacity, newCap, -1);
+                } else {
+                    lineNumbers = new int[newCap];
+                    columnNumbers = new int[newCap];
+                    Arrays.fill(lineNumbers, -1);
+                    Arrays.fill(columnNumbers, -1);
+                }
+            }
+
             capacity = newCap;
         }
     }
@@ -199,6 +248,7 @@ public final class FlatNodeStoreBuilder {
         valueOffset[docId] = 0;
         valueLength[docId] = 0;
         subtreeEnd[docId] = docId;
+        recordLocation(docId, 1, 1);
 
         pushStack(docId);
         lastAttributeId = NodeStore.NULL_NODE;
@@ -215,11 +265,19 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int startRootElement(String prefix, String uri, String localName) {
+        return startRootElement(prefix, uri, localName, -1, -1);
+    }
+
+    public int startRootElement(String prefix, String uri, String localName, int line, int column) {
         int code = namePool.allocate(prefix, uri, localName);
-        return startRootElement(code);
+        return startRootElement(code, line, column);
     }
 
     public int startRootElement(int elemNameCode) {
+        return startRootElement(elemNameCode, -1, -1);
+    }
+
+    public int startRootElement(int elemNameCode, int line, int column) {
         ensureCapacity();
         int elemId = nodeCount++;
         nodeKind[elemId] = NodeKind.ELEMENT;
@@ -228,6 +286,7 @@ public final class FlatNodeStoreBuilder {
         valueLength[elemId] = 0;
         subtreeEnd[elemId] = elemId;
         parent[elemId] = NodeStore.NULL_NODE;
+        recordLocation(elemId, line, column);
 
         pushStack(elemId);
         lastAttributeId = NodeStore.NULL_NODE;
@@ -235,6 +294,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int startElement(int elemNameCode) {
+        return startElement(elemNameCode, -1, -1);
+    }
+
+    public int startElement(int elemNameCode, int line, int column) {
         if (stackTop < 0) {
             startDocument();
         }
@@ -245,6 +308,7 @@ public final class FlatNodeStoreBuilder {
         valueOffset[elemId] = 0;
         valueLength[elemId] = 0;
         subtreeEnd[elemId] = elemId;
+        recordLocation(elemId, line, column);
 
         int currentParent = parentStack[stackTop];
         parent[elemId] = currentParent;
@@ -264,13 +328,21 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int startElement(String prefix, String uri, String localName) {
+        return startElement(prefix, uri, localName, -1, -1);
+    }
+
+    public int startElement(String prefix, String uri, String localName, int line, int column) {
         int code = namePool.allocate(prefix, uri, localName);
-        return startElement(code);
+        return startElement(code, line, column);
     }
 
     public int startElement(String localName) {
+        return startElement(localName, -1, -1);
+    }
+
+    public int startElement(String localName, int line, int column) {
         int code = namePool.allocate(localName);
-        return startElement(code);
+        return startElement(code, line, column);
     }
 
     public void endElement() {
@@ -287,6 +359,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addAttribute(int attrNameCode, CharSequence value) {
+        return addAttribute(attrNameCode, value, -1, -1);
+    }
+
+    public int addAttribute(int attrNameCode, CharSequence value, int line, int column) {
         if (stackTop < 0 || nodeKind[parentStack[stackTop]] != NodeKind.ELEMENT) {
             throw new IllegalStateException("Attributes can only be added to open elements");
         }
@@ -298,6 +374,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[attrId] = attrNameCode;
         parent[attrId] = elemId;
         subtreeEnd[attrId] = attrId;
+        recordLocation(attrId, line, column);
 
         int valLen = value != null ? value.length() : 0;
         if (valLen > 0) {
@@ -322,27 +399,44 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addAttribute(String prefix, String uri, String localName, CharSequence value) {
+        return addAttribute(prefix, uri, localName, value, -1, -1);
+    }
+
+    public int addAttribute(String prefix, String uri, String localName, CharSequence value, int line, int column) {
         int code = namePool.allocate(prefix, uri, localName);
-        return addAttribute(code, value);
+        return addAttribute(code, value, line, column);
     }
 
     public int addAttribute(String localName, CharSequence value) {
+        return addAttribute(localName, value, -1, -1);
+    }
+
+    public int addAttribute(String localName, CharSequence value, int line, int column) {
         int code = namePool.allocate(localName);
-        return addAttribute(code, value);
+        return addAttribute(code, value, line, column);
     }
 
     public int addRootAttribute(String prefix, String uri, String localName, CharSequence value) {
+        return addRootAttribute(prefix, uri, localName, value, -1, -1);
+    }
+
+    public int addRootAttribute(String prefix, String uri, String localName, CharSequence value, int line, int column) {
         int code = namePool.allocate(prefix, uri, localName);
-        return addRootAttribute(code, value);
+        return addRootAttribute(code, value, line, column);
     }
 
     public int addRootAttribute(int attrNameCode, CharSequence value) {
+        return addRootAttribute(attrNameCode, value, -1, -1);
+    }
+
+    public int addRootAttribute(int attrNameCode, CharSequence value, int line, int column) {
         ensureCapacity();
         int attrId = nodeCount++;
         nodeKind[attrId] = NodeKind.ATTRIBUTE;
         nameCode[attrId] = attrNameCode;
         parent[attrId] = NodeStore.NULL_NODE;
         subtreeEnd[attrId] = attrId;
+        recordLocation(attrId, line, column);
 
         int valLen = value != null ? value.length() : 0;
         if (valLen > 0) {
@@ -360,6 +454,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addRootNamespace(String prefix, String uri) {
+        return addRootNamespace(prefix, uri, -1, -1);
+    }
+
+    public int addRootNamespace(String prefix, String uri, int line, int column) {
         int code = namePool.allocate("", "", prefix != null ? prefix : "");
         ensureCapacity();
         int nsId = nodeCount++;
@@ -367,6 +465,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[nsId] = code;
         parent[nsId] = NodeStore.NULL_NODE;
         subtreeEnd[nsId] = nsId;
+        recordLocation(nsId, line, column);
 
         int valLen = uri != null ? uri.length() : 0;
         if (valLen > 0) {
@@ -384,6 +483,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addText(CharSequence text) {
+        return addText(text, -1, -1);
+    }
+
+    public int addText(CharSequence text, int line, int column) {
         if (text == null || text.isEmpty()) {
             return NodeStore.NULL_NODE;
         }
@@ -411,6 +514,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[textId] = NamePool.NULL_NAME;
         parent[textId] = currentParent;
         subtreeEnd[textId] = textId;
+        recordLocation(textId, line, column);
 
         int len = text.length();
         ensureTextCapacity(len);
@@ -431,6 +535,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addRootText(CharSequence text) {
+        return addRootText(text, -1, -1);
+    }
+
+    public int addRootText(CharSequence text, int line, int column) {
         if (text == null) text = "";
         ensureCapacity();
         int textId = nodeCount++;
@@ -438,6 +546,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[textId] = NamePool.NULL_NAME;
         parent[textId] = NodeStore.NULL_NODE;
         subtreeEnd[textId] = textId;
+        recordLocation(textId, line, column);
 
         int len = text.length();
         ensureTextCapacity(len);
@@ -450,6 +559,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addText(char[] ch, int start, int length) {
+        return addText(ch, start, length, -1, -1);
+    }
+
+    public int addText(char[] ch, int start, int length, int line, int column) {
         if (length <= 0) {
             return NodeStore.NULL_NODE;
         }
@@ -474,6 +587,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[textId] = NamePool.NULL_NAME;
         parent[textId] = currentParent;
         subtreeEnd[textId] = textId;
+        recordLocation(textId, line, column);
 
         ensureTextCapacity(length);
         valueOffset[textId] = textLength;
@@ -492,6 +606,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addComment(CharSequence text) {
+        return addComment(text, -1, -1);
+    }
+
+    public int addComment(CharSequence text, int line, int column) {
         if (stackTop < 0) {
             startDocument();
         }
@@ -504,6 +622,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[commentId] = NamePool.NULL_NAME;
         parent[commentId] = currentParent;
         subtreeEnd[commentId] = commentId;
+        recordLocation(commentId, line, column);
 
         int len = text != null ? text.length() : 0;
         if (len > 0) {
@@ -529,6 +648,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addRootComment(CharSequence text) {
+        return addRootComment(text, -1, -1);
+    }
+
+    public int addRootComment(CharSequence text, int line, int column) {
         if (text == null) text = "";
         ensureCapacity();
         int commentId = nodeCount++;
@@ -536,6 +659,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[commentId] = NamePool.NULL_NAME;
         parent[commentId] = NodeStore.NULL_NODE;
         subtreeEnd[commentId] = commentId;
+        recordLocation(commentId, line, column);
 
         int len = text.length();
         ensureTextCapacity(len);
@@ -548,6 +672,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addProcessingInstruction(int piNameCode, CharSequence data) {
+        return addProcessingInstruction(piNameCode, data, -1, -1);
+    }
+
+    public int addProcessingInstruction(int piNameCode, CharSequence data, int line, int column) {
         if (stackTop < 0) {
             startDocument();
         }
@@ -560,6 +688,7 @@ public final class FlatNodeStoreBuilder {
         nameCode[piId] = piNameCode;
         parent[piId] = currentParent;
         subtreeEnd[piId] = piId;
+        recordLocation(piId, line, column);
 
         int len = data != null ? data.length() : 0;
         if (len > 0) {
@@ -585,17 +714,26 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addProcessingInstruction(String target, CharSequence data) {
+        return addProcessingInstruction(target, data, -1, -1);
+    }
+
+    public int addProcessingInstruction(String target, CharSequence data, int line, int column) {
         int code = namePool.allocate(target);
-        return addProcessingInstruction(code, data);
+        return addProcessingInstruction(code, data, line, column);
     }
 
     public int addRootProcessingInstruction(String target, CharSequence data) {
+        return addRootProcessingInstruction(target, data, -1, -1);
+    }
+
+    public int addRootProcessingInstruction(String target, CharSequence data, int line, int column) {
         ensureCapacity();
         int piId = nodeCount++;
         nodeKind[piId] = NodeKind.PROCESSING_INSTRUCTION;
         nameCode[piId] = namePool.allocate(target);
         parent[piId] = NodeStore.NULL_NODE;
         subtreeEnd[piId] = piId;
+        recordLocation(piId, line, column);
 
         int len = data != null ? data.length() : 0;
         if (len > 0) {
@@ -687,6 +825,13 @@ public final class FlatNodeStoreBuilder {
             }
         }
 
+        int[] finalLineNumbers = null;
+        int[] finalColumnNumbers = null;
+        if (trackSourceLocations && lineNumbers != null) {
+            finalLineNumbers = Arrays.copyOf(lineNumbers, nodeCount);
+            finalColumnNumbers = Arrays.copyOf(columnNumbers, nodeCount);
+        }
+
         return new FlatNodeStore(
                 finalParent,
                 finalFirstChild,
@@ -707,7 +852,9 @@ public final class FlatNodeStoreBuilder {
                 namePool,
                 nodeCount,
                 documentUri,
-                baseUri
+                baseUri,
+                finalLineNumbers,
+                finalColumnNumbers
         );
     }
 }
