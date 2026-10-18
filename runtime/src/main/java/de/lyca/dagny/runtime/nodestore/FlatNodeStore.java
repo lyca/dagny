@@ -75,7 +75,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, prevSibling, firstAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, null, null, null, null);
+                textBuffer, namePool, nodeCount, null, null, null, null, null);
     }
 
     public FlatNodeStore(
@@ -98,7 +98,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, prevSibling, firstAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, documentUri, null, null);
+                textBuffer, namePool, nodeCount, documentUri, documentUri, null, null, null);
     }
 
     public FlatNodeStore(
@@ -122,7 +122,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, prevSibling, firstAttribute,
                 nodeKind, nameCode, textOffset, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, baseUri, null, null);
+                textBuffer, namePool, nodeCount, documentUri, baseUri, null, null, null);
     }
 
     public FlatNodeStore(
@@ -540,6 +540,9 @@ public final class FlatNodeStore implements NodeStore {
             return NULL_NODE;
         }
         checkNodeId(nodeId);
+        if (nodeKind[nodeId] == NodeKind.ATTRIBUTE) {
+            return NULL_NODE;
+        }
         return prevSibling[nodeId];
     }
 
