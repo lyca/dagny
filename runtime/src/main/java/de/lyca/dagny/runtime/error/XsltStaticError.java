@@ -20,6 +20,10 @@ public class XsltStaticError extends StaticError {
         super(errorCode, location, message);
     }
 
+    public XsltStaticError(String errorCode, SourceLocation location, String message, Throwable cause) {
+        super(errorCode, location, message, cause);
+    }
+
     public XsltStaticError(String errorCode, String message) {
         super(errorCode, message);
     }

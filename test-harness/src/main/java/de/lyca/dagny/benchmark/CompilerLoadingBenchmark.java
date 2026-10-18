@@ -1,0 +1,161 @@
+package de.lyca.dagny.benchmark;
+
+import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import org.openjdk.jmh.annotations.*;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.ls.DOMImplementationLS;
+import org.w3c.dom.ls.LSSerializer;
+import org.xml.sax.InputSource;
+
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamReader;
+import java.io.StringReader;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.concurrent.TimeUnit;
+
+@State(Scope.Benchmark)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@Warmup(iterations = 3, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(1)
+public class CompilerLoadingBenchmark {
+
+    @Param({"20", "100", "300"})
+    private int templateCount = 100;
+
+    private String xsltContent;
+    private DocumentBuilderFactory domFactory;
+    private XMLInputFactory xmlInputFactory;
+
+    public void setTemplateCount(int count) {
+        this.templateCount = count;
+    }
+
+    @Setup
+    public void setup() throws Exception {
+        domFactory = DocumentBuilderFactory.newInstance();
+        domFactory.setNamespaceAware(true);
+        xmlInputFactory = XMLInputFactory.newInstance();
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("""
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:ext="http://example.com/ext"
+                    xmlns:data="http://example.com/data"
+                    exclude-result-prefixes="ext data">
+                    
+                    <xsl:variable name="global-config" static="yes" select="'active'"/>
+                """);
+
+        for (int i = 0; i < templateCount; i++) {
+            sb.append("    <xsl:template match='item_").append(i).append("' priority='").append(i).append(".0'>\n")
+              .append("        <div class='item-card item-").append(i).append("'>\n")
+              .append("            <xsl:variable name='local_").append(i).append("' select='@id'/>\n")
+              .append("            <span data-id='{$local_").append(i).append("}'><xsl:value-of select='title'/></span>\n")
+              .append("            <xsl:if test='price &gt; 100'>\n")
+              .append("                <em class='highlight'>Expensive</em>\n")
+              .append("            </xsl:if>\n")
+              .append("        </div>\n")
+              .append("    </xsl:template>\n");
+        }
+        sb.append("</xsl:stylesheet>\n");
+        xsltContent = sb.toString();
+    }
+
+    public String getXsltContent() {
+        return xsltContent;
+    }
+
+    /**
+     * Modern M6 Single-Pass Unified Ingestion:
+     * Woodstox directly to FlatNodeStore with source location tracking.
+     */
+    @Benchmark
+    public FlatNodeStore modernSinglePassIngestion() throws Exception {
+        XmlTreeLoader loader = new XmlTreeLoader(true);
+        return loader.load(new StringReader(xsltContent), null, "file:///benchmark.xsl", "file:///benchmark.xsl");
+    }
+
+    /**
+     * Legacy 4-pass Ingestion pipeline prior to M6:
+     * Pass 1: JDK DocumentBuilder parse to heavy org.w3c.dom object tree
+     * Pass 2: StAX location scanner traversing DOM and attaching location data via setUserData
+     * Pass 3: DOM LSSerializer serializing DOM back to XML String
+     * Pass 4: Woodstox XmlTreeLoader re-parsing the serialized string into dummyStore
+     */
+    @Benchmark
+    public FlatNodeStore legacyFourPassDomIngestion() throws Exception {
+        // Pass 1: Parse DOM
+        DocumentBuilder db = domFactory.newDocumentBuilder();
+        Document doc = db.parse(new InputSource(new StringReader(xsltContent)));
+
+        // Pass 2: Second-pass StAX location scan attaching locations via setUserData
+        XMLStreamReader reader = xmlInputFactory.createXMLStreamReader(new StringReader(xsltContent));
+        Deque<Element> stack = new ArrayDeque<>();
+        Element current = doc.getDocumentElement();
+        while (reader.hasNext()) {
+            int event = reader.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                if (current != null) {
+                    current.setUserData("location", reader.getLocation().getLineNumber() + ":" + reader.getLocation().getColumnNumber(), null);
+                    stack.push(current);
+                    Node firstChild = current.getFirstChild();
+                    while (firstChild != null && firstChild.getNodeType() != Node.ELEMENT_NODE) {
+                        firstChild = firstChild.getNextSibling();
+                    }
+                    current = (Element) firstChild;
+                }
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                if (!stack.isEmpty()) {
+                    current = stack.pop();
+                    Node nextSib = current.getNextSibling();
+                    while (nextSib != null && nextSib.getNodeType() != Node.ELEMENT_NODE) {
+                        nextSib = nextSib.getNextSibling();
+                    }
+                    current = (Element) nextSib;
+                }
+            }
+        }
+        reader.close();
+
+        // Pass 3: Serialize DOM to string via LSSerializer
+        DOMImplementationLS lsImpl = (DOMImplementationLS) doc.getImplementation().getFeature("LS", "3.0");
+        LSSerializer serializer = lsImpl.createLSSerializer();
+        serializer.getDomConfig().setParameter("xml-declaration", false);
+        String serializedXml = serializer.writeToString(doc);
+
+        // Pass 4: Re-parse serialized XML into dummyStore via XmlTreeLoader
+        FlatNodeStore dummyStore = new XmlTreeLoader().load(new StringReader(serializedXml));
+        return dummyStore;
+    }
+
+    /**
+     * Full Stylesheet compile loading with modern single-pass FlatNodeStore loader.
+     */
+    @Benchmark
+    public Stylesheet modernXsltLoader() throws Exception {
+        XsltLoader loader = new XsltLoader();
+        return loader.load(new StringReader(xsltContent), "file:///benchmark.xsl");
+    }
+
+    /**
+     * Full Stylesheet compile loading with legacy 4-pass ingestion + compile.
+     */
+    @Benchmark
+    public Stylesheet legacySimulatedXsltLoader() throws Exception {
+        legacyFourPassDomIngestion();
+        XsltLoader loader = new XsltLoader();
+        return loader.load(new StringReader(xsltContent), "file:///benchmark.xsl");
+    }
+}

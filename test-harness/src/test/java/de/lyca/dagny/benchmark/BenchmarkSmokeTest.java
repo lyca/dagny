@@ -110,4 +110,21 @@ class BenchmarkSmokeTest {
         assertThat(store.nodeCount()).isGreaterThan(100);
         assertThat(benchmark.middleElementId()).isGreaterThan(0);
     }
+
+    @Test
+    void testCompilerLoadingBenchmark() throws Exception {
+        CompilerLoadingBenchmark benchmark = new CompilerLoadingBenchmark();
+        benchmark.setTemplateCount(30);
+        benchmark.setup();
+
+        var sheet = benchmark.modernXsltLoader();
+        assertThat(sheet).isNotNull();
+        assertThat(sheet.templates()).hasSize(30);
+
+        var singlePass = benchmark.modernSinglePassIngestion();
+        assertThat(singlePass).isNotNull();
+
+        var legacy = benchmark.legacyFourPassDomIngestion();
+        assertThat(legacy).isNotNull();
+    }
 }

@@ -408,6 +408,7 @@ public final class StreamabilityChecker {
                     }
                 }
                 case LiteralResultElement lre -> {
+                    int lreConsuming = 0;
                     if (lre.attributes() != null) {
                         for (var avt : lre.attributes().values()) {
                             if (avt.parts() != null) {
@@ -415,13 +416,19 @@ public final class StreamabilityChecker {
                                     if (part instanceof AttributeValueTemplate.ExpressionPart exp && exp.ast() != null) {
                                         StreamabilityType aType = analyze(exp.ast(), contextType, inStreamableContext, inStreamableMode, postDescent);
                                         if (aType.isConsuming()) {
-                                            consumingCount++;
-                                            postDescent = true;
+                                            lreConsuming++;
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                    if (inStreamableMode && !postDescent && lreConsuming > 1) {
+                        throw new XsltStaticError("XTSE3430", "Literal result element has multiple consuming attribute expressions without preceding consuming instruction: <" + lre.localName() + ">");
+                    }
+                    if (lreConsuming > 0) {
+                        consumingCount += lreConsuming;
+                        postDescent = true;
                     }
                     if (lre.children() != null) {
                         int c = checkInstructionList(lre.children(), contextType, inStreamableContext, inStreamableMode, postDescent, true);

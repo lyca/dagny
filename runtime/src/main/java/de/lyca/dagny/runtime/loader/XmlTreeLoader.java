@@ -29,6 +29,7 @@ public final class XmlTreeLoader {
     private final XMLInputFactory2 inputFactory;
     private final NamePool namePool;
     private boolean trackSourceLocations;
+    private boolean stripCommentsAndPis;
 
     private static class ElementContext {
         final boolean preserveSpace;
@@ -64,6 +65,15 @@ public final class XmlTreeLoader {
 
     public XmlTreeLoader setTrackSourceLocations(boolean trackSourceLocations) {
         this.trackSourceLocations = trackSourceLocations;
+        return this;
+    }
+
+    public boolean isStripCommentsAndPis() {
+        return stripCommentsAndPis;
+    }
+
+    public XmlTreeLoader setStripCommentsAndPis(boolean stripCommentsAndPis) {
+        this.stripCommentsAndPis = stripCommentsAndPis;
         return this;
     }
 
@@ -261,6 +271,9 @@ public final class XmlTreeLoader {
                         }
                     }
                     case XMLStreamConstants.COMMENT -> {
+                        if (stripCommentsAndPis) {
+                            break;
+                        }
                         flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
@@ -279,6 +292,9 @@ public final class XmlTreeLoader {
                         builder.addComment(comment, cLine, cCol);
                     }
                     case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
+                        if (stripCommentsAndPis) {
+                            break;
+                        }
                         flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;

@@ -134,12 +134,16 @@ public final class LoaderUtils {
                 String uri = attr.uri();
                 String local = attr.localName() != null ? attr.localName() : name;
                 if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
-                    throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
+                    throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
                 }
                 if (uri == null || uri.isEmpty()) {
-                    if (!allowedAttrs.contains(local) && !STANDARD_ATTRIBUTES.contains(local)) {
+                    String targetLocal = local;
+                    if (local.startsWith("_") && !local.startsWith("__")) {
+                        targetLocal = local.substring(1);
+                    }
+                    if (!allowedAttrs.contains(targetLocal) && !STANDARD_ATTRIBUTES.contains(targetLocal)) {
                         if (!isForwardsCompatible(store, elemId, currentVersion)) {
-                            throw new XsltStaticError("XTSE0090", "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
+                            throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
                         }
                     }
                 }
@@ -305,12 +309,16 @@ public final class LoaderUtils {
             String uri = store.getUri(a);
             String local = store.getLocalName(a) != null ? store.getLocalName(a) : name;
             if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
-                throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
+                throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
             }
             if (uri == null || uri.isEmpty()) {
-                if (!allowedAttrs.contains(local) && !STANDARD_ATTRIBUTES.contains(local)) {
+                String targetLocal = local;
+                if (local.startsWith("_") && !local.startsWith("__")) {
+                    targetLocal = local.substring(1);
+                }
+                if (!allowedAttrs.contains(targetLocal) && !STANDARD_ATTRIBUTES.contains(targetLocal)) {
                     if (!isForwardsCompatible(store, elemId, currentVersion)) {
-                        throw new XsltStaticError("XTSE0090", "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
+                        throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
                     }
                 }
             }
@@ -427,7 +435,7 @@ public final class LoaderUtils {
                 String uri = qname.substring(2, close);
                 String local = qname.substring(close + 1).trim();
                 if (!isValidNCName(local)) {
-                    throw new XsltStaticError("XTSE0020", "Invalid local name in EQName: '" + local + "'");
+                    throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
                 }
                 if (uri.isEmpty()) {
                     return local;
@@ -441,17 +449,17 @@ public final class LoaderUtils {
             String prefix = qname.substring(0, colon);
             String local = qname.substring(colon + 1);
             if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
-                throw new XsltStaticError("XTSE0020", "Invalid QName: '" + qname + "'");
+                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
             }
             String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
             } else {
-                throw new XsltStaticError("XTSE0280", "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+                throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
             }
         }
         if (colon == 0 || !isValidNCName(qname)) {
-            throw new XsltStaticError("XTSE0020", "Invalid NCName/QName: '" + qname + "'");
+            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
         }
         return qname;
     }
@@ -480,10 +488,10 @@ public final class LoaderUtils {
                 uri = lookupNamespaceUri(store, elemId, prefix);
             }
             if (uri == null) {
-                throw new XsltStaticError("XTSE0020", "Undeclared prefix in extension-element-prefixes: " + prefix);
+                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
-                throw new XsltStaticError("XTSE0800", "Reserved namespace cannot be used as an extension namespace: " + uri);
+                throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
             }
             next.add(uri);
         }
@@ -514,10 +522,10 @@ public final class LoaderUtils {
                 uri = lookupNamespaceUri(store, elemId, prefix);
             }
             if (uri == null) {
-                throw new XsltStaticError("XTSE0020", "Undeclared prefix in extension-element-prefixes: " + prefix);
+                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
-                throw new XsltStaticError("XTSE0800", "Reserved namespace cannot be used as an extension namespace: " + uri);
+                throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
             }
             next.add(uri);
         }
@@ -614,7 +622,7 @@ public final class LoaderUtils {
         }
         String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
         if (uri == null) {
-            throw new XsltStaticError("XTSE0280", "Undeclared prefix in strip-space/preserve-space: " + prefix);
+            throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix in strip-space/preserve-space: " + prefix);
         }
         return uri;
     }

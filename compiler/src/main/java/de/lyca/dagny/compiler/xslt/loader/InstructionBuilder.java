@@ -679,7 +679,8 @@ public class InstructionBuilder {
     }
 
     public ForEachInstruction parsePerformSort(FlatNodeStore store, int elemId, ParseContext context) {
-        String select = context.getAttribute(store, elemId, "select").trim();
+        String rawSelect = context.getAttribute(store, elemId, "select");
+        String select = rawSelect != null ? rawSelect.trim() : "";
         XPathNode selectAst = select.isEmpty() ? null : LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
         List<SortInstruction> sorts = new ArrayList<>();
         List<XsltInstruction> body = new ArrayList<>();

@@ -4,6 +4,8 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -50,6 +52,7 @@ public final class ModuleReader {
 
     private final URIResolver uriResolver;
     private final Map<String, Sequence> staticParameters;
+    private final Map<String, Sequence> staticVars = new HashMap<>();
     private final NamePool namePool;
 
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters) {
@@ -59,6 +62,7 @@ public final class ModuleReader {
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters, NamePool namePool) {
         this.uriResolver = uriResolver;
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
+        this.staticVars.putAll(this.staticParameters);
         this.namePool = namePool != null ? namePool : NamePool.getDefault();
     }
 
@@ -67,7 +71,7 @@ public final class ModuleReader {
     }
 
     private FlatNodeStore loadSource(InputSource source, String systemId) throws Exception {
-        XmlTreeLoader loader = new XmlTreeLoader(namePool, true);
+        XmlTreeLoader loader = new XmlTreeLoader(namePool, true).setStripCommentsAndPis(true);
         if (source.getCharacterStream() != null) {
             return loader.load(source.getCharacterStream(), null, systemId, systemId);
         } else if (source.getByteStream() != null) {
@@ -138,7 +142,7 @@ public final class ModuleReader {
         if (!LoaderUtils.XSLT_NS.equals(rootUri) ||
                 (!"stylesheet".equals(rootLocal) && !"transform".equals(rootLocal) && !"package".equals(rootLocal))) {
             if (isImported) {
-                throw new XsltStaticError("XTSE0165", "Imported document root element must be <xsl:stylesheet> or <xsl:transform>");
+                throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, rootId), "Imported document root element must be <xsl:stylesheet> or <xsl:transform>");
             }
             String xslVersion = store.getAttribute(rootId, LoaderUtils.XSLT_NS, "version");
             if (xslVersion == null || xslVersion.isEmpty()) {
@@ -148,7 +152,7 @@ public final class ModuleReader {
                 isSimplified = true;
                 version = xslVersion.trim();
             } else {
-                throw new XsltStaticError("XTSE0150", "Simplified stylesheet module must have an xsl:version attribute");
+                throw new XsltStaticError("XTSE0150", LoaderUtils.getSourceLocation(store, rootId), "Simplified stylesheet module must have an xsl:version attribute");
             }
         } else {
             version = store.getAttribute(rootId, "", "version");
@@ -158,8 +162,11 @@ public final class ModuleReader {
             if (version == null || version.isEmpty()) {
                 version = store.getAttribute(rootId, "", "xsl:version");
             }
+            if (version == null || version.isEmpty()) {
+                version = store.getAttribute(rootId, "", "_version");
+            }
             if ((version == null || version.isEmpty()) && LoaderUtils.XSLT_NS.equals(rootUri)) {
-                throw new XsltStaticError("XTSE0010", "Stylesheet root element must have a 'version' attribute");
+                throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, rootId), "Stylesheet root element must have a 'version' attribute");
             }
             if (version == null || version.isEmpty()) {
                 version = "3.0";
@@ -167,18 +174,31 @@ public final class ModuleReader {
                 try {
                     Double.parseDouble(version);
                 } catch (NumberFormatException e) {
-                    throw new XsltStaticError("XTSE0110", "Invalid version attribute value: " + version);
+                    if (!store.hasAttribute(rootId, "", "_version")) {
+                        throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
+                    }
                 }
             }
         }
 
-        Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
         TransformRuntime.setCurrentStylesheetStore(store);
 
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
 
-        preprocessStylesheet(store, rootId, staticVars, canonicalUri, attributeOverrides, excludedElements);
+        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, attributeOverrides, excludedElements);
+
+        if (!isSimplified && LoaderUtils.XSLT_NS.equals(rootUri)) {
+            String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
+            if (effectiveVersion != null && !effectiveVersion.isEmpty()) {
+                version = effectiveVersion.trim();
+                try {
+                    Double.parseDouble(version);
+                } catch (NumberFormatException e) {
+                    throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
+                }
+            }
+        }
 
         boolean rootExpand = false;
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "expand-text")) {
@@ -196,11 +216,11 @@ public final class ModuleReader {
 
         boolean isPackage = "package".equals(rootLocal) && LoaderUtils.XSLT_NS.equals(rootUri);
         if (isImported && isPackage) {
-            throw new XsltStaticError("XTSE0165", "Cannot import a package module (root element is <xsl:package>)");
+            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, rootId), "Cannot import a package module (root element is <xsl:package>)");
         }
         if (!isPackage && !isSimplified && hasEffectiveAttribute(store, rootId, attributeOverrides, "package-version")) {
             if (!LoaderUtils.isForwardsCompatible(store, rootId, version)) {
-                throw new XsltStaticError("XTSE0090", "package-version attribute is not allowed on <xsl:" + rootLocal + ">");
+                throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, rootId), "package-version attribute is not allowed on <xsl:" + rootLocal + ">");
             }
         }
         if (isPackage) {
@@ -210,18 +230,22 @@ public final class ModuleReader {
                 String local = store.getLocalName(a);
                 if (attrName.startsWith("xmlns") || "xmlns".equals(attrName)) continue;
                 if (LoaderUtils.XSLT_NS.equals(uri) || attrName.startsWith("xsl:")) {
-                    throw new XsltStaticError("XTSE0090", "Attribute in XSLT namespace not allowed on xsl:package: " + attrName);
+                    throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, a), "Attribute in XSLT namespace not allowed on xsl:package: " + attrName);
                 }
                 if (uri == null || uri.isEmpty()) {
-                    if (!LoaderUtils.ALLOWED_PACKAGE_ATTRS.contains(local != null ? local : attrName)) {
-                        throw new XsltStaticError("XTSE0090", "Attribute not allowed on xsl:package: " + attrName);
+                    String targetLocal = local != null ? local : attrName;
+                    if (targetLocal.startsWith("_") && !targetLocal.startsWith("__")) {
+                        targetLocal = targetLocal.substring(1);
+                    }
+                    if (!LoaderUtils.ALLOWED_PACKAGE_ATTRS.contains(targetLocal)) {
+                        throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, a), "Attribute not allowed on xsl:package: " + attrName);
                     }
                 }
             }
             if (hasEffectiveAttribute(store, rootId, attributeOverrides, "name")) {
                 String pkgName = getEffectiveAttribute(store, rootId, attributeOverrides, "name");
                 if (pkgName != null && !pkgName.isEmpty() && !LoaderUtils.isValidURI(pkgName)) {
-                    throw new XsltStaticError("XTSE0020", "Invalid URI in package name: " + pkgName);
+                    throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "Invalid URI in package name: " + pkgName);
                 }
             }
             if (hasEffectiveAttribute(store, rootId, attributeOverrides, "package-version")) {
@@ -236,7 +260,7 @@ public final class ModuleReader {
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes")) {
             String dm = getEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes").trim();
             if (!LoaderUtils.isBooleanLiteral(dm)) {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for declared-modes attribute: '" + dm + "'");
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "Invalid boolean value for declared-modes attribute: '" + dm + "'");
             }
             isDeclaredModesRequired = "yes".equals(dm) || "true".equals(dm) || "1".equals(dm);
         }
@@ -250,15 +274,15 @@ public final class ModuleReader {
         if (dmVal != null) {
             defaultMode = dmVal.trim();
             if (defaultMode.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "default-mode attribute cannot be empty");
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "default-mode attribute cannot be empty");
             }
             if ("#current".equals(defaultMode) || "#all".equals(defaultMode)) {
-                throw new XsltStaticError("XTSE0550", "default-mode cannot be " + defaultMode);
+                throw new XsltStaticError("XTSE0550", LoaderUtils.getSourceLocation(store, rootId), "default-mode cannot be " + defaultMode);
             }
             if ("#unnamed".equals(defaultMode)) {
                 defaultMode = "#default";
             } else if (!"#default".equals(defaultMode) && !LoaderUtils.isValidQName(defaultMode)) {
-                throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "invalid default-mode: " + defaultMode);
             } else if (!"#default".equals(defaultMode)) {
                 defaultMode = LoaderUtils.resolveQName(store, rootId, defaultMode);
             }
@@ -277,7 +301,7 @@ public final class ModuleReader {
                     String localName = store.getLocalName(child);
                     if ("import".equals(localName)) {
                         if (seenNonImport && Double.parseDouble(version) < 3.0) {
-                            throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
+                            throw new XsltStaticError("XTSE0210", LoaderUtils.getSourceLocation(store, child), "xsl:import must appear before any other declaration besides xsl:import");
                         }
                         importElements.add(child);
                     } else {
@@ -326,32 +350,48 @@ public final class ModuleReader {
         String rootLocal = store.getLocalName(rootId);
         String rootUri = store.getUri(rootId);
         if ("package".equals(rootLocal) && LoaderUtils.XSLT_NS.equals(rootUri)) {
-            throw new XsltStaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
+            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, rootId), "Cannot include a package module (root element is <xsl:package>)");
         }
         if (!LoaderUtils.XSLT_NS.equals(rootUri) ||
                 (!"stylesheet".equals(rootLocal) && !"transform".equals(rootLocal))) {
-            throw new XsltStaticError("XTSE0165", "Root element must be <xsl:stylesheet> or <xsl:transform>");
+            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, rootId), "Root element must be <xsl:stylesheet> or <xsl:transform>");
         }
 
         LoaderUtils.validateAllowedAttributes(store, rootId, Set.of("id", "version", "default-mode", "default-validation", "default-collation", "input-type-annotations", "extension-element-prefixes", "exclude-result-prefixes", "expand-text", "use-when", "xpath-default-namespace", "declared-modes"), "3.0");
 
         String version = store.getAttribute(rootId, "", "version");
         if (version == null || version.isEmpty()) {
+            version = store.getAttribute(rootId, "", "_version");
+        }
+        if (version == null || version.isEmpty()) {
             version = "3.0";
         } else {
             try {
                 Double.parseDouble(version);
             } catch (NumberFormatException e) {
-                throw new XsltStaticError("XTSE0110", "Invalid version attribute value: " + version);
+                if (!store.hasAttribute(rootId, "", "_version")) {
+                    throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
+                }
             }
         }
 
-        Map<String, Sequence> staticVars = new HashMap<>(staticParameters);
         TransformRuntime.setCurrentStylesheetStore(store);
 
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
-        preprocessStylesheet(store, rootId, staticVars, canonicalUri, attributeOverrides, excludedElements);
+        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, attributeOverrides, excludedElements);
+
+        if (LoaderUtils.XSLT_NS.equals(rootUri)) {
+            String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
+            if (effectiveVersion != null && !effectiveVersion.isEmpty()) {
+                version = effectiveVersion.trim();
+                try {
+                    Double.parseDouble(version);
+                } catch (NumberFormatException e) {
+                    throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
+                }
+            }
+        }
 
         boolean rootExpand = false;
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "expand-text")) {
@@ -368,7 +408,7 @@ public final class ModuleReader {
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes")) {
             String dm = getEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes").trim();
             if (!LoaderUtils.isBooleanLiteral(dm)) {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for declared-modes attribute: '" + dm + "'");
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "Invalid boolean value for declared-modes attribute: '" + dm + "'");
             }
             isDeclaredModesRequired = "yes".equals(dm) || "true".equals(dm) || "1".equals(dm);
         }
@@ -382,15 +422,15 @@ public final class ModuleReader {
         if (dmVal != null) {
             defaultMode = dmVal.trim();
             if (defaultMode.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "default-mode attribute cannot be empty");
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "default-mode attribute cannot be empty");
             }
             if ("#current".equals(defaultMode) || "#all".equals(defaultMode)) {
-                throw new XsltStaticError("XTSE0550", "default-mode cannot be " + defaultMode);
+                throw new XsltStaticError("XTSE0550", LoaderUtils.getSourceLocation(store, rootId), "default-mode cannot be " + defaultMode);
             }
             if ("#unnamed".equals(defaultMode)) {
                 defaultMode = "#default";
             } else if (!"#default".equals(defaultMode) && !LoaderUtils.isValidQName(defaultMode)) {
-                throw new XsltStaticError("XTSE0020", "invalid default-mode: " + defaultMode);
+                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, rootId), "invalid default-mode: " + defaultMode);
             }
         }
 
@@ -407,7 +447,7 @@ public final class ModuleReader {
                 String local = store.getLocalName(child);
                 if ("import".equals(local)) {
                     if (seenNonImport && incVerVal < 3.0) {
-                        throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
+                        throw new XsltStaticError("XTSE0210", LoaderUtils.getSourceLocation(store, child), "xsl:import must appear before any other declaration besides xsl:import");
                     }
                     importElements.add(child);
                 } else {
@@ -521,12 +561,20 @@ public final class ModuleReader {
                     useWhenExpr = getEffectiveAttribute(store, elemId, attributeOverrides, "use-when");
                 }
             } else {
-                if (hasEffectiveAttributeNS(store, elemId, attributeOverrides, LoaderUtils.XSLT_NS, "use-when")) {
-                    useWhenAttrTarget = "use-when";
-                    useWhenExpr = getEffectiveAttributeNS(store, elemId, attributeOverrides, LoaderUtils.XSLT_NS, "use-when");
-                } else if (hasEffectiveAttribute(store, elemId, attributeOverrides, "xsl:use-when")) {
-                    useWhenAttrTarget = "xsl:use-when";
-                    useWhenExpr = getEffectiveAttribute(store, elemId, attributeOverrides, "xsl:use-when");
+                for (int a = store.getFirstAttribute(elemId); a != -1; a = store.getNextAttribute(a)) {
+                    String u = store.getUri(a);
+                    String l = store.getLocalName(a);
+                    if (LoaderUtils.XSLT_NS.equals(u) && "use-when".equals(l)) {
+                        useWhenAttrTarget = store.getQName(a);
+                        useWhenExpr = store.getStringValue(a);
+                        if (attributeOverrides.containsKey(elemId)) {
+                            Map<String, String> ov = attributeOverrides.get(elemId);
+                            if (ov.containsKey(useWhenAttrTarget)) {
+                                useWhenExpr = ov.get(useWhenAttrTarget);
+                            }
+                        }
+                        break;
+                    }
                 }
             }
 
@@ -536,17 +584,21 @@ public final class ModuleReader {
                     excludedElements.add(elemId);
                     return false;
                 } else {
-                    setAttributeOverride(attributeOverrides, elemId, useWhenAttrTarget, null);
-                    setAttributeOverride(attributeOverrides, elemId, "use-when", null);
-                    setAttributeOverride(attributeOverrides, elemId, "xsl:use-when", null);
+                    if (useWhenAttrTarget != null) {
+                        setAttributeOverride(attributeOverrides, elemId, useWhenAttrTarget, null);
+                    }
                 }
             }
 
-            // If kept, check forbidden xsl:use-when on XSLT elements (XTSE0090)
+            // If on XSLT element and not excluded, check forbidden xsl:use-when (XTSE0090)
             if (LoaderUtils.XSLT_NS.equals(store.getUri(elemId))) {
-                if (hasEffectiveAttributeNS(store, elemId, attributeOverrides, LoaderUtils.XSLT_NS, "use-when") ||
-                        hasEffectiveAttribute(store, elemId, attributeOverrides, "xsl:use-when")) {
-                    throw new XsltStaticError("XTSE0090", "xsl:use-when attribute in XSLT namespace is not allowed on XSLT elements: <xsl:" + store.getLocalName(elemId) + ">");
+                for (int a = store.getFirstAttribute(elemId); a != -1; a = store.getNextAttribute(a)) {
+                    String u = store.getUri(a);
+                    String l = store.getLocalName(a);
+                    String q = store.getQName(a);
+                    if ((LoaderUtils.XSLT_NS.equals(u) || q.startsWith("xsl:")) && ("use-when".equals(l) || "_use-when".equals(l) || q.endsWith(":use-when"))) {
+                        throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, elemId), "xsl:use-when attribute in XSLT namespace is not allowed on XSLT elements: <xsl:" + store.getLocalName(elemId) + ">");
+                    }
                 }
             }
         }
@@ -554,7 +606,7 @@ public final class ModuleReader {
         // 2. Preprocess included/imported stylesheet for static variables
         if (LoaderUtils.XSLT_NS.equals(store.getUri(elemId)) && ("include".equals(store.getLocalName(elemId)) || "import".equals(store.getLocalName(elemId)))) {
             if (!isTopLevel && "import".equals(store.getLocalName(elemId))) {
-                throw new XsltStaticError("XTSE0190", "xsl:import must be a top-level element");
+                throw new XsltStaticError("XTSE0190", LoaderUtils.getSourceLocation(store, elemId), "xsl:import must be a top-level element");
             }
             String href = getEffectiveAttribute(store, elemId, attributeOverrides, "href");
             if (href != null && !href.trim().isEmpty()) {
@@ -572,18 +624,20 @@ public final class ModuleReader {
                         }
                     }
                     if ("include".equals(store.getLocalName(elemId)) && visitedStaticVarModules.contains(canonicalInc)) {
-                        throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + href);
+                        throw new XsltStaticError("XTSE0180", LoaderUtils.getSourceLocation(store, elemId), "Circular xsl:include detected: " + href);
                     }
                     if (!visitedStaticVarModules.add(canonicalInc)) {
                         if (hasStaticVar) {
-                            throw new XsltStaticError("XTSE3450", "The same stylesheet module is imported or included more than once and declares a static variable: " + href);
+                            throw new XsltStaticError("XTSE3450", LoaderUtils.getSourceLocation(store, elemId), "The same stylesheet module is imported or included more than once and declares a static variable: " + href);
                         }
                         return true;
                     }
                     boolean isChildImported = isImported || "import".equals(store.getLocalName(elemId));
+                    Map<Integer, Map<String, String>> incAttrOverrides = new HashMap<>();
+                    Set<Integer> incExcludedElements = new HashSet<>();
                     for (int incChild = incStore.getFirstChild(incRoot); incChild != -1; incChild = incStore.getNextSibling(incChild)) {
                         if (incStore.getNodeKind(incChild) == NodeKind.ELEMENT) {
-                            preprocessNode(incStore, incChild, incRoot, staticVars, true, visitedStaticVarModules, isChildImported, activeXpathNs, activeBaseUri, attributeOverrides, excludedElements);
+                            preprocessNode(incStore, incChild, incRoot, staticVars, true, visitedStaticVarModules, isChildImported, activeXpathNs, activeBaseUri, incAttrOverrides, incExcludedElements);
                         }
                     }
                 } catch (XsltStaticError e) {
@@ -602,7 +656,7 @@ public final class ModuleReader {
                 String prefix = store.getPrefix(a);
                 String uri = store.getUri(a);
                 if ((LoaderUtils.XSLT_NS.equals(uri) || "xsl".equals(prefix)) && local != null && local.startsWith("_") && !local.startsWith("__")) {
-                    throw new XsltStaticError("XTSE0805", "Shadow attributes in XSLT namespace are not allowed on literal result elements: " + store.getQName(a));
+                    throw new XsltStaticError("XTSE0805", LoaderUtils.getSourceLocation(store, elemId), "Shadow attributes in XSLT namespace are not allowed on literal result elements: " + store.getQName(a));
                 }
             }
         } else {
@@ -646,13 +700,13 @@ public final class ModuleReader {
             if (isStatic != null) {
                 isStatic = isStatic.trim();
                 if (!LoaderUtils.isBooleanLiteral(isStatic)) {
-                    throw new XsltStaticError("XTSE0020", "Invalid boolean value for static attribute: '" + isStatic + "'");
+                    throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, elemId), "Invalid boolean value for static attribute: '" + isStatic + "'");
                 }
                 staticFlag = "yes".equals(isStatic) || "true".equals(isStatic) || "1".equals(isStatic);
             }
             if (staticFlag) {
                 if (!isTopLevel) {
-                    throw new XsltStaticError("XTSE0010", "static='yes' is only allowed on top-level variable or param");
+                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "static='yes' is only allowed on top-level variable or param");
                 }
                 int c = store.getFirstChild(elemId);
                 while (c != -1) {
@@ -660,9 +714,9 @@ public final class ModuleReader {
                         byte kind = store.getNodeKind(c);
                         if (kind == NodeKind.ELEMENT || (kind == NodeKind.TEXT && !store.getStringValue(c).isBlank())) {
                             if (hasEffectiveAttribute(store, elemId, attributeOverrides, "select")) {
-                                throw new XsltStaticError("XTSE0620", "Static variable or param with select attribute must not contain child content: " + getEffectiveAttribute(store, elemId, attributeOverrides, "name"));
+                                throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "Static variable or param with select attribute must not contain child content: " + getEffectiveAttribute(store, elemId, attributeOverrides, "name"));
                             }
-                            throw new XsltStaticError("XTSE0010", "Static variable or param must not contain child content: " + getEffectiveAttribute(store, elemId, attributeOverrides, "name"));
+                            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "Static variable or param must not contain child content: " + getEffectiveAttribute(store, elemId, attributeOverrides, "name"));
                         }
                     }
                     c = store.getNextSibling(c);
@@ -672,14 +726,14 @@ public final class ModuleReader {
                 if (name != null) name = name.trim();
                 if ("param".equals(store.getLocalName(elemId))) {
                     if (hasEffectiveAttribute(store, elemId, attributeOverrides, "visibility")) {
-                        throw new XsltStaticError("XTSE0090", "visibility attribute is not allowed on xsl:param");
+                        throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, elemId), "visibility attribute is not allowed on xsl:param");
                     }
                     if (hasEffectiveAttribute(store, elemId, attributeOverrides, "tunnel")) {
-                        throw new XsltStaticError("XTSE0020", "tunnel attribute is not allowed on static param");
+                        throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, elemId), "tunnel attribute is not allowed on static param");
                     }
                     if ("yes".equals(getEffectiveAttribute(store, elemId, attributeOverrides, "required"))) {
                         if (hasEffectiveAttribute(store, elemId, attributeOverrides, "select")) {
-                            throw new XsltStaticError("XTSE0010", "Parameter with required='yes' cannot specify select");
+                            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "Parameter with required='yes' cannot specify select");
                         }
                         if (!staticParameters.containsKey(name)) {
                             throw new XsltDynamicError("XTDE0050", "Required static parameter $" + name + " was not supplied");
@@ -734,10 +788,14 @@ public final class ModuleReader {
             Sequence result = XPathEvaluator.evalStatic(ast, staticVars);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
-            if (e instanceof XsltException xe && xe.errorCode() != null) {
-                throw xe;
+            SourceLocation elemLoc = LoaderUtils.getSourceLocation(store, elemId);
+            if (e instanceof StaticError se) {
+                if (!se.location().isKnown() && elemLoc.isKnown()) {
+                    throw new XsltStaticError(se.errorCode(), elemLoc, se.getMessage(), se.getCause());
+                }
+                throw se;
             }
-            throw new XsltStaticError("XTSE0550", "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
+            throw new XsltStaticError("XTSE0550", elemLoc, "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
         }
     }
 

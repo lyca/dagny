@@ -267,6 +267,7 @@ public final class PackageLinker {
             declaredModeNames.add(mEq);
             declaredModeNames.add(md.name());
         }
+        context = context.withDeclaredModeNames(declaredModeNames);
 
         // Process overrides
         Set<String> overriddenFuncs = new HashSet<>();
@@ -319,8 +320,8 @@ public final class PackageLinker {
                 boolean hasOrig = containsOriginal(store, ovEl, context);
                 ParseContext ovContext = context;
                 if (hasOrig) {
-                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
-                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    Map<Integer, Map<String, String>> attrOverrides = context.attributeOverrides() != null ? new HashMap<>(context.attributeOverrides()) : new HashMap<>();
+                    Map<Integer, String> textOverrides = context.textOverrides() != null ? new HashMap<>(context.textOverrides()) : new HashMap<>();
                     rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
                     ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
@@ -366,8 +367,8 @@ public final class PackageLinker {
                     boolean hasOrig = containsOriginal(store, ovEl, context);
                     ParseContext ovContext = context;
                     if (hasOrig) {
-                        Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
-                        Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                        Map<Integer, Map<String, String>> attrOverrides = context.attributeOverrides() != null ? new HashMap<>(context.attributeOverrides()) : new HashMap<>();
+                        Map<Integer, String> textOverrides = context.textOverrides() != null ? new HashMap<>(context.textOverrides()) : new HashMap<>();
                         rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
                         ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                     }
@@ -439,7 +440,7 @@ public final class PackageLinker {
                         }
                     }
                     
-                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, context.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence));
+                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, context.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence).withDeclaredModeNames(declaredModeNames));
                     templates.addAll(ovTemplates);
                 }
             } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
@@ -462,8 +463,8 @@ public final class PackageLinker {
                 boolean hasOrig = containsOriginal(store, ovEl, context);
                 ParseContext ovContext = context;
                 if (hasOrig) {
-                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
-                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    Map<Integer, Map<String, String>> attrOverrides = context.attributeOverrides() != null ? new HashMap<>(context.attributeOverrides()) : new HashMap<>();
+                    Map<Integer, String> textOverrides = context.textOverrides() != null ? new HashMap<>(context.textOverrides()) : new HashMap<>();
                     rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
                     ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
@@ -509,8 +510,8 @@ public final class PackageLinker {
                 boolean hasOrig = containsOriginal(store, ovEl, context);
                 ParseContext ovContext = context;
                 if (hasOrig) {
-                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
-                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    Map<Integer, Map<String, String>> attrOverrides = context.attributeOverrides() != null ? new HashMap<>(context.attributeOverrides()) : new HashMap<>();
+                    Map<Integer, String> textOverrides = context.textOverrides() != null ? new HashMap<>(context.textOverrides()) : new HashMap<>();
                     rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
                     ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }

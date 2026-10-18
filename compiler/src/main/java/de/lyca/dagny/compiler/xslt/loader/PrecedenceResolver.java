@@ -66,7 +66,7 @@ public final class PrecedenceResolver {
         String canonicalUri = systemId != null && !systemId.isEmpty() ? systemId : (source.getSystemId() != null ? source.getSystemId() : "");
         if (!canonicalUri.isEmpty()) {
             if (!visitedUris.add(canonicalUri)) {
-                throw new IllegalArgumentException("XTSE0210: Circular xsl:import or xsl:include detected: " + canonicalUri);
+                throw new XsltStaticError("XTSE0210", "Circular xsl:import or xsl:include detected: " + canonicalUri);
             }
         }
 
@@ -123,7 +123,8 @@ public final class PrecedenceResolver {
             if (href.isEmpty()) {
                 throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
             }
-            InputSource importSource = resolveSource(href, canonicalUri);
+            String effBase = resolveEffectiveBase(loaded.store(), importElemId, loaded.attributeOverrides(), canonicalUri);
+            InputSource importSource = resolveSource(href, effBase);
             Stylesheet imported = resolveModule(importSource, importSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, true);
 
             namespaces.putAll(imported.namespaces());
@@ -230,9 +231,10 @@ public final class PrecedenceResolver {
                     String href = LoaderUtils.getAttribute(loaded.store(), elemId, "href", loaded.attributeOverrides());
                     href = href != null ? href.trim() : "";
                     if (href.isEmpty()) {
-                        throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
+                        throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
                     }
-                    InputSource incSource = resolveSource(href, canonicalUri);
+                    String effBase = resolveEffectiveBase(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri);
+                    InputSource incSource = resolveSource(href, effBase);
                     Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeModules, globalContextItemDeclaration, usedPackagePrivates);
@@ -431,7 +433,11 @@ public final class PrecedenceResolver {
                     }
                     keys.add(kd);
                 } else if ("attribute-set".equals(localName)) {
-                    String asName = LoaderUtils.resolveQName(loaded.store(), elemId, context.getAttribute(loaded.store(), elemId, "name").trim());
+                    String rawAsName = context.getAttribute(loaded.store(), elemId, "name");
+                    if (rawAsName == null || rawAsName.isBlank()) {
+                        throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:attribute-set must have a 'name' attribute");
+                    }
+                    String asName = LoaderUtils.resolveQName(loaded.store(), elemId, rawAsName.trim());
                     if (acceptedAttributeSets.contains(asName)) {
                         throw new XsltStaticError("XTSE3050", "Declared attribute-set collides with accepted attribute-set from used package: " + asName);
                     }
@@ -440,7 +446,11 @@ public final class PrecedenceResolver {
                     attributeSets.add(parsedAsd);
                     localModuleInstructions.addAll(parsedAsd.attributes());
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
-                    String vName = LoaderUtils.resolveQName(loaded.store(), elemId, context.getAttribute(loaded.store(), elemId, "name").trim());
+                    String rawVName = context.getAttribute(loaded.store(), elemId, "name");
+                    if (rawVName == null || rawVName.isBlank()) {
+                        throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:" + localName + " must have a 'name' attribute");
+                    }
+                    String vName = LoaderUtils.resolveQName(loaded.store(), elemId, rawVName.trim());
                     if ("param".equals(localName)) {
                         declaredParamNames.add(vName);
                     }
@@ -608,9 +618,10 @@ public final class PrecedenceResolver {
         String href = LoaderUtils.getAttribute(store, includeElemId, "href", attrOverrides);
         href = href != null ? href.trim() : "";
         if (href.isEmpty()) {
-            throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
+            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, includeElemId), "href attribute missing on xsl:include");
         }
-        InputSource incSource = resolveSource(href, baseUri);
+        String effBase = resolveEffectiveBase(store, includeElemId, attrOverrides, baseUri);
+        InputSource incSource = resolveSource(href, effBase);
         String canonicalUri = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
         if (!canonicalUri.isEmpty()) {
             if (!visitedIncludes.add(canonicalUri)) {
@@ -645,7 +656,8 @@ public final class PrecedenceResolver {
                 if (impHref.isEmpty()) {
                     throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
                 }
-                InputSource impSource = resolveSource(impHref, canonicalUri);
+                String impEffBase = resolveEffectiveBase(loadedMod.store(), impElemId, loadedMod.attributeOverrides(), canonicalUri);
+                InputSource impSource = resolveSource(impHref, impEffBase);
                 Stylesheet imported = resolveModule(impSource, impSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, true);
                 collectedImports.add(imported);
             }
@@ -757,9 +769,10 @@ public final class PrecedenceResolver {
                     String href = LoaderUtils.getAttribute(loaded.store(), elemId, "href", loaded.attributeOverrides());
                     href = href != null ? href.trim() : "";
                     if (href.isEmpty()) {
-                        throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
+                        throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
                     }
-                    InputSource incSource = resolveSource(href, canonicalUri);
+                    String effBase = resolveEffectiveBase(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri);
+                    InputSource incSource = resolveSource(href, effBase);
                     Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedModules, globalContextItemDeclaration, usedPackagePrivates);
@@ -918,6 +931,14 @@ public final class PrecedenceResolver {
 
         TextNodeCompiler.stripWhitespace(included);
         return included;
+    }
+
+    private static String resolveEffectiveBase(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> attrOverrides, String canonicalUri) {
+        String elemBase = LoaderUtils.getAttribute(store, elemId, "http://www.w3.org/XML/1998/namespace", "base", attrOverrides);
+        if (elemBase == null || elemBase.isEmpty()) {
+            elemBase = LoaderUtils.getAttribute(store, elemId, "xml:base", attrOverrides);
+        }
+        return (elemBase != null && !elemBase.isEmpty()) ? FlatNodeStore.resolveUriString(canonicalUri, elemBase) : canonicalUri;
     }
 
     public InputSource resolveSource(String href, String baseUri) throws Exception {

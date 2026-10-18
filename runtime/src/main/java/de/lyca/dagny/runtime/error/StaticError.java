@@ -25,6 +25,10 @@ public non-sealed class StaticError extends XPathException {
         super(errorCode, location, message);
     }
 
+    public StaticError(String errorCode, SourceLocation location, String message, Throwable cause) {
+        super(StructuredQName.fromErrorCode(errorCode), location, message, EmptySequence.INSTANCE, cause);
+    }
+
     public StaticError(String errorCode, String message) {
         super(errorCode, message);
     }
