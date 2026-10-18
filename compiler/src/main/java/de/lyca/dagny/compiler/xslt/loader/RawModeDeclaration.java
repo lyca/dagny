@@ -1,6 +1,6 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
-import org.w3c.dom.Element;
+import java.util.Map;
 
 public record RawModeDeclaration(
         String name,
@@ -12,5 +12,5 @@ public record RawModeDeclaration(
         Boolean streamable,
         String visibility,
         String useAccumulators,
-        Element element
+        Map<String, String> inScopeNamespaces
 ) {}

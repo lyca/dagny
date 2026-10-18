@@ -2,7 +2,9 @@ package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import org.w3c.dom.*;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.URIResolver;
@@ -46,7 +48,7 @@ public final class PackageLinker {
         packageRegistry.register(uri, version, source, systemId);
     }
 
-    public void processUsePackage(Element elem, String defaultMode, int thisPrecedence, int minImportPrecedence,
+    public void processUsePackage(FlatNodeStore store, int elemId, String defaultMode, int thisPrecedence, int minImportPrecedence,
                                   List<TemplateRule> templates, List<VariableInstruction> globalVariables,
                                   List<FunctionDefinition> functions, List<AttributeSetDefinition> attributeSets,
                                   List<ModeDeclaration> modes, String baseUri, Set<String> declaredFunctionKeys,
@@ -57,14 +59,15 @@ public final class PackageLinker {
                                   Set<String> declaredAttributeSets, Set<String> declaredModeNames,
                                   boolean isSecondaryPackage, Set<String> packageLoadingStack,
                                   InstructionBuilder instructionBuilder, ModelBuilder modelBuilder,
-                                  UsedPackagePrivates usedPackagePrivates) {
-        if (!elem.hasAttribute("name") || elem.getAttribute("name").trim().isEmpty()) {
+                                  UsedPackagePrivates usedPackagePrivates,
+                                  ParseContext context) {
+        if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
         }
-        String pkgName = elem.getAttribute("name").trim();
+        String pkgName = context.getAttribute(store, elemId, "name").trim();
         VersionRanges ranges = null;
-        if (elem.hasAttribute("package-version")) {
-            String pv = elem.getAttribute("package-version").trim();
+        if (context.hasAttribute(store, elemId, "package-version")) {
+            String pv = context.getAttribute(store, elemId, "package-version").trim();
             if (pv.isEmpty()) {
                 throw new XsltStaticError("XTSE0020", "package-version on xsl:use-package cannot be empty");
             }
@@ -74,32 +77,33 @@ public final class PackageLinker {
         }
 
         List<AcceptDeclaration> accepts = new ArrayList<>();
-        List<Element> overrideElems = new ArrayList<>();
-        Map<Element, Element> ovParentMap = new HashMap<>();
+        List<Integer> overrideElems = new ArrayList<>();
+        Map<Integer, Integer> ovParentMap = new HashMap<>();
 
-        NodeList pkgChildren = elem.getChildNodes();
-        for (int c = 0; c < pkgChildren.getLength(); c++) {
-            Node ch = pkgChildren.item(c);
-            if (ch.getNodeType() != Node.ELEMENT_NODE) continue;
-            Element childEl = (Element) ch;
-            if (LoaderUtils.XSLT_NS.equals(childEl.getNamespaceURI())) {
-                String chName = childEl.getLocalName();
+        for (int ch = store.getFirstChild(elemId); ch != NodeStore.NULL_NODE; ch = store.getNextSibling(ch)) {
+            if (context.isExcluded(ch)) continue;
+            if (store.getNodeKind(ch) != NodeKind.ELEMENT) continue;
+            if (LoaderUtils.XSLT_NS.equals(store.getUri(ch))) {
+                String chName = store.getLocalName(ch);
                 if ("accept".equals(chName)) {
-                    String comp = childEl.getAttribute("component").trim();
+                    String comp = context.getAttribute(store, ch, "component");
+                    comp = comp != null ? comp.trim() : "";
                     if (comp.startsWith("function#")) {
                         comp = "function";
                     }
                     if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
                         throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
                     }
-                    String vis = childEl.getAttribute("visibility").trim();
+                    String vis = context.getAttribute(store, ch, "visibility");
+                    vis = vis != null ? vis.trim() : "";
                     if ("abstract".equals(vis) && !this.isSecondaryPackage.get()) {
                         throw new XsltStaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept in executable package");
                     }
                     if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
                         throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
                     }
-                    String names = childEl.getAttribute("names").trim();
+                    String names = context.getAttribute(store, ch, "names");
+                    names = names != null ? names.trim() : "";
                     if (names.isEmpty()) {
                         throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
                     }
@@ -110,33 +114,33 @@ public final class PackageLinker {
                     List<String> resolvedTokens = new ArrayList<>();
                     for (String tok : rawTokens) {
                         if (!tok.isEmpty()) {
-                            resolvedTokens.add(resolveAcceptToken(childEl, tok));
+                            resolvedTokens.add(resolveAcceptToken(store, ch, tok));
                         }
                     }
                     String resolvedNames = String.join(" ", resolvedTokens);
                     accepts.add(new AcceptDeclaration(comp, resolvedNames, vis));
                 } else if ("override".equals(chName)) {
-                    NodeList ovChildren = childEl.getChildNodes();
-                    for (int oc = 0; oc < ovChildren.getLength(); oc++) {
-                        Node ovNode = ovChildren.item(oc);
-                        if (ovNode.getNodeType() == Node.TEXT_NODE || ovNode.getNodeType() == Node.CDATA_SECTION_NODE) {
-                            if (!ovNode.getNodeValue().trim().isEmpty()) {
-                                throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:override: " + ovNode.getNodeValue());
+                    for (int ovNode = store.getFirstChild(ch); ovNode != NodeStore.NULL_NODE; ovNode = store.getNextSibling(ovNode)) {
+                        if (context.isExcluded(ovNode)) continue;
+                        int kind = store.getNodeKind(ovNode);
+                        if (kind == NodeKind.TEXT) {
+                            String val = context.getText(store, ovNode);
+                            if (val != null && !val.trim().isEmpty()) {
+                                throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:override: " + val);
                             }
                             continue;
                         }
-                        if (ovNode.getNodeType() != Node.ELEMENT_NODE) continue;
-                        Element ovEl = (Element) ovNode;
-                        if (LoaderUtils.XSLT_NS.equals(ovEl.getNamespaceURI())) {
-                            String ovLocal = ovEl.getLocalName();
+                        if (kind != NodeKind.ELEMENT) continue;
+                        if (LoaderUtils.XSLT_NS.equals(store.getUri(ovNode))) {
+                            String ovLocal = store.getLocalName(ovNode);
                             if (Set.of("function", "template", "variable", "param", "attribute-set").contains(ovLocal)) {
-                                overrideElems.add(ovEl);
-                                ovParentMap.put(ovEl, childEl);
+                                overrideElems.add(ovNode);
+                                ovParentMap.put(ovNode, ch);
                             } else {
                                 throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:override: <xsl:" + ovLocal + ">");
                             }
                         } else {
-                            throw new XsltStaticError("XTSE0010", "Literal result element not allowed inside xsl:override: " + ovEl.getNodeName());
+                            throw new XsltStaticError("XTSE0010", "Literal result element not allowed inside xsl:override: " + store.getQName(ovNode));
                         }
                     }
                 } else {
@@ -217,9 +221,10 @@ public final class PackageLinker {
         }
 
         // Check XTSE3051: explicit accept matching override
-        for (Element ovEl : overrideElems) {
-            String ovLocal = ovEl.getLocalName();
-            String rawName = ovEl.getAttribute("name").trim();
+        for (int ovEl : overrideElems) {
+            String ovLocal = store.getLocalName(ovEl);
+            String rawName = context.getAttribute(store, ovEl, "name");
+            rawName = rawName != null ? rawName.trim() : "";
             String ovComp = switch (ovLocal) {
                 case "function" -> "function";
                 case "template" -> "template";
@@ -229,9 +234,14 @@ public final class PackageLinker {
             };
             int arity = 0;
             if ("function".equals(ovLocal)) {
-                arity = ovEl.getElementsByTagNameNS(LoaderUtils.XSLT_NS, "param").getLength();
+                for (int ch = store.getFirstChild(ovEl); ch != NodeStore.NULL_NODE; ch = store.getNextSibling(ch)) {
+                    if (context.isExcluded(ch)) continue;
+                    if (store.getNodeKind(ch) == NodeKind.ELEMENT && LoaderUtils.XSLT_NS.equals(store.getUri(ch)) && "param".equals(store.getLocalName(ch))) {
+                        arity++;
+                    }
+                }
             }
-            String qname = LoaderUtils.resolveQName(ovEl, rawName);
+            String qname = LoaderUtils.resolveQName(store, ovEl, rawName);
             for (AcceptDeclaration ad : accepts) {
                 if ((ad.matches(ovComp, qname, arity) && ad.getPriority(ovComp, qname, arity) >= 0.0)
                         || (ad.matches(ovComp, rawName, arity) && ad.getPriority(ovComp, rawName, arity) >= 0.0)) {
@@ -254,10 +264,6 @@ public final class PackageLinker {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted mode from used package: " + mEq);
             }
             modes.add(new ModeDeclaration(md.name(), md.onNoMatch(), md.onMultipleMatch(), md.warningOnNoMatch(), md.warningOnMultipleMatch(), md.streamable(), effectiveVis));
-            if (!false) {
-                // declaredModeNames.add(mEq);
-                // declaredModeNames.add(md.name());
-            }
             declaredModeNames.add(mEq);
             declaredModeNames.add(md.name());
         }
@@ -268,22 +274,28 @@ public final class PackageLinker {
         Set<String> overriddenVars = new HashSet<>();
         Set<String> overriddenAttrSets = new HashSet<>();
 
-        for (Element ovEl : overrideElems) {
-            String ovLocal = ovEl.getLocalName();
-            Element parentOverride = ovParentMap.get(ovEl);
-            String ovDefMode = parentOverride != null && parentOverride.hasAttribute("default-mode")
-                    ? LoaderUtils.resolveModeQName(parentOverride, parentOverride.getAttribute("default-mode").trim(), defaultMode)
+        for (int ovEl : overrideElems) {
+            String ovLocal = store.getLocalName(ovEl);
+            int parentOverride = ovParentMap.getOrDefault(ovEl, NodeStore.NULL_NODE);
+            String ovDefMode = parentOverride != NodeStore.NULL_NODE && context.hasAttribute(store, parentOverride, "default-mode")
+                    ? LoaderUtils.resolveModeQName(store, parentOverride, context.getAttribute(store, parentOverride, "default-mode").trim(), defaultMode)
                     : null;
             String effMode = ovDefMode != null ? ovDefMode : defaultMode;
 
             if ("function".equals(ovLocal)) {
-                String fName = ovEl.getAttribute("name").trim();
-                int arity = ovEl.getElementsByTagNameNS(LoaderUtils.XSLT_NS, "param").getLength();
+                String fName = context.getAttribute(store, ovEl, "name").trim();
+                int arity = 0;
+                for (int ch = store.getFirstChild(ovEl); ch != NodeStore.NULL_NODE; ch = store.getNextSibling(ch)) {
+                    if (context.isExcluded(ch)) continue;
+                    if (store.getNodeKind(ch) == NodeKind.ELEMENT && LoaderUtils.XSLT_NS.equals(store.getUri(ch)) && "param".equals(store.getLocalName(ch))) {
+                        arity++;
+                    }
+                }
                 String key = fName + "#" + arity;
                 if (!overriddenFuncs.add(key)) {
                     throw new XsltStaticError("XTSE0770", "Duplicate override for function " + key);
                 }
-                String eqName = LoaderUtils.resolveQName(ovEl, fName);
+                String eqName = LoaderUtils.resolveQName(store, ovEl, fName);
                 FunctionDefinition target = findFunctionInPackage(usedPkg, eqName, arity);
                 if (target == null) {
                     throw new XsltStaticError("XTSE3058", "Overriding function not found in used package: " + key);
@@ -294,25 +306,29 @@ public final class PackageLinker {
                 if ("private".equals(target.visibility())) {
                     throw new XsltStaticError("XTSE3060", "Cannot override private function: " + key);
                 }
-                String ovNewEachTime = ovEl.hasAttribute("new-each-time") ? ovEl.getAttribute("new-each-time").trim() : "maybe";
+                String ovNewEachTime = context.hasAttribute(store, ovEl, "new-each-time") ? context.getAttribute(store, ovEl, "new-each-time").trim() : "maybe";
                 if (!java.util.Objects.equals(target.newEachTime(), ovNewEachTime)) {
                     throw new XsltStaticError("XTSE3070", "Overriding function new-each-time does not match overridden function: " + key);
                 }
-                boolean ovCached = "yes".equals(ovEl.getAttribute("cache").trim()) || "true".equals(ovEl.getAttribute("cache").trim());
+                boolean ovCached = "yes".equals(context.getAttribute(store, ovEl, "cache") != null ? context.getAttribute(store, ovEl, "cache").trim() : null) || "true".equals(context.getAttribute(store, ovEl, "cache") != null ? context.getAttribute(store, ovEl, "cache").trim() : null);
                 if (target.cached() != ovCached) {
                     throw new XsltStaticError("XTSE3070", "Overriding function cache does not match overridden function: " + key);
                 }
 
                 String origName = fName + "_original_";
-                boolean hasOrig = containsOriginal(ovEl);
+                boolean hasOrig = containsOriginal(store, ovEl, context);
+                ParseContext ovContext = context;
                 if (hasOrig) {
-                    rewriteOriginalInElement(ovEl, origName);
+                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
+                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
+                    ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
                     FunctionDefinition origCopy = new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(), target.params(), target.body(), target.asSequenceType(), target.declaredVisibility(), target.cached(), target.newEachTime());
                     functions.add(origCopy);
                 }
-                FunctionDefinition ovFunc = modelBuilder.parseFunction(ovEl);
+                FunctionDefinition ovFunc = modelBuilder.parseFunction(store, ovEl, ovContext);
                 if (!declaredFunctionKeys.add(key)) {
                     throw new XsltStaticError("XTSE0770", "Duplicate function declaration: " + key);
                 }
@@ -330,12 +346,12 @@ public final class PackageLinker {
                 }
                 functions.add(ovFunc);
             } else if ("template".equals(ovLocal)) {
-                String tName = ovEl.getAttribute("name").trim();
+                String tName = context.hasAttribute(store, ovEl, "name") ? context.getAttribute(store, ovEl, "name").trim() : "";
                 if (!tName.isEmpty()) {
                     if (!overriddenTemplates.add(tName)) {
                         throw new XsltStaticError("XTSE0660", "Duplicate override for template " + tName);
                     }
-                    String tEq = LoaderUtils.resolveQName(ovEl, tName);
+                    String tEq = LoaderUtils.resolveQName(store, ovEl, tName);
                     TemplateRule target = findTemplateInPackage(usedPkg, tEq);
                     if (target == null) {
                         throw new XsltStaticError("XTSE3058", "Overriding template not found in used package: " + tName);
@@ -347,22 +363,20 @@ public final class PackageLinker {
                         throw new XsltStaticError("XTSE3060", "Cannot override private template: " + tName);
                     }
                     String origName = tName + "_original_";
-                    boolean hasOrig = containsOriginal(ovEl);
+                    boolean hasOrig = containsOriginal(store, ovEl, context);
+                    ParseContext ovContext = context;
                     if (hasOrig) {
-                        rewriteOriginalInElement(ovEl, origName);
+                        Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
+                        Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                        rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
+                        ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                     }
                     if (!"abstract".equals(target.visibility()) && hasOrig) {
                         TemplateRule origCopy = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(), origName, target.body(), thisPrecedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent(), target.contextItemUse(), target.contextItemAs(), target.defaultCollation(), target.baseUri());
                         templates.add(origCopy);
                     }
 
-                    
-                    List<TemplateRule> ovTemplates;
-                    try {
-                        ovTemplates = modelBuilder.parseTemplate(ovEl, effMode, thisPrecedence, minImportPrecedence);
-                    } finally {
-                        
-                    }
+                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, ovContext.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence));
                     if (!ovTemplates.isEmpty()) {
                         TemplateRule ovTmpl = ovTemplates.get(0);
                         if (!java.util.Objects.equals(target.contextItemUse(), ovTmpl.contextItemUse()) ||
@@ -399,7 +413,7 @@ public final class PackageLinker {
                     }
                     templates.addAll(ovTemplates);
                 } else {
-                    String modeAttr = ovEl.hasAttribute("mode") ? ovEl.getAttribute("mode").trim() : null;
+                    String modeAttr = context.hasAttribute(store, ovEl, "mode") ? context.getAttribute(store, ovEl, "mode").trim() : null;
                     if (modeAttr == null || modeAttr.isEmpty()) {
                         if (effMode == null || effMode.isEmpty() || "#unnamed".equals(effMode) || "#default".equals(effMode)) {
                             throw new XsltStaticError("XTSE3440", "Cannot override unnamed or default mode in xsl:override");
@@ -409,7 +423,7 @@ public final class PackageLinker {
                             if ("#unnamed".equals(mTok) || "#default".equals(mTok)) {
                                 throw new XsltStaticError("XTSE3440", "Cannot override unnamed or default mode in xsl:override");
                             }
-                            String resM = LoaderUtils.resolveModeQName(ovEl, mTok, effMode);
+                            String resM = LoaderUtils.resolveModeQName(store, ovEl, mTok, effMode);
                             ModeDeclaration targetMode = findModeInPackage(usedPkg, resM);
                             if (targetMode == null) {
                                 throw new XsltStaticError("XTSE3058", "Mode '" + resM + "' not found in used package");
@@ -420,29 +434,20 @@ public final class PackageLinker {
                             if ("private".equals(targetMode.visibility())) {
                                 throw new XsltStaticError("XTSE3060", "Cannot override private mode '" + resM + "'");
                             }
-                            if (!false) {
-                                // declaredModeNames.add(resM);
-                                // declaredModeNames.add(targetMode.name());
-                            }
                             declaredModeNames.add(resM);
                             declaredModeNames.add(targetMode.name());
                         }
                     }
                     
-                    List<TemplateRule> ovTemplates;
-                    try {
-                        ovTemplates = modelBuilder.parseTemplate(ovEl, effMode, thisPrecedence, minImportPrecedence);
-                    } finally {
-                        
-                    }
+                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, context.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence));
                     templates.addAll(ovTemplates);
                 }
             } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
-                String vName = ovEl.getAttribute("name").trim();
+                String vName = context.getAttribute(store, ovEl, "name").trim();
                 if (!overriddenVars.add(vName)) {
                     throw new XsltStaticError("XTSE0580", "Duplicate override for variable " + vName);
                 }
-                String vEq = LoaderUtils.resolveQName(ovEl, vName);
+                String vEq = LoaderUtils.resolveQName(store, ovEl, vName);
                 VariableInstruction target = findVariableInPackage(usedPkg, vEq);
                 if (target == null) {
                     throw new XsltStaticError("XTSE3058", "Overriding variable not found in used package: " + vName);
@@ -454,16 +459,20 @@ public final class PackageLinker {
                     throw new XsltStaticError("XTSE3060", "Cannot override private variable: " + vName);
                 }
                 String origName = vName + "_original_";
-                boolean hasOrig = containsOriginal(ovEl);
+                boolean hasOrig = containsOriginal(store, ovEl, context);
+                ParseContext ovContext = context;
                 if (hasOrig) {
-                    rewriteOriginalInElement(ovEl, origName);
+                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
+                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
+                    ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
                     VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri(), target.backwardsCompatible());
                     globalVariables.add(origCopy);
                 }
 
-                VariableInstruction ovVar = modelBuilder.parseVariable(ovEl, ParseContext.createRoot(baseUri, LoaderUtils.getInScopeNamespaces(ovEl), null));
+                VariableInstruction ovVar = modelBuilder.parseVariable(store, ovEl, ovContext);
                 if (target.asType() != null || ovVar.asType() != null) {
                     if (target.asType() == null || ovVar.asType() == null || !java.util.Objects.equals(target.asType(), ovVar.asType())) {
                         throw new XsltStaticError("XTSE3070", "Overriding variable type does not match overridden variable: " + vName);
@@ -473,19 +482,19 @@ public final class PackageLinker {
                     if (target.asTypeStr() == null || ovVar.asTypeStr() == null) {
                         throw new XsltStaticError("XTSE3070", "Overriding variable declared type does not match overridden variable: " + vName);
                     }
-                    String tType = LoaderUtils.resolveQName(ovEl, target.asTypeStr().trim());
-                    String oType = LoaderUtils.resolveQName(ovEl, ovVar.asTypeStr().trim());
+                    String tType = LoaderUtils.resolveQName(store, ovEl, target.asTypeStr().trim());
+                    String oType = LoaderUtils.resolveQName(store, ovEl, ovVar.asTypeStr().trim());
                     if (!tType.equals(oType)) {
                         throw new XsltStaticError("XTSE3070", "Overriding variable declared type does not match overridden variable: " + vName);
                     }
                 }
                 globalVariables.add(ovVar);
             } else if ("attribute-set".equals(ovLocal)) {
-                String asName = ovEl.getAttribute("name").trim();
+                String asName = context.getAttribute(store, ovEl, "name").trim();
                 if (!overriddenAttrSets.add(asName)) {
                     throw new XsltStaticError("XTSE3051", "Duplicate override for attribute-set " + asName);
                 }
-                String asEq = LoaderUtils.resolveQName(ovEl, asName);
+                String asEq = LoaderUtils.resolveQName(store, ovEl, asName);
                 AttributeSetDefinition target = findAttributeSetInPackage(usedPkg, asEq);
                 if (target == null) {
                     throw new XsltStaticError("XTSE3058", "Overriding attribute-set not found in used package: " + asName);
@@ -497,9 +506,13 @@ public final class PackageLinker {
                     throw new XsltStaticError("XTSE3060", "Cannot override private attribute-set: " + asName);
                 }
                 String origName = asName + "_original_";
-                boolean hasOrig = containsOriginal(ovEl);
+                boolean hasOrig = containsOriginal(store, ovEl, context);
+                ParseContext ovContext = context;
                 if (hasOrig) {
-                    rewriteOriginalInElement(ovEl, origName);
+                    Map<Integer, Map<String, String>> attrOverrides = new HashMap<>(context.attributeOverrides());
+                    Map<Integer, String> textOverrides = new HashMap<>(context.textOverrides());
+                    rewriteOriginalInElement(store, ovEl, origName, attrOverrides, textOverrides, context);
+                    ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
                     List<String> targetUses = new ArrayList<>();
@@ -515,7 +528,7 @@ public final class PackageLinker {
                     AttributeSetDefinition origCopy = new AttributeSetDefinition(origName, targetUses, target.attributes(), thisPrecedence, target.visibility());
                     attributeSets.add(origCopy);
                 }
-                AttributeSetDefinition ovAs = modelBuilder.parseAttributeSet(ovEl, thisPrecedence, ParseContext.createRoot(baseUri, LoaderUtils.getInScopeNamespaces(ovEl), null).withPrecedence(thisPrecedence, minImportPrecedence));
+                AttributeSetDefinition ovAs = modelBuilder.parseAttributeSet(store, ovEl, thisPrecedence, ovContext.withPrecedence(thisPrecedence, minImportPrecedence));
                 attributeSets.add(ovAs);
             }
         }
@@ -578,7 +591,7 @@ public final class PackageLinker {
                             if (colon > 0) {
                                 String pfx = tr.name().substring(0, colon);
                                 String local = tr.name().substring(colon + 1);
-                                String uri = elem.lookupNamespaceURI(pfx);
+                                String uri = LoaderUtils.lookupNamespaceUri(store, elemId, pfx);
                                 if (uri != null && !uri.isEmpty()) {
                                     usedPackagePrivates.templates().add("Q{" + uri + "}" + local);
                                 }
@@ -641,7 +654,7 @@ public final class PackageLinker {
                         if (colon > 0) {
                             String pfx = vName.substring(0, colon);
                             String local = vName.substring(colon + 1);
-                            String uri = elem.lookupNamespaceURI(pfx);
+                            String uri = LoaderUtils.lookupNamespaceUri(store, elemId, pfx);
                             if (uri != null && !uri.isEmpty()) {
                                 usedPackagePrivates.variables().add("Q{" + uri + "}" + local);
                             }
@@ -701,7 +714,7 @@ public final class PackageLinker {
                         if (colon > 0) {
                             String pfx = asName.substring(0, colon);
                             String local = asName.substring(colon + 1);
-                            String uri = elem.lookupNamespaceURI(pfx);
+                            String uri = LoaderUtils.lookupNamespaceUri(store, elemId, pfx);
                             if (uri != null && !uri.isEmpty()) {
                                 usedPackagePrivates.attributeSets().add("Q{" + uri + "}" + local);
                             }
@@ -755,11 +768,11 @@ public final class PackageLinker {
         return 0.0;
     }
 
-    private String resolveAcceptToken(Element elem, String tok) {
+    private String resolveAcceptToken(FlatNodeStore store, int elemId, String tok) {
         if ("*".equals(tok)) return "*";
         if (tok.endsWith(":*")) {
             String prefix = tok.substring(0, tok.indexOf(':'));
-            String uri = elem.lookupNamespaceURI(prefix);
+            String uri = store.getInScopeNamespaces(elemId).get(prefix);
             if (uri != null) {
                 return "Q{" + uri + "}*";
             }
@@ -775,7 +788,7 @@ public final class PackageLinker {
             if (fn.contains(":")) {
                 String prefix = fn.substring(0, fn.indexOf(':'));
                 String local = fn.substring(fn.indexOf(':') + 1);
-                String uri = elem.lookupNamespaceURI(prefix);
+                String uri = store.getInScopeNamespaces(elemId).get(prefix);
                 if (uri != null) {
                     return "Q{" + uri + "}" + local + "#" + arity;
                 }
@@ -786,7 +799,7 @@ public final class PackageLinker {
         if (tok.contains(":")) {
             String prefix = tok.substring(0, tok.indexOf(':'));
             String local = tok.substring(tok.indexOf(':') + 1);
-            String uri = elem.lookupNamespaceURI(prefix);
+            String uri = store.getInScopeNamespaces(elemId).get(prefix);
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
             }
@@ -840,50 +853,54 @@ public final class PackageLinker {
         return effectiveVis;
     }
 
-    private static boolean containsOriginal(Node node) {
-        if (node.getNodeType() == Node.ELEMENT_NODE) {
-            Element el = (Element) node;
-            NamedNodeMap attrs = el.getAttributes();
-            for (int i = 0; i < attrs.getLength(); i++) {
-                String val = attrs.item(i).getNodeValue();
+    private static boolean containsOriginal(FlatNodeStore store, int node, ParseContext context) {
+        int kind = store.getNodeKind(node);
+        if (kind == NodeKind.ELEMENT) {
+            for (LoaderUtils.NodeAttribute attr : LoaderUtils.getEffectiveAttributes(store, node, context.attributeOverrides())) {
+                String val = attr.value();
                 if (val != null && (val.contains("original") || val.contains("xsl:original"))) return true;
             }
-            NodeList ch = el.getChildNodes();
-            for (int i = 0; i < ch.getLength(); i++) {
-                if (containsOriginal(ch.item(i))) return true;
+            for (int ch = store.getFirstChild(node); ch != NodeStore.NULL_NODE; ch = store.getNextSibling(ch)) {
+                if (context.isExcluded(ch)) continue;
+                if (containsOriginal(store, ch, context)) return true;
             }
-        } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
-            String val = node.getNodeValue();
+        } else if (kind == NodeKind.TEXT) {
+            String val = context.getText(store, node);
             if (val != null && val.contains("original")) return true;
         }
         return false;
     }
 
-    private void rewriteOriginalInElement(Element elem, String origName) {
-        NamedNodeMap attrs = elem.getAttributes();
-        for (int i = 0; i < attrs.getLength(); i++) {
-            Node attr = attrs.item(i);
-            String val = attr.getNodeValue();
+    private void rewriteOriginalInElement(FlatNodeStore store, int elemId, String origName,
+                                          Map<Integer, Map<String, String>> attrOverrides,
+                                          Map<Integer, String> textOverrides,
+                                          ParseContext context) {
+        for (LoaderUtils.NodeAttribute attr : LoaderUtils.getEffectiveAttributes(store, elemId, attrOverrides)) {
+            String val = attr.value();
             if (val != null && val.contains("original")) {
-                attr.setNodeValue(rewriteOriginalString(val, origName));
+                attrOverrides.computeIfAbsent(elemId, k -> new HashMap<>()).put(attr.qName(), rewriteOriginalString(val, origName));
             }
         }
-        NodeList children = elem.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node ch = children.item(i);
-            if (ch.getNodeType() == Node.ELEMENT_NODE) {
-                Element chEl = (Element) ch;
-                if (LoaderUtils.XSLT_NS.equals(chEl.getNamespaceURI()) && "call-template".equals(chEl.getLocalName())) {
-                    String ctName = chEl.getAttribute("name").trim();
-                    if ("xsl:original".equals(ctName) || ctName.endsWith(":original")) {
-                        chEl.setAttribute("name", origName);
+        for (int ch = store.getFirstChild(elemId); ch != NodeStore.NULL_NODE; ch = store.getNextSibling(ch)) {
+            if (context.isExcluded(ch)) continue;
+            int kind = store.getNodeKind(ch);
+            if (kind == NodeKind.ELEMENT) {
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(ch)) && "call-template".equals(store.getLocalName(ch))) {
+                    String ctName = attrOverrides.containsKey(ch) && attrOverrides.get(ch).containsKey("name")
+                            ? attrOverrides.get(ch).get("name")
+                            : context.getAttribute(store, ch, "name");
+                    if (ctName != null) {
+                        ctName = ctName.trim();
+                        if ("xsl:original".equals(ctName) || ctName.endsWith(":original")) {
+                            attrOverrides.computeIfAbsent(ch, k -> new HashMap<>()).put("name", origName);
+                        }
                     }
                 }
-                rewriteOriginalInElement(chEl, origName);
-            } else if (ch.getNodeType() == Node.TEXT_NODE || ch.getNodeType() == Node.CDATA_SECTION_NODE) {
-                String val = ch.getNodeValue();
+                rewriteOriginalInElement(store, ch, origName, attrOverrides, textOverrides, context);
+            } else if (kind == NodeKind.TEXT) {
+                String val = textOverrides.getOrDefault(ch, context.getText(store, ch));
                 if (val != null && val.contains("original")) {
-                    ch.setNodeValue(rewriteOriginalString(val, origName));
+                    textOverrides.put(ch, rewriteOriginalString(val, origName));
                 }
             }
         }
@@ -1148,7 +1165,7 @@ public final class PackageLinker {
 
 
     public void validateAndApplyExpose(
-            Element rootElem,
+            Map<String, String> rootNamespaces,
             List<ExposeDeclaration> exposes,
             List<TemplateRule> templates,
             List<FunctionDefinition> functions,
@@ -1178,7 +1195,7 @@ public final class PackageLinker {
             if (isMaskedTemplate(rule, templates)) {
                 continue;
             }
-            String effVis = resolveEffectiveVisibility("template", rule.name(), 0, rule.visibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("template", rule.name(), 0, rule.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(rule.visibility())) {
                 templates.set(i, new TemplateRule(
                         rule.matchPattern(), rule.patternAst(), rule.priority(), rule.mode(),
@@ -1196,7 +1213,7 @@ public final class PackageLinker {
             if (acceptedFunctions.contains(fKey) || acceptedFunctions.contains(func.name() + "#" + func.arity())) {
                 continue;
             }
-            String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.declaredVisibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.declaredVisibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
                         func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility(), func.cached(), func.newEachTime()
@@ -1209,7 +1226,7 @@ public final class PackageLinker {
             if (declaredParamNames.contains(v.name()) || acceptedVariables.contains(v.name())) {
                 continue;
             }
-            String effVis = resolveEffectiveVisibility("variable", v.name(), 0, v.visibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("variable", v.name(), 0, v.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(v.visibility())) {
                 variables.set(i, new VariableInstruction(
                         v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri(), v.backwardsCompatible()
@@ -1222,7 +1239,7 @@ public final class PackageLinker {
             if (acceptedAttributeSets.contains(as.name())) {
                 continue;
             }
-            String effVis = resolveEffectiveVisibility("attribute-set", as.name(), 0, as.visibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("attribute-set", as.name(), 0, as.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(as.visibility())) {
                 attributeSets.set(i, new AttributeSetDefinition(
                         as.name(), as.useAttributeSets(), as.attributes(), as.importPrecedence(), effVis
@@ -1239,7 +1256,7 @@ public final class PackageLinker {
             if ("#default".equals(norm)) {
                 continue;
             }
-            String effVis = resolveEffectiveVisibility("mode", m.name(), 0, m.visibility(), exposes, rootElem, isPackage);
+            String effVis = resolveEffectiveVisibility("mode", m.name(), 0, m.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(m.visibility())) {
                 modes.set(i, new ModeDeclaration(
                         m.name(), m.onNoMatch(), m.onMultipleMatch(), m.warningOnNoMatch(),
@@ -1260,7 +1277,7 @@ public final class PackageLinker {
                 }
                 boolean found = false;
                 if ("template".equals(comp) || "*".equals(comp)) {
-                    String resolvedName = resolveComponentName(rootElem, tok);
+                    String resolvedName = resolveComponentName(rootNamespaces, tok);
                     for (TemplateRule t : templates) {
                         if (t.name() != null && t.matchPattern() == null && !acceptedTemplates.contains(t.name())) {
                             boolean isPrivateUsed = usedPackagePrivates != null && (usedPackagePrivates.templates().contains(t.name()) || usedPackagePrivates.templates().contains(LoaderUtils.extractLocalName(t.name())));
@@ -1278,7 +1295,7 @@ public final class PackageLinker {
                     if (hash > 0) {
                         String fName = tok.substring(0, hash);
                         int arity = Integer.parseInt(tok.substring(hash + 1));
-                        String resolvedFName = resolveComponentName(rootElem, fName);
+                        String resolvedFName = resolveComponentName(rootNamespaces, fName);
                         for (FunctionDefinition f : functions) {
                             String ffUri = f.namespaceUri() != null ? f.namespaceUri() : "";
                         String ffLocal = f.name().contains(":") ? f.name().substring(f.name().indexOf(':') + 1) : f.name();
@@ -1291,7 +1308,7 @@ public final class PackageLinker {
                     }
                 }
                 if (!found && ("variable".equals(comp) || "*".equals(comp))) {
-                    String resolvedName = resolveComponentName(rootElem, tok);
+                    String resolvedName = resolveComponentName(rootNamespaces, tok);
                     for (VariableInstruction v : variables) {
                         if (!declaredParamNames.contains(v.name()) && !acceptedVariables.contains(v.name()) && componentNameMatches(v.name(), resolvedName, tok)) {
                             found = true;
@@ -1300,7 +1317,7 @@ public final class PackageLinker {
                     }
                 }
                 if (!found && ("attribute-set".equals(comp) || "*".equals(comp))) {
-                    String resolvedName = resolveComponentName(rootElem, tok);
+                    String resolvedName = resolveComponentName(rootNamespaces, tok);
                     for (AttributeSetDefinition a : attributeSets) {
                         if (!acceptedAttributeSets.contains(a.name()) && componentNameMatches(a.name(), resolvedName, tok)) {
                             found = true;
@@ -1309,7 +1326,7 @@ public final class PackageLinker {
                     }
                 }
                 if (!found && ("mode".equals(comp) || "*".equals(comp))) {
-                    String resolvedName = resolveComponentName(rootElem, tok);
+                    String resolvedName = resolveComponentName(rootNamespaces, tok);
                     for (ModeDeclaration m : modes) {
                         if (!acceptedModeNames.contains(m.name()) && componentNameMatches(m.name(), resolvedName, tok)) {
                             found = true;
@@ -1334,7 +1351,7 @@ public final class PackageLinker {
             int arity,
             String declaredVis,
             List<ExposeDeclaration> exposes,
-            Element rootElem,
+            Map<String, String> rootNamespaces,
             boolean isPackage
     ) {
         double bestExplicitPriority = Double.NEGATIVE_INFINITY;
@@ -1352,7 +1369,7 @@ public final class PackageLinker {
                 continue;
             }
             for (String tok : exp.names()) {
-                if (matchesToken(compKind, compName, arity, tok, rootElem)) {
+                if (matchesToken(compKind, compName, arity, tok, rootNamespaces)) {
                     if (isExplicitToken(tok)) {
                         double prio = 0.0 + (exp.component().equals("*") ? 0.0 : 0.05);
                         if (prio >= bestExplicitPriority) {
@@ -1424,13 +1441,13 @@ public final class PackageLinker {
         // Rule 6: Default fallback
         return isPackage ? "private" : "public";
     }
-    private boolean matchesToken(String compKind, String compName, int arity, String tok, Element rootElem) {
+    private boolean matchesToken(String compKind, String compName, int arity, String tok, Map<String, String> rootNamespaces) {
         if ("*".equals(tok)) {
             return true;
         }
         if (tok.endsWith(":*")) {
             String prefix = tok.substring(0, tok.length() - 2);
-            String uri = rootElem.lookupNamespaceURI(prefix);
+            String uri = rootNamespaces.get(prefix != null ? prefix : "");
             if (uri != null) {
                 String prefixEQ = "Q{" + uri + "}";
                 if (compName.startsWith(prefixEQ) || compName.startsWith(prefix + ":")) {
@@ -1460,13 +1477,13 @@ public final class PackageLinker {
                     return false;
                 }
                 String namePart = tok.substring(0, hash);
-                String resolved = resolveComponentName(rootElem, namePart);
+                String resolved = resolveComponentName(rootNamespaces, namePart);
                 return componentNameMatches(compName, resolved, namePart);
             }
-            String resolved = resolveComponentName(rootElem, tok);
+            String resolved = resolveComponentName(rootNamespaces, tok);
             return componentNameMatches(compName, resolved, tok);
         }
-        String resolved = resolveComponentName(rootElem, tok);
+        String resolved = resolveComponentName(rootNamespaces, tok);
         return componentNameMatches(compName, resolved, tok);
     }
 
@@ -1495,7 +1512,7 @@ public final class PackageLinker {
         return name;
     }
 
-    private String resolveComponentName(Element rootElem, String name) {
+    private String resolveComponentName(Map<String, String> rootNamespaces, String name) {
         if (name.startsWith("Q{")) {
             return name;
         }
@@ -1503,7 +1520,7 @@ public final class PackageLinker {
         if (colon > 0) {
             String prefix = name.substring(0, colon);
             String local = name.substring(colon + 1);
-            String uri = rootElem.lookupNamespaceURI(prefix);
+            String uri = rootNamespaces.get(prefix != null ? prefix : "");
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
             }

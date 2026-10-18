@@ -13,8 +13,6 @@ import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
 
 import java.util.*;
 
@@ -42,7 +40,7 @@ public final class StaticChecker {
                     } else if (token.contains(":")) {
                         String p = token.substring(0, token.indexOf(':'));
                         String l = token.substring(token.indexOf(':') + 1);
-                        String u = rmd.element() != null ? rmd.element().lookupNamespaceURI(p) : null;
+                        String u = rmd.inScopeNamespaces() != null ? rmd.inScopeNamespaces().get(p) : null;
                         if (u == null) {
                             throw new XsltStaticError("XTSE0280", "Undeclared prefix in use-accumulators: " + p);
                         }
@@ -454,7 +452,11 @@ public final class StaticChecker {
         return false;
     }
 
-    public static void validatePatternStaticWhole(String match, boolean isXslt30, Element elem) {
+    public static void validatePatternStaticWhole(String match, boolean isXslt30, Object unused) {
+        validatePatternStaticWhole(match, isXslt30);
+    }
+
+    public static void validatePatternStaticWhole(String match, boolean isXslt30) {
         if (containsUnquotedBrace(match)) {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
@@ -517,7 +519,11 @@ public final class StaticChecker {
         return sb.toString();
     }
 
-        public static void validateMatchPatternAst(XPathNode patternAst, Element elem) {
+    public static void validateMatchPatternAst(XPathNode patternAst, Object unused) {
+        validateMatchPatternAst(patternAst);
+    }
+
+    public static void validateMatchPatternAst(XPathNode patternAst) {
         FunctionCallExpr fnCall = null;
         if (patternAst instanceof FunctionCallExpr fn) {
             fnCall = fn;

@@ -15,7 +15,6 @@ import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.URIResolver;
@@ -46,13 +45,7 @@ public final class ModuleReader {
             Set<Integer> excludedElements,
             boolean isSimplified
     ) {
-        public StylesheetElement root() {
-            return new StylesheetElement(store, rootId, attributeOverrides, excludedElements);
-        }
 
-        public FlatNodeStore dummyStore() {
-            return store;
-        }
     }
 
     private final URIResolver uriResolver;
@@ -434,13 +427,7 @@ public final class ModuleReader {
                 isDeclaredModesRequired, declaredModeNames, importElements, otherElements, attributeOverrides, excludedElements, false);
     }
 
-    public static boolean isStaticVariableOrParam(Element elem) {
-        if (!LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI())) return false;
-        String local = elem.getLocalName();
-        if (!"variable".equals(local) && !"param".equals(local)) return false;
-        String st = elem.getAttribute("static").trim();
-        return "yes".equals(st) || "true".equals(st) || "1".equals(st);
-    }
+
 
     public static boolean isStaticVariableOrParam(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> attributeOverrides) {
         if (!LoaderUtils.XSLT_NS.equals(store.getUri(elemId))) return false;
@@ -519,7 +506,7 @@ public final class ModuleReader {
             }
 
             if (shadowUseWhenVal != null) {
-                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, staticVars, store, activeXpathNs);
+                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, staticVars, activeXpathNs);
                 String targetAttr = (LoaderUtils.XSLT_NS.equals(store.getUri(elemId)) || shadowUseWhenPrefix == null || shadowUseWhenPrefix.isEmpty()) ? "use-when" : shadowUseWhenPrefix + ":use-when";
                 setAttributeOverride(attributeOverrides, elemId, targetAttr, expanded);
                 setAttributeOverride(attributeOverrides, elemId, shadowUseWhenName, null);
@@ -625,7 +612,7 @@ public final class ModuleReader {
                 String prefix = store.getPrefix(a);
                 if ((name != null && name.startsWith("_") && !name.startsWith("__")) ||
                         (local != null && local.startsWith("_") && !local.startsWith("__"))) {
-                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), staticVars, store, activeXpathNs);
+                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), staticVars, activeXpathNs);
                     String target;
                     if (prefix != null && !prefix.isEmpty()) {
                         target = prefix + ":" + (local != null && local.startsWith("_") ? local.substring(1) : local);
