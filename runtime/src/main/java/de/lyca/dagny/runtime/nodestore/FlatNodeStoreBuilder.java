@@ -21,10 +21,8 @@ public final class FlatNodeStoreBuilder {
     private int nodeCount = 0;
 
     private int[] parent;
-    private int[] firstChild;
     private int[] prevSibling;
     private int[] firstAttribute;
-    private int[] nextAttribute;
     private byte[] nodeKind;
     private int[] nameCode;
     private int[] textOffset;
@@ -42,9 +40,6 @@ public final class FlatNodeStoreBuilder {
     private int[] parentStack;
     private int[] lastChildStack;
     private int stackTop = -1;
-
-    // Current attribute tracking for the active element
-    private int lastAttributeId = NodeStore.NULL_NODE;
 
     // In-scope namespace declarations
     private int[] nsElemIds;
@@ -112,20 +107,16 @@ public final class FlatNodeStoreBuilder {
         this.capacity = Math.max(initialCapacity, 16);
 
         this.parent = new int[capacity];
-        this.firstChild = new int[capacity];
         this.prevSibling = new int[capacity];
         this.firstAttribute = new int[capacity];
-        this.nextAttribute = new int[capacity];
         this.nodeKind = new byte[capacity];
         this.nameCode = new int[capacity];
         this.textOffset = new int[capacity + 1];
         this.subtreeEnd = new int[capacity];
 
         Arrays.fill(parent, NodeStore.NULL_NODE);
-        Arrays.fill(firstChild, NodeStore.NULL_NODE);
         Arrays.fill(prevSibling, NodeStore.NULL_NODE);
         Arrays.fill(firstAttribute, NodeStore.NULL_NODE);
-        Arrays.fill(nextAttribute, NodeStore.NULL_NODE);
 
         this.textBuffer = new char[INITIAL_TEXT_CAPACITY];
 
@@ -175,20 +166,16 @@ public final class FlatNodeStoreBuilder {
         if (nodeCount >= capacity) {
             int newCap = capacity * 2;
             parent = Arrays.copyOf(parent, newCap);
-            firstChild = Arrays.copyOf(firstChild, newCap);
             prevSibling = Arrays.copyOf(prevSibling, newCap);
             firstAttribute = Arrays.copyOf(firstAttribute, newCap);
-            nextAttribute = Arrays.copyOf(nextAttribute, newCap);
             nodeKind = Arrays.copyOf(nodeKind, newCap);
             nameCode = Arrays.copyOf(nameCode, newCap);
             textOffset = Arrays.copyOf(textOffset, newCap + 1);
             subtreeEnd = Arrays.copyOf(subtreeEnd, newCap);
 
             Arrays.fill(parent, capacity, newCap, NodeStore.NULL_NODE);
-            Arrays.fill(firstChild, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(prevSibling, capacity, newCap, NodeStore.NULL_NODE);
             Arrays.fill(firstAttribute, capacity, newCap, NodeStore.NULL_NODE);
-            Arrays.fill(nextAttribute, capacity, newCap, NodeStore.NULL_NODE);
 
             if (trackSourceLocations) {
                 if (lineNumbers != null) {
@@ -244,7 +231,6 @@ public final class FlatNodeStoreBuilder {
         recordLocation(docId, 1, 1);
 
         pushStack(docId);
-        lastAttributeId = NodeStore.NULL_NODE;
         return docId;
     }
 
@@ -281,7 +267,6 @@ public final class FlatNodeStoreBuilder {
         recordLocation(elemId, line, column);
 
         pushStack(elemId);
-        lastAttributeId = NodeStore.NULL_NODE;
         return elemId;
     }
 
@@ -305,15 +290,12 @@ public final class FlatNodeStoreBuilder {
         parent[elemId] = currentParent;
 
         int prevChild = lastChildStack[stackTop];
-        if (prevChild == NodeStore.NULL_NODE) {
-            firstChild[currentParent] = elemId;
-        } else {
+        if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[elemId] = prevChild;
         }
         lastChildStack[stackTop] = elemId;
 
         pushStack(elemId);
-        lastAttributeId = NodeStore.NULL_NODE;
         return elemId;
     }
 
@@ -345,7 +327,6 @@ public final class FlatNodeStoreBuilder {
         }
         subtreeEnd[elemId] = nodeCount - 1;
         popStack();
-        lastAttributeId = NodeStore.NULL_NODE;
     }
 
     public int addAttribute(int attrNameCode, CharSequence value) {
@@ -355,6 +336,9 @@ public final class FlatNodeStoreBuilder {
     public int addAttribute(int attrNameCode, CharSequence value, int line, int column) {
         if (stackTop < 0 || nodeKind[parentStack[stackTop]] != NodeKind.ELEMENT) {
             throw new IllegalStateException("Attributes can only be added to open elements");
+        }
+        if (lastChildStack[stackTop] != NodeStore.NULL_NODE) {
+            throw new IllegalStateException("Attributes must be added before child nodes");
         }
         ensureCapacity();
         int attrId = nodeCount++;
@@ -377,10 +361,7 @@ public final class FlatNodeStoreBuilder {
 
         if (firstAttribute[elemId] == NodeStore.NULL_NODE) {
             firstAttribute[elemId] = attrId;
-        } else {
-            nextAttribute[lastAttributeId] = attrId;
         }
-        lastAttributeId = attrId;
         return attrId;
     }
 
@@ -507,9 +488,7 @@ public final class FlatNodeStoreBuilder {
             textBuffer[textLength++] = text.charAt(i);
         }
 
-        if (prevChild == NodeStore.NULL_NODE) {
-            firstChild[currentParent] = textId;
-        } else {
+        if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
@@ -581,9 +560,7 @@ public final class FlatNodeStoreBuilder {
         System.arraycopy(ch, start, textBuffer, textLength, length);
         textLength += length;
 
-        if (prevChild == NodeStore.NULL_NODE) {
-            firstChild[currentParent] = textId;
-        } else {
+        if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
@@ -618,9 +595,7 @@ public final class FlatNodeStoreBuilder {
             }
         }
 
-        if (prevChild == NodeStore.NULL_NODE) {
-            firstChild[currentParent] = commentId;
-        } else {
+        if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[commentId] = prevChild;
         }
         lastChildStack[stackTop] = commentId;
@@ -680,9 +655,7 @@ public final class FlatNodeStoreBuilder {
             }
         }
 
-        if (prevChild == NodeStore.NULL_NODE) {
-            firstChild[currentParent] = piId;
-        } else {
+        if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[piId] = prevChild;
         }
         lastChildStack[stackTop] = piId;
@@ -731,10 +704,8 @@ public final class FlatNodeStoreBuilder {
         }
 
         int[] finalParent = Arrays.copyOf(parent, nodeCount);
-        int[] finalFirstChild = Arrays.copyOf(firstChild, nodeCount);
         int[] finalPrevSibling = Arrays.copyOf(prevSibling, nodeCount);
         int[] finalFirstAttribute = Arrays.copyOf(firstAttribute, nodeCount);
-        int[] finalNextAttribute = Arrays.copyOf(nextAttribute, nodeCount);
         byte[] finalNodeKind = Arrays.copyOf(nodeKind, nodeCount);
         int[] finalNameCode = Arrays.copyOf(nameCode, nodeCount);
         int[] finalTextOffset = Arrays.copyOf(textOffset, nodeCount + 1);
@@ -805,10 +776,8 @@ public final class FlatNodeStoreBuilder {
 
         return new FlatNodeStore(
                 finalParent,
-                finalFirstChild,
                 finalPrevSibling,
                 finalFirstAttribute,
-                finalNextAttribute,
                 finalNodeKind,
                 finalNameCode,
                 finalTextOffset,
