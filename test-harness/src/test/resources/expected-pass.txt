@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-17T19:48:40.090809455Z
-# Total passing test cases: 9630
+# Generated: 2026-10-18T14:24:21.875755+00:00
+# Total passing test cases: 9644
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -519,6 +519,7 @@ axes-047
 axes-048
 axes-049
 axes-051
+axes-052
 axes-053
 axes-054
 axes-055
@@ -852,6 +853,7 @@ bug-0304
 bug-0401
 bug-0501
 bug-0502
+bug-0701
 bug-0801
 bug-0901
 bug-1001
@@ -2216,6 +2218,7 @@ expression-1601
 expression-1701
 expression-1801
 expression-2001
+expression-2101
 expression-2201
 expression-2202
 expression-2203
@@ -2985,6 +2988,7 @@ lre-020
 lre-021
 lre-022
 lre-023
+lre-024
 lre-025
 lre-026
 lre-027
@@ -3203,6 +3207,7 @@ match-283
 math-0101
 math-0102
 math-0103
+math-0105
 math-0107
 math-0201
 math-0202
@@ -3574,6 +3579,7 @@ mode-1501
 mode-1502
 mode-1503
 mode-1504
+mode-1506
 mode-1507
 mode-1508
 mode-1509
@@ -3637,6 +3643,8 @@ namespace-0903
 namespace-0904
 namespace-0905
 namespace-0907
+namespace-0908
+namespace-0909
 namespace-0910
 namespace-0911
 namespace-1101
@@ -4151,6 +4159,7 @@ on-non-empty-012
 on-non-empty-013
 on-non-empty-014
 outermost-001
+outermost-002
 outermost-003
 outermost-010
 outermost-011
@@ -4490,6 +4499,7 @@ package-version-005
 package-version-006
 package-version-007
 package-version-008
+package-version-009
 package-version-010
 package-version-011
 package-version-012
@@ -4714,6 +4724,7 @@ position-4602
 position-4701
 position-4702
 position-4801
+position-4901
 position-5001
 position-5002
 position-5101
@@ -6810,6 +6821,7 @@ sf-one-or-more-051
 sf-one-or-more-052
 sf-one-or-more-053
 sf-outermost-001
+sf-outermost-002
 sf-outermost-003
 sf-outermost-010
 sf-outermost-011
@@ -7857,6 +7869,7 @@ static-012
 static-012a
 static-013a
 static-013b
+static-013c
 static-014
 static-015
 static-016
@@ -9592,6 +9605,7 @@ xml-version-039
 xml-version-040
 xml-version-042
 xpath-compat-0102
+xpath-compat-0109
 xpath-compat-0201
 xpath-compat-0301
 xpath-compat-0303
