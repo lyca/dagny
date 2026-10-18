@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 /**
@@ -37,11 +38,27 @@ public interface AccumulatorDefinition {
         return Sequence.empty();
     }
 
+    default Sequence evaluateInitialValue(Controller ctrl) {
+        return evaluateInitialValue(null, -1, ctrl);
+    }
+
     default Sequence evaluateStartTag(NodeStore store, int node, Sequence currentVal, Controller ctrl) {
         return currentVal;
     }
 
+    default Sequence evaluateStartTag(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
+        return currentVal;
+    }
+
     default Sequence evaluateEndTag(NodeStore store, int node, Sequence currentVal, Controller ctrl) {
+        return currentVal;
+    }
+
+    default Sequence evaluateEndTag(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
+        return currentVal;
+    }
+
+    default Sequence evaluateLeaf(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
         return currentVal;
     }
 }

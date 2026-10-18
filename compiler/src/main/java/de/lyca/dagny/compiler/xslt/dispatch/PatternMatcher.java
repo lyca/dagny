@@ -8,6 +8,9 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.streaming.StaxStreamCursor;
+import de.lyca.dagny.runtime.streaming.StreamContext;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -78,7 +81,7 @@ public final class PatternMatcher {
             return false;
         }
 
-        if (current instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
+        if (current instanceof StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
             return matchesStreamedPattern(patternAst, controller, sni, vars);
         }
 
@@ -211,7 +214,7 @@ public final class PatternMatcher {
             return false;
         }
 
-        if (current instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
+        if (current instanceof StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
             return matchesStreamedPattern(patternAst, controller, sni, vars);
         }
 
@@ -428,9 +431,8 @@ public final class PatternMatcher {
 
                 // Filter candidates for subsequent predicates
                 List<Integer> nextCandidates = new ArrayList<>();
-                for (int i = 0; i < candidates.size(); i++) {
-                    int candId = candidates.get(i);
-                    int pos = i + 1;
+                for (int candId : candidates) {
+                    int pos = candidates.indexOf(candId) + 1;
                     Item cItem = NodeItem.of(store, candId);
                     XPathEvaluator.DynamicContext cCtx = new XPathEvaluator.DynamicContext(controller, store, candId, pos, total, vars, cItem, curId, current, true);
                     Sequence cRes = XPathEvaluator.eval(pred, cCtx);
@@ -504,8 +506,7 @@ public final class PatternMatcher {
             }
             int code = store.getNameCode(nodeId);
             if (wt.localName() != null) {
-                if (code == -1) return false;
-                String local = store.getNamePool().getLocalName(code);
+                String local = store.getLocalName(nodeId);
                 return Objects.equals(wt.localName(), local);
             }
             if (wt.uri() != null) {
@@ -524,7 +525,7 @@ public final class PatternMatcher {
     }
 
 
-    private static boolean matchesStreamedPattern(XPathNode patternAst, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+    private static boolean matchesStreamedPattern(XPathNode patternAst, Controller controller, StreamedNodeItem sni, Map<String, Sequence> vars) {
         if (patternAst == null) return false;
         if (patternAst instanceof BinaryExpr bin) {
             if (bin.op() == BinaryOp.UNION) {
@@ -568,17 +569,98 @@ public final class PatternMatcher {
             if (path.steps().isEmpty()) {
                 return path.isAbsolute() && sni.nodeKind() == NodeKind.DOCUMENT;
             }
-            StepExpr lastStep = path.steps().get(path.steps().size() - 1);
-            return matchesStreamedStep(lastStep, controller, sni, vars);
+            int stepCount = path.steps().size();
+            StepExpr lastStep = path.steps().get(stepCount - 1);
+            if (!matchesStreamedStep(lastStep, controller, sni, vars)) {
+                return false;
+            }
+            if (stepCount == 1) {
+                if (path.isAbsolute()) {
+                    if (sni.nodeKind() == NodeKind.ELEMENT) {
+                        return sni.depth() == 1;
+                    }
+                    return false;
+                }
+                return true;
+            }
+            StreamContext sc = sni.streamContext();
+            if (sc == null || sc.cursor() == null) {
+                return false;
+            }
+            List<StaxStreamCursor.AncestorElement> stack = sc.cursor().getAncestorStack();
+            List<StaxStreamCursor.AncestorElement> ancestors;
+            if (sni.nodeKind() == NodeKind.ELEMENT) {
+                if (stack.size() <= 1) {
+                    ancestors = Collections.emptyList();
+                } else {
+                    ancestors = stack.subList(0, stack.size() - 1);
+                }
+            } else {
+                ancestors = stack;
+            }
+            return matchStreamedPathSteps(path.steps(), stepCount - 2, ancestors, ancestors.size() - 1, sc, controller, path.isAbsolute(), vars);
         }
         return false;
     }
 
-    public static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+    private static boolean matchStreamedPathSteps(
+            List<StepExpr> steps, int stepIdx,
+            List<StaxStreamCursor.AncestorElement> ancestors, int ancestorIdx,
+            StreamContext sc, Controller controller,
+            boolean isAbsolute, Map<String, Sequence> vars) {
+
+        if (stepIdx < 0) {
+            if (isAbsolute) {
+                return ancestorIdx == -1;
+            }
+            return true;
+        }
+
+        if (ancestorIdx < 0) {
+            return false;
+        }
+
+        StepExpr step = steps.get(stepIdx);
+        StepExpr nextStep = steps.get(stepIdx + 1);
+
+        if (step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF) {
+            if (stepIdx == 0) {
+                return true;
+            }
+            StepExpr prevStep = steps.get(stepIdx - 1);
+            for (int a = ancestorIdx; a >= 0; a--) {
+                StreamedNodeItem aNode = StreamedNodeItem.forAncestor(sc, ancestors.get(a), a + 1);
+                if (matchesStreamedStep(prevStep, controller, aNode, vars)) {
+                    if (matchStreamedPathSteps(steps, stepIdx - 2, ancestors, a - 1, sc, controller, isAbsolute, vars)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } else if (nextStep.axis() == Axis.DESCENDANT) {
+            for (int a = ancestorIdx; a >= 0; a--) {
+                StreamedNodeItem aNode = StreamedNodeItem.forAncestor(sc, ancestors.get(a), a + 1);
+                if (matchesStreamedStep(step, controller, aNode, vars)) {
+                    if (matchStreamedPathSteps(steps, stepIdx - 1, ancestors, a - 1, sc, controller, isAbsolute, vars)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } else {
+            StreamedNodeItem aNode = StreamedNodeItem.forAncestor(sc, ancestors.get(ancestorIdx), ancestorIdx + 1);
+            if (!matchesStreamedStep(step, controller, aNode, vars)) {
+                return false;
+            }
+            return matchStreamedPathSteps(steps, stepIdx - 1, ancestors, ancestorIdx - 1, sc, controller, isAbsolute, vars);
+        }
+    }
+
+    public static boolean matchesStreamedStep(StepExpr step, Controller controller, StreamedNodeItem sni, Map<String, Sequence> vars) {
         return matchesStreamedStep(step, controller, sni, vars, 1);
     }
 
-    public static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars, int position) {
+    public static boolean matchesStreamedStep(StepExpr step, Controller controller, StreamedNodeItem sni, Map<String, Sequence> vars, int position) {
         byte kind = sni.nodeKind();
         if (step.axis() == Axis.ATTRIBUTE) {
             if (kind != NodeKind.ATTRIBUTE) return false;

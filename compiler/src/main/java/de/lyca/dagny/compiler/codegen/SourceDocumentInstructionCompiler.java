@@ -24,7 +24,6 @@ import static de.lyca.dagny.compiler.codegen.InstructionBytecodeCompiler.emitIns
 final class SourceDocumentInstructionCompiler {
 
     private SourceDocumentInstructionCompiler() {}
-
     static void emitSourceDocumentMethods(
             ClassBuilder clb,
             ClassDesc thisClass,
@@ -71,8 +70,9 @@ final class SourceDocumentInstructionCompiler {
 
                     cob.aload(1); // controller
                     cob.aload(5); // cursor
+                    cob.loadConstant(sdi.useAccumulators() != null ? sdi.useAccumulators() : "#all");
                     cob.invokestatic(cdStreamingSourceRuntime, "enterStream",
-                            MethodTypeDesc.of(cdStreamContext, cdController, cdStaxStreamCursor));
+                            MethodTypeDesc.of(cdStreamContext, cdController, cdStaxStreamCursor, ConstantDescs.CD_String));
                     cob.pop();
 
                     cob.trying(tryBlock -> {

@@ -96,6 +96,24 @@ public final class StreamedNodeItem implements XdmNode {
         return new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, prefix, localName, uri, value);
     }
 
+    /**
+     * Creates a {@link StreamedNodeItem} representing an ancestor element in the stream spine.
+     */
+    public static StreamedNodeItem forAncestor(StreamContext context, StaxStreamCursor.AncestorElement a, int depth) {
+        if (a == null) return null;
+        StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), null);
+        if (a.attributes() != null && !a.attributes().isEmpty()) {
+            List<StreamedNodeItem> attrs = new ArrayList<>(a.attributes().size());
+            for (StaxStreamCursor.AncestorElement.AttributeData ad : a.attributes()) {
+                attrs.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, ad.prefix(), ad.localName(), ad.uri(), ad.value()));
+            }
+            elem.setAttributes(attrs);
+        } else {
+            elem.setAttributes(Collections.emptyList());
+        }
+        return elem;
+    }
+
     @Override
     public byte nodeKind() {
         return nodeKind;

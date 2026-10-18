@@ -36,6 +36,7 @@ public final class StreamingSourceRuntime {
     public static XMLInputFactory2 createInputFactory() {
         XMLInputFactory2 factory = new WstxInputFactory();
         factory.setProperty(XMLInputFactory2.IS_NAMESPACE_AWARE, Boolean.TRUE);
+        factory.setProperty(XMLInputFactory2.IS_COALESCING, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
         factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, DEFAULT_MAX_ENTITY_COUNT);
@@ -48,9 +49,17 @@ public final class StreamingSourceRuntime {
      * and safely closes all underlying StAX and I/O resources in a finally block.
      */
     public static void openStream(String href, String baseUri, Controller controller, Consumer<StaxStreamCursor> streamConsumer) {
+        openStream(href, baseUri, controller, "#all", streamConsumer);
+    }
+
+    /**
+     * Opens a streaming input cursor for the given href and base URI with the specified use-accumulators
+     * configuration, executes the consumer, and safely closes all resources in a finally block.
+     */
+    public static void openStream(String href, String baseUri, Controller controller, String useAccumulators, Consumer<StaxStreamCursor> streamConsumer) {
         Objects.requireNonNull(streamConsumer, "streamConsumer must not be null");
         StaxStreamCursor cursor = openCursor(href, baseUri, controller);
-        enterStream(controller, cursor);
+        enterStream(controller, cursor, useAccumulators);
         try {
             streamConsumer.accept(cursor);
         } finally {
@@ -64,9 +73,18 @@ public final class StreamingSourceRuntime {
      */
     public static void openStream(Controller controller, NodeStore currentStore, int currentContextNode,
                                   String hrefAvt, String baseUri, Consumer<StaxStreamCursor> streamConsumer) {
+        openStream(controller, currentStore, currentContextNode, hrefAvt, baseUri, "#all", streamConsumer);
+    }
+
+    /**
+     * Evaluates the AVT href if needed, opens a streaming cursor with the specified use-accumulators
+     * configuration, executes the consumer, and safely closes resources in a finally block.
+     */
+    public static void openStream(Controller controller, NodeStore currentStore, int currentContextNode,
+                                  String hrefAvt, String baseUri, String useAccumulators, Consumer<StaxStreamCursor> streamConsumer) {
         Objects.requireNonNull(streamConsumer, "streamConsumer must not be null");
         StaxStreamCursor cursor = openCursor(controller, currentStore, currentContextNode, hrefAvt, baseUri);
-        enterStream(controller, cursor);
+        enterStream(controller, cursor, useAccumulators);
         try {
             streamConsumer.accept(cursor);
         } finally {
@@ -165,9 +183,17 @@ public final class StreamingSourceRuntime {
      * Binds a {@link StreamContext} wrapping the cursor to the controller.
      */
     public static StreamContext enterStream(Controller controller, StaxStreamCursor cursor) {
+        return enterStream(controller, cursor, "#all");
+    }
+
+    /**
+     * Binds a {@link StreamContext} wrapping the cursor and synchronizes streamable accumulators.
+     */
+    public static StreamContext enterStream(Controller controller, StaxStreamCursor cursor, String useAccumulators) {
         StreamContext streamContext = new StreamContext(cursor);
         if (controller != null) {
             controller.pushStreamContext(streamContext);
+            streamContext.initAccumulators(controller, useAccumulators);
         }
         return streamContext;
     }

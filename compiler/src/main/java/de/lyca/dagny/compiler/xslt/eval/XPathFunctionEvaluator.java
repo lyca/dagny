@@ -198,6 +198,15 @@ final class XPathFunctionEvaluator {
                     if (effCtx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for " + fLocal + "()");
                     }
+                    Sequence arg0 = (args != null && !args.isEmpty()) ? args.get(0) : null;
+                    if (arg0 == null || arg0.isEmpty()) {
+                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+                    }
+                    String accName = arg0.head().stringValue();
+                    if (effCtx.contextItem() instanceof StreamedNodeItem || (effCtx.controller() != null && effCtx.controller().hasStreamContext())) {
+                        return effCtx.controller() != null && effCtx.controller().hasStreamContext() ?
+                                effCtx.controller().streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
+                    }
                     NodeStore currStore = effCtx.store();
                     int currNode = effCtx.contextNode();
                     if (effCtx.contextItem() instanceof NodeItem ni) {
@@ -209,11 +218,6 @@ final class XPathFunctionEvaluator {
                     } else if (currNode < 0 || currStore == null) {
                         throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + fLocal + "()");
                     }
-                    Sequence arg0 = (args != null && !args.isEmpty()) ? args.get(0) : null;
-                    if (arg0 == null || arg0.isEmpty()) {
-                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
-                    }
-                    String accName = arg0.head().stringValue();
                     if (isAfter && effCtx.contextNode() >= 0 && effCtx.currentNode() >= 0 && effCtx.contextNode() != effCtx.currentNode()) {
                         throw new XsltDynamicError("XTDE3350", "accumulator-after cannot be called dynamically on parent/ancestor node: " + accName);
                     }

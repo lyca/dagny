@@ -49,6 +49,7 @@ public class StaxStreamCursor implements AutoCloseable {
     private int depth;
     private final List<AccumulatorHook> preDescentHooks = new ArrayList<>();
     private final List<AccumulatorHook> postDescentHooks = new ArrayList<>();
+    private final List<AccumulatorHook> leafHooks = new ArrayList<>();
     private final List<AncestorElement> ancestorStack = new ArrayList<>();
     private final List<Map<String, String>> namespaceStack = new ArrayList<>();
 
@@ -77,6 +78,10 @@ public class StaxStreamCursor implements AutoCloseable {
 
     public void addPostDescentHook(AccumulatorHook hook) {
         postDescentHooks.add(Objects.requireNonNull(hook));
+    }
+
+    public void addLeafHook(AccumulatorHook hook) {
+        leafHooks.add(Objects.requireNonNull(hook));
     }
 
     public java.util.concurrent.atomic.AtomicLong registerPreDescentCounter(String targetLocalName) {
@@ -178,6 +183,11 @@ public class StaxStreamCursor implements AutoCloseable {
             }
             removeCurrentElement();
             depth--;
+        } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA ||
+                   event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+            for (AccumulatorHook hook : leafHooks) {
+                hook.onEvent(event, depth, reader);
+            }
         }
         return event;
     }
@@ -228,6 +238,13 @@ public class StaxStreamCursor implements AutoCloseable {
             result.putAll(map);
         }
         return result;
+    }
+
+    /**
+     * Returns the full stack of ancestor elements recorded down to the current element.
+     */
+    public List<AncestorElement> getAncestorStack() {
+        return Collections.unmodifiableList(ancestorStack);
     }
 
     /**
