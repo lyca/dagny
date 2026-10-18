@@ -686,6 +686,215 @@ class FlatNodeStoreTest {
         assertThat(idx).isEqualTo(count);
     }
 
+    @Test
+    void testEmptyElementsTopology() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+        int e1 = builder.startElement("e1");
+        builder.endElement(); // e1 empty
+        int e2 = builder.startElement("e2");
+        builder.endElement(); // e2 empty
+        int e3 = builder.startElement("e3");
+        builder.endElement(); // e3 empty
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getFirstChild(e1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getFirstAttribute(e1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getSubtreeEnd(e1)).isEqualTo(e1);
+        assertThat(store.getNextSibling(e1)).isEqualTo(e2);
+        assertThat(store.getPrevSibling(e1)).isEqualTo(NodeStore.NULL_NODE);
+
+        assertThat(store.getFirstChild(e2)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getSubtreeEnd(e2)).isEqualTo(e2);
+        assertThat(store.getNextSibling(e2)).isEqualTo(e3);
+        assertThat(store.getPrevSibling(e2)).isEqualTo(e1);
+
+        assertThat(store.getFirstChild(e3)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getSubtreeEnd(e3)).isEqualTo(e3);
+        assertThat(store.getNextSibling(e3)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getPrevSibling(e3)).isEqualTo(e2);
+    }
+
+    @Test
+    void testElementsWithOnlyAttributesTopology() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+
+        int elem1 = builder.startElement("elem1");
+        int a1 = builder.addAttribute("a", "1");
+        int b1 = builder.addAttribute("b", "2");
+        int c1 = builder.addAttribute("c", "3");
+        builder.endElement(); // elem1 has only attributes, no child nodes
+
+        int elem2 = builder.startElement("elem2");
+        int a2 = builder.addAttribute("x", "9");
+        builder.endElement(); // elem2 has only 1 attribute
+
+        int elem3 = builder.startElement("elem3");
+        builder.endElement(); // elem3 has neither
+
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        // elem1 checks
+        assertThat(store.getFirstAttribute(elem1)).isEqualTo(a1);
+        assertThat(store.getNextAttribute(a1)).isEqualTo(b1);
+        assertThat(store.getNextAttribute(b1)).isEqualTo(c1);
+        assertThat(store.getNextAttribute(c1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getFirstChild(elem1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getSubtreeEnd(elem1)).isEqualTo(c1);
+
+        // elem1 -> elem2 sibling derivation
+        assertThat(store.getNextSibling(elem1)).isEqualTo(elem2);
+        assertThat(store.getPrevSibling(elem2)).isEqualTo(elem1);
+
+        // elem2 checks
+        assertThat(store.getFirstAttribute(elem2)).isEqualTo(a2);
+        assertThat(store.getNextAttribute(a2)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getFirstChild(elem2)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getSubtreeEnd(elem2)).isEqualTo(a2);
+        assertThat(store.getNextSibling(elem2)).isEqualTo(elem3);
+        assertThat(store.getPrevSibling(elem3)).isEqualTo(elem2);
+
+        // Attribute prevSibling / nextSibling invariants
+        assertThat(store.getPrevSibling(a1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getNextSibling(a1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getPrevSibling(b1)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getNextSibling(b1)).isEqualTo(NodeStore.NULL_NODE);
+    }
+
+    @Test
+    void testDocumentLevelCommentsAndProcessingInstructions() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        int doc = builder.startDocument();
+        int c1 = builder.addComment("top comment 1");
+        int pi1 = builder.addProcessingInstruction("target1", "pi data 1");
+        int root = builder.startElement("root");
+        int child = builder.startElement("child");
+        builder.endElement(); // child
+        builder.endElement(); // root
+        int c2 = builder.addComment("trailing comment");
+        int pi2 = builder.addProcessingInstruction("target2", "pi data 2");
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getDocumentNode()).isEqualTo(doc);
+        assertThat(store.getFirstChild(doc)).isEqualTo(c1);
+
+        // Top level sibling navigation: c1 -> pi1 -> root -> c2 -> pi2
+        assertThat(store.getNextSibling(c1)).isEqualTo(pi1);
+        assertThat(store.getNextSibling(pi1)).isEqualTo(root);
+        assertThat(store.getNextSibling(root)).isEqualTo(c2);
+        assertThat(store.getNextSibling(c2)).isEqualTo(pi2);
+        assertThat(store.getNextSibling(pi2)).isEqualTo(NodeStore.NULL_NODE);
+
+        // Top level reverse sibling navigation
+        assertThat(store.getPrevSibling(pi2)).isEqualTo(c2);
+        assertThat(store.getPrevSibling(c2)).isEqualTo(root);
+        assertThat(store.getPrevSibling(root)).isEqualTo(pi1);
+        assertThat(store.getPrevSibling(pi1)).isEqualTo(c1);
+        assertThat(store.getPrevSibling(c1)).isEqualTo(NodeStore.NULL_NODE);
+
+        // Subtree ends
+        assertThat(store.getSubtreeEnd(root)).isEqualTo(child);
+        assertThat(store.getSubtreeEnd(doc)).isEqualTo(pi2);
+
+        // Document order
+        assertThat(store.compareDocumentOrder(doc, c1)).isNegative();
+        assertThat(store.compareDocumentOrder(c1, pi1)).isNegative();
+        assertThat(store.compareDocumentOrder(pi1, root)).isNegative();
+        assertThat(store.compareDocumentOrder(root, child)).isNegative();
+        assertThat(store.compareDocumentOrder(child, c2)).isNegative();
+        assertThat(store.compareDocumentOrder(c2, pi2)).isNegative();
+    }
+
+    @Test
+    void testDeepTreeHierarchyTopology() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        int doc = builder.startDocument();
+
+        int depth = 50;
+        int[] elementIds = new int[depth];
+        for (int i = 0; i < depth; i++) {
+            elementIds[i] = builder.startElement("level" + i);
+            builder.addAttribute("d", String.valueOf(i));
+        }
+        int text = builder.addText("deep leaf text");
+        for (int i = depth - 1; i >= 0; i--) {
+            builder.endElement();
+        }
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getDocumentNode()).isEqualTo(doc);
+        assertThat(store.getFirstChild(doc)).isEqualTo(elementIds[0]);
+
+        for (int i = 0; i < depth; i++) {
+            int current = elementIds[i];
+            assertThat(store.getSubtreeEnd(current)).isEqualTo(text);
+            if (i < depth - 1) {
+                assertThat(store.getFirstChild(current)).isEqualTo(elementIds[i + 1]);
+                assertThat(store.getParent(elementIds[i + 1])).isEqualTo(current);
+            } else {
+                assertThat(store.getFirstChild(current)).isEqualTo(text);
+                assertThat(store.getParent(text)).isEqualTo(current);
+            }
+            assertThat(store.getNextSibling(current)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(store.getPrevSibling(current)).isEqualTo(NodeStore.NULL_NODE);
+        }
+
+        assertThat(store.getStringValue(elementIds[0])).isEqualTo("deep leaf text");
+    }
+
+    @Test
+    void testMonotonicTextOffsetAndStringDerivations() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+        int a1 = builder.addAttribute("a1", "val1");
+        int emptyElem = builder.startElement("empty");
+        builder.endElement();
+        int textElem = builder.startElement("content");
+        int t1 = builder.addText("chunk-");
+        int t2 = builder.addText("merged"); // merged into t1
+        builder.endElement();
+        int comment = builder.addComment("comment-val");
+        int pi = builder.addProcessingInstruction("target", "pi-val");
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        // Verify string value and raw value lengths
+        assertThat(store.getRawValue(a1).toString()).isEqualTo("val1");
+        assertThat(store.getStringValue(a1)).isEqualTo("val1");
+
+        assertThat(store.getRawValue(emptyElem).length()).isEqualTo(0);
+        assertThat(store.getStringValue(emptyElem)).isEmpty();
+
+        assertThat(store.getRawValue(t1).toString()).isEqualTo("chunk-merged");
+        assertThat(store.getStringValue(t1)).isEqualTo("chunk-merged");
+        assertThat(store.getStringValue(textElem)).isEqualTo("chunk-merged");
+
+        assertThat(store.getRawValue(comment).toString()).isEqualTo("comment-val");
+        assertThat(store.getStringValue(comment)).isEqualTo("comment-val");
+
+        assertThat(store.getRawValue(pi).toString()).isEqualTo("pi-val");
+        assertThat(store.getStringValue(pi)).isEqualTo("pi-val");
+
+        // String value of root concatenates descendants text
+        assertThat(store.getStringValue(root)).isEqualTo("chunk-merged");
+    }
+
     private static int sub1VirtualNs(FlatNodeStore store, int elem) {
         List<Integer> list = new ArrayList<>();
         store.iterateNamespaces(elem, (s, id) -> true, list::add);
