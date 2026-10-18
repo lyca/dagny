@@ -1,0 +1,251 @@
+package de.lyca.dagny.runtime.streaming;
+
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.xdm.XdmNode;
+
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Allocation-friendly XDM node representation for streaming StAX events.
+ * Directly references the active StAX stream cursor and serves motionless
+ * axis steps (attributes, name checking) without buffering full subtrees.
+ */
+public final class StreamedNodeItem implements XdmNode {
+
+    private final StreamContext streamContext;
+    private final byte nodeKind;
+    private final int depth;
+    private final String prefix;
+    private final String localName;
+    private final String uri;
+    private String stringValue;
+    private List<StreamedNodeItem> attributes;
+
+    public StreamedNodeItem(StreamContext streamContext, byte nodeKind, int depth,
+                            String prefix, String localName, String uri, String stringValue) {
+        this.streamContext = streamContext;
+        this.nodeKind = nodeKind;
+        this.depth = depth;
+        this.prefix = prefix != null ? prefix : "";
+        this.localName = localName != null ? localName : "";
+        this.uri = uri != null ? uri : "";
+        this.stringValue = stringValue;
+    }
+
+    /**
+     * Creates a {@link StreamedNodeItem} capturing the current event from the StAX stream context.
+     */
+    public static StreamedNodeItem forCurrentEvent(StreamContext context) {
+        Objects.requireNonNull(context, "context must not be null");
+        StaxStreamCursor cursor = context.cursor();
+        XMLStreamReader reader = cursor.getReader();
+        int event = cursor.getEventType();
+        int depth = cursor.depth();
+
+        return switch (event) {
+            case XMLStreamConstants.START_ELEMENT -> {
+                String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
+                String localName = reader.getLocalName() == null ? "" : reader.getLocalName();
+                String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+                yield new StreamedNodeItem(context, NodeKind.ELEMENT, depth, prefix, localName, uri, null);
+            }
+            case XMLStreamConstants.START_DOCUMENT ->
+                new StreamedNodeItem(context, NodeKind.DOCUMENT, 0, "", "", "", "");
+            case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA ->
+                new StreamedNodeItem(context, NodeKind.TEXT, depth, "", "", "", reader.getText());
+            case XMLStreamConstants.COMMENT ->
+                new StreamedNodeItem(context, NodeKind.COMMENT, depth, "", "", "", reader.getText());
+            case XMLStreamConstants.PROCESSING_INSTRUCTION ->
+                new StreamedNodeItem(context, NodeKind.PROCESSING_INSTRUCTION, depth, "",
+                        reader.getPITarget() != null ? reader.getPITarget() : "", "", reader.getPIData());
+            default ->
+                new StreamedNodeItem(context, NodeKind.ANY, depth, "", "", "", "");
+        };
+    }
+
+    /**
+     * Creates a {@link StreamedNodeItem} representing an attribute on an element.
+     */
+    public static StreamedNodeItem forAttribute(StreamContext context, int depth,
+                                               String prefix, String localName, String uri, String value) {
+        return new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, prefix, localName, uri, value);
+    }
+
+    @Override
+    public byte nodeKind() {
+        return nodeKind;
+    }
+
+    @Override
+    public String localName() {
+        return localName;
+    }
+
+    @Override
+    public String uri() {
+        return uri;
+    }
+
+    @Override
+    public String prefix() {
+        return prefix;
+    }
+
+    @Override
+    public String qName() {
+        if (!prefix.isEmpty()) {
+            return prefix + ":" + localName;
+        }
+        return localName;
+    }
+
+    public int depth() {
+        return depth;
+    }
+
+    public StreamContext streamContext() {
+        return streamContext;
+    }
+
+    /**
+     * Returns the string value of this node.
+     * For text, comments, processing instructions, and attributes, this is the literal content.
+     * For elements, if not already cached, consuming the element text advances the StAX cursor.
+     */
+    @Override
+    public String stringValue() {
+        if (stringValue != null) {
+            return stringValue;
+        }
+        if (nodeKind == NodeKind.ELEMENT) {
+            if (streamContext != null && streamContext.cursor() != null) {
+                try {
+                    stringValue = streamContext.cursor().readElementText();
+                    return stringValue;
+                } catch (XMLStreamException e) {
+                    throw new RuntimeException("Failed to read element text in streaming mode", e);
+                }
+            }
+            return "";
+        }
+        return "";
+    }
+
+    /**
+     * Motionless query for all attributes of this element node.
+     * Populates attribute representations lazily without buffer allocations when empty.
+     */
+    public List<StreamedNodeItem> attributes() {
+        if (nodeKind != NodeKind.ELEMENT) {
+            return Collections.emptyList();
+        }
+        if (attributes != null) {
+            return attributes;
+        }
+        if (streamContext == null || streamContext.cursor() == null) {
+            attributes = Collections.emptyList();
+            return attributes;
+        }
+        XMLStreamReader reader = streamContext.cursor().getReader();
+        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT && streamContext.cursor().depth() == depth) {
+            int count = reader.getAttributeCount();
+            if (count == 0) {
+                attributes = Collections.emptyList();
+            } else {
+                List<StreamedNodeItem> list = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    String p = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+                    String l = reader.getAttributeLocalName(i);
+                    String u = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+                    String v = reader.getAttributeValue(i);
+                    list.add(new StreamedNodeItem(streamContext, NodeKind.ATTRIBUTE, depth, p, l, u, v));
+                }
+                attributes = Collections.unmodifiableList(list);
+            }
+        } else {
+            attributes = Collections.emptyList();
+        }
+        return attributes;
+    }
+
+    /**
+     * Motionless query for a specific attribute value by local name and optional namespace URI.
+     * Evaluates directly against the StAX reader without allocating attribute objects when possible.
+     */
+    public String getAttributeValue(String targetLocalName, String targetNamespaceUri) {
+        if (nodeKind != NodeKind.ELEMENT || targetLocalName == null) {
+            return null;
+        }
+        if (attributes != null) {
+            for (StreamedNodeItem attr : attributes) {
+                if (targetLocalName.equals(attr.localName()) &&
+                        (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
+                    return attr.stringValue();
+                }
+            }
+            return null;
+        }
+        if (streamContext != null && streamContext.cursor() != null) {
+            XMLStreamReader reader = streamContext.cursor().getReader();
+            if (reader.getEventType() == XMLStreamConstants.START_ELEMENT && streamContext.cursor().depth() == depth) {
+                return reader.getAttributeValue(targetNamespaceUri != null && !targetNamespaceUri.isEmpty() ? targetNamespaceUri : null, targetLocalName);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Motionless query for an attribute value in no namespace.
+     */
+    public String getAttributeValue(String targetLocalName) {
+        return getAttributeValue(targetLocalName, null);
+    }
+
+    /**
+     * Motionless lookup of a matching attribute item.
+     */
+    public StreamedNodeItem getAttribute(String targetLocalName, String targetNamespaceUri) {
+        if (nodeKind != NodeKind.ELEMENT || targetLocalName == null) {
+            return null;
+        }
+        for (StreamedNodeItem attr : attributes()) {
+            if (targetLocalName.equals(attr.localName()) &&
+                    (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
+                return attr;
+            }
+        }
+        return null;
+    }
+
+    public StreamedNodeItem getAttribute(String targetLocalName) {
+        return getAttribute(targetLocalName, null);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof StreamedNodeItem other)) return false;
+        return nodeKind == other.nodeKind &&
+                depth == other.depth &&
+                Objects.equals(prefix, other.prefix) &&
+                Objects.equals(localName, other.localName) &&
+                Objects.equals(uri, other.uri) &&
+                (nodeKind == NodeKind.ATTRIBUTE || nodeKind == NodeKind.TEXT ? Objects.equals(stringValue, other.stringValue) : true);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(nodeKind, depth, prefix, localName, uri);
+    }
+
+    @Override
+    public String toString() {
+        return "StreamedNodeItem[kind=" + NodeKind.toString(nodeKind) + ", depth=" + depth + ", qName=" + qName() + "]";
+    }
+}

@@ -45,63 +45,37 @@ public final class NodePathFunctions {
     public static Sequence name(Sequence seq) {
         if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:name must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        if (code == -1) return StringValue.EMPTY;
-        String prefix = ni.nodeStore().getNamePool().getPrefix(code);
-        String local = ni.nodeStore().getNamePool().getLocalName(code);
-        return StringValue.of(prefix.isEmpty() ? local : prefix + ":" + local);
+        if (!(item instanceof XdmNode node)) throw new XsltDynamicError("XPTY0004", "Argument to fn:name must be a node");
+        return StringValue.of(node.qName());
     }
 
     public static Sequence localName(Sequence seq) {
         if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:local-name must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        return StringValue.of(code != -1 ? ni.nodeStore().getNamePool().getLocalName(code) : "");
+        if (!(item instanceof XdmNode node)) throw new XsltDynamicError("XPTY0004", "Argument to fn:local-name must be a node");
+        return StringValue.of(node.localName());
     }
 
     public static Sequence namespaceUri(Sequence seq) {
         if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
-        int code = ni.nodeStore().getNameCode(ni.nodeId());
-        if (code == -1) return StringValue.EMPTY;
-        String uri = ni.nodeStore().getNamePool().getUri(code);
-        return StringValue.of(uri != null ? uri : "");
+        if (!(item instanceof XdmNode node)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
+        return StringValue.of(node.uri());
     }
 
     public static Sequence nodeName(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:node-name must be a node");
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
-        byte kind = store.getNodeKind(nodeId);
+        if (!(item instanceof XdmNode node)) throw new XsltDynamicError("XPTY0004", "Argument to fn:node-name must be a node");
+        byte kind = node.nodeKind();
         if (kind == NodeKind.DOCUMENT || kind == NodeKind.TEXT || kind == NodeKind.COMMENT) {
             return Sequence.empty();
         }
-        if (kind == NodeKind.PROCESSING_INSTRUCTION) {
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return Sequence.empty();
-            String local = store.getNamePool().getLocalName(code);
-            return QNameValue.of(null, null, local);
+        String local = node.localName();
+        if (local == null || local.isEmpty()) {
+            return Sequence.empty();
         }
-        if (kind == NodeKind.NAMESPACE) {
-            int code = store.getNameCode(nodeId);
-            if (code == -1) return Sequence.empty();
-            String local = store.getNamePool().getLocalName(code);
-            if (local == null || local.isEmpty()) {
-                return Sequence.empty();
-            }
-            return QNameValue.of(null, null, local);
-        }
-        int code = store.getNameCode(nodeId);
-        if (code == -1) return Sequence.empty();
-        String prefix = store.getNamePool().getPrefix(code);
-        String uri = store.getNamePool().getUri(code);
-        String local = store.getNamePool().getLocalName(code);
-        return QNameValue.of(prefix, uri, local);
+        return QNameValue.of(node.prefix(), node.uri(), local);
     }
 
     public static Sequence inScopePrefixes(Sequence seq) {
@@ -207,6 +181,9 @@ public final class NodePathFunctions {
     public static Sequence root(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            return new de.lyca.dagny.runtime.streaming.StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
+        }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:root must be a node");
         NodeStore store = ni.nodeStore();
         int cur = ni.nodeId();
@@ -221,6 +198,11 @@ public final class NodePathFunctions {
     public static Sequence baseUri(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
+            Controller c = Controller.current();
+            String bu = c != null ? c.baseUri() : null;
+            return (bu != null && !bu.isEmpty()) ? AnyUriValue.of(bu) : Sequence.empty();
+        }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
         String uri = ni.nodeStore().getBaseUri(ni.nodeId());
         return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
@@ -1200,6 +1182,15 @@ public final class NodePathFunctions {
     public static Sequence nilled(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            if (sni.nodeKind() != NodeKind.ELEMENT) return Sequence.empty();
+            String val = sni.getAttributeValue("nil", "http://www.w3.org/2001/XMLSchema-instance");
+            if (val != null) {
+                val = val.trim();
+                return BooleanValue.of("true".equals(val) || "1".equals(val));
+            }
+            return BooleanValue.FALSE;
+        }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:nilled must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();

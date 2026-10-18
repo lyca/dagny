@@ -6,9 +6,12 @@ import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.Map;
 
@@ -17,11 +20,42 @@ public final class CompilerRuntimeBridge {
 
     public static synchronized void initialize() {
         if (initialized) return;
-        Controller.setDefaultXPathEvaluatorBridge((ast, store, node, pos, last, vars) ->
-                XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : AstInstructionEvaluator.currentVariables())));
-        Controller.setDefaultPatternMatcherBridge((ast, store, node) ->
-                PatternMatcher.matches((XPathNode) ast, store, node, AstInstructionEvaluator.currentVariables()));
-        Controller.setDefaultAvtEvaluator(AstInstructionEvaluator::evaluateAvtObject);
+        Controller.setDefaultXPathEvaluatorBridge(new Controller.XPathEvaluatorBridge() {
+            @Override
+            public Sequence evaluate(Object ast, NodeStore store, int node, int pos, int last, Map<String, Sequence> vars) {
+                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : AstInstructionEvaluator.currentVariables()));
+            }
+
+            @Override
+            public Sequence evaluateItem(Controller controller, Object ast, Item item, int pos, int last, Map<String, Sequence> vars) {
+                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, pos, last, vars != null ? vars : AstInstructionEvaluator.currentVariables()));
+            }
+        });
+
+        Controller.setDefaultPatternMatcherBridge(new Controller.PatternMatcherBridge() {
+            @Override
+            public boolean matches(Object ast, NodeStore store, int node) {
+                return PatternMatcher.matches((XPathNode) ast, store, node, AstInstructionEvaluator.currentVariables());
+            }
+
+            @Override
+            public boolean matchesItem(Controller controller, Object ast, Item item) {
+                return PatternMatcher.matches((XPathNode) ast, controller != null ? controller : Controller.current(), null, -1, AstInstructionEvaluator.currentVariables(), item);
+            }
+        });
+
+        Controller.setDefaultAvtEvaluator(new Controller.AvtEvaluator() {
+            @Override
+            public String evaluate(NodeStore store, int contextNode, Object avt) {
+                return AstInstructionEvaluator.evaluateAvtObject(store, contextNode, avt);
+            }
+
+            @Override
+            public String evaluateItem(Controller controller, Item item, Object avt) {
+                return AstInstructionEvaluator.evaluateAvtItem(controller, item, avt);
+            }
+        });
+
         Controller.setDefaultOutputPropertiesResolver((ctrl, format, inScopeNs, useCharacterMaps) -> {
             Stylesheet stylesheet = AstInstructionEvaluator.getCurrentStylesheet();
             if (format != null && !format.isEmpty() && stylesheet != null) {

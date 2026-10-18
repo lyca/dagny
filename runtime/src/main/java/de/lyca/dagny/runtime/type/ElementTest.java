@@ -2,7 +2,7 @@ package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 
 /**
  * ItemType representing {@code element()}, {@code element(name)}, or {@code element(name, type)}.
@@ -59,7 +59,7 @@ public record ElementTest(String elementName, String uri, String localName, Stri
 
     @Override
     public boolean matches(Item item) {
-        if (!(item instanceof NodeItem node)) {
+        if (!(item instanceof XdmNode node)) {
             return false;
         }
         if (node.nodeKind() != NodeKind.ELEMENT) {

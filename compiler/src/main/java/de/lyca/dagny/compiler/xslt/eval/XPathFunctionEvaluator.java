@@ -897,6 +897,18 @@ final class XPathFunctionEvaluator {
                     if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for " + name + "()");
                     }
+                    Sequence nameSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
+                    if (nameSeq == null || nameSeq.isEmpty()) {
+                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+                    }
+                    String accName = nameSeq.head().stringValue();
+                    boolean isAfter = "accumulator-after".equals(name);
+                    if (ctx.controller() != null && ctx.controller().hasStreamContext()) {
+                        return ctx.controller().streamContext().getAccumulatorValue(accName, isAfter);
+                    }
+                    if (ctx.contextItem() instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
+                        return ctx.controller() != null && ctx.controller().hasStreamContext() ? ctx.controller().streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
+                    }
                     NodeStore currStore = ctx.store();
                     int currNode = ctx.contextNode();
                     if (ctx.contextItem() instanceof NodeItem ni) {
@@ -908,12 +920,6 @@ final class XPathFunctionEvaluator {
                     } else if (currNode < 0 || currStore == null) {
                         throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + name + "()");
                     }
-                    Sequence nameSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                    if (nameSeq == null || nameSeq.isEmpty()) {
-                        throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
-                    }
-                    String accName = nameSeq.head().stringValue();
-                    boolean isAfter = "accumulator-after".equals(name);
                     return TransformRuntime.getAccumulatorValue(currStore, currNode, accName, isAfter);
                 }
                 break;
@@ -978,6 +984,16 @@ final class XPathFunctionEvaluator {
                 if (arity == 0) {
                     if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+                    }
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : ctx.currentItem();
+                    if (ci instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
+                        if ("name".equals(name)) {
+                            return StringValue.of(xn.qName());
+                        } else if ("local-name".equals(name)) {
+                            return StringValue.of(xn.localName());
+                        } else {
+                            return StringValue.of(xn.uri());
+                        }
                     }
                     int node = ctx.contextNode();
                     NodeStore store = ctx.store();
@@ -1478,7 +1494,7 @@ final class XPathFunctionEvaluator {
                     if (ci == null) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:node-name()");
                     }
-                    if (!(ci instanceof NodeItem)) {
+                    if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
                         throw new XsltDynamicError("XPTY0004", "Context item for fn:node-name() must be a node");
                     }
                     return BuiltInFunctions.nodeName(ci);

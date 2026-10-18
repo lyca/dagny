@@ -2,7 +2,7 @@ package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 
 /**
  * ItemType representing {@code schema-attribute(name)}.
@@ -34,7 +34,7 @@ public record SchemaAttributeTest(String attributeName, String uri, String local
 
     @Override
     public boolean matches(Item item) {
-        if (!(item instanceof NodeItem node)) {
+        if (!(item instanceof XdmNode node)) {
             return false;
         }
         if (node.nodeKind() != NodeKind.ATTRIBUTE) {

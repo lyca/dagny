@@ -74,8 +74,12 @@ public final class PatternMatcher {
         } else if (vars == null) {
             vars = Collections.emptyMap();
         }
-        if (patternAst == null || nodeId == NodeStore.NULL_NODE) {
+        if (patternAst == null || (nodeId == NodeStore.NULL_NODE && current == null)) {
             return false;
+        }
+
+        if (current instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
+            return matchesStreamedPattern(patternAst, controller, sni, vars);
         }
 
         if (current == null && nodeId >= 1_000_000_000) {
@@ -203,8 +207,12 @@ public final class PatternMatcher {
             return false;
         }
 
-        if (current != null && !(current instanceof NodeItem)) {
+        if (current != null && !(current instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
             return false;
+        }
+
+        if (current instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && (store == null || nodeId == NodeStore.NULL_NODE)) {
+            return matchesStreamedPattern(patternAst, controller, sni, vars);
         }
 
         if (patternAst instanceof PathExpr path) {
@@ -509,6 +517,139 @@ public final class PatternMatcher {
                 if (code == -1) return false;
                 String p = store.getNamePool().getPrefix(code);
                 return Objects.equals(wt.prefix(), p);
+            }
+            return true;
+        }
+        return false;
+    }
+
+
+    private static boolean matchesStreamedPattern(XPathNode patternAst, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+        if (patternAst == null) return false;
+        if (patternAst instanceof BinaryExpr bin) {
+            if (bin.op() == BinaryOp.UNION) {
+                return matchesStreamedPattern(bin.left(), controller, sni, vars) || matchesStreamedPattern(bin.right(), controller, sni, vars);
+            }
+            if (bin.op() == BinaryOp.INTERSECT) {
+                return matchesStreamedPattern(bin.left(), controller, sni, vars) && matchesStreamedPattern(bin.right(), controller, sni, vars);
+            }
+            if (bin.op() == BinaryOp.EXCEPT) {
+                return matchesStreamedPattern(bin.left(), controller, sni, vars) && !matchesStreamedPattern(bin.right(), controller, sni, vars);
+            }
+        }
+        if (patternAst instanceof ContextItemExpr) {
+            return true;
+        }
+        if (patternAst instanceof WildcardExpr) {
+            return sni.nodeKind() == NodeKind.ELEMENT;
+        }
+        if (patternAst instanceof FilterExpr filter) {
+            if (!matchesStreamedPattern(filter.expr(), controller, sni, vars)) {
+                return false;
+            }
+            for (XPathNode pred : filter.predicates()) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, 1, 1, vars);
+                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Item head = res != null ? res.head() : null;
+                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (Math.round(ai.asDouble()) != 1) {
+                        return false;
+                    }
+                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (patternAst instanceof StepExpr step) {
+            return matchesStreamedStep(step, controller, sni, vars);
+        }
+        if (patternAst instanceof PathExpr path) {
+            if (path.steps().isEmpty()) {
+                return path.isAbsolute() && sni.nodeKind() == NodeKind.DOCUMENT;
+            }
+            StepExpr lastStep = path.steps().get(path.steps().size() - 1);
+            return matchesStreamedStep(lastStep, controller, sni, vars);
+        }
+        return false;
+    }
+
+    private static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+        byte kind = sni.nodeKind();
+        if (step.axis() == Axis.ATTRIBUTE) {
+            if (kind != NodeKind.ATTRIBUTE) return false;
+        } else if (step.axis() == Axis.SELF) {
+            // self matches any kind
+        } else {
+            if (kind == NodeKind.ATTRIBUTE) return false;
+            if (kind == NodeKind.DOCUMENT && !(step.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.DOCUMENT)) return false;
+        }
+        if (!matchesNodeTest(step.nodeTest(), sni, step.axis())) {
+            return false;
+        }
+        if (!step.predicates().isEmpty()) {
+            for (XPathNode pred : step.predicates()) {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, 1, 1, vars);
+                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Item head = res != null ? res.head() : null;
+                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (Math.round(ai.asDouble()) != 1) {
+                        return false;
+                    }
+                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesNodeTest(NodeTest test, de.lyca.dagny.runtime.xdm.XdmNode node, Axis axis) {
+        byte kind = node.nodeKind();
+        if (test instanceof NameTest nt) {
+            if (axis == Axis.ATTRIBUTE) {
+                if (kind != NodeKind.ATTRIBUTE) return false;
+            } else if (axis != Axis.SELF) {
+                if (kind != NodeKind.ELEMENT) return false;
+            }
+            if (!Objects.equals(nt.localName(), node.localName())) {
+                return false;
+            }
+            String nodeUri = node.uri();
+            if (nt.uri() != null) {
+                return Objects.equals(nt.uri(), nodeUri);
+            } else {
+                return nodeUri == null || nodeUri.isEmpty();
+            }
+        } else if (test instanceof KindTest kt) {
+            if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
+                return false;
+            }
+            if (kt.name() != null && !kt.name().equals("*")) {
+                String local = node.localName();
+                String matchName = kt.name();
+                if (matchName.contains(":")) {
+                    matchName = matchName.substring(matchName.indexOf(":") + 1);
+                }
+                if (!Objects.equals(matchName, local)) {
+                    return false;
+                }
+            }
+            return true;
+        } else if (test instanceof WildcardTest wt) {
+            if (axis == Axis.ATTRIBUTE) {
+                if (kind != NodeKind.ATTRIBUTE) return false;
+            } else if (axis != Axis.SELF) {
+                if (kind != NodeKind.ELEMENT) return false;
+            }
+            if (wt.localName() != null) {
+                return Objects.equals(wt.localName(), node.localName());
+            }
+            if (wt.uri() != null) {
+                return Objects.equals(wt.uri(), node.uri());
+            }
+            if (wt.prefix() != null) {
+                return Objects.equals(wt.prefix(), node.prefix());
             }
             return true;
         }

@@ -13,6 +13,8 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
+import de.lyca.dagny.runtime.streaming.StreamContext;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -57,16 +59,25 @@ public final class Controller {
     @FunctionalInterface
     public interface XPathEvaluatorBridge {
         Sequence evaluate(Object ast, NodeStore store, int contextNode, int position, int last, Map<String, Sequence> variables);
+        default Sequence evaluateItem(Controller controller, Object ast, Item item, int position, int last, Map<String, Sequence> variables) {
+            return evaluate(ast, null, -1, position, last, variables);
+        }
     }
 
     @FunctionalInterface
     public interface PatternMatcherBridge {
         boolean matches(Object ast, NodeStore store, int contextNode);
+        default boolean matchesItem(Controller controller, Object ast, Item item) {
+            return false;
+        }
     }
 
     @FunctionalInterface
     public interface AvtEvaluator {
         String evaluate(NodeStore store, int contextNode, Object avt);
+        default String evaluateItem(Controller controller, Item item, Object avt) {
+            return evaluate(null, -1, avt);
+        }
     }
 
     private static volatile XPathEvaluatorBridge defaultXPathEvaluatorBridge;
@@ -175,6 +186,7 @@ public final class Controller {
     private OutputPropertiesResolver outputPropertiesResolver = defaultOutputPropertiesResolver;
     private Map<String, String> stylesheetNamespaces;
     private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
+    private final Deque<StreamContext> streamContextStack = new ArrayDeque<>();
 
     // --- Document & Node State ---
     private final Map<String, NodeStore> documentCache = new HashMap<>();
@@ -292,8 +304,50 @@ public final class Controller {
         this.stylesheetNamespaces = namespaces;
     }
 
+    public StreamContext streamContext() {
+        return streamContextStack.peek();
+    }
+
+    public StreamContext getStreamContext() {
+        return streamContextStack.peek();
+    }
+
+    public void pushStreamContext(StreamContext context) {
+        if (context != null) {
+            streamContextStack.push(context);
+        }
+    }
+
+    public StreamContext popStreamContext() {
+        return streamContextStack.isEmpty() ? null : streamContextStack.pop();
+    }
+
+    public void setStreamContext(StreamContext context) {
+        streamContextStack.clear();
+        if (context != null) {
+            streamContextStack.push(context);
+        }
+    }
+
+    public boolean hasStreamContext() {
+        return !streamContextStack.isEmpty();
+    }
+
+    public boolean isStreaming() {
+        return hasStreamContext();
+    }
+
+    public StreamedNodeItem currentStreamedNode() {
+        StreamContext sc = streamContext();
+        return sc != null ? sc.currentNode() : null;
+    }
+
     public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
+        if ((store == null || contextNode < 0) && hasStreamContext()) {
+            StreamedNodeItem sni = currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(sni, 1, 1, ast);
+        }
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
@@ -308,6 +362,10 @@ public final class Controller {
 
     public Sequence evalSequenceWithFocus(NodeStore store, int contextNode, int position, int last, Object ast) {
         if (ast == null) return Sequence.empty();
+        if ((store == null || contextNode < 0) && hasStreamContext()) {
+            StreamedNodeItem sni = currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(sni, position, last, ast);
+        }
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
@@ -320,8 +378,34 @@ public final class Controller {
         return Sequence.empty();
     }
 
+    public Sequence evalSequence(Item item, Object ast) {
+        return evalSequenceWithFocus(item, 1, 1, ast);
+    }
+
+    public Sequence evalSequenceWithFocus(Item item, int position, int last, Object ast) {
+        if (ast == null) return Sequence.empty();
+        if (item instanceof NodeItem ni) {
+            return evalSequenceWithFocus(ni.nodeStore(), ni.nodeId(), position, last, ast);
+        }
+        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
+        if (bridge != null) {
+            try {
+                return bridge.evaluateItem(this, ast, item, position, last, currentVariables());
+            } catch (Exception e) {
+                if (messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
+        }
+        return Sequence.empty();
+    }
+
     public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
-        if (patternAst == null || store == null || contextNode < 0) return false;
+        if (patternAst == null) return false;
+        if ((store == null || contextNode < 0) && hasStreamContext()) {
+            StreamedNodeItem sni = currentStreamedNode();
+            if (sni != null) return matchesPattern(sni, patternAst);
+        }
+        if (store == null || contextNode < 0) return false;
         PatternMatcherBridge bridge = patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge;
         if (bridge != null) {
             return bridge.matches(patternAst, store, contextNode);
@@ -329,13 +413,47 @@ public final class Controller {
         return false;
     }
 
+    public boolean matchesPattern(Item item, Object patternAst) {
+        if (patternAst == null || item == null) return false;
+        if (item instanceof NodeItem ni) {
+            return matchesPattern(ni.nodeStore(), ni.nodeId(), patternAst);
+        }
+        PatternMatcherBridge bridge = patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge;
+        if (bridge != null) {
+            return bridge.matchesItem(this, patternAst, item);
+        }
+        return false;
+    }
+
     public String evaluateAvt(NodeStore store, int contextNode, Object avt) {
         if (avt == null) return "";
         if (avt instanceof String s && !s.contains("{")) return s;
+        if ((store == null || contextNode < 0) && hasStreamContext()) {
+            StreamedNodeItem sni = currentStreamedNode();
+            if (sni != null) return evaluateAvt(sni, avt);
+        }
         AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
         if (eval != null) {
             try {
                 return eval.evaluate(store, contextNode, avt);
+            } catch (Exception e) {
+                if (messageDepth() > 0) return "";
+                throw e;
+            }
+        }
+        return avt.toString();
+    }
+
+    public String evaluateAvt(Item item, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
+        if (item instanceof NodeItem ni) {
+            return evaluateAvt(ni.nodeStore(), ni.nodeId(), avt);
+        }
+        AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
+        if (eval != null) {
+            try {
+                return eval.evaluateItem(this, item, avt);
             } catch (Exception e) {
                 if (messageDepth() > 0) return "";
                 throw e;

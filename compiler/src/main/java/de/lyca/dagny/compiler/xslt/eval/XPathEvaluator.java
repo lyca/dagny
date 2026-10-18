@@ -104,7 +104,23 @@ public final class XPathEvaluator {
             if (contextNode != NodeStore.NULL_NODE && store != null) {
                 return NodeItem.of(store, contextNode);
             }
+            if (controller != null && controller.hasStreamContext()) {
+                return controller.currentStreamedNode();
+            }
             return null;
+        }
+
+        public DynamicContext(Controller controller, Item contextItem, int position, int size, Map<String, Sequence> vars) {
+            this(controller,
+                    contextItem instanceof NodeItem ni ? ni.nodeStore() : null,
+                    contextItem instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE,
+                    position, size, vars,
+                    contextItem,
+                    contextItem instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE,
+                    contextItem,
+                    false, false, false,
+                    controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(),
+                    false, resolveDefaultCollation(controller), false, null);
         }
 
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
@@ -681,6 +697,9 @@ public final class XPathEvaluator {
         List<NodeItem> current;
         if (initialExpr != null) {
             Sequence initSeq = eval(initialExpr, ctx);
+            if (initSeq instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+                return evalStreamedPath(sni, steps, ctx);
+            }
             current = new ArrayList<>();
             if (initSeq instanceof NodeSequence ns) {
                 int sz = ns.size();
@@ -733,11 +752,15 @@ public final class XPathEvaluator {
                 if (ctx.contextItem() != null) {
                     if (ctx.contextItem() instanceof NodeItem ni) {
                         current = List.of(ni);
+                    } else if (ctx.contextItem() instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+                        return evalStreamedPath(sni, steps, ctx);
                     } else {
                         throw new XsltDynamicError("XPTY0019", "Context item is not a node");
                     }
                 } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
                     current = List.of(NodeItem.of(ctx.store(), ctx.contextNode()));
+                } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
+                    return evalStreamedPath(ctx.controller().currentStreamedNode(), steps, ctx);
                 } else {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for relative path expression");
                 }
@@ -752,6 +775,83 @@ public final class XPathEvaluator {
             return Sequence.empty();
         }
         return toDocumentOrderedNodeSequence(current);
+    }
+
+
+    private static Sequence evalStreamedPath(de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, List<StepExpr> steps, DynamicContext ctx) {
+        if (steps.isEmpty()) {
+            return sni;
+        }
+        List<Item> current = List.of(sni);
+        for (StepExpr step : steps) {
+            List<Item> next = new ArrayList<>();
+            for (Item itm : current) {
+                if (itm instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem currentSni) {
+                    if (step.axis() == Axis.ATTRIBUTE) {
+                        if (step.nodeTest() instanceof NameTest nt) {
+                            de.lyca.dagny.runtime.streaming.StreamedNodeItem attr = currentSni.getAttribute(nt.localName(), nt.uri());
+                            if (attr != null && testStreamedPredicates(step.predicates(), attr, ctx)) {
+                                next.add(attr);
+                            }
+                        } else if (step.nodeTest() instanceof WildcardTest wt) {
+                            for (de.lyca.dagny.runtime.streaming.StreamedNodeItem attr : currentSni.attributes()) {
+                                if (matchesStreamedWildcard(wt, attr) && testStreamedPredicates(step.predicates(), attr, ctx)) {
+                                    next.add(attr);
+                                }
+                            }
+                        }
+                    } else if (step.axis() == Axis.SELF) {
+                        if (matchesStreamedNodeTest(step.nodeTest(), currentSni) && testStreamedPredicates(step.predicates(), currentSni, ctx)) {
+                            next.add(currentSni);
+                        }
+                    }
+                }
+            }
+            current = next;
+            if (current.isEmpty()) {
+                return Sequence.empty();
+            }
+        }
+        if (current.isEmpty()) return Sequence.empty();
+        if (current.size() == 1) return current.get(0);
+        return Sequence.of(current.toArray(Item[]::new));
+    }
+
+    private static boolean matchesStreamedWildcard(WildcardTest wt, de.lyca.dagny.runtime.streaming.StreamedNodeItem node) {
+        if (wt.localName() != null && !Objects.equals(wt.localName(), node.localName())) return false;
+        if (wt.uri() != null && !Objects.equals(wt.uri(), node.uri())) return false;
+        if (wt.prefix() != null && !Objects.equals(wt.prefix(), node.prefix())) return false;
+        return true;
+    }
+
+    private static boolean matchesStreamedNodeTest(NodeTest test, de.lyca.dagny.runtime.streaming.StreamedNodeItem node) {
+        if (test instanceof NameTest nt) {
+            if (!Objects.equals(nt.localName(), node.localName())) return false;
+            if (nt.uri() != null) return Objects.equals(nt.uri(), node.uri());
+            return node.uri() == null || node.uri().isEmpty();
+        } else if (test instanceof WildcardTest wt) {
+            return matchesStreamedWildcard(wt, node);
+        } else if (test instanceof KindTest kt) {
+            return kt.kind() == NodeKind.ANY || kt.kind() == node.nodeKind();
+        }
+        return false;
+    }
+
+    private static boolean testStreamedPredicates(List<XPathNode> predicates, Item item, DynamicContext ctx) {
+        if (predicates.isEmpty()) return true;
+        for (XPathNode pred : predicates) {
+            DynamicContext predCtx = new DynamicContext(ctx.controller(), item, 1, 1, ctx.vars());
+            Sequence res = eval(pred, predCtx);
+            Item head = res != null ? res.head() : null;
+            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                if (Math.round(ai.asDouble()) != 1) {
+                    return false;
+                }
+            } else if (!XdmCoercion.effectiveBooleanValue(res)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {

@@ -1,7 +1,7 @@
 package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 
 /**
  * ItemType representing {@code node()}, matching any XDM node.
@@ -14,7 +14,7 @@ public final class AnyNodeType implements ItemType {
 
     @Override
     public boolean matches(Item item) {
-        return item instanceof NodeItem;
+        return item instanceof XdmNode;
     }
 
     @Override

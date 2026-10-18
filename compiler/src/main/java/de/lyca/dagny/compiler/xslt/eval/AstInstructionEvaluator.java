@@ -1584,6 +1584,50 @@ public final class AstInstructionEvaluator {
         return avt != null ? avt.toString() : "";
     }
 
+    public static String evaluateAvtItem(Item item, Object avt) {
+        return evaluateAvtItem(Controller.current(), item, avt);
+    }
+
+    public static String evaluateAvtItem(Controller controller, Item item, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
+        if (item instanceof NodeItem ni) {
+            return evaluateAvtObject(ni.nodeStore(), ni.nodeId(), avt);
+        }
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && avt instanceof String s) {
+            if (s.startsWith("{@") && s.endsWith("}")) {
+                String attrName = s.substring(2, s.length() - 1);
+                String val = sni.getAttributeValue(attrName);
+                return val != null ? val : "";
+            }
+        }
+        AttributeValueTemplate avtObj = (avt instanceof AttributeValueTemplate a) ? a : AttributeValueTemplate.parse(avt.toString());
+        if (avtObj == null || avtObj.parts().isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (var part : avtObj.parts()) {
+            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
+                sb.append(lit.text());
+            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
+                if (exp.ast() == null) {
+                    continue;
+                }
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, 1, 1, currentVariables());
+                Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
+                res = XdmCoercion.atomize(res);
+                var it = res.iterate();
+                boolean first = true;
+                while (it.hasNext()) {
+                    if (!first) sb.append(' ');
+                    sb.append(it.next().stringValue());
+                    first = false;
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     private static String evalAvtOpt(NodeStore store, int contextNode, String avtPattern) {
         if (avtPattern == null) return null;
         return evaluateAvt(store, contextNode, avtPattern);

@@ -63,7 +63,20 @@ public final class AccumulatorRuntime {
         return getAccumulatorValue(Controller.current(), store, contextNode, accName, isAfter);
     }
 
+    public static Sequence getAccumulatorValue(Controller controller, Item contextItem, String accName, boolean isAfter) {
+        if (contextItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem || (controller != null && controller.hasStreamContext())) {
+            return controller != null && controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
+        }
+        if (contextItem instanceof NodeItem ni) {
+            return getAccumulatorValue(controller, ni.nodeStore(), ni.nodeId(), accName, isAfter);
+        }
+        throw new XsltDynamicError("XPTY0004", "Context item is not a node for accumulator lookup");
+    }
+
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
+        if (controller != null && controller.hasStreamContext()) {
+            return controller.streamContext().getAccumulatorValue(accName, isAfter);
+        }
         if (store == null) {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
         }

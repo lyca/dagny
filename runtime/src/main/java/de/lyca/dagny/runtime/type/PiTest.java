@@ -2,7 +2,7 @@ package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 
 import java.util.Objects;
 
@@ -29,13 +29,13 @@ public final class PiTest implements ItemType {
 
     @Override
     public boolean matches(Item item) {
-        if (!(item instanceof NodeItem node) || node.nodeKind() != NodeKind.PROCESSING_INSTRUCTION) {
+        if (!(item instanceof XdmNode node) || node.nodeKind() != NodeKind.PROCESSING_INSTRUCTION) {
             return false;
         }
         if (target == null) {
             return true;
         }
-        return Objects.equals(target, node.nodeStore().getLocalName(node.nodeId()));
+        return Objects.equals(target, node.localName());
     }
 
     @Override
