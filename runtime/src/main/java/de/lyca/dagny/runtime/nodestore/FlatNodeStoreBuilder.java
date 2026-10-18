@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.nodestore;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Objects;
 
 /**
@@ -14,6 +15,7 @@ public final class FlatNodeStoreBuilder {
     private static final int INITIAL_NS_CAPACITY = 32;
 
     private final NamePool namePool;
+    private BitSet cdataNodes;
 
     private int capacity;
     private int nodeCount = 0;
@@ -487,6 +489,10 @@ public final class FlatNodeStoreBuilder {
     }
 
     public int addText(CharSequence text, int line, int column) {
+        return addText(text, line, column, false);
+    }
+
+    public int addText(CharSequence text, int line, int column, boolean isCdata) {
         if (text == null || text.isEmpty()) {
             return NodeStore.NULL_NODE;
         }
@@ -505,6 +511,9 @@ public final class FlatNodeStoreBuilder {
                 textBuffer[textLength++] = text.charAt(i);
             }
             valueLength[prevChild] += appendLen;
+            if (!isCdata && cdataNodes != null) {
+                cdataNodes.clear(prevChild);
+            }
             return prevChild;
         }
 
@@ -531,6 +540,13 @@ public final class FlatNodeStoreBuilder {
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
+
+        if (isCdata) {
+            if (cdataNodes == null) {
+                cdataNodes = new BitSet();
+            }
+            cdataNodes.set(textId);
+        }
         return textId;
     }
 
@@ -854,7 +870,8 @@ public final class FlatNodeStoreBuilder {
                 documentUri,
                 baseUri,
                 finalLineNumbers,
-                finalColumnNumbers
+                finalColumnNumbers,
+                cdataNodes
         );
     }
 }

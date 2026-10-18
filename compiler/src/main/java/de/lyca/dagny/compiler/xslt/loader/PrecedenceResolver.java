@@ -1,19 +1,18 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.codegen.TextNodeCompiler;
 import de.lyca.dagny.compiler.streaming.StreamabilityChecker;
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.error.SourceLocation;
-import de.lyca.dagny.compiler.codegen.TextNodeCompiler;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.Source;
@@ -110,8 +109,8 @@ public final class PrecedenceResolver {
         UsedPackagePrivates usedPackagePrivates = new UsedPackagePrivates();
 
         if (isImported) {
-            for (Element elem : loaded.otherElements()) {
-                if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI()) && "use-package".equals(elem.getLocalName())) {
+            for (int elemId : loaded.otherElements()) {
+                if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId)) && "use-package".equals(loaded.store().getLocalName(elemId))) {
                     throw new XsltStaticError("XTSE3008", "xsl:use-package cannot appear in an imported stylesheet module");
                 }
             }
@@ -119,8 +118,9 @@ public final class PrecedenceResolver {
 
         // 1. Process imports in post-order precedence assignment
         int minImportPrecedence = precedenceCounter.get() + 1;
-        for (Element importElem : loaded.importElements()) {
-            LoaderUtils.validateAllowedAttributes(importElem, Set.of("href"), loaded.version());
+        for (int importElemId : loaded.importElements()) {
+            StylesheetElement importElem = new StylesheetElement(loaded.store(), importElemId, loaded.attributeOverrides(), loaded.excludedElements());
+            LoaderUtils.validateAllowedAttributes(loaded.store(), importElemId, Set.of("href"), loaded.version());
             String href = importElem.getAttribute("href").trim();
             if (href.isEmpty()) {
                 throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
@@ -150,12 +150,13 @@ public final class PrecedenceResolver {
         }
 
         // 1b. Pre-process includes to load all imports from included stylesheets before assigning this module's precedence
-        Map<String, Document> parsedIncludeDocs = new HashMap<>();
+        Map<String, ModuleReader.LoadedModule> parsedIncludeModules = new HashMap<>();
         List<Stylesheet> includedImports = new ArrayList<>();
         Set<String> visitedIncludes = new HashSet<>();
-        for (Element elem : loaded.otherElements()) {
-            if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI()) && "include".equals(elem.getLocalName())) {
-                preloadIncludedImports(elem, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedIncludeDocs, includedImports, globalContextItemDeclaration);
+        for (int elemId : loaded.otherElements()) {
+            if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId)) && "include".equals(loaded.store().getLocalName(elemId))) {
+                StylesheetElement incElem = new StylesheetElement(loaded.store(), elemId, loaded.attributeOverrides(), loaded.excludedElements());
+                preloadIncludedImports(incElem, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedIncludeModules, includedImports, globalContextItemDeclaration);
             }
         }
         for (Stylesheet imported : includedImports) {
@@ -186,7 +187,7 @@ public final class PrecedenceResolver {
             minImportPrecedence = thisPrecedence;
         }
 
-        Set<String> rootExtPrefixes = LoaderUtils.parseExtensionPrefixes(loaded.root(), Set.of());
+        Set<String> rootExtPrefixes = LoaderUtils.parseExtensionPrefixes(loaded.store(), loaded.rootId(), Set.of());
         ParseContext context = new ParseContext(
                 canonicalUri,
                 namespaces,
@@ -205,12 +206,29 @@ public final class PrecedenceResolver {
         .withExtensionNamespaces(rootExtPrefixes)
         .withDefaultCollation(loaded.defaultCollation());
 
+        // Handle Simplified Stylesheet Modules (§3.7) directly without synthetic DOM document
+        if (loaded.isSimplified()) {
+            XPathNode patternAst = XPathParser.parse("/", loaded.xpathDefaultNamespace(), loaded.namespaces());
+            double priority = PriorityCalculator.calculateDefaultPriority(patternAst);
+            XsltInstruction lreInst = modelBuilder.getInstructionBuilder().parseInstruction(loaded.root(), context);
+            List<XsltInstruction> body = List.of(lreInst);
+            int ruleDeclId = LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
+            boolean backwardsCompatible = false;
+            try {
+                backwardsCompatible = Double.parseDouble(loaded.version()) < 2.0;
+            } catch (Exception ignored) {}
+            TemplateRule rule = new TemplateRule("/", patternAst, priority, loaded.defaultMode(), null, body, thisPrecedence, minImportPrecedence, ruleDeclId, null, context.xpathDefaultNamespace(), null, false, null, null, loaded.defaultCollation(), context.baseUri(), backwardsCompatible);
+            templates.add(rule);
+            localModuleInstructions.addAll(body);
+        }
+
         // Pass 1: collect all modes from includes and mode declarations
-        for (Element elem : loaded.otherElements()) {
-            if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI())) {
-                String localName = elem.getLocalName();
+        for (int elemId : loaded.otherElements()) {
+            if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId))) {
+                String localName = loaded.store().getLocalName(elemId);
+                StylesheetElement elem = new StylesheetElement(loaded.store(), elemId, loaded.attributeOverrides(), loaded.excludedElements());
                 if ("include".equals(localName)) {
-                    LoaderUtils.validateAllowedAttributes(elem, Set.of("href"), loaded.version());
+                    LoaderUtils.validateAllowedAttributes(loaded.store(), elemId, Set.of("href"), loaded.version());
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -218,7 +236,7 @@ public final class PrecedenceResolver {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet included = loadIncluded(incSource, incSource.getSystemId(), visitedUris, thisPrecedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeDocs, globalContextItemDeclaration, usedPackagePrivates);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedIncludeModules, globalContextItemDeclaration, usedPackagePrivates);
                     namespaces.putAll(included.namespaces());
                     templates.addAll(included.templates());
                     globalVariables.addAll(included.globalVariables());
@@ -259,9 +277,10 @@ public final class PrecedenceResolver {
                 .withNamespaceAliases(namespaceAliases);
 
         // Pass 2: Process all other top-level elements
-        for (Element elem : loaded.otherElements()) {
-            if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI())) {
-                String localName = elem.getLocalName();
+        for (int elemId : loaded.otherElements()) {
+            if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId))) {
+                String localName = loaded.store().getLocalName(elemId);
+                StylesheetElement elem = new StylesheetElement(loaded.store(), elemId, loaded.attributeOverrides(), loaded.excludedElements());
                 if ("include".equals(localName) || "mode".equals(localName) || "accumulator".equals(localName) || "namespace-alias".equals(localName)) {
                     continue;
                 } else if ("use-package".equals(localName)) {
@@ -291,7 +310,7 @@ public final class PrecedenceResolver {
                     if (globalContextItemDeclaration.containsKey("use")) {
                         String prevUse = globalContextItemDeclaration.get("use");
                         String prevAs = globalContextItemDeclaration.getOrDefault("as", "");
-                        if (!prevUse.equals(use) || !prevAs.replaceAll("\s+", "").equals(as.replaceAll("\s+", ""))) {
+                        if (!prevUse.equals(use) || !prevAs.replaceAll("\\s+", "").equals(as.replaceAll("\\s+", ""))) {
                             throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
                         }
                     } else {
@@ -342,7 +361,7 @@ public final class PrecedenceResolver {
                     if (namesStr.contains("#unnamed")) {
                         throw new XsltStaticError("XTSE0020", "Invalid name in xsl:expose: #unnamed");
                     }
-                    String[] rawTokens = namesStr.split("[ \t\r\n]+");
+                    String[] rawTokens = namesStr.split("[ \\t\\r\\n]+");
                     List<String> tokens = new ArrayList<>();
                     for (String tok : rawTokens) {
                         if (tok.isEmpty()) continue;
@@ -381,7 +400,7 @@ public final class PrecedenceResolver {
                     }
                     if (elem.hasAttribute("mode")) {
                         String modeAttr = elem.getAttribute("mode").trim();
-                        for (String mTok : modeAttr.split("[ \t\r\n]+")) {
+                        for (String mTok : modeAttr.split("[ \\t\\r\\n]+")) {
                             if (!mTok.isEmpty()) {
                                 String m = LoaderUtils.resolveModeQName(elem, mTok, loaded.defaultMode());
                                 if (acceptedModeNames.contains(m)) {
@@ -559,7 +578,7 @@ public final class PrecedenceResolver {
                 whitespaceRules,
                 loaded.defaultMode(),
                 canonicalUri,
-                loaded.dummyStore(),
+                loaded.store(),
                 loaded.isPackage(),
                 pkgName,
                 pkgVer,
@@ -577,17 +596,17 @@ public final class PrecedenceResolver {
     }
 
     private void preloadIncludedImports(
-            Element includeElem,
+            StylesheetElement includeElem,
             String baseUri,
             Set<String> visitedIncludes,
             Set<String> visitedUris,
             AtomicInteger precedenceCounter,
             List<RawModeDeclaration> allRawModes,
-            Map<String, Document> parsedDocs,
+            Map<String, ModuleReader.LoadedModule> parsedModules,
             List<Stylesheet> collectedImports,
             Map<String, String> globalContextItemDeclaration) throws Exception {
 
-        LoaderUtils.validateAllowedAttributes(includeElem, Set.of("href"), "3.0");
+        LoaderUtils.validateAllowedAttributes(includeElem.store(), includeElem.nodeId(), Set.of("href"), "3.0");
         String href = includeElem.getAttribute("href").trim();
         if (href.isEmpty()) {
             throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -600,60 +619,29 @@ public final class PrecedenceResolver {
             }
         }
         try {
-            Document doc;
-            if (parsedDocs.containsKey(canonicalUri)) {
-                doc = parsedDocs.get(canonicalUri);
+            ModuleReader.LoadedModule loadedMod;
+            if (parsedModules.containsKey(canonicalUri)) {
+                loadedMod = parsedModules.get(canonicalUri);
             } else {
                 try {
-                    doc = moduleReader.parseIncludeDoc(incSource, canonicalUri);
-                    parsedDocs.put(canonicalUri, doc);
+                    loadedMod = moduleReader.readIncluded(incSource, canonicalUri, null);
+                    parsedModules.put(canonicalUri, loadedMod);
+                } catch (XsltStaticError e) {
+                    throw e;
                 } catch (Exception e) {
                     throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
                 }
             }
 
-            Element root = doc.getDocumentElement();
-            if ("package".equals(root.getLocalName())) {
+            if (loadedMod.isPackage()) {
                 throw new XsltStaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
             }
-            if (!LoaderUtils.XSLT_NS.equals(root.getNamespaceURI()) ||
-                    (!"stylesheet".equals(root.getLocalName()) && !"transform".equals(root.getLocalName()))) {
+            if (loadedMod.isSimplified()) {
                 throw new XsltStaticError("XTSE0165", "Root element must be <xsl:stylesheet> or <xsl:transform>");
             }
 
-            NodeList children = root.getChildNodes();
-            boolean seenNonImport = false;
-            List<Element> importElems = new ArrayList<>();
-            List<Element> nestedIncludeElems = new ArrayList<>();
-
-            String incVer = root.getAttribute("version");
-            double incVerVal = incVer.isEmpty() ? 3.0 : Double.parseDouble(incVer);
-            for (int i = 0; i < children.getLength(); i++) {
-                Node child = children.item(i);
-                if (child.getNodeType() != Node.ELEMENT_NODE) continue;
-                Element elem = (Element) child;
-                if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI())) {
-                    String local = elem.getLocalName();
-                    if ("import".equals(local)) {
-                        if (seenNonImport && incVerVal < 3.0) {
-                            throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
-                        }
-                        importElems.add(elem);
-                    } else {
-                        if (!ModuleReader.isStaticVariableOrParam(elem)) {
-                            seenNonImport = true;
-                        }
-                        if ("include".equals(local)) {
-                            LoaderUtils.validateAllowedAttributes(elem, Set.of("href"), incVer.isEmpty() ? "3.0" : incVer);
-                            nestedIncludeElems.add(elem);
-                        }
-                    }
-                } else {
-                    seenNonImport = true;
-                }
-            }
-
-            for (Element impElem : importElems) {
+            for (int impElemId : loadedMod.importElements()) {
+                StylesheetElement impElem = new StylesheetElement(loadedMod.store(), impElemId, loadedMod.attributeOverrides(), loadedMod.excludedElements());
                 String impHref = impElem.getAttribute("href").trim();
                 if (impHref.isEmpty()) {
                     throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
@@ -663,8 +651,15 @@ public final class PrecedenceResolver {
                 collectedImports.add(imported);
             }
 
-            for (Element nestedInc : nestedIncludeElems) {
-                preloadIncludedImports(nestedInc, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedDocs, collectedImports, globalContextItemDeclaration);
+            for (int elemId : loadedMod.otherElements()) {
+                if (LoaderUtils.XSLT_NS.equals(loadedMod.store().getUri(elemId))) {
+                    String local = loadedMod.store().getLocalName(elemId);
+                    if ("include".equals(local)) {
+                        StylesheetElement nestedInc = new StylesheetElement(loadedMod.store(), elemId, loadedMod.attributeOverrides(), loadedMod.excludedElements());
+                        LoaderUtils.validateAllowedAttributes(loadedMod.store(), elemId, Set.of("href"), loadedMod.version().isEmpty() ? "3.0" : loadedMod.version());
+                        preloadIncludedImports(nestedInc, canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedModules, collectedImports, globalContextItemDeclaration);
+                    }
+                }
             }
         } finally {
             if (!canonicalUri.isEmpty()) {
@@ -689,7 +684,7 @@ public final class PrecedenceResolver {
             Set<String> acceptedVariables,
             Set<String> acceptedAttributeSets,
             Set<String> acceptedModeNames,
-            Map<String, Document> parsedDocs,
+            Map<String, ModuleReader.LoadedModule> parsedModules,
             Map<String, String> globalContextItemDeclaration,
             UsedPackagePrivates usedPackagePrivates) throws Exception {
 
@@ -700,8 +695,8 @@ public final class PrecedenceResolver {
             }
         }
 
-        Document preDoc = parsedDocs != null ? parsedDocs.get(canonicalUri) : null;
-        ModuleReader.LoadedModule loaded = moduleReader.readIncluded(source, canonicalUri, preDoc);
+        ModuleReader.LoadedModule preLoaded = parsedModules != null ? parsedModules.get(canonicalUri) : null;
+        ModuleReader.LoadedModule loaded = moduleReader.readIncluded(source, canonicalUri, preLoaded);
         canonicalUri = loaded.systemId();
 
         Map<String, String> namespaces = new HashMap<>(loaded.namespaces());
@@ -722,7 +717,7 @@ public final class PrecedenceResolver {
         List<AccumulatorDefinition> accumulators = new ArrayList<>();
         List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
 
-        Set<String> incExtPrefixes = LoaderUtils.parseExtensionPrefixes(loaded.root(), Set.of());
+        Set<String> incExtPrefixes = LoaderUtils.parseExtensionPrefixes(loaded.store(), loaded.rootId(), Set.of());
         ParseContext incContext = new ParseContext(
                 canonicalUri,
                 namespaces,
@@ -742,9 +737,10 @@ public final class PrecedenceResolver {
 
         boolean seenNonImport = false;
         double incVerVal2 = Double.parseDouble(loaded.version());
-        for (Element elem : loaded.otherElements()) {
-            if (LoaderUtils.XSLT_NS.equals(elem.getNamespaceURI())) {
-                String localName = elem.getLocalName();
+        for (int elemId : loaded.otherElements()) {
+            if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId))) {
+                String localName = loaded.store().getLocalName(elemId);
+                StylesheetElement elem = new StylesheetElement(loaded.store(), elemId, loaded.attributeOverrides(), loaded.excludedElements());
                 if ("import".equals(localName)) {
                     if (loaded.isPackage()) {
                         throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
@@ -754,11 +750,11 @@ public final class PrecedenceResolver {
                     }
                     continue;
                 }
-                if (!ModuleReader.isStaticVariableOrParam(elem)) {
+                if (!ModuleReader.isStaticVariableOrParam(loaded.store(), elemId, loaded.attributeOverrides())) {
                     seenNonImport = true;
                 }
                 if ("include".equals(localName)) {
-                    LoaderUtils.validateAllowedAttributes(elem, Set.of("href"), loaded.version());
+                    LoaderUtils.validateAllowedAttributes(loaded.store(), elemId, Set.of("href"), loaded.version());
                     String href = elem.getAttribute("href").trim();
                     if (href.isEmpty()) {
                         throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:include");
@@ -766,7 +762,7 @@ public final class PrecedenceResolver {
                     InputSource incSource = resolveSource(href, canonicalUri);
                     Stylesheet incStylesheet = loadIncluded(incSource, incSource.getSystemId(), visitedUris, precedence, minImportPrecedence, allRawModes,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets,
-                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedDocs, globalContextItemDeclaration, usedPackagePrivates);
+                            acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames, parsedModules, globalContextItemDeclaration, usedPackagePrivates);
                     namespaces.putAll(incStylesheet.namespaces());
                     templates.addAll(incStylesheet.templates());
                     globalVariables.addAll(incStylesheet.globalVariables());
@@ -835,7 +831,7 @@ public final class PrecedenceResolver {
                     if (globalContextItemDeclaration.containsKey("use")) {
                         String prevUse = globalContextItemDeclaration.get("use");
                         String prevAs = globalContextItemDeclaration.getOrDefault("as", "");
-                        if (!prevUse.equals(use) || !prevAs.replaceAll("\s+", "").equals(as.replaceAll("\s+", ""))) {
+                        if (!prevUse.equals(use) || !prevAs.replaceAll("\\s+", "").equals(as.replaceAll("\\s+", ""))) {
                             throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
                         }
                     } else {

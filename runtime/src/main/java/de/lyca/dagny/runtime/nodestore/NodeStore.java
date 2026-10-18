@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /**
@@ -24,6 +25,17 @@ public interface NodeStore {
 
     int getDocumentNode();
 
+    default int getDocumentElement() {
+        int doc = getDocumentNode();
+        if (doc == NULL_NODE) return NULL_NODE;
+        for (int child = getFirstChild(doc); child != NULL_NODE; child = getNextSibling(child)) {
+            if (getNodeKind(child) == NodeKind.ELEMENT) {
+                return child;
+            }
+        }
+        return NULL_NODE;
+    }
+
     int getFirstChild(int nodeId);
 
     int getNextSibling(int nodeId);
@@ -35,6 +47,47 @@ public interface NodeStore {
     int getFirstAttribute(int nodeId);
 
     int getNextAttribute(int attrId);
+
+    default String getAttribute(int elemId, String nsUri, String localName) {
+        if (elemId == NULL_NODE || getNodeKind(elemId) != NodeKind.ELEMENT) {
+            return null;
+        }
+        for (int attr = getFirstAttribute(elemId); attr != NULL_NODE; attr = getNextAttribute(attr)) {
+            if (Objects.equals(localName, getLocalName(attr))) {
+                String uri = getUri(attr);
+                String effectiveUri = uri != null ? uri : "";
+                String targetUri = nsUri != null ? nsUri : "";
+                if (targetUri.equals(effectiveUri)) {
+                    CharSequence val = getRawValue(attr);
+                    return val != null ? val.toString() : "";
+                }
+            }
+        }
+        return null;
+    }
+
+    default String getAttribute(int elemId, String name) {
+        if (elemId == NULL_NODE || getNodeKind(elemId) != NodeKind.ELEMENT) {
+            return null;
+        }
+        for (int attr = getFirstAttribute(elemId); attr != NULL_NODE; attr = getNextAttribute(attr)) {
+            String qName = getQName(attr);
+            String local = getLocalName(attr);
+            if (Objects.equals(name, qName) || Objects.equals(name, local)) {
+                CharSequence val = getRawValue(attr);
+                return val != null ? val.toString() : "";
+            }
+        }
+        return null;
+    }
+
+    default boolean hasAttribute(int elemId, String nsUri, String localName) {
+        return getAttribute(elemId, nsUri, localName) != null;
+    }
+
+    default boolean hasAttribute(int elemId, String name) {
+        return getAttribute(elemId, name) != null;
+    }
 
     // --- Node Tests ---
 
@@ -75,6 +128,10 @@ public interface NodeStore {
 
     default Map<String, String> getInScopeNamespaces(int nodeId) {
         return Map.of();
+    }
+
+    default String lookupNamespaceUri(int nodeId, String prefix) {
+        return getInScopeNamespaces(nodeId).get(prefix != null ? prefix : "");
     }
 
     default void iterateNamespaces(int nodeId, IntConsumer consumer) {
@@ -131,5 +188,9 @@ public interface NodeStore {
 
     default SourceLocation getSourceLocation(int nodeId) {
         return SourceLocation.UNKNOWN;
+    }
+
+    default boolean isCdata(int nodeId) {
+        return false;
     }
 }

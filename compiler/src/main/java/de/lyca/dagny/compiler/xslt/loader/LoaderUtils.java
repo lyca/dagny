@@ -739,6 +739,9 @@ public final class LoaderUtils {
     }
 
     public static Map<String, String> getInScopeNamespaces(Element elem) {
+        if (elem instanceof StylesheetElement se) {
+            return se.store().getInScopeNamespaces(se.nodeId());
+        }
         Map<String, String> ns = new HashMap<>();
         Node current = elem;
         while (current != null) {
@@ -761,6 +764,9 @@ public final class LoaderUtils {
     }
 
     public static Map<String, String> collectInScopeNamespaces(Element elem) {
+        if (elem instanceof StylesheetElement se) {
+            return se.store().getInScopeNamespaces(se.nodeId());
+        }
         Map<String, String> map = new HashMap<>();
         Node curr = elem;
         while (curr instanceof Element el) {
@@ -779,6 +785,9 @@ public final class LoaderUtils {
     }
 
     public static Map<String, String> getLocalDeclaredNamespaces(Element elem) {
+        if (elem instanceof StylesheetElement se) {
+            return getLocalDeclaredNamespaces(se.store(), se.nodeId());
+        }
         Map<String, String> ns = new HashMap<>();
         NamedNodeMap attrs = elem.getAttributes();
         if (attrs == null) return ns;

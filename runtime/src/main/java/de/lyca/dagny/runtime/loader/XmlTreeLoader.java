@@ -150,15 +150,19 @@ public final class XmlTreeLoader {
         StringBuilder textBuffer = new StringBuilder();
         int textLine = -1;
         int textCol = -1;
+        boolean hasRegularText = false;
+        boolean hasCdata = false;
 
         try {
             while (reader.hasNext()) {
                 int eventType = reader.next();
                 switch (eventType) {
                     case XMLStreamConstants.START_ELEMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol);
+                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
+                        hasRegularText = false;
+                        hasCdata = false;
 
                         int elemLine = -1;
                         int elemCol = -1;
@@ -214,19 +218,38 @@ public final class XmlTreeLoader {
                         }
                     }
                     case XMLStreamConstants.END_ELEMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol);
+                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
+                        hasRegularText = false;
+                        hasCdata = false;
                         if (!elementStack.isEmpty()) {
                             elementStack.pop();
                         }
                         builder.endElement();
                     }
-                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE -> {
+                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.SPACE -> {
                         char[] textChars = reader.getTextCharacters();
                         int start = reader.getTextStart();
                         int length = reader.getTextLength();
                         if (length > 0) {
+                            hasRegularText = true;
+                            if (trackSourceLocations && textBuffer.isEmpty()) {
+                                Location loc = reader.getLocation();
+                                if (loc != null) {
+                                    textLine = loc.getLineNumber();
+                                    textCol = loc.getColumnNumber();
+                                }
+                            }
+                            textBuffer.append(textChars, start, length);
+                        }
+                    }
+                    case XMLStreamConstants.CDATA -> {
+                        char[] textChars = reader.getTextCharacters();
+                        int start = reader.getTextStart();
+                        int length = reader.getTextLength();
+                        if (length > 0) {
+                            hasCdata = true;
                             if (trackSourceLocations && textBuffer.isEmpty()) {
                                 Location loc = reader.getLocation();
                                 if (loc != null) {
@@ -238,9 +261,11 @@ public final class XmlTreeLoader {
                         }
                     }
                     case XMLStreamConstants.COMMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol);
+                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
+                        hasRegularText = false;
+                        hasCdata = false;
                         int cLine = -1;
                         int cCol = -1;
                         if (trackSourceLocations) {
@@ -254,9 +279,11 @@ public final class XmlTreeLoader {
                         builder.addComment(comment, cLine, cCol);
                     }
                     case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol);
+                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
+                        hasRegularText = false;
+                        hasCdata = false;
                         int piLine = -1;
                         int piCol = -1;
                         if (trackSourceLocations) {
@@ -271,9 +298,11 @@ public final class XmlTreeLoader {
                         builder.addProcessingInstruction(target, data, piLine, piCol);
                     }
                     case XMLStreamConstants.END_DOCUMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol);
+                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
                         textLine = -1;
                         textCol = -1;
+                        hasRegularText = false;
+                        hasCdata = false;
                         builder.endDocument();
                     }
                     default -> {
@@ -292,11 +321,11 @@ public final class XmlTreeLoader {
     }
 
     private static void flushText(FlatNodeStoreBuilder builder, StringBuilder textBuffer,
-                                  ArrayDeque<ElementContext> elementStack, int textLine, int textCol) {
+                                  ArrayDeque<ElementContext> elementStack, int textLine, int textCol, boolean isCdata) {
         if (!textBuffer.isEmpty()) {
             boolean stripChildren = !elementStack.isEmpty() && elementStack.peek().stripChildren;
             if (!stripChildren || !isAllWhitespace(textBuffer)) {
-                builder.addText(textBuffer.toString(), textLine, textCol);
+                builder.addText(textBuffer.toString(), textLine, textCol, isCdata);
             }
             textBuffer.setLength(0);
         }

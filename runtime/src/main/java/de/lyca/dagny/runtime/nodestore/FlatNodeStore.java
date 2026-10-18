@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -50,6 +51,7 @@ public final class FlatNodeStore implements NodeStore {
     private volatile int[] virtualNsNameCode;
     private volatile int virtualNsTotal = 0;
 
+    private final BitSet cdataNodes;
     private final char[] textBuffer;
     private final NamePool namePool;
     private final int nodeCount;
@@ -163,6 +165,37 @@ public final class FlatNodeStore implements NodeStore {
             int[] lineNumbers,
             int[] columnNumbers
     ) {
+        this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
+                nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
+                textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
+    }
+
+    public FlatNodeStore(
+            int[] parent,
+            int[] firstChild,
+            int[] nextSibling,
+            int[] prevSibling,
+            int[] firstAttribute,
+            int[] nextAttribute,
+            byte[] nodeKind,
+            int[] nameCode,
+            int[] valueOffset,
+            int[] valueLength,
+            int[] subtreeEnd,
+            int[] nsDeclStart,
+            int[] nsDeclCount,
+            int[] nsPrefixCodes,
+            int[] nsUriCodes,
+            char[] textBuffer,
+            NamePool namePool,
+            int nodeCount,
+            String documentUri,
+            String baseUri,
+            int[] lineNumbers,
+            int[] columnNumbers,
+            BitSet cdataNodes
+    ) {
         this.parent = Objects.requireNonNull(parent);
         this.firstChild = Objects.requireNonNull(firstChild);
         this.nextSibling = Objects.requireNonNull(nextSibling);
@@ -185,6 +218,7 @@ public final class FlatNodeStore implements NodeStore {
         this.baseUri = baseUri;
         this.lineNumbers = lineNumbers;
         this.columnNumbers = columnNumbers;
+        this.cdataNodes = cdataNodes;
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
     }
 
@@ -640,6 +674,11 @@ public final class FlatNodeStore implements NodeStore {
         }
         checkNodeId(elemId);
         return nsDeclStart[elemId];
+    }
+
+    @Override
+    public boolean isCdata(int nodeId) {
+        return cdataNodes != null && nodeId >= 0 && cdataNodes.get(nodeId);
     }
 
     public int getNsDeclCount(int elemId) {
