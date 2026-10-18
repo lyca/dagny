@@ -297,6 +297,7 @@ class FlatNodeStoreTest {
         assertThat(store.getNsDeclCount(root)).isEqualTo(0);
         assertThat(store.getInScopeNamespaces(root)).isEmpty();
     }
+
     @Test
     void testVirtualNamespaceNodesAccessors() throws IOException {
         NamePool pool = new NamePool();
@@ -415,5 +416,127 @@ class FlatNodeStoreTest {
 
         // Same namespace node
         assertThat(store.compareDocumentOrder(rootNs0, rootNs0)).isEqualTo(0);
+    }
+
+    @Test
+    void testDeepNestedNamespaceHierarchySoA() {
+        // Hierarchy:
+        // <root xmlns="http://ns.root" xmlns:a="http://ns.a" xmlns:b="http://ns.b">
+        //   <sub1 xmlns="http://ns.sub1" xmlns:b="http://ns.b-overridden" xmlns:c="http://ns.c">
+        //     <sub2 xmlns="" xmlns:d="http://ns.d">
+        //       <sub3 xmlns="http://ns.sub3" xmlns:a="http://ns.a-redeclared">
+        //         <leaf/>
+        //       </sub3>
+        //     </sub2>
+        //   </sub1>
+        // </root>
+        NamePool pool = new NamePool();
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
+        builder.startDocument();
+
+        int root = builder.startElement("root");
+        builder.addNamespaceDeclaration(root, "", "http://ns.root");
+        builder.addNamespaceDeclaration(root, "a", "http://ns.a");
+        builder.addNamespaceDeclaration(root, "b", "http://ns.b");
+
+        int sub1 = builder.startElement("sub1");
+        builder.addNamespaceDeclaration(sub1, "", "http://ns.sub1");
+        builder.addNamespaceDeclaration(sub1, "b", "http://ns.b-overridden");
+        builder.addNamespaceDeclaration(sub1, "c", "http://ns.c");
+
+        int sub2 = builder.startElement("sub2");
+        builder.addNamespaceDeclaration(sub2, "", ""); // undeclare default namespace
+        builder.addNamespaceDeclaration(sub2, "d", "http://ns.d");
+
+        int sub3 = builder.startElement("sub3");
+        builder.addNamespaceDeclaration(sub3, "", "http://ns.sub3");
+        builder.addNamespaceDeclaration(sub3, "a", "http://ns.a-redeclared");
+
+        int leaf = builder.startElement("leaf");
+        builder.endElement(); // leaf
+
+        builder.endElement(); // sub3
+        builder.endElement(); // sub2
+        builder.endElement(); // sub1
+        builder.endElement(); // root
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        // 1. Verify SoA storage counts
+        assertThat(store.getNsDeclCount(root)).isEqualTo(3);
+        assertThat(store.getNsDeclCount(sub1)).isEqualTo(3);
+        assertThat(store.getNsDeclCount(sub2)).isEqualTo(2);
+        assertThat(store.getNsDeclCount(sub3)).isEqualTo(2);
+        assertThat(store.getNsDeclCount(leaf)).isEqualTo(0);
+        assertThat(store.getNsDeclStart(leaf)).isEqualTo(-1);
+
+        // 2. Verify in-scope namespaces at each level
+        Map<String, String> rootNs = store.getInScopeNamespaces(root);
+        assertThat(rootNs).containsEntry("", "http://ns.root")
+                          .containsEntry("a", "http://ns.a")
+                          .containsEntry("b", "http://ns.b");
+
+        Map<String, String> sub1Ns = store.getInScopeNamespaces(sub1);
+        assertThat(sub1Ns).containsEntry("", "http://ns.sub1")
+                          .containsEntry("a", "http://ns.a")
+                          .containsEntry("b", "http://ns.b-overridden")
+                          .containsEntry("c", "http://ns.c");
+
+        Map<String, String> sub2Ns = store.getInScopeNamespaces(sub2);
+        assertThat(sub2Ns).containsEntry("", "")
+                          .containsEntry("a", "http://ns.a")
+                          .containsEntry("b", "http://ns.b-overridden")
+                          .containsEntry("c", "http://ns.c")
+                          .containsEntry("d", "http://ns.d");
+
+        Map<String, String> sub3Ns = store.getInScopeNamespaces(sub3);
+        assertThat(sub3Ns).containsEntry("", "http://ns.sub3")
+                          .containsEntry("a", "http://ns.a-redeclared")
+                          .containsEntry("b", "http://ns.b-overridden")
+                          .containsEntry("c", "http://ns.c")
+                          .containsEntry("d", "http://ns.d");
+
+        Map<String, String> leafNs = store.getInScopeNamespaces(leaf);
+        assertThat(leafNs).isEqualTo(sub3Ns);
+
+        // 3. Verify virtual namespace nodes iteration at sub2 (undeclared default NS)
+        List<Integer> sub2VirtualNs = new ArrayList<>();
+        store.iterateNamespaces(sub2, (s, id) -> true, sub2VirtualNs::add);
+
+        // Default namespace is undeclared (""), so it should NOT be yielded as a namespace node according to XPath data model!
+        for (int vNs : sub2VirtualNs) {
+            String prefix = store.getLocalName(vNs);
+            assertThat(prefix).isNotEmpty(); // xml, a, b, c, d
+            assertThat(store.getParent(vNs)).isEqualTo(sub2);
+        }
+
+        // 4. Verify virtual namespace nodes iteration at leaf
+        List<Integer> leafVirtualNs = new ArrayList<>();
+        store.iterateNamespaces(leaf, (s, id) -> true, leafVirtualNs::add);
+
+        boolean hasDefaultNs = false;
+        for (int vNs : leafVirtualNs) {
+            String prefix = store.getLocalName(vNs);
+            if (prefix.isEmpty()) {
+                hasDefaultNs = true;
+                assertThat(store.getStringValue(vNs)).isEqualTo("http://ns.sub3");
+            }
+            assertThat(store.getParent(vNs)).isEqualTo(leaf);
+        }
+        assertThat(hasDefaultNs).isTrue();
+
+        // 5. Document order between ancestor element, descendant element, and their respective namespace nodes
+        int sub1FirstNs = sub1VirtualNs(store, sub1);
+        int leafFirstNs = leafVirtualNs.get(0);
+        assertThat(store.compareDocumentOrder(sub1, sub1FirstNs)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(sub1FirstNs, sub2)).isLessThan(0);
+        assertThat(store.compareDocumentOrder(sub2, leafFirstNs)).isLessThan(0);
+    }
+
+    private static int sub1VirtualNs(FlatNodeStore store, int elem) {
+        List<Integer> list = new ArrayList<>();
+        store.iterateNamespaces(elem, (s, id) -> true, list::add);
+        return list.get(0);
     }
 }

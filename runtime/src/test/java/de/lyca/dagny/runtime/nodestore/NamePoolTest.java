@@ -3,6 +3,12 @@ package de.lyca.dagny.runtime.nodestore;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,6 +106,28 @@ class NamePoolTest {
     }
 
     @Test
+    void testPrefixAndUriArrayGrowth() {
+        NamePool pool = new NamePool();
+
+        // Initial capacity for uriArray and prefixArray is 64; allocate 150 to force growth multiple times
+        int count = 150;
+        int[] pCodes = new int[count];
+        int[] uCodes = new int[count];
+
+        for (int i = 0; i < count; i++) {
+            String prefix = "pfx" + i;
+            String uri = "http://example.org/ns/" + i;
+            pCodes[i] = pool.allocatePrefixCode(prefix);
+            uCodes[i] = pool.allocateUriCode(uri);
+        }
+
+        for (int i = 0; i < count; i++) {
+            assertThat(pool.getPrefixByCode(pCodes[i])).isEqualTo("pfx" + i);
+            assertThat(pool.getUriByCode(uCodes[i])).isEqualTo("http://example.org/ns/" + i);
+        }
+    }
+
+    @Test
     void testOverflowGuardLocalName() throws Exception {
         NamePool pool = new NamePool();
         Field field = NamePool.class.getDeclaredField("nextLocalNameCode");
@@ -126,10 +154,69 @@ class NamePoolTest {
     }
 
     @Test
+    void testOverflowGuardPrefix() throws Exception {
+        NamePool pool = new NamePool();
+        Field field = NamePool.class.getDeclaredField("nextPrefixCode");
+        field.setAccessible(true);
+        AtomicInteger counter = (AtomicInteger) field.get(pool);
+        counter.set(NamePool.MAX_PREFIX_CODE + 1);
+
+        assertThatThrownBy(() -> pool.allocatePrefixCode("overflowPrefix"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("NamePool capacity exceeded");
+    }
+
+    @Test
+    void testOverflowGuardGetFingerprintDynamic() throws Exception {
+        NamePool pool = new NamePool();
+        Field fieldUri = NamePool.class.getDeclaredField("nextUriCode");
+        fieldUri.setAccessible(true);
+        AtomicInteger uriCounter = (AtomicInteger) fieldUri.get(pool);
+        uriCounter.set(NamePool.MAX_URI_CODE + 1);
+
+        assertThatThrownBy(() -> pool.getFingerprint("http://overflow-uri.org", "normalName"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("NamePool capacity exceeded");
+    }
+
+    @Test
     void testQNameEntryOverflowGuard() {
         NamePool.QNameEntry entry = new NamePool.QNameEntry(1, NamePool.MAX_URI_CODE + 1, 1, "p", "u", "l");
         assertThatThrownBy(entry::fingerprint)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("NamePool capacity exceeded: cannot pack fingerprint");
+    }
+
+    @Test
+    void testConcurrentAllocation() throws Exception {
+        NamePool pool = new NamePool();
+        int threads = 8;
+        int itemsPerThread = 250;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        try {
+            List<Callable<Void>> tasks = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                final int threadId = t;
+                tasks.add(() -> {
+                    for (int i = 0; i < itemsPerThread; i++) {
+                        String prefix = "p_" + threadId + "_" + i;
+                        String uri = "http://concurrent.example.org/" + threadId + "/" + i;
+                        String local = "elem_" + threadId + "_" + i;
+                        int code = pool.allocate(prefix, uri, local);
+                        assertThat(pool.getLocalName(code)).isEqualTo(local);
+                        assertThat(pool.getUri(code)).isEqualTo(uri);
+                        assertThat(pool.getPrefix(code)).isEqualTo(prefix);
+                        assertThat(pool.getQName(code)).isEqualTo(prefix + ":" + local);
+                    }
+                    return null;
+                });
+            }
+            List<Future<Void>> futures = executor.invokeAll(tasks);
+            for (Future<Void> future : futures) {
+                future.get();
+            }
+        } finally {
+            executor.shutdown();
+        }
     }
 }
