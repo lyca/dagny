@@ -37,6 +37,30 @@ class BenchmarkSmokeTest {
         assertThat(domCount).isGreaterThan(0);
         // Both traversals should find all element nodes (root + 200 sections + 200*5 items = 1201 elements)
         assertThat(dagnyCount).isEqualTo(domCount);
+
+        // Child traversal
+        int dagnyChildren = benchmark.dagnyChildCount();
+        int domChildren = benchmark.domChildCount();
+        assertThat(dagnyChildren).isEqualTo(200);
+        assertThat(dagnyChildren).isEqualTo(domChildren);
+
+        // Following sibling traversal
+        int dagnySiblings = benchmark.dagnyFollowingSiblingCount();
+        int domSiblings = benchmark.domFollowingSiblingCount();
+        assertThat(dagnySiblings).isEqualTo(199);
+        assertThat(dagnySiblings).isEqualTo(domSiblings);
+
+        // Attribute traversal
+        int dagnyAttrs = benchmark.dagnyAttributeCount();
+        int domAttrs = benchmark.domAttributeCount();
+        assertThat(dagnyAttrs).isEqualTo(2);
+        assertThat(dagnyAttrs).isEqualTo(domAttrs);
+
+        // Text extraction
+        int dagnyTextLen = benchmark.dagnyTextExtraction();
+        int domTextLen = benchmark.domTextExtraction();
+        assertThat(dagnyTextLen).isGreaterThan(0);
+        assertThat(dagnyTextLen).isEqualTo(domTextLen);
     }
 
     @Test
