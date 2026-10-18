@@ -1,0 +1,86 @@
+package de.lyca.dagny.benchmark;
+
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import org.openjdk.jmh.annotations.*;
+import org.openjdk.jmh.infra.Blackhole;
+
+import java.io.StringReader;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * JMH Benchmark measuring XML loading throughput and namespace iteration performance
+ * under high namespace declaration density using Struct-of-Arrays (SoA) layout.
+ */
+@State(Scope.Benchmark)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@Warmup(iterations = 3, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(1)
+public class NamespaceHeapBenchmark {
+
+    @Param({"100", "500"})
+    private int elementCount = 500;
+
+    private String xmlPayload;
+    private XmlTreeLoader loader;
+    private FlatNodeStore store;
+    private int middleElementId;
+
+    public void setElementCount(int elementCount) {
+        this.elementCount = elementCount;
+    }
+
+    public FlatNodeStore store() {
+        return store;
+    }
+
+    public int middleElementId() {
+        return middleElementId;
+    }
+
+    @Setup
+    public void setup() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        sb.append("<root xmlns:r=\"http://example.org/root\">\n");
+        for (int i = 0; i < elementCount; i++) {
+            sb.append("  <elem_").append(i)
+              .append(" xmlns:ns").append(i % 20).append("=\"http://example.org/ns/").append(i % 20).append("\"")
+              .append(" xmlns:local=\"http://example.org/local/").append(i).append("\"")
+              .append(" id=\"").append(i).append("\">")
+              .append("<child>Child text ").append(i).append("</child>")
+              .append("</elem_").append(i).append(">\n");
+        }
+        sb.append("</root>");
+        xmlPayload = sb.toString();
+
+        NamePool namePool = new NamePool();
+        loader = new XmlTreeLoader(namePool);
+        store = loader.load(new StringReader(xmlPayload));
+
+        middleElementId = -1;
+        String targetLocal = "elem_" + (elementCount / 2);
+        for (int i = 0; i < store.nodeCount(); i++) {
+            if (targetLocal.equals(store.getLocalName(i))) {
+                middleElementId = i;
+                break;
+            }
+        }
+        if (middleElementId == -1) {
+            middleElementId = store.getDocumentNode();
+        }
+    }
+
+    @Benchmark
+    public FlatNodeStore loadDocumentWithNamespaces() throws Exception {
+        return loader.load(new StringReader(xmlPayload));
+    }
+
+    @Benchmark
+    public void iterateNamespacesForMiddleElement(Blackhole bh) {
+        store.iterateNamespaces(middleElementId, bh::consume);
+    }
+}

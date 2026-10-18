@@ -3,6 +3,8 @@ package de.lyca.dagny.benchmark;
 import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class BenchmarkSmokeTest {
@@ -70,5 +72,42 @@ class BenchmarkSmokeTest {
         String output = benchmark.compiledBytecodeTransform();
         assertThat(output).contains("<output>");
         assertThat(output).contains("<out-25>Value 25</out-25>");
+    }
+
+    @Test
+    void testNamePoolAndNodeStoreBenchmark() throws Exception {
+        NamePoolAndNodeStoreBenchmark benchmark = new NamePoolAndNodeStoreBenchmark();
+        benchmark.setup();
+
+        assertThat(benchmark.namePoolGetLocalName()).isEqualTo("element_500");
+        assertThat(benchmark.namePoolGetLocalNameByCode()).isEqualTo("element_500");
+        assertThat(benchmark.namePoolGetUri()).isEqualTo("http://example.org/ns0");
+        assertThat(benchmark.namePoolGetUriByCode()).isEqualTo("http://example.org/ns0");
+        assertThat(benchmark.namePoolGetPrefix()).isEqualTo("p0");
+        assertThat(benchmark.namePoolGetPrefixByCode()).isEqualTo("p0");
+        assertThat(benchmark.namePoolGetFingerprint()).isNotEqualTo(-1);
+        assertThat(benchmark.namePoolGetFingerprintByStrings()).isEqualTo(benchmark.namePoolGetFingerprint());
+        assertThat(benchmark.legacyBoxedConcurrentMapGet()).isEqualTo("element_500");
+
+        assertThat(benchmark.nodeStoreGetLocalName()).isEqualTo("item");
+        assertThat(benchmark.nodeStoreGetFingerprint()).isNotEqualTo(-1);
+
+        AtomicInteger nsCount = new AtomicInteger();
+        benchmark.nodeStoreIterateNamespaces(id -> nsCount.incrementAndGet());
+        assertThat(nsCount.get()).isGreaterThanOrEqualTo(2);
+
+        assertThat(benchmark.nodeStoreGetInScopeNamespaces()).isNotEmpty();
+    }
+
+    @Test
+    void testNamespaceHeapBenchmark() throws Exception {
+        NamespaceHeapBenchmark benchmark = new NamespaceHeapBenchmark();
+        benchmark.setElementCount(100);
+        benchmark.setup();
+
+        var store = benchmark.loadDocumentWithNamespaces();
+        assertThat(store).isNotNull();
+        assertThat(store.nodeCount()).isGreaterThan(100);
+        assertThat(benchmark.middleElementId()).isGreaterThan(0);
     }
 }
