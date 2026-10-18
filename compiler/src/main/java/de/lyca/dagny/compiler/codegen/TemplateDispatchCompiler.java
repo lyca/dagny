@@ -133,11 +133,9 @@ final class TemplateDispatchCompiler {
 
             // Synthesize applyTemplates(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("applyTemplates", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
-                Label validContext = cob.newLabel();
+                cob.aload(1); // controller
                 cob.iload(3); // contextNode
-                cob.ifge(validContext);
-                cob.invokestatic(cdHelper, "throwAbsentContextItem", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.labelBinding(validContext);
+                cob.invokestatic(cdHelper, "checkContextItemPresent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int));
 
                 cob.aload(4); // mode
                 cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));

@@ -574,7 +574,11 @@ public final class PatternMatcher {
         return false;
     }
 
-    private static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+    public static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars) {
+        return matchesStreamedStep(step, controller, sni, vars, 1);
+    }
+
+    public static boolean matchesStreamedStep(StepExpr step, Controller controller, de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, Map<String, Sequence> vars, int position) {
         byte kind = sni.nodeKind();
         if (step.axis() == Axis.ATTRIBUTE) {
             if (kind != NodeKind.ATTRIBUTE) return false;
@@ -589,11 +593,11 @@ public final class PatternMatcher {
         }
         if (!step.predicates().isEmpty()) {
             for (XPathNode pred : step.predicates()) {
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, 1, 1, vars);
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, position, -1, vars);
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res != null ? res.head() : null;
                 if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                    if (Math.round(ai.asDouble()) != 1) {
+                    if (Math.round(ai.asDouble()) != position) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -604,7 +608,7 @@ public final class PatternMatcher {
         return true;
     }
 
-    private static boolean matchesNodeTest(NodeTest test, de.lyca.dagny.runtime.xdm.XdmNode node, Axis axis) {
+    public static boolean matchesNodeTest(NodeTest test, de.lyca.dagny.runtime.xdm.XdmNode node, Axis axis) {
         byte kind = node.nodeKind();
         if (test instanceof NameTest nt) {
             if (axis == Axis.ATTRIBUTE) {

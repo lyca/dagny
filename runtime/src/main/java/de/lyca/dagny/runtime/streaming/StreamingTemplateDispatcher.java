@@ -1,0 +1,208 @@
+package de.lyca.dagny.runtime.streaming;
+
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.IterateRuntime;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+
+/**
+ * Runtime coordinator for streamable template dispatch (xsl:apply-templates)
+ * and forward streaming loops (xsl:for-each, xsl:iterate).
+ */
+public final class StreamingTemplateDispatcher {
+
+    private StreamingTemplateDispatcher() {}
+
+    /**
+     * Determines whether execution is currently active on an unbuffered streaming cursor.
+     */
+    public static boolean isStreaming(Controller controller, NodeStore store, int contextNode) {
+        return (store == null || contextNode < 0) && controller != null && controller.hasStreamContext();
+    }
+
+    /**
+     * Dispatches xsl:apply-templates forward over the active stream.
+     * Evaluates templates against each StreamedNodeItem; templates in non-streamable modes
+     * automatically switch to burst-mode via {@link StaxStreamCursor#materializeSubtree()}.
+     */
+    public static void dispatchApplyTemplates(CompiledStylesheet stylesheet, Controller controller,
+                                             Object selectAst, String mode, XmlSerializer serializer) {
+        if (controller == null || !controller.hasStreamContext()) {
+            return;
+        }
+        StreamContext sCtx = controller.streamContext();
+        String effMode = mode != null ? mode : "#default";
+        Controller.StreamingNavigatorBridge bridge = controller.streamingNavigatorBridge();
+
+        try {
+            if (bridge != null) {
+                bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
+                    if (store != null || contextNode >= 0) {
+                        stylesheet.applyTemplates(controller, store, contextNode, effMode, serializer);
+                    } else {
+                        boolean isStreamable = stylesheet.isModeStreamable(effMode);
+                        if (!isStreamable) {
+                            NodeItem slice = sCtx.cursor().materializeSubtree();
+                            stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
+                        } else {
+                            StreamedNodeItem prevNode = sCtx.currentNode();
+                            if (item != null) sCtx.setCurrentNode(item);
+                            try {
+                                stylesheet.applyTemplates(controller, null, -1, effMode, serializer);
+                            } finally {
+                                sCtx.setCurrentNode(prevNode);
+                            }
+                        }
+                    }
+                    if (sCtx.depth() >= depth) {
+                        sCtx.cursor().skipSubtree(depth);
+                    }
+                });
+            } else {
+                int parentDepth = sCtx.depth();
+                while (sCtx.nextChildElement(parentDepth)) {
+                    int chDepth = sCtx.depth();
+                    boolean isStreamable = stylesheet.isModeStreamable(effMode);
+                    if (!isStreamable) {
+                        NodeItem slice = sCtx.cursor().materializeSubtree();
+                        stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
+                    } else {
+                        stylesheet.applyTemplates(controller, null, -1, effMode, serializer);
+                    }
+                    if (sCtx.depth() >= chDepth) {
+                        sCtx.cursor().skipSubtree(chDepth);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            if (e instanceof RuntimeException re) throw re;
+            throw new RuntimeException("Error during streaming apply-templates", e);
+        }
+    }
+
+    /**
+     * Runs forward streaming xsl:for-each loop over matching nodes.
+     */
+    public static void runStreamingForEach(CompiledStylesheet stylesheet, Controller controller,
+                                           int feIdx, Object selectAst, XmlSerializer serializer) {
+        if (controller == null || !controller.hasStreamContext()) {
+            return;
+        }
+        StreamContext sCtx = controller.streamContext();
+        Controller.StreamingNavigatorBridge bridge = controller.streamingNavigatorBridge();
+        int[] pos = new int[] { 0 };
+
+        try {
+            if (bridge != null) {
+                bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    StreamedNodeItem prevNode = sCtx.currentNode();
+                    if (item != null) sCtx.setCurrentNode(item);
+                    try {
+                        stylesheet.invokeForEachBody(feIdx, controller, store, contextNode, serializer);
+                    } finally {
+                        sCtx.setCurrentNode(prevNode);
+                        TransformRuntime.popIteration();
+                    }
+                });
+            } else {
+                int parentDepth = sCtx.depth();
+                while (sCtx.nextChildElement(parentDepth)) {
+                    int chDepth = sCtx.depth();
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    try {
+                        stylesheet.invokeForEachBody(feIdx, controller, null, -1, serializer);
+                    } finally {
+                        TransformRuntime.popIteration();
+                    }
+                    if (sCtx.depth() >= chDepth) {
+                        sCtx.cursor().skipSubtree(chDepth);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            if (e instanceof RuntimeException re) throw re;
+            throw new RuntimeException("Error during streaming for-each", e);
+        }
+    }
+
+    /**
+     * Runs forward streaming xsl:iterate loop over matching nodes with parameter propagation
+     * (xsl:next-iteration), break support (xsl:break), and on-completion invocation.
+     */
+    public static void runStreamingIterate(CompiledStylesheet stylesheet, Controller controller,
+                                          int iterIdx, Object selectAst, XmlSerializer serializer,
+                                          boolean hasOnCompletion) {
+        if (controller == null || !controller.hasStreamContext()) {
+            return;
+        }
+        StreamContext sCtx = controller.streamContext();
+        Controller.StreamingNavigatorBridge bridge = controller.streamingNavigatorBridge();
+        int[] pos = new int[] { 0 };
+        boolean[] broken = new boolean[] { false };
+
+        try {
+            if (bridge != null) {
+                bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
+                    if (broken[0]) return;
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    StreamedNodeItem prevNode = sCtx.currentNode();
+                    if (item != null) sCtx.setCurrentNode(item);
+                    try {
+                        stylesheet.invokeIterateBody(iterIdx, controller, store, contextNode, serializer);
+                    } finally {
+                        sCtx.setCurrentNode(prevNode);
+                        TransformRuntime.popIteration();
+                    }
+                    if (IterateRuntime.isIterateBreak(controller)) {
+                        IterateRuntime.clearIterateBreak(controller);
+                        broken[0] = true;
+                        return;
+                    }
+                    IterateRuntime.advanceIterateParams(controller);
+                });
+                if (!broken[0] && hasOnCompletion) {
+                    stylesheet.invokeIterateOnCompletion(iterIdx, controller, null, -1, serializer);
+                }
+            } else {
+                int parentDepth = sCtx.depth();
+                while (sCtx.nextChildElement(parentDepth)) {
+                    if (broken[0]) break;
+                    int chDepth = sCtx.depth();
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    try {
+                        stylesheet.invokeIterateBody(iterIdx, controller, null, -1, serializer);
+                    } finally {
+                        TransformRuntime.popIteration();
+                    }
+                    if (IterateRuntime.isIterateBreak(controller)) {
+                        IterateRuntime.clearIterateBreak(controller);
+                        broken[0] = true;
+                        if (sCtx.depth() >= chDepth) {
+                            sCtx.cursor().skipSubtree(chDepth);
+                        }
+                        break;
+                    }
+                    IterateRuntime.advanceIterateParams(controller);
+                    if (sCtx.depth() >= chDepth) {
+                        sCtx.cursor().skipSubtree(chDepth);
+                    }
+                }
+                if (!broken[0] && hasOnCompletion) {
+                    stylesheet.invokeIterateOnCompletion(iterIdx, controller, null, -1, serializer);
+                }
+            }
+        } catch (Exception e) {
+            if (e instanceof RuntimeException re) throw re;
+            throw new RuntimeException("Error during streaming iterate", e);
+        }
+    }
+}

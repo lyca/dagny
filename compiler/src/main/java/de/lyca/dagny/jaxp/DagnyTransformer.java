@@ -120,6 +120,7 @@ public final class DagnyTransformer extends Transformer {
 
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
         controller.reset();
+        controller.setNamePool(this.namePool);
         FlatNodeStore store = loadSourceToStore(xmlSource);
         controller.setInitialDocument(store);
         int defaultInitNode = store != null ? store.getDocumentNode() : -1;

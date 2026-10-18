@@ -158,7 +158,7 @@ final class ModeDispatchCompiler {
 
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        cob.invokeinterface(cdNodeStore, "getFingerprint", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+        cob.invokestatic(cdHelper, "getFingerprint", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore, ConstantDescs.CD_int));
         cob.istore(6); // fp in slot 6
 
         Label lblWildcards = cob.newLabel();
@@ -209,7 +209,7 @@ final class ModeDispatchCompiler {
 
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        cob.invokeinterface(cdNodeStore, "getFingerprint", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+        cob.invokestatic(cdHelper, "getFingerprint", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore, ConstantDescs.CD_int));
         cob.istore(6); // fp in slot 6
 
         Label lblWildcards = cob.newLabel();
@@ -240,8 +240,8 @@ final class ModeDispatchCompiler {
     }
 
     private static void emitSpecificAndWildcards(CodeBuilder cob, RuleChain specific, RuleChain wildcards,
-                                                 Label lblWildcards, ClassDesc thisClass, MethodTypeDesc templateType,
-                                                 MethodTypeDesc applyTemplatesType,
+                                                 Label lblWildcards, ClassDesc thisClass,
+                                                 MethodTypeDesc templateType, MethodTypeDesc applyTemplatesType,
                                                  ClassDesc cdNodeStore, ClassDesc cdXPathNode, ClassDesc cdHelper,
                                                  StylesheetConstantPool constantPool, Stylesheet stylesheet,
                                                  String className, boolean hasFailMode) {

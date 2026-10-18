@@ -430,4 +430,107 @@ final class TransformInstructionHelper {
         }
         return code;
     }
+    static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode,
+                                   String className, int elementId, String nameAvt, String namespaceAvt) {
+        String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
+        if (!TransformRuntime.isValidQName(name)) {
+            throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
+        }
+        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
+            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot be 'xmlns' or start with 'xmlns:'");
+        }
+
+        String prefix = "";
+        String local = name;
+        int colon = name.indexOf(":");
+        if (colon > 0) {
+            prefix = name.substring(0, colon);
+            local = name.substring(colon + 1);
+        }
+
+        TransformRuntime.DynamicElementContext ctx = null;
+        Map<Integer, TransformRuntime.DynamicElementContext> classCtxs = TransformRuntime.ELEMENT_CONTEXTS.get(className);
+        if (classCtxs != null) {
+            ctx = classCtxs.get(elementId);
+        }
+        Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces() : null;
+        if (inScopeNs == null) inScopeNs = Map.of();
+        String defaultNs = ctx != null ? ctx.defaultNamespace() : null;
+
+        String uri = null;
+        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+            uri = TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim();
+            if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
+                throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+            }
+            if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
+                throw new XsltDynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
+            }
+            if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
+                prefix = "xml";
+            }
+        } else {
+            if (!prefix.isEmpty()) {
+                uri = inScopeNs.get(prefix);
+                if (uri == null) {
+                    throw new XsltDynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
+                }
+            } else {
+                uri = defaultNs != null ? defaultNs : inScopeNs.get("");
+            }
+        }
+
+        if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
+            serializer.startElement(prefix, local, uri);
+            if (uri != null && !uri.isEmpty()) {
+                serializer.namespace(prefix, uri);
+            } else if (namespaceAvt != null && !namespaceAvt.isEmpty() && uri != null && uri.isEmpty() && prefix.isEmpty()) {
+                serializer.namespace("", "");
+            }
+        }
+    }
+
+    static void checkContextItemPresent(Controller controller, int contextNode) {
+        if (contextNode < 0) {
+            if (controller == null || controller.streamContext() == null || controller.streamContext().currentNode() == null) {
+                TransformRuntime.throwAbsentContextItem();
+            }
+        }
+    }
+
+    static int getFingerprint(NodeStore store, int contextNode) {
+        if (store != null && contextNode >= 0) {
+            return store.getFingerprint(contextNode);
+        }
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && ctrl.hasStreamContext()) {
+            de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctrl.streamContext().currentNode();
+            if (sni != null) {
+                return ctrl.namePool().getFingerprint(sni.uri(), sni.localName());
+            }
+        }
+        return -1;
+    }
+
+    static byte getNodeKind(NodeStore store, int contextNode) {
+        if (contextNode < 0 || contextNode >= 1_000_000_000) {
+            Item item = TransformRuntime.getSyntheticItem(contextNode);
+            if (item instanceof NodeItem ni) {
+                return ni.nodeStore().getNodeKind(ni.nodeId());
+            }
+            if (item instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
+                return xn.nodeKind();
+            }
+            Controller ctrl = TransformRuntime.getController();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctrl.streamContext().currentNode();
+                if (sni != null) {
+                    return sni.nodeKind();
+                }
+            }
+            return -1;
+        }
+        if (store == null) return -1;
+        return store.getNodeKind(contextNode);
+    }
 }

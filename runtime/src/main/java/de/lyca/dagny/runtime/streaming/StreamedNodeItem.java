@@ -57,7 +57,22 @@ public final class StreamedNodeItem implements XdmNode {
                 String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
                 String localName = reader.getLocalName() == null ? "" : reader.getLocalName();
                 String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-                yield new StreamedNodeItem(context, NodeKind.ELEMENT, depth, prefix, localName, uri, null);
+                StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, prefix, localName, uri, null);
+                int count = reader.getAttributeCount();
+                if (count == 0) {
+                    elem.attributes = Collections.emptyList();
+                } else {
+                    List<StreamedNodeItem> list = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        String p = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+                        String l = reader.getAttributeLocalName(i);
+                        String u = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+                        String v = reader.getAttributeValue(i);
+                        list.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, p, l, u, v));
+                    }
+                    elem.attributes = Collections.unmodifiableList(list);
+                }
+                yield elem;
             }
             case XMLStreamConstants.START_DOCUMENT ->
                 new StreamedNodeItem(context, NodeKind.DOCUMENT, 0, "", "", "", "");
@@ -182,6 +197,10 @@ public final class StreamedNodeItem implements XdmNode {
      * Motionless query for all attributes of this element node.
      * Populates attribute representations lazily without buffer allocations when empty.
      */
+    public void setAttributes(List<StreamedNodeItem> attributes) {
+        this.attributes = attributes != null ? Collections.unmodifiableList(attributes) : Collections.emptyList();
+    }
+
     public List<StreamedNodeItem> attributes() {
         if (nodeKind != NodeKind.ELEMENT) {
             return Collections.emptyList();
@@ -266,6 +285,10 @@ public final class StreamedNodeItem implements XdmNode {
 
     public StreamedNodeItem getAttribute(String targetLocalName) {
         return getAttribute(targetLocalName, null);
+    }
+
+    public int getFingerprint() {
+        return de.lyca.dagny.runtime.nodestore.NamePool.getDefault().getFingerprint(uri, localName);
     }
 
     @Override

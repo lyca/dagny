@@ -76,7 +76,7 @@ public final class TransformRuntime {
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final Map<String, WhitespaceFilter> STYLESHEET_WHITESPACE_FILTERS = new ConcurrentHashMap<>();
     private static final Map<String, ModeConfig> STYLESHEET_MODES = new ConcurrentHashMap<>();
-    private static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
+    static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
     static final Map<String, Map<Integer, Map<String, String>>> ATTRIBUTE_CONTEXTS = new ConcurrentHashMap<>();
     private static final Map<Integer, SequenceProducer> WITH_PARAM_PRODUCERS = new ConcurrentHashMap<>();
     private static final Map<Integer, InstructionExecutor> DOCUMENT_EXECUTORS = new ConcurrentHashMap<>();
@@ -1509,19 +1509,16 @@ public final class TransformRuntime {
         return false;
     }
 
+    public static void checkContextItemPresent(Controller controller, int contextNode) {
+        TransformInstructionHelper.checkContextItemPresent(controller, contextNode);
+    }
+
+    public static int getFingerprint(NodeStore store, int contextNode) {
+        return TransformInstructionHelper.getFingerprint(store, contextNode);
+    }
+
     public static byte getNodeKind(NodeStore store, int contextNode) {
-        if (contextNode < 0 || contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item instanceof NodeItem ni) {
-                return ni.nodeStore().getNodeKind(ni.nodeId());
-            }
-            if (item instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
-                return xn.nodeKind();
-            }
-            return -1;
-        }
-        if (store == null) return -1;
-        return store.getNodeKind(contextNode);
+        return TransformInstructionHelper.getNodeKind(store, contextNode);
     }
 
     public static void outputAtomicItem(int contextNode, XmlSerializer serializer) {

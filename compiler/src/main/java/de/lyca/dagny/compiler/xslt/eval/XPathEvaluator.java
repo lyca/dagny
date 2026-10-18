@@ -401,6 +401,10 @@ public final class XPathEvaluator {
             return ctx.contextItem();
         }
         if (ctx.contextNode() < 0) {
+            if (ctx.controller() != null && ctx.controller().hasStreamContext()) {
+                de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctx.controller().streamContext().currentNode();
+                if (sni != null) return sni;
+            }
             throw new XsltDynamicError("XPDY0002", "Context item is absent");
         }
         if (ctx.contextNode() >= 1_000_000_000) {
@@ -925,6 +929,24 @@ public final class XPathEvaluator {
                                     currentSni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
                             if (matchesStreamedNodeTest(step.nodeTest(), docItem) && testStreamedPredicates(step.predicates(), docItem, ctx)) {
                                 next.add(docItem);
+                            }
+                        }
+                    } else if (step.axis() == Axis.ANCESTOR || step.axis() == Axis.ANCESTOR_OR_SELF) {
+                        if (currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
+                            List<de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement> ancestors =
+                                    currentSni.streamContext().cursor().getAncestorElements();
+                            for (int a = 0; a < ancestors.size(); a++) {
+                                de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement p = ancestors.get(a);
+                                de.lyca.dagny.runtime.streaming.StreamedNodeItem ancItem = new de.lyca.dagny.runtime.streaming.StreamedNodeItem(
+                                        currentSni.streamContext(), NodeKind.ELEMENT, a + 1, p.prefix(), p.localName(), p.uri(), null);
+                                if (matchesStreamedNodeTest(step.nodeTest(), ancItem) && testStreamedPredicates(step.predicates(), ancItem, ctx)) {
+                                    next.add(ancItem);
+                                }
+                            }
+                            if (step.axis() == Axis.ANCESTOR_OR_SELF && currentSni.nodeKind() == NodeKind.ELEMENT) {
+                                if (matchesStreamedNodeTest(step.nodeTest(), currentSni) && testStreamedPredicates(step.predicates(), currentSni, ctx)) {
+                                    next.add(currentSni);
+                                }
                             }
                         }
                     }

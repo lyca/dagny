@@ -98,6 +98,7 @@ public final class DagnyTemplates implements Templates {
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         Controller controller = new Controller(executable);
+        controller.setNamePool(namePool);
         DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
         for (var entry : staticParameters.entrySet()) {
             transformer.setParameter(entry.getKey(), entry.getValue());

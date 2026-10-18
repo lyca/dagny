@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -97,6 +98,22 @@ public final class Controller {
     }
 
     @FunctionalInterface
+    public interface StreamingNavigatorBridge {
+        void navigate(Controller controller, de.lyca.dagny.runtime.streaming.StreamContext sCtx, Object selectAst, StreamNodeConsumer consumer) throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface StreamNodeConsumer {
+        void accept(de.lyca.dagny.runtime.streaming.StreamedNodeItem item, de.lyca.dagny.runtime.nodestore.NodeStore store, int contextNode, int depth) throws Exception;
+    }
+
+    private static volatile StreamingNavigatorBridge defaultStreamingNavigatorBridge;
+
+    public static void setDefaultStreamingNavigatorBridge(StreamingNavigatorBridge bridge) {
+        defaultStreamingNavigatorBridge = bridge;
+    }
+
+    @FunctionalInterface
     public interface OutputPropertiesResolver {
         OutputProperties resolveOutputProperties(Controller controller, String format, Map<String, String> inScopeNs, String useCharacterMaps);
     }
@@ -184,9 +201,12 @@ public final class Controller {
     private PatternMatcherBridge patternMatcherBridge = defaultPatternMatcherBridge;
     private AvtEvaluator avtEvaluator = defaultAvtEvaluator;
     private OutputPropertiesResolver outputPropertiesResolver = defaultOutputPropertiesResolver;
+    private StreamingNavigatorBridge streamingNavigatorBridge = defaultStreamingNavigatorBridge;
     private Map<String, String> stylesheetNamespaces;
     private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
     private final Deque<StreamContext> streamContextStack = new ArrayDeque<>();
+    private NamePool namePool;
+    private final Deque<Boolean> streamCopyElementStack = new ArrayDeque<>();
 
     // --- Document & Node State ---
     private final Map<String, NodeStore> documentCache = new HashMap<>();
@@ -284,6 +304,14 @@ public final class Controller {
         this.avtEvaluator = evaluator;
     }
 
+    public void setStreamingNavigatorBridge(StreamingNavigatorBridge bridge) {
+        this.streamingNavigatorBridge = bridge;
+    }
+
+    public StreamingNavigatorBridge streamingNavigatorBridge() {
+        return streamingNavigatorBridge != null ? streamingNavigatorBridge : defaultStreamingNavigatorBridge;
+    }
+
     public void setOutputPropertiesResolver(OutputPropertiesResolver resolver) {
         this.outputPropertiesResolver = resolver;
     }
@@ -298,6 +326,14 @@ public final class Controller {
 
     public Map<String, String> stylesheetNamespaces() {
         return stylesheetNamespaces;
+    }
+
+    public NamePool namePool() {
+        return namePool != null ? namePool : NamePool.getDefault();
+    }
+
+    public void setNamePool(NamePool namePool) {
+        this.namePool = namePool;
     }
 
     public void setStylesheetNamespaces(Map<String, String> namespaces) {
@@ -342,8 +378,20 @@ public final class Controller {
         return sc != null ? sc.currentNode() : null;
     }
 
+    public void pushStreamCopyElement(boolean isElement) {
+        streamCopyElementStack.push(isElement);
+    }
+
+    public boolean popStreamCopyElement() {
+        return !streamCopyElementStack.isEmpty() && streamCopyElementStack.pop();
+    }
+
     public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(item, 1, 1, ast);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return evalSequenceWithFocus(sni, 1, 1, ast);
@@ -362,6 +410,10 @@ public final class Controller {
 
     public Sequence evalSequenceWithFocus(NodeStore store, int contextNode, int position, int last, Object ast) {
         if (ast == null) return Sequence.empty();
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(item, position, last, ast);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return evalSequenceWithFocus(sni, position, last, ast);
@@ -432,6 +484,10 @@ public final class Controller {
     public String evaluateAvt(NodeStore store, int contextNode, Object avt) {
         if (avt == null) return "";
         if (avt instanceof String s && !s.contains("{")) return s;
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item != null) return evaluateAvt(item, avt);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return evaluateAvt(sni, avt);
@@ -1474,6 +1530,7 @@ public final class Controller {
         templateContextNodeStack.clear();
         iterateStack.clear();
         attachments.clear();
+        streamCopyElementStack.clear();
     }
 
     // --- Scoped Execution Helpers ---

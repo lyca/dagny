@@ -69,6 +69,7 @@ public final class CompilerRuntimeBridge {
             Map<String, String> mergedCharMaps = AstInstructionEvaluator.resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet);
             return baseProps.withCharacterMaps(mergedCharMaps);
         });
+        Controller.setDefaultStreamingNavigatorBridge(de.lyca.dagny.compiler.streaming.StreamingPathNavigator.INSTANCE);
         initialized = true;
     }
 

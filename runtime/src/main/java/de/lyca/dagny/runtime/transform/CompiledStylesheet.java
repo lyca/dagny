@@ -62,4 +62,30 @@ public interface CompiledStylesheet {
     default void applyImports(Controller controller, NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
         applyImports(store, contextNode, mode, serializer);
     }
+
+    default void applyTemplates(Controller controller, NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
+    }
+
+    default void applyTemplates(NodeStore store, int contextNode, String mode, XmlSerializer serializer) {
+        applyTemplates(null, store, contextNode, mode, serializer);
+    }
+
+    default void applyTemplatesWithSelect(Controller controller, NodeStore store, int contextNode, Object selectAst, String mode, XmlSerializer serializer) {
+    }
+
+    default boolean isModeStreamable(String mode) {
+        return false;
+    }
+
+    default void invokeForEachBody(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    }
+
+    default void invokeIterateBody(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    }
+
+    default void invokeIterateOnCompletion(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    }
+
+    default void invokeTemplate(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    }
 }

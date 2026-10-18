@@ -86,6 +86,40 @@ public final class StreamContext implements AutoCloseable {
         return false;
     }
 
+    /**
+     * Advances forward through the stream to the next child node (element, text, comment, or PI)
+     * at the given parent depth.
+     * Stops and returns false when the parent's END_ELEMENT is reached (depth &lt; parentDepth) or at EOF.
+     */
+    public boolean nextChildNode(int parentDepth) throws XMLStreamException {
+        while (cursor.hasNext()) {
+            int event = cursor.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                if (cursor.depth() == parentDepth + 1) {
+                    updateCurrentNode();
+                    return true;
+                }
+            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
+                if (cursor.depth() == parentDepth) {
+                    updateCurrentNode();
+                    return true;
+                }
+            } else if (event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                if (cursor.depth() == parentDepth) {
+                    updateCurrentNode();
+                    return true;
+                }
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                if (cursor.depth() < parentDepth) {
+                    updateCurrentNode();
+                    return false;
+                }
+            }
+        }
+        updateCurrentNode();
+        return false;
+    }
+
     // --- Accumulator Support ---
 
     /**

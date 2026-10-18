@@ -38,6 +38,19 @@ public final class CopyRuntime {
     // --- Shallow Copy Methods ---
 
     public static void startElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.startElement(sni.prefix(), sni.localName(), sni.uri());
+                    if (sni.uri() != null && !sni.uri().isEmpty()) {
+                        serializer.namespace(sni.prefix(), sni.uri());
+                    }
+                    return;
+                }
+            }
+        }
         int code = store.getNameCode(contextNode);
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
@@ -49,6 +62,16 @@ public final class CopyRuntime {
     }
 
     public static void endElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.endElement(sni.prefix(), sni.localName());
+                    return;
+                }
+            }
+        }
         int code = store.getNameCode(contextNode);
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
@@ -56,6 +79,16 @@ public final class CopyRuntime {
     }
 
     public static void attributeShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.attribute(sni.qName(), sni.stringValue());
+                    return;
+                }
+            }
+        }
         int code = store.getNameCode(contextNode);
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
@@ -64,6 +97,16 @@ public final class CopyRuntime {
     }
 
     public static void namespaceShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.namespace(sni.prefix(), sni.stringValue());
+                    return;
+                }
+            }
+        }
         int code = store.getNameCode(contextNode);
         String prefix = store.getNamePool().getLocalName(code);
         String uri = store.getRawValue(contextNode).toString();
@@ -71,10 +114,30 @@ public final class CopyRuntime {
     }
 
     public static void commentShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.comment(sni.stringValue());
+                    return;
+                }
+            }
+        }
         serializer.comment(store.getRawValue(contextNode));
     }
 
     public static void piShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        if (store == null || contextNode < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializer.processingInstruction(sni.localName(), sni.stringValue());
+                    return;
+                }
+            }
+        }
         int code = store.getNameCode(contextNode);
         String target = store.getNamePool().getLocalName(code);
         serializer.processingInstruction(target, store.getRawValue(contextNode).toString());
@@ -98,7 +161,7 @@ public final class CopyRuntime {
             if (ctrl != null && ctrl.hasStreamContext()) {
                 StreamedNodeItem sni = ctrl.currentStreamedNode();
                 if (sni != null) {
-                    return copyStartStreamed(sni, copyNamespaces, serializer);
+                    return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
                 }
             }
             throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
@@ -108,7 +171,9 @@ public final class CopyRuntime {
         }
         if (contextNode >= 1_000_000_000 && ctrl != null) {
             Item item = ctrl.getSyntheticItem(contextNode);
-            if (item instanceof NodeItem ni) {
+            if (item instanceof StreamedNodeItem sni) {
+                return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
+            } else if (item instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 contextNode = ni.nodeId();
             } else if (item instanceof AtomicItem ai) {
@@ -194,19 +259,31 @@ public final class CopyRuntime {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
-        if ((store == null || contextNode < 0) && ctrl != null && ctrl.hasStreamContext()) {
-            StreamedNodeItem sni = ctrl.currentStreamedNode();
-            if (sni != null && sni.nodeKind() == NodeKind.ELEMENT) {
+        if (store == null || contextNode < 0) {
+            if (ctrl != null && ctrl.popStreamCopyElement()) {
                 serializer.endElement();
-                return;
             }
+            return;
         }
         if (contextNode >= 1_000_000_000 && ctrl != null) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 contextNode = ni.nodeId();
+            } else if (item instanceof StreamedNodeItem) {
+                if (ctrl.popStreamCopyElement()) {
+                    serializer.endElement();
+                }
+                return;
+            } else {
+                return;
             }
+        }
+        if (store == null || contextNode < 0) {
+            if (ctrl != null && ctrl.popStreamCopyElement()) {
+                serializer.endElement();
+            }
+            return;
         }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
@@ -664,9 +741,12 @@ public final class CopyRuntime {
         }
     }
 
-    private static boolean copyStartStreamed(StreamedNodeItem sni, boolean copyNamespaces, XmlSerializer serializer) {
+    private static boolean copyStartStreamed(Controller ctrl, StreamedNodeItem sni, boolean copyNamespaces, XmlSerializer serializer) {
         byte kind = sni.nodeKind();
         if (kind == NodeKind.ELEMENT) {
+            if (ctrl != null) {
+                ctrl.pushStreamCopyElement(true);
+            }
             serializer.startElement(sni.prefix(), sni.localName(), sni.uri());
             if (copyNamespaces && sni.streamContext() != null && sni.streamContext().cursor() != null) {
                 Map<String, String> inScope = sni.streamContext().cursor().getInScopeNamespaces();
@@ -695,6 +775,9 @@ public final class CopyRuntime {
             serializer.processingInstruction(sni.localName(), sni.stringValue());
             return false;
         } else if (kind == NodeKind.DOCUMENT) {
+            if (ctrl != null) {
+                ctrl.pushStreamCopyElement(false);
+            }
             return true;
         }
         return false;
