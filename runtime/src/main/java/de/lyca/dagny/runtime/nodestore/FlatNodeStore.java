@@ -3,8 +3,6 @@ package de.lyca.dagny.runtime.nodestore;
 import de.lyca.dagny.runtime.axis.NodeFilter;
 
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -48,7 +46,6 @@ public final class FlatNodeStore implements NodeStore {
     private volatile int virtualNsTotal = 0;
 
     private final char[] textBuffer;
-    private final MemorySegment memorySegment;
     private final NamePool namePool;
     private final int nodeCount;
     private final String documentUri;
@@ -73,14 +70,13 @@ public final class FlatNodeStore implements NodeStore {
             int[] nsPrefixCodes,
             int[] nsUriCodes,
             char[] textBuffer,
-            MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount
     ) {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, memorySegment, namePool, nodeCount, null, null);
+                textBuffer, namePool, nodeCount, null, null);
     }
 
     public FlatNodeStore(
@@ -100,7 +96,6 @@ public final class FlatNodeStore implements NodeStore {
             int[] nsPrefixCodes,
             int[] nsUriCodes,
             char[] textBuffer,
-            MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount,
             String documentUri
@@ -108,7 +103,7 @@ public final class FlatNodeStore implements NodeStore {
         this(parent, firstChild, nextSibling, prevSibling, firstAttribute, nextAttribute,
                 nodeKind, nameCode, valueOffset, valueLength, subtreeEnd,
                 nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, memorySegment, namePool, nodeCount, documentUri, documentUri);
+                textBuffer, namePool, nodeCount, documentUri, documentUri);
     }
 
     public FlatNodeStore(
@@ -128,7 +123,6 @@ public final class FlatNodeStore implements NodeStore {
             int[] nsPrefixCodes,
             int[] nsUriCodes,
             char[] textBuffer,
-            MemorySegment memorySegment,
             NamePool namePool,
             int nodeCount,
             String documentUri,
@@ -150,7 +144,6 @@ public final class FlatNodeStore implements NodeStore {
         this.nsPrefixCodes = Objects.requireNonNull(nsPrefixCodes);
         this.nsUriCodes = Objects.requireNonNull(nsUriCodes);
         this.textBuffer = textBuffer;
-        this.memorySegment = memorySegment;
         this.namePool = Objects.requireNonNull(namePool);
         this.nodeCount = nodeCount;
         this.documentUri = documentUri;
@@ -665,9 +658,6 @@ public final class FlatNodeStore implements NodeStore {
             int off = valueOffset[nodeId];
             if (textBuffer != null) {
                 return new CharSequenceSlice(textBuffer, off, len);
-            } else if (memorySegment != null) {
-                byte[] bytes = memorySegment.asSlice(off, len).toArray(ValueLayout.JAVA_BYTE);
-                return new String(bytes, StandardCharsets.UTF_8);
             }
             return "";
         } else if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
@@ -727,9 +717,6 @@ public final class FlatNodeStore implements NodeStore {
                     out.append(textBuffer[off + i]);
                 }
             }
-        } else if (memorySegment != null) {
-            byte[] bytes = memorySegment.asSlice(off, len).toArray(ValueLayout.JAVA_BYTE);
-            out.append(new String(bytes, StandardCharsets.UTF_8));
         }
     }
 
@@ -789,10 +776,6 @@ public final class FlatNodeStore implements NodeStore {
 
     public char[] getTextBuffer() {
         return textBuffer;
-    }
-
-    public MemorySegment getMemorySegment() {
-        return memorySegment;
     }
 
     private void checkNodeId(int nodeId) {

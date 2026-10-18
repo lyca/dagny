@@ -5,6 +5,8 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.RecordComponent;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class NodeItemTest {
@@ -39,5 +41,26 @@ class NodeItemTest {
         assertThat(rootItem).isEqualTo(sameRoot);
         assertThat(rootItem.hashCode()).isEqualTo(sameRoot.hashCode());
         assertThat(rootItem).isNotEqualTo(attrItem);
+    }
+
+    @Test
+    void testNodeItemRecordComponentsAndEquality() {
+        RecordComponent[] components = NodeItem.class.getRecordComponents();
+        assertThat(components).hasSize(2);
+        assertThat(components[0].getName()).isEqualTo("nodeStore");
+        assertThat(components[1].getName()).isEqualTo("nodeId");
+
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("elem");
+        builder.endElement();
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+
+        NodeItem item1 = new NodeItem(store, root);
+        NodeItem item2 = NodeItem.of(store, root);
+
+        assertThat(item1).isEqualTo(item2);
+        assertThat(item1.hashCode()).isEqualTo(item2.hashCode());
     }
 }

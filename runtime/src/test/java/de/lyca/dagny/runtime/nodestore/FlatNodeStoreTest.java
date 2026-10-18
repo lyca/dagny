@@ -4,8 +4,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.List;
@@ -154,32 +152,6 @@ class FlatNodeStoreTest {
             current = store.getNextSibling(current);
         }
         assertThat(seen).isEqualTo(count);
-    }
-
-    @Test
-    void testOffHeapMemorySegmentPayload() {
-        String payload = "Off-heap payload test";
-        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
-
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment segment = arena.allocate(bytes.length);
-            segment.copyFrom(MemorySegment.ofArray(bytes));
-
-            // Setup FlatNodeStore with off-heap segment
-            FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-            builder.setMemorySegment(segment);
-
-            int doc = builder.startDocument();
-            int elem = builder.startElement("test");
-            int attr = builder.addAttribute("val", payload);
-            builder.endElement();
-            builder.endDocument();
-
-            FlatNodeStore store = builder.build();
-
-            assertThat(store.getMemorySegment()).isSameAs(segment);
-            assertThat(store.getStringValue(attr)).isEqualTo(payload);
-        }
     }
 
     @Test

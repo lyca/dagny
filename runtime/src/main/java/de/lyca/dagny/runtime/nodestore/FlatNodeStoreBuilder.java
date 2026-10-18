@@ -1,6 +1,5 @@
 package de.lyca.dagny.runtime.nodestore;
 
-import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -33,7 +32,6 @@ public final class FlatNodeStoreBuilder {
 
     private char[] textBuffer;
     private int textLength = 0;
-    private MemorySegment memorySegment;
 
     // Stack tracking for open elements
     private int[] parentStack;
@@ -113,10 +111,6 @@ public final class FlatNodeStoreBuilder {
 
     public int stackDepth() {
         return stackTop + 1;
-    }
-
-    public void setMemorySegment(MemorySegment segment) {
-        this.memorySegment = segment;
     }
 
     public void addNamespaceDeclaration(int elemId, int prefixCode, int uriCode) {
@@ -710,7 +704,6 @@ public final class FlatNodeStoreBuilder {
                 finalNsPrefixCodes,
                 finalNsUriCodes,
                 finalTextBuffer,
-                memorySegment,
                 namePool,
                 nodeCount,
                 documentUri,

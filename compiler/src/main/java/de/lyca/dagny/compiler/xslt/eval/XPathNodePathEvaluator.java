@@ -52,11 +52,6 @@ final class XPathNodePathEvaluator {
     }
 
     static Sequence evalPathForNode(NodeItem nodeItem) {
-        if (nodeItem.parentItem() != null && nodeItem.nodeKind() == NodeKind.NAMESPACE) {
-            String parentPath = evalPathForNode(nodeItem.parentItem()).head().stringValue();
-            String step = computePathStep(nodeItem.nodeStore(), nodeItem.nodeId());
-            return StringValue.of(parentPath.equals("/") ? "/" + step : parentPath + "/" + step);
-        }
         return evalPathForNode(nodeItem.nodeStore(), nodeItem.nodeId());
     }
 

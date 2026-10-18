@@ -7,11 +7,7 @@ import java.util.Objects;
 /**
  * An XDM Item representing a node in a {@link NodeStore}.
  */
-public record NodeItem(NodeStore nodeStore, int nodeId, NodeItem parentItem) implements Item {
-
-    public NodeItem(NodeStore nodeStore, int nodeId) {
-        this(nodeStore, nodeId, null);
-    }
+public record NodeItem(NodeStore nodeStore, int nodeId) implements Item {
 
     public NodeItem {
         Objects.requireNonNull(nodeStore, "nodeStore must not be null");
@@ -21,11 +17,7 @@ public record NodeItem(NodeStore nodeStore, int nodeId, NodeItem parentItem) imp
     }
 
     public static NodeItem of(NodeStore nodeStore, int nodeId) {
-        return new NodeItem(nodeStore, nodeId, null);
-    }
-
-    public static NodeItem of(NodeStore nodeStore, int nodeId, NodeItem parentItem) {
-        return new NodeItem(nodeStore, nodeId, parentItem);
+        return new NodeItem(nodeStore, nodeId);
     }
 
     public byte nodeKind() {

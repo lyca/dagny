@@ -353,14 +353,11 @@ public final class XPathEvaluator {
         }
         if (result.isEmpty()) return Sequence.empty();
         if (result.get(0) instanceof NodeItem) {
-            boolean hasParentItem = result.stream().anyMatch(ni -> (ni instanceof NodeItem n) && n.parentItem() != null);
-            if (!hasParentItem) {
-                NodeStore s = ((NodeItem) result.get(0)).nodeStore();
-                boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
-                if (same) {
-                    int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
-                    return NodeSequence.of(s, ids, ids.length);
-                }
+            NodeStore s = ((NodeItem) result.get(0)).nodeStore();
+            boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
+            if (same) {
+                int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
+                return NodeSequence.of(s, ids, ids.length);
             }
         }
         return Sequence.of(result.toArray(Item[]::new));
@@ -371,14 +368,11 @@ public final class XPathEvaluator {
                 ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of(),
                 step, ctx);
         if (items.isEmpty()) return Sequence.empty();
-        boolean hasParentItem = items.stream().anyMatch(ni -> ni.parentItem() != null);
-        if (!hasParentItem) {
-            NodeStore s = items.get(0).nodeStore();
-            boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
-            if (same) {
-                int[] ids = items.stream().mapToInt(NodeItem::nodeId).toArray();
-                return NodeSequence.of(s, ids, ids.length);
-            }
+        NodeStore s = items.get(0).nodeStore();
+        boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
+        if (same) {
+            int[] ids = items.stream().mapToInt(NodeItem::nodeId).toArray();
+            return NodeSequence.of(s, ids, ids.length);
         }
         return Sequence.of(items.toArray(Item[]::new));
     }
@@ -766,12 +760,6 @@ public final class XPathEvaluator {
 
         List<NodeItem> result = new ArrayList<>();
         for (NodeItem c : contextNodes) {
-            if (step.axis() == Axis.PARENT && c.parentItem() != null) {
-                if (filter.test(c.parentItem().nodeStore(), c.parentItem().nodeId())) {
-                    result.add(c.parentItem());
-                }
-                continue;
-            }
             NodeStore store = c.nodeStore();
             NodeSequence matches = AxisNavigator.select(axis, store, c.nodeId(), filter);
             List<Integer> candidateList = new ArrayList<>(matches.size());
@@ -968,45 +956,36 @@ public final class XPathEvaluator {
         if (nodes.isEmpty()) {
             return Sequence.empty();
         }
-        boolean hasParentItem = false;
+        NodeStore firstStore = nodes.get(0).nodeStore();
+        boolean allSameStore = true;
         for (NodeItem ni : nodes) {
-            if (ni.parentItem() != null) {
-                hasParentItem = true;
+            if (ni.nodeStore() != firstStore) {
+                allSameStore = false;
                 break;
             }
         }
-        if (!hasParentItem) {
-            NodeStore firstStore = nodes.get(0).nodeStore();
-            boolean allSameStore = true;
-            for (NodeItem ni : nodes) {
-                if (ni.nodeStore() != firstStore) {
-                    allSameStore = false;
+        if (allSameStore) {
+            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().toArray();
+            boolean hasVirtual = false;
+            for (int id : nodeIds) {
+                if (FlatNodeStore.isVirtualNamespace(id)) {
+                    hasVirtual = true;
                     break;
                 }
             }
-            if (allSameStore) {
-                int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().toArray();
-                boolean hasVirtual = false;
-                for (int id : nodeIds) {
-                    if (FlatNodeStore.isVirtualNamespace(id)) {
-                        hasVirtual = true;
-                        break;
-                    }
+            if (!hasVirtual) {
+                Arrays.sort(nodeIds);
+            } else {
+                Integer[] boxed = new Integer[nodeIds.length];
+                for (int i = 0; i < nodeIds.length; i++) {
+                    boxed[i] = nodeIds[i];
                 }
-                if (!hasVirtual) {
-                    Arrays.sort(nodeIds);
-                } else {
-                    Integer[] boxed = new Integer[nodeIds.length];
-                    for (int i = 0; i < nodeIds.length; i++) {
-                        boxed[i] = nodeIds[i];
-                    }
-                    Arrays.sort(boxed, firstStore::compareDocumentOrder);
-                    for (int i = 0; i < nodeIds.length; i++) {
-                        nodeIds[i] = boxed[i];
-                    }
+                Arrays.sort(boxed, firstStore::compareDocumentOrder);
+                for (int i = 0; i < nodeIds.length; i++) {
+                    nodeIds[i] = boxed[i];
                 }
-                return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
             }
+            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
         }
         List<NodeItem> distinct = new ArrayList<>();
         Set<NodeItem> seen = new HashSet<>();
