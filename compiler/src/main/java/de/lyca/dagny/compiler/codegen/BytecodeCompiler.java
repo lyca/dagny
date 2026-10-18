@@ -175,6 +175,9 @@ public final class BytecodeCompiler {
         ClassDesc cdGroupingRuntime = ClassDesc.of("de.lyca.dagny.runtime.grouping.GroupingRuntime");
         ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
         ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
+        ClassDesc cdStreamingSourceRuntime = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
+        ClassDesc cdStaxStreamCursor = ClassDesc.of("de.lyca.dagny.runtime.streaming.StaxStreamCursor");
+        ClassDesc cdStreamContext = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamContext");
 
         // Collect all instruction bodies
         List<List<XsltInstruction>> allInstructionBodies = new ArrayList<>();
@@ -843,53 +846,14 @@ public final class BytecodeCompiler {
                 });
             }
 
-            for (int i = 0; i < sourceDocumentList.size(); i++) {
-                final int sdiIdx = i;
-                SourceDocumentInstruction sdi = sourceDocumentList.get(i);
-
-                clb.withMethodBody("sourceDocument_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.loadConstant(sdi.hrefAvt() != null ? sdi.hrefAvt() : "");
-                    cob.loadConstant(sdi.baseUri() != null ? sdi.baseUri() : "");
-                    cob.invokestatic(cdDocumentRuntime, "loadSourceDocument",
-                            MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                    cob.astore(5); // loadedStore in slot 5
-
-                    if (sdi.children() != null && !sdi.children().isEmpty()) {
-                        cob.aload(5);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        cob.istore(6); // docNode in slot 6
-
-                        cob.iconst_1();
-                        cob.iconst_1();
-                        cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
-
-                        cob.aload(0); // this
-                        cob.aload(1); // controller
-                        cob.aload(5); // loadedStore
-                        cob.iload(6); // docNode
-                        cob.aload(4); // serializer
-                        cob.invokevirtual(thisClass, "sourceDocumentBody_" + sdiIdx, templateType);
-
-                        cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    cob.return_();
-                });
-
-                clb.withMethodBody("sourceDocumentBody_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.aload(1);
-                    cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    emitInstructions(cob, thisClass, sdi.children(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
-                            forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
-                    cob.aload(1);
-                    cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.return_();
-                });
-            }
+            SourceDocumentInstructionCompiler.emitSourceDocumentMethods(
+                    clb, thisClass, templateType, sourceDocumentList,
+                    cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
+                    cdDocumentRuntime, cdStreamingSourceRuntime, cdStaxStreamCursor, cdStreamContext,
+                    constantPool, stylesheet,
+                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                    sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap.get()
+            );
 
             // Synthesize methods for each MergeInstruction: merge_i and mergeAction_i
             ClassDesc cdMergeState = ClassDesc.of("de.lyca.dagny.runtime.transform.MergeExecutionState");

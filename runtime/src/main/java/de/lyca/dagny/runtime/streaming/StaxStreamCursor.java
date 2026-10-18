@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.NodeItem;
+import org.codehaus.stax2.XMLStreamReader2;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -24,12 +25,18 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     private final XMLStreamReader reader;
+    private final AutoCloseable closeableResource;
     private int depth;
     private final java.util.List<AccumulatorHook> preDescentHooks = new java.util.ArrayList<>();
     private final java.util.List<AccumulatorHook> postDescentHooks = new java.util.ArrayList<>();
 
     public StaxStreamCursor(XMLStreamReader reader) {
+        this(reader, null);
+    }
+
+    public StaxStreamCursor(XMLStreamReader reader, AutoCloseable closeableResource) {
         this.reader = Objects.requireNonNull(reader, "reader must not be null");
+        this.closeableResource = closeableResource;
         this.depth = 0;
     }
 
@@ -104,6 +111,10 @@ public class StaxStreamCursor implements AutoCloseable {
 
     public XMLStreamReader getReader() {
         return reader;
+    }
+
+    public XMLStreamReader2 getReader2() {
+        return reader instanceof XMLStreamReader2 r2 ? r2 : null;
     }
 
     public int depth() {
@@ -243,6 +254,12 @@ public class StaxStreamCursor implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        reader.close();
+        try {
+            reader.close();
+        } finally {
+            if (closeableResource != null) {
+                closeableResource.close();
+            }
+        }
     }
 }

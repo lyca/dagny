@@ -1515,6 +1515,9 @@ public final class TransformRuntime {
             if (item instanceof NodeItem ni) {
                 return ni.nodeStore().getNodeKind(ni.nodeId());
             }
+            if (item instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
+                return xn.nodeKind();
+            }
             return -1;
         }
         if (store == null) return -1;
