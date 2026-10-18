@@ -19,8 +19,8 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Runtime execution support for streaming source documents ({@code xsl:source-document streamable="yes"}).
- * Manages Woodstox StAX2 cursor lifecycles, URI resolution, entity limits, and stream context binding.
+ * Runtime helper for opening and executing streamable {@code xsl:source-document}
+ * pipelines backed by StAX / Woodstox {@link XMLStreamReader2}.
  */
 public final class StreamingSourceRuntime {
 
@@ -30,14 +30,12 @@ public final class StreamingSourceRuntime {
     private StreamingSourceRuntime() {}
 
     /**
-     * Creates a Woodstox {@link XMLInputFactory2} configured for streaming:
-     * namespace-aware, entity expansion limits, and interned names.
+     * Creates a pre-configured Woodstox XMLInputFactory2 instance with namespace awareness,
+     * symbol interning, and entity expansion limits to prevent XML bomb (Billion Laughs) attacks.
      */
     public static XMLInputFactory2 createInputFactory() {
-        WstxInputFactory factory = new WstxInputFactory();
+        XMLInputFactory2 factory = new WstxInputFactory();
         factory.setProperty(XMLInputFactory2.IS_NAMESPACE_AWARE, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
         factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, DEFAULT_MAX_ENTITY_COUNT);
@@ -113,7 +111,7 @@ public final class StreamingSourceRuntime {
         try {
             XMLInputFactory2 factory = createInputFactory();
             XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
-            return new StaxStreamCursor(reader, in);
+            return new StaxStreamCursor(reader, in, systemId);
         } catch (Exception e) {
             if (in != null) {
                 try {
@@ -140,10 +138,17 @@ public final class StreamingSourceRuntime {
      * Creates a {@link StaxStreamCursor} from an existing Reader (primarily for testing).
      */
     public static StaxStreamCursor openCursor(Reader reader) throws XMLStreamException {
+        return openCursor(reader, null);
+    }
+
+    /**
+     * Creates a {@link StaxStreamCursor} from an existing Reader and base URI (primarily for testing).
+     */
+    public static StaxStreamCursor openCursor(Reader reader, String systemId) throws XMLStreamException {
         Objects.requireNonNull(reader, "reader must not be null");
         XMLInputFactory2 factory = createInputFactory();
-        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(reader);
-        return new StaxStreamCursor(xmlReader, reader);
+        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, reader);
+        return new StaxStreamCursor(xmlReader, reader, systemId);
     }
 
     /**
@@ -153,7 +158,7 @@ public final class StreamingSourceRuntime {
         Objects.requireNonNull(in, "in must not be null");
         XMLInputFactory2 factory = createInputFactory();
         XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
-        return new StaxStreamCursor(xmlReader, in);
+        return new StaxStreamCursor(xmlReader, in, systemId);
     }
 
     /**

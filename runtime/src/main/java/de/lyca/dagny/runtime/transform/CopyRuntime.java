@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -90,7 +91,16 @@ public final class CopyRuntime {
     }
 
     public static boolean copyStart(Controller ctrl, NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
         if (store == null || contextNode < 0) {
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    return copyStartStreamed(sni, copyNamespaces, serializer);
+                }
+            }
             throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
         }
         if (ctrl == null) {
@@ -184,6 +194,13 @@ public final class CopyRuntime {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
+        if ((store == null || contextNode < 0) && ctrl != null && ctrl.hasStreamContext()) {
+            StreamedNodeItem sni = ctrl.currentStreamedNode();
+            if (sni != null && sni.nodeKind() == NodeKind.ELEMENT) {
+                serializer.endElement();
+                return;
+            }
+        }
         if (contextNode >= 1_000_000_000 && ctrl != null) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
@@ -232,6 +249,8 @@ public final class CopyRuntime {
                         } else {
                             copiedItems.add(item);
                         }
+                    } else if (item instanceof StreamedNodeItem sni) {
+                        copiedItems.add(de.lyca.dagny.runtime.fn.NodePathFunctions.copyStreamedNode(sni));
                     } else {
                         copiedItems.add(item);
                     }
@@ -242,6 +261,11 @@ public final class CopyRuntime {
             if (s.head() instanceof NodeItem ni) {
                 byte k = ni.nodeStore().getNodeKind(ni.nodeId());
                 if (k == NodeKind.ATTRIBUTE) {
+                    serializer.recordSequence(s);
+                    return;
+                }
+            } else if (s.head() instanceof StreamedNodeItem sni) {
+                if (sni.nodeKind() == NodeKind.ATTRIBUTE) {
                     serializer.recordSequence(s);
                     return;
                 }
@@ -256,6 +280,9 @@ public final class CopyRuntime {
     public static void emitCopyOfItem(Item item, boolean copyNamespaces, XmlSerializer serializer) {
         if (item instanceof NodeItem ni) {
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+            serializer.resetAtomicState();
+        } else if (item instanceof StreamedNodeItem sni) {
+            serializeStreamedNode(sni, copyNamespaces, serializer);
             serializer.resetAtomicState();
         } else if (item instanceof ArrayItem arr) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
@@ -596,6 +623,81 @@ public final class CopyRuntime {
         if (it instanceof DecimalValue dec) return dec.stringValue();
         if (it instanceof FloatValue fv) return fv.stringValue();
         return '"' + escapeJson(it.stringValue()) + '"';
+    }
+
+    public static void serializeStreamedNode(StreamedNodeItem sni, boolean copyNamespaces, XmlSerializer serializer) {
+        byte kind = sni.nodeKind();
+        switch (kind) {
+            case NodeKind.ELEMENT -> {
+                if (sni.streamContext() != null && sni.streamContext().cursor() != null) {
+                    try {
+                        sni.streamContext().cursor().streamSubtreeToSerializer(serializer, copyNamespaces);
+                    } catch (javax.xml.stream.XMLStreamException e) {
+                        throw new XsltDynamicError("XTDE0450", "Failed to stream element subtree", e);
+                    }
+                } else {
+                    serializer.atomicValue(sni.stringValue());
+                }
+            }
+            case NodeKind.ATTRIBUTE -> {
+                serializer.attribute(sni.qName(), sni.stringValue());
+            }
+            case NodeKind.TEXT -> {
+                serializer.characters(sni.stringValue(), false);
+            }
+            case NodeKind.COMMENT -> {
+                serializer.comment(sni.stringValue());
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                serializer.processingInstruction(sni.localName(), sni.stringValue());
+            }
+            case NodeKind.DOCUMENT -> {
+                if (sni.streamContext() != null && sni.streamContext().cursor() != null) {
+                    try {
+                        sni.streamContext().cursor().streamDocumentToSerializer(serializer, copyNamespaces);
+                    } catch (javax.xml.stream.XMLStreamException e) {
+                        throw new XsltDynamicError("XTDE0450", "Failed to stream document", e);
+                    }
+                }
+            }
+            default -> serializer.atomicValue(sni.stringValue());
+        }
+    }
+
+    private static boolean copyStartStreamed(StreamedNodeItem sni, boolean copyNamespaces, XmlSerializer serializer) {
+        byte kind = sni.nodeKind();
+        if (kind == NodeKind.ELEMENT) {
+            serializer.startElement(sni.prefix(), sni.localName(), sni.uri());
+            if (copyNamespaces && sni.streamContext() != null && sni.streamContext().cursor() != null) {
+                Map<String, String> inScope = sni.streamContext().cursor().getInScopeNamespaces();
+                for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                    String p = entry.getKey();
+                    if (!"xml".equals(p)) {
+                        serializer.namespace(p, entry.getValue());
+                    }
+                }
+            } else if (!sni.prefix().isEmpty()) {
+                serializer.namespace(sni.prefix(), sni.uri());
+            } else if (!sni.uri().isEmpty()) {
+                serializer.namespace("", sni.uri());
+            }
+            return true;
+        } else if (kind == NodeKind.ATTRIBUTE) {
+            serializer.attribute(sni.qName(), sni.stringValue());
+            return false;
+        } else if (kind == NodeKind.TEXT) {
+            serializer.characters(sni.stringValue(), false);
+            return false;
+        } else if (kind == NodeKind.COMMENT) {
+            serializer.comment(sni.stringValue());
+            return false;
+        } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            serializer.processingInstruction(sni.localName(), sni.stringValue());
+            return false;
+        } else if (kind == NodeKind.DOCUMENT) {
+            return true;
+        }
+        return false;
     }
 
     private static String escapeJson(String s) {

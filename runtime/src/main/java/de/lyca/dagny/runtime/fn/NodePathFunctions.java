@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import de.lyca.dagny.runtime.collation.*;
 import java.util.Arrays;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
 
 public final class NodePathFunctions {
@@ -218,6 +219,8 @@ public final class NodePathFunctions {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
                 result.add(deepCopyNode(ni));
+            } else if (item instanceof StreamedNodeItem sni) {
+                result.add(copyStreamedNode(sni));
             } else {
                 result.add(item);
             }
@@ -226,6 +229,33 @@ public final class NodePathFunctions {
             return result.get(0);
         }
         return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static NodeItem copyStreamedNode(StreamedNodeItem sni) {
+        if (sni.nodeKind() == NodeKind.ELEMENT || sni.nodeKind() == NodeKind.DOCUMENT) {
+            return sni.materializeSubtree();
+        }
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
+        int rootId;
+        switch (sni.nodeKind()) {
+            case NodeKind.ATTRIBUTE -> {
+                rootId = builder.addRootAttribute(sni.prefix(), sni.uri(), sni.localName(), sni.stringValue());
+            }
+            case NodeKind.TEXT -> {
+                rootId = builder.addRootText(sni.stringValue());
+            }
+            case NodeKind.COMMENT -> {
+                rootId = builder.addRootComment(sni.stringValue());
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                rootId = builder.addRootProcessingInstruction(sni.localName(), sni.stringValue());
+            }
+            default -> {
+                return sni.materializeSubtree();
+            }
+        }
+        FlatNodeStore store = builder.build();
+        return NodeItem.of(store, rootId);
     }
 
     public static NodeItem deepCopyNode(NodeItem ni) {
@@ -286,6 +316,8 @@ public final class NodePathFunctions {
             Item item = it.next();
             if (item instanceof NodeItem ni) {
                 result.add(snapshotNode(ni));
+            } else if (item instanceof StreamedNodeItem sni) {
+                result.add(sni.snapshot());
             } else {
                 result.add(item);
             }

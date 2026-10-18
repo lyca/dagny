@@ -136,6 +136,7 @@ public final class AstInstructionEvaluator {
     }
 
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
+
         int arity = args != null ? args.size() : 0;
         FunctionDefinition func = getFunction(name, arity);
         if (func == null && name.contains(":")) {
@@ -646,7 +647,12 @@ public final class AstInstructionEvaluator {
                     Sequence val = evalSequence(store, contextNode, copySelectAst);
                     SequenceIterator it = val.iterate();
                     while (it.hasNext()) {
-                        resultItems.add(it.next());
+                        Item item = it.next();
+                        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+                            resultItems.add(de.lyca.dagny.runtime.fn.NodePathFunctions.copyStreamedNode(sni));
+                        } else {
+                            resultItems.add(item);
+                        }
                     }
                 }
             } else if (inst instanceof SequenceInstruction seq) {
@@ -1027,6 +1033,13 @@ public final class AstInstructionEvaluator {
             de.lyca.dagny.compiler.xslt.model.Stylesheet ss,
             List<Item> resultItems
     ) {
+        if (node >= 1_000_000_000) {
+            Item itm = TransformRuntime.getSyntheticItem(node);
+            if (itm instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                node = ni.nodeId();
+            }
+        }
         TemplateRule target = null;
         if (ss != null) {
             for (TemplateRule tr : ss.templates()) {

@@ -1802,6 +1802,14 @@ public final class BuiltInFunctions {
     public static NodeItem snapshotNode(NodeItem ni) {
         return NodePathFunctions.snapshotNode(ni);
     }
+    public static NodeItem snapshotNode(Item item) {
+        if (item instanceof NodeItem ni) {
+            return NodePathFunctions.snapshotNode(ni);
+        } else if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            return sni.snapshot();
+        }
+        throw new IllegalArgumentException("Cannot snapshot non-node item: " + item);
+    }
     public static Sequence outermost(Sequence seq) {
         return NodePathFunctions.outermost(seq);
     }

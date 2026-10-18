@@ -1587,6 +1587,12 @@ public final class TransformRuntime {
     }
 
     public static boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item != null) {
+                return getController().matchesPattern(item, patternAst);
+            }
+        }
         return getController().matchesPattern(store, contextNode, patternAst);
     }
 

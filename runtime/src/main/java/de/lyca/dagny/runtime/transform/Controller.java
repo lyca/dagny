@@ -401,6 +401,10 @@ public final class Controller {
 
     public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
         if (patternAst == null) return false;
+        if (contextNode >= 1_000_000_000) {
+            Item item = getSyntheticItem(contextNode);
+            if (item != null) return matchesPattern(item, patternAst);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return matchesPattern(sni, patternAst);

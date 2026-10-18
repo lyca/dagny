@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
 import javax.xml.stream.XMLStreamConstants;
@@ -44,8 +45,11 @@ public final class StreamedNodeItem implements XdmNode {
     public static StreamedNodeItem forCurrentEvent(StreamContext context) {
         Objects.requireNonNull(context, "context must not be null");
         StaxStreamCursor cursor = context.cursor();
+        if (cursor == null) {
+            return new StreamedNodeItem(context, NodeKind.ANY, 0, "", "", "", "");
+        }
         XMLStreamReader reader = cursor.getReader();
-        int event = cursor.getEventType();
+        int event = reader.getEventType();
         int depth = cursor.depth();
 
         return switch (event) {
@@ -111,6 +115,43 @@ public final class StreamedNodeItem implements XdmNode {
 
     public StreamContext streamContext() {
         return streamContext;
+    }
+
+    /**
+     * Materializes the subtree at this streamed node into a grounded NodeItem.
+     * Advances the stream cursor past this element.
+     */
+    public NodeItem materializeSubtree() {
+        if (streamContext != null && streamContext.cursor() != null) {
+            try {
+                if (nodeKind == NodeKind.DOCUMENT) {
+                    return streamContext.cursor().materializeDocument();
+                }
+                return streamContext.cursor().materializeSubtree();
+            } catch (XMLStreamException e) {
+                throw new RuntimeException("Failed to materialize subtree for streaming node", e);
+            }
+        }
+        throw new IllegalStateException("No active stream cursor for StreamedNodeItem");
+    }
+
+    /**
+     * Materializes a grounded snapshot of this streamed node (including ancestor spine)
+     * into a FlatNodeStore slice.
+     */
+    public NodeItem snapshot() {
+        if (streamContext != null && streamContext.cursor() != null) {
+            try {
+                if (nodeKind == NodeKind.ELEMENT) {
+                    return streamContext.cursor().materializeSnapshotSubtree();
+                } else {
+                    return streamContext.cursor().materializeSnapshotNode(this);
+                }
+            } catch (XMLStreamException e) {
+                throw new RuntimeException("Failed to create snapshot for streaming node", e);
+            }
+        }
+        throw new IllegalStateException("No active stream cursor for StreamedNodeItem");
     }
 
     /**

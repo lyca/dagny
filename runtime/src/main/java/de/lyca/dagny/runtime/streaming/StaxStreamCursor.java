@@ -3,19 +3,25 @@ package de.lyca.dagny.runtime.streaming;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import org.codehaus.stax2.XMLStreamReader2;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
  * Lightweight StAX-based cursor that wraps an {@link XMLStreamReader}
- * and tracks element nesting depth for streamable evaluation.
+ * and tracks element nesting depth, ancestor context, and in-scope namespaces
+ * for streamable evaluation.
  */
 public class StaxStreamCursor implements AutoCloseable {
 
@@ -24,20 +30,45 @@ public class StaxStreamCursor implements AutoCloseable {
         void onEvent(int eventType, int depth, XMLStreamReader reader);
     }
 
+    /**
+     * Snapshot metadata of an ancestor element in the stream spine.
+     */
+    public record AncestorElement(
+            String prefix,
+            String uri,
+            String localName,
+            List<AttributeData> attributes,
+            Map<String, String> namespaces
+    ) {
+        public record AttributeData(String prefix, String uri, String localName, String value) {}
+    }
+
     private final XMLStreamReader reader;
     private final AutoCloseable closeableResource;
+    private final String baseUri;
     private int depth;
-    private final java.util.List<AccumulatorHook> preDescentHooks = new java.util.ArrayList<>();
-    private final java.util.List<AccumulatorHook> postDescentHooks = new java.util.ArrayList<>();
+    private final List<AccumulatorHook> preDescentHooks = new ArrayList<>();
+    private final List<AccumulatorHook> postDescentHooks = new ArrayList<>();
+    private final List<AncestorElement> ancestorStack = new ArrayList<>();
+    private final List<Map<String, String>> namespaceStack = new ArrayList<>();
 
     public StaxStreamCursor(XMLStreamReader reader) {
-        this(reader, null);
+        this(reader, null, null);
     }
 
     public StaxStreamCursor(XMLStreamReader reader, AutoCloseable closeableResource) {
+        this(reader, closeableResource, null);
+    }
+
+    public StaxStreamCursor(XMLStreamReader reader, AutoCloseable closeableResource, String baseUri) {
         this.reader = Objects.requireNonNull(reader, "reader must not be null");
         this.closeableResource = closeableResource;
+        this.baseUri = baseUri;
         this.depth = 0;
+        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+            this.depth = 1;
+            recordCurrentElement();
+        }
     }
 
     public void addPreDescentHook(AccumulatorHook hook) {
@@ -121,6 +152,10 @@ public class StaxStreamCursor implements AutoCloseable {
         return depth;
     }
 
+    public String getBaseUri() {
+        return baseUri;
+    }
+
     public int getEventType() {
         return reader.getEventType();
     }
@@ -133,6 +168,7 @@ public class StaxStreamCursor implements AutoCloseable {
         int event = reader.next();
         if (event == XMLStreamConstants.START_ELEMENT) {
             depth++;
+            recordCurrentElement();
             for (AccumulatorHook hook : preDescentHooks) {
                 hook.onEvent(event, depth, reader);
             }
@@ -140,9 +176,80 @@ public class StaxStreamCursor implements AutoCloseable {
             for (AccumulatorHook hook : postDescentHooks) {
                 hook.onEvent(event, depth, reader);
             }
+            removeCurrentElement();
             depth--;
         }
         return event;
+    }
+
+    private void recordCurrentElement() {
+        int nsCount = reader.getNamespaceCount();
+        Map<String, String> ns = nsCount > 0 ? new LinkedHashMap<>(nsCount) : Collections.emptyMap();
+        for (int i = 0; i < nsCount; i++) {
+            String p = reader.getNamespacePrefix(i);
+            String u = reader.getNamespaceURI(i);
+            ns.put(p != null ? p : "", u != null ? u : "");
+        }
+        namespaceStack.add(ns);
+
+        int attrCount = reader.getAttributeCount();
+        List<AncestorElement.AttributeData> attrs = attrCount > 0 ? new ArrayList<>(attrCount) : Collections.emptyList();
+        for (int i = 0; i < attrCount; i++) {
+            attrs.add(new AncestorElement.AttributeData(
+                    reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i),
+                    reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i),
+                    reader.getAttributeLocalName(i),
+                    reader.getAttributeValue(i)
+            ));
+        }
+
+        String p = reader.getPrefix() == null ? "" : reader.getPrefix();
+        String u = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+        String l = reader.getLocalName();
+        ancestorStack.add(new AncestorElement(p, u, l, attrs, ns));
+    }
+
+    private void removeCurrentElement() {
+        if (!ancestorStack.isEmpty()) {
+            ancestorStack.remove(ancestorStack.size() - 1);
+        }
+        if (!namespaceStack.isEmpty()) {
+            namespaceStack.remove(namespaceStack.size() - 1);
+        }
+    }
+
+    /**
+     * Returns all in-scope namespaces currently active at this cursor position.
+     */
+    public Map<String, String> getInScopeNamespaces() {
+        Map<String, String> result = new LinkedHashMap<>();
+        result.put("xml", "http://www.w3.org/XML/1998/namespace");
+        for (Map<String, String> map : namespaceStack) {
+            result.putAll(map);
+        }
+        return result;
+    }
+
+    /**
+     * Returns the stack of strict ancestor elements above the current element.
+     */
+    public List<AncestorElement> getAncestorElements() {
+        if (depth <= 1 || ancestorStack.size() <= 1) {
+            return Collections.emptyList();
+        }
+        int count = Math.min(depth - 1, ancestorStack.size() - 1);
+        if (count <= 0) return Collections.emptyList();
+        return new ArrayList<>(ancestorStack.subList(0, count));
+    }
+
+    /**
+     * Returns the current element's metadata from the element stack, or null if none.
+     */
+    public AncestorElement getCurrentAncestorElement() {
+        if (!ancestorStack.isEmpty()) {
+            return ancestorStack.get(ancestorStack.size() - 1);
+        }
+        return null;
     }
 
     /**
@@ -173,31 +280,162 @@ public class StaxStreamCursor implements AutoCloseable {
         if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
             throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize subtree");
         }
-        int initialDepth = depth;
+        int targetDepth = depth;
         FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+            builder.setDocumentUri(baseUri);
+        }
         builder.startDocument();
-        copyCurrentElementAndSubtree(builder, initialDepth);
+        int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth);
         builder.endDocument();
         FlatNodeStore store = builder.build();
-        int rootElem = store.getFirstChild(store.getDocumentNode());
-        return NodeItem.of(store, rootElem != -1 ? rootElem : store.getDocumentNode());
+        return NodeItem.of(store, rootElemId);
     }
 
-    private void copyCurrentElementAndSubtree(FlatNodeStoreBuilder builder, int initialDepth) throws XMLStreamException {
-        String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
-        String localName = reader.getLocalName();
-        String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-        int elemId = builder.startElement(prefix, uri, localName);
+    /**
+     * Materializes the current element subtree along with its ancestor spine (ancestors and their
+     * attributes / namespaces) into a FlatNodeStore slice, advancing the cursor until the matching END_ELEMENT.
+     * Posture transitions to GROUNDED.
+     */
+    public NodeItem materializeSnapshotSubtree() throws XMLStreamException {
+        if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
+            throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize snapshot subtree");
+        }
+        int targetDepth = depth;
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+            builder.setDocumentUri(baseUri);
+        }
+        builder.startDocument();
 
-        int nsCount = reader.getNamespaceCount();
-        if (nsCount > 0) {
-            NamePool np = builder.getNamePool();
-            for (int i = 0; i < nsCount; i++) {
-                String p = reader.getNamespacePrefix(i);
-                String u = reader.getNamespaceURI(i);
-                int pCode = np.allocatePrefixCode(p != null ? p : "");
-                int uCode = np.allocateUriCode(u != null ? u : "");
-                builder.addNamespaceDeclaration(elemId, pCode, uCode);
+        // 1. Ancestor spine
+        List<AncestorElement> ancestors = getAncestorElements();
+        for (AncestorElement a : ancestors) {
+            int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
+            for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
+                builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
+            }
+            for (AncestorElement.AttributeData ad : a.attributes()) {
+                builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
+            }
+        }
+
+        // 2. Target element and full subtree
+        int targetNodeId = copyCurrentElementAndSubtree(builder, targetDepth);
+
+        // 3. Close ancestor spine
+        for (int i = 0; i < ancestors.size(); i++) {
+            builder.endElement();
+        }
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+        return NodeItem.of(store, targetNodeId);
+    }
+
+    /**
+     * Materializes a snapshot of a non-element streamed node (attribute, text, comment, PI, or document).
+     */
+    public NodeItem materializeSnapshotNode(StreamedNodeItem sni) throws XMLStreamException {
+        if (sni.nodeKind() == NodeKind.ELEMENT) {
+            return materializeSnapshotSubtree();
+        }
+        if (sni.nodeKind() == NodeKind.DOCUMENT) {
+            return materializeDocument();
+        }
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+            builder.setDocumentUri(baseUri);
+        }
+        builder.startDocument();
+
+        List<AncestorElement> ancestors = new ArrayList<>(getAncestorElements());
+        if (!ancestorStack.isEmpty()) {
+            ancestors.add(ancestorStack.get(ancestorStack.size() - 1));
+        }
+
+        for (AncestorElement a : ancestors) {
+            int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
+            for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
+                builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
+            }
+            for (AncestorElement.AttributeData ad : a.attributes()) {
+                builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
+            }
+        }
+
+        int targetNodeId;
+        switch (sni.nodeKind()) {
+            case NodeKind.ATTRIBUTE -> {
+                targetNodeId = builder.addAttribute(sni.prefix(), sni.uri(), sni.localName(), sni.stringValue());
+            }
+            case NodeKind.TEXT -> {
+                targetNodeId = builder.addText(sni.stringValue());
+            }
+            case NodeKind.COMMENT -> {
+                targetNodeId = builder.addComment(sni.stringValue());
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                targetNodeId = builder.addProcessingInstruction(sni.localName(), sni.stringValue());
+            }
+            default -> throw new IllegalArgumentException("Unsupported streamed node kind for snapshot: " + sni.nodeKind());
+        }
+
+        for (int i = 0; i < ancestors.size(); i++) {
+            builder.endElement();
+        }
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+        return NodeItem.of(store, targetNodeId);
+    }
+
+    /**
+     * Materializes the entire streaming document into a memory-backed FlatNodeStore.
+     */
+    public NodeItem materializeDocument() throws XMLStreamException {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+            builder.setDocumentUri(baseUri);
+        }
+        builder.startDocument();
+        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+            copyCurrentElementAndSubtree(builder, depth);
+        }
+        while (reader.hasNext()) {
+            int event = next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                copyCurrentElementAndSubtree(builder, depth);
+            } else if (event == XMLStreamConstants.COMMENT) {
+                builder.addComment(reader.getText());
+            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                builder.addProcessingInstruction(reader.getPITarget(), reader.getPIData());
+            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
+                builder.addText(reader.getText());
+            } else if (event == XMLStreamConstants.END_DOCUMENT) {
+                break;
+            }
+        }
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+        return NodeItem.of(store, store.getDocumentNode());
+    }
+
+    private int copyCurrentElementAndSubtree(FlatNodeStoreBuilder builder, int targetDepth) throws XMLStreamException {
+        String rootPrefix = reader.getPrefix() == null ? "" : reader.getPrefix();
+        String rootUri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+        String rootLocalName = reader.getLocalName();
+        int rootElemId = builder.startElement(rootPrefix, rootUri, rootLocalName);
+
+        Map<String, String> inScope = getInScopeNamespaces();
+        for (Map.Entry<String, String> entry : inScope.entrySet()) {
+            String p = entry.getKey();
+            String u = entry.getValue();
+            if (!"xml".equals(p)) {
+                builder.addNamespaceDeclaration(rootElemId, p, u);
             }
         }
 
@@ -212,7 +450,25 @@ public class StaxStreamCursor implements AutoCloseable {
         while (reader.hasNext()) {
             int event = next();
             if (event == XMLStreamConstants.START_ELEMENT) {
-                copyCurrentElementAndSubtree(builder, initialDepth);
+                String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
+                String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+                String localName = reader.getLocalName();
+                int elemId = builder.startElement(prefix, uri, localName);
+
+                int nsCount = reader.getNamespaceCount();
+                for (int i = 0; i < nsCount; i++) {
+                    String p = reader.getNamespacePrefix(i);
+                    String u = reader.getNamespaceURI(i);
+                    builder.addNamespaceDeclaration(elemId, p != null ? p : "", u != null ? u : "");
+                }
+
+                for (int i = 0; i < reader.getAttributeCount(); i++) {
+                    String aPrefix = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+                    String aLocal = reader.getAttributeLocalName(i);
+                    String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+                    String aVal = reader.getAttributeValue(i);
+                    builder.addAttribute(aPrefix, aUri, aLocal, aVal);
+                }
             } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
                 builder.addText(reader.getText());
             } else if (event == XMLStreamConstants.COMMENT) {
@@ -221,9 +477,125 @@ public class StaxStreamCursor implements AutoCloseable {
                 builder.addProcessingInstruction(reader.getPITarget(), reader.getPIData());
             } else if (event == XMLStreamConstants.END_ELEMENT) {
                 builder.endElement();
-                if (depth < initialDepth) {
+                if (depth < targetDepth) {
                     break;
                 }
+            }
+        }
+        return rootElemId;
+    }
+
+    /**
+     * Streams the current element subtree directly into the given {@link XmlSerializer}
+     * without intermediate heap materialization (O(1) memory), advancing until the matching END_ELEMENT.
+     */
+    public void streamSubtreeToSerializer(XmlSerializer serializer, boolean copyNamespaces) throws XMLStreamException {
+        if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
+            throw new IllegalStateException("Cursor must be at START_ELEMENT to stream subtree");
+        }
+        int targetDepth = depth;
+
+        String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
+        String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+        String local = reader.getLocalName();
+        serializer.startElement(prefix, local, uri);
+
+        if (copyNamespaces) {
+            Map<String, String> inScope = getInScopeNamespaces();
+            for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                String p = entry.getKey();
+                if (!"xml".equals(p)) {
+                    serializer.namespace(p, entry.getValue());
+                }
+            }
+        } else {
+            if (prefix.isEmpty()) {
+                if (uri != null && !uri.isEmpty()) {
+                    serializer.namespace("", uri);
+                }
+            } else if (!"xml".equals(prefix)) {
+                serializer.namespace(prefix, uri != null ? uri : "");
+            }
+        }
+
+        int attrCount = reader.getAttributeCount();
+        for (int i = 0; i < attrCount; i++) {
+            String ap = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+            String al = reader.getAttributeLocalName(i);
+            String au = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+            String aVal = reader.getAttributeValue(i);
+            String qName = ap.isEmpty() ? al : ap + ":" + al;
+            if (!copyNamespaces && !ap.isEmpty() && !"xml".equals(ap) && au != null && !au.isEmpty()) {
+                serializer.namespace(ap, au);
+            }
+            serializer.attribute(qName, aVal);
+        }
+
+        while (reader.hasNext()) {
+            int event = next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                String cp = reader.getPrefix() == null ? "" : reader.getPrefix();
+                String cu = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
+                String cl = reader.getLocalName();
+                serializer.startElement(cp, cl, cu);
+
+                int nsCount = reader.getNamespaceCount();
+                for (int i = 0; i < nsCount; i++) {
+                    String p = reader.getNamespacePrefix(i);
+                    String u = reader.getNamespaceURI(i);
+                    if (!"xml".equals(p)) {
+                        serializer.namespace(p != null ? p : "", u != null ? u : "");
+                    }
+                }
+
+                int cAttrCount = reader.getAttributeCount();
+                for (int i = 0; i < cAttrCount; i++) {
+                    String ap = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+                    String al = reader.getAttributeLocalName(i);
+                    String au = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+                    String aVal = reader.getAttributeValue(i);
+                    String qName = ap.isEmpty() ? al : ap + ":" + al;
+                    if (!copyNamespaces && !ap.isEmpty() && !"xml".equals(ap) && au != null && !au.isEmpty()) {
+                        serializer.namespace(ap, au);
+                    }
+                    serializer.attribute(qName, aVal);
+                }
+            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
+                serializer.characters(reader.getText(), false);
+            } else if (event == XMLStreamConstants.COMMENT) {
+                serializer.comment(reader.getText());
+            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                serializer.processingInstruction(reader.getPITarget(), reader.getPIData());
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                String ep = reader.getPrefix() == null ? "" : reader.getPrefix();
+                String el = reader.getLocalName();
+                serializer.endElement(ep, el);
+                if (depth < targetDepth) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Streams the entire document directly into the given {@link XmlSerializer}.
+     */
+    public void streamDocumentToSerializer(XmlSerializer serializer, boolean copyNamespaces) throws XMLStreamException {
+        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+            streamSubtreeToSerializer(serializer, copyNamespaces);
+        }
+        while (reader.hasNext()) {
+            int event = next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                streamSubtreeToSerializer(serializer, copyNamespaces);
+            } else if (event == XMLStreamConstants.COMMENT) {
+                serializer.comment(reader.getText());
+            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                serializer.processingInstruction(reader.getPITarget(), reader.getPIData());
+            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
+                serializer.characters(reader.getText(), false);
+            } else if (event == XMLStreamConstants.END_DOCUMENT) {
+                break;
             }
         }
     }

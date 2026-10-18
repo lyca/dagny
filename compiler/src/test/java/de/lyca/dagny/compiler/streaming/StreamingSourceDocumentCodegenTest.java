@@ -118,4 +118,76 @@ class StreamingSourceDocumentCodegenTest {
 
         assertThat(writer.toString()).contains("<out><status>LOADED</status></out>");
     }
+
+    @Test
+    @DisplayName("Executes streamable source-document with xsl:copy-of select=\".\"")
+    void testExecuteStreamingCopyOf(@TempDir Path tempDir) throws Exception {
+        Path inputXml = tempDir.resolve("input.xml");
+        Files.writeString(inputXml, "<source attr=\"val\"><record id=\"r1\">text</record></source>");
+
+        String dummyXml = "<root/>";
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore dummyStore = xmlLoader.load(new StringReader(dummyXml));
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:source-document streamable="yes" href="%s">
+                                <xsl:copy-of select="."/>
+                            </xsl:source-document>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(inputXml.toUri().toString());
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(dummyStore, serializer);
+
+        assertThat(writer.toString()).contains("<out><source attr=\"val\"><record id=\"r1\">text</record></source></out>");
+    }
+
+    @Test
+    @DisplayName("Executes streamable source-document with fn:snapshot(/*)")
+    void testExecuteStreamingSnapshot(@TempDir Path tempDir) throws Exception {
+        Path inputXml = tempDir.resolve("input.xml");
+        Files.writeString(inputXml, "<root doc=\"1\"><item id=\"i1\">data</item></root>");
+
+        String dummyXml = "<root/>";
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore dummyStore = xmlLoader.load(new StringReader(dummyXml));
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:source-document streamable="yes" href="%s">
+                                <xsl:variable name="s" select="snapshot(/*)"/>
+                                <ans><xsl:value-of select="$s/@doc"/></ans>
+                                <child><xsl:value-of select="$s/item/@id"/></child>
+                            </xsl:source-document>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(inputXml.toUri().toString());
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(dummyStore, serializer);
+
+        assertThat(writer.toString()).contains("<out><ans>1</ans><child>i1</child></out>");
+    }
 }

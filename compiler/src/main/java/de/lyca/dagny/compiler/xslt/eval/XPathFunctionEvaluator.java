@@ -20,6 +20,7 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 
 import java.io.StringWriter;
 import java.util.*;
@@ -343,10 +344,12 @@ final class XPathFunctionEvaluator {
                     Sequence arg = args.get(0);
                     if (arg == null || arg.isEmpty()) return Sequence.empty();
                     Item item = arg.head();
-                    if (!(item instanceof NodeItem ni)) {
-                        throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
+                    if (item instanceof NodeItem ni) {
+                        return NodeItem.of(ni.nodeStore(), getRootNode(ni.nodeStore(), ni.nodeId()));
+                    } else if (item instanceof StreamedNodeItem sni) {
+                        return new StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
                     }
-                    return NodeItem.of(ni.nodeStore(), getRootNode(ni.nodeStore(), ni.nodeId()));
+                    throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
                 }
 
                 @Override
@@ -1434,6 +1437,9 @@ final class XPathFunctionEvaluator {
             case "copy-of":
                 if (arity == 0) {
                     if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
+                            return BuiltInFunctions.copyOf(ctx.controller().currentStreamedNode());
+                        }
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:copy-of()");
                     }
                     Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
@@ -1443,6 +1449,9 @@ final class XPathFunctionEvaluator {
             case "snapshot":
                 if (arity == 0) {
                     if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                        if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
+                            return BuiltInFunctions.snapshot(ctx.controller().currentStreamedNode());
+                        }
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:snapshot()");
                     }
                     Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
@@ -1566,6 +1575,8 @@ final class XPathFunctionEvaluator {
                 if (ctx.contextItem() instanceof NodeItem ni) {
                     targetNode = ni.nodeId();
                     targetStore = ni.nodeStore();
+                } else if (ctx.contextItem() instanceof StreamedNodeItem sni) {
+                    return new StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
                 } else {
                     throw new XsltDynamicError("XPTY0004", "Context item for fn:root() is not a node: " + ctx.contextItem());
                 }
@@ -1584,6 +1595,8 @@ final class XPathFunctionEvaluator {
             if (item instanceof NodeItem ni) {
                 targetNode = ni.nodeId();
                 targetStore = ni.nodeStore();
+            } else if (item instanceof StreamedNodeItem sni) {
+                return new StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
             } else {
                 throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
             }
