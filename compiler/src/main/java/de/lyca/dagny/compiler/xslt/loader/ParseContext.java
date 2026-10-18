@@ -1,7 +1,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xslt.model.NamespaceAliasDefinition;
-import org.w3c.dom.Element;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 
 import java.util.*;
 
@@ -21,7 +21,7 @@ public record ParseContext(
         List<NamespaceAliasDefinition> namespaceAliases,
         boolean declaredModesRequired,
         Set<String> declaredModeNames,
-        Map<String, Element> declaredAccumulators,
+        Set<String> declaredAccumulators,
         Set<String> usedPackagePrivateFunctions,
         Set<String> usedPackagePrivateTemplates,
         Set<String> usedPackagePrivateVariables,
@@ -43,7 +43,7 @@ public record ParseContext(
                 expandText, version != null ? version : "3.0",
                 importPrecedence, minImportPrecedence,
                 false, Set.of(), 0, false,
-                List.of(), false, Set.of(), Map.of(),
+                List.of(), false, Set.of(), Set.of(),
                 Set.of(), Set.of(), Set.of(), Set.of(), null);
     }
 
@@ -172,13 +172,13 @@ public record ParseContext(
                 usedPackagePrivateAttributeSets, defaultCollation);
     }
 
-    public ParseContext withDeclaredAccumulators(Map<String, Element> accs) {
+    public ParseContext withDeclaredAccumulators(Set<String> accs) {
         return new ParseContext(baseUri, namespaces, xpathDefaultNamespace, defaultMode, expandText, version,
                 importPrecedence, minImportPrecedence, isPackage, extensionNamespaces, templateDepth,
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
-                accs != null ? (accs.isEmpty() ? Map.of() : Collections.unmodifiableMap(new HashMap<>(accs))) : Map.of(), usedPackagePrivateFunctions,
-                usedPackagePrivateTemplates, usedPackagePrivateVariables, usedPackagePrivateAttributeSets,
-                defaultCollation);
+                accs != null ? (accs.isEmpty() ? Set.of() : Collections.unmodifiableSet(new HashSet<>(accs))) : Set.of(),
+                usedPackagePrivateFunctions, usedPackagePrivateTemplates, usedPackagePrivateVariables,
+                usedPackagePrivateAttributeSets, defaultCollation);
     }
 
     public ParseContext withUsedPackagePrivate(Set<String> funcs, Set<String> tmpls, Set<String> vars, Set<String> attrs) {
@@ -198,10 +198,10 @@ public record ParseContext(
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, collation);
     }
 
-    public static ParseContext root(org.w3c.dom.Element elem, String baseUri, String version) {
-        Map<String, String> ns = elem != null ? LoaderUtils.getInScopeNamespaces(elem) : Map.of();
-        boolean expandText = elem != null && LoaderUtils.getInScopeExpandText(elem);
-        String defaultCollation = elem != null ? LoaderUtils.getInScopeDefaultCollation(elem) : null;
+    public static ParseContext root(FlatNodeStore store, int rootNodeId, String baseUri, String version) {
+        Map<String, String> ns = (store != null && rootNodeId >= 0) ? store.getInScopeNamespaces(rootNodeId) : Map.of();
+        boolean expandText = store != null && rootNodeId >= 0 && LoaderUtils.getInScopeExpandText(store, rootNodeId);
+        String defaultCollation = store != null && rootNodeId >= 0 ? LoaderUtils.getInScopeDefaultCollation(store, rootNodeId) : null;
         return new ParseContext(
                 baseUri != null ? baseUri : "", ns,
                 null, "#default", expandText, version != null ? version : "3.0",
@@ -209,4 +209,9 @@ public record ParseContext(
         ).withDefaultCollation(defaultCollation);
     }
 
+    public static ParseContext root(FlatNodeStore store, int rootNodeId) {
+        String baseUri = (store != null && rootNodeId >= 0) ? store.getBaseUri(rootNodeId) : null;
+        String version = (store != null && rootNodeId >= 0) ? LoaderUtils.extractVersion(store, rootNodeId) : null;
+        return root(store, rootNodeId, baseUri, version);
+    }
 }

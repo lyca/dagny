@@ -90,7 +90,7 @@ public final class PrecedenceResolver {
         List<WhitespaceRule> whitespaceRules = new ArrayList<>();
         List<AccumulatorDefinition> accumulators = new ArrayList<>();
         List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
-        Map<String, Element> declaredAccumulators = new HashMap<>();
+        Set<String> declaredAccumulators = new HashSet<>();
         List<ExposeDeclaration> exposeDeclarations = new ArrayList<>();
         int declarationOrder = 0;
         int globalContextItemCount = 0;
@@ -141,8 +141,8 @@ public final class PrecedenceResolver {
             accumulators.addAll(imported.accumulators());
             decimalFormats.addAll(imported.decimalFormats());
             for (AccumulatorDefinition ad : imported.accumulators()) {
-                declaredAccumulators.put(ad.qnameKey(), null);
-                declaredAccumulators.put(ad.name(), null);
+                declaredAccumulators.add(ad.qnameKey());
+                declaredAccumulators.add(ad.name());
             }
             for (RawModeDeclaration rmd : allRawModes) {
                 declaredModeNames.add(rmd.name());
@@ -172,8 +172,8 @@ public final class PrecedenceResolver {
             accumulators.addAll(imported.accumulators());
             decimalFormats.addAll(imported.decimalFormats());
             for (AccumulatorDefinition ad : imported.accumulators()) {
-                declaredAccumulators.put(ad.qnameKey(), null);
-                declaredAccumulators.put(ad.name(), null);
+                declaredAccumulators.add(ad.qnameKey());
+                declaredAccumulators.add(ad.name());
             }
             for (RawModeDeclaration rmd : allRawModes) {
                 declaredModeNames.add(rmd.name());
@@ -232,16 +232,16 @@ public final class PrecedenceResolver {
                     accumulators.addAll(included.accumulators());
                     decimalFormats.addAll(included.decimalFormats());
                     for (AccumulatorDefinition ad : included.accumulators()) {
-                        declaredAccumulators.put(ad.qnameKey(), null);
-                        declaredAccumulators.put(ad.name(), null);
+                        declaredAccumulators.add(ad.qnameKey());
+                        declaredAccumulators.add(ad.name());
                     }
                     for (RawModeDeclaration rmd : allRawModes) {
                         declaredModeNames.add(rmd.name());
                     }
                 } else if ("accumulator".equals(localName)) {
                     AccumulatorDefinition accDef = modelBuilder.parseAccumulator(elem, thisPrecedence, context);
-                    declaredAccumulators.put(accDef.qnameKey(), elem);
-                    declaredAccumulators.put(accDef.name(), elem);
+                    declaredAccumulators.add(accDef.qnameKey());
+                    declaredAccumulators.add(accDef.name());
                     accumulators.add(accDef);
                 } else if ("mode".equals(localName)) {
                     RawModeDeclaration rawMode = modelBuilder.parseRawMode(elem, thisPrecedence, context);
@@ -718,7 +718,7 @@ public final class PrecedenceResolver {
         List<WhitespaceRule> whitespaceRules = new ArrayList<>();
         int declarationOrder = 0;
         int globalContextItemCount = 0;
-        Map<String, Element> declaredAccumulators = new HashMap<>();
+        Set<String> declaredAccumulators = new HashSet<>();
         List<AccumulatorDefinition> accumulators = new ArrayList<>();
         List<DecimalFormatDefinition> decimalFormats = new ArrayList<>();
 
@@ -780,8 +780,8 @@ public final class PrecedenceResolver {
                     accumulators.addAll(incStylesheet.accumulators());
                     decimalFormats.addAll(incStylesheet.decimalFormats());
                     for (AccumulatorDefinition ad : incStylesheet.accumulators()) {
-                        declaredAccumulators.put(ad.qnameKey(), null);
-                        declaredAccumulators.put(ad.name(), null);
+                        declaredAccumulators.add(ad.qnameKey());
+                        declaredAccumulators.add(ad.name());
                     }
                 } else if ("use-package".equals(localName)) {
                     packageLinker.processUsePackage(elem, loaded.defaultMode(), precedence, minImportPrecedence,
@@ -846,8 +846,8 @@ public final class PrecedenceResolver {
                     throw new XsltStaticError("XTSE0010", "xsl:expose is only allowed within top-level xsl:package");
                 } else if ("accumulator".equals(localName)) {
                     AccumulatorDefinition accDef = modelBuilder.parseAccumulator(elem, precedence, incContext);
-                    declaredAccumulators.put(accDef.qnameKey(), elem);
-                    declaredAccumulators.put(accDef.name(), elem);
+                    declaredAccumulators.add(accDef.qnameKey());
+                    declaredAccumulators.add(accDef.name());
                     accumulators.add(accDef);
                 } else if ("mode".equals(localName)) {
                     RawModeDeclaration rawMode = modelBuilder.parseRawMode(elem, precedence, incContext);

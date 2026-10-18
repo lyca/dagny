@@ -671,7 +671,7 @@ public SourceDocumentInstruction parseSourceDocument(Element elem, ParseContext 
 
         String useAccumulators = elem.hasAttribute("use-accumulators") ? elem.getAttribute("use-accumulators").trim() : null;
         if (useAccumulators != null && !useAccumulators.isEmpty()) {
-            Map<String, Element> decAccs = !(context.declaredAccumulators() == null) ? context.declaredAccumulators() : Map.of();
+            Set<String> decAccs = context.declaredAccumulators() != null ? context.declaredAccumulators() : Set.of();
             for (String token : useAccumulators.split("\\s+")) {
                 if (token.isEmpty() || "#all".equals(token) || "#none".equals(token)) continue;
                 String qnameKey;
@@ -688,7 +688,7 @@ public SourceDocumentInstruction parseSourceDocument(Element elem, ParseContext 
                 } else {
                     qnameKey = token;
                 }
-                if (!decAccs.containsKey(qnameKey) && !decAccs.containsKey(token)) {
+                if (!decAccs.contains(qnameKey) && !decAccs.contains(token)) {
                     throw new XsltStaticError("XTSE0130", "Accumulator '" + token + "' in use-accumulators is not declared");
                 }
             }

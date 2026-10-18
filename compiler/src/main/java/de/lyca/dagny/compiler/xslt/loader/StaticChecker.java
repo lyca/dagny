@@ -28,7 +28,7 @@ public final class StaticChecker {
         }
     }
 
-    public void validateUseAccumulators(List<RawModeDeclaration> allRawModes, Map<String, Element> declaredAccumulators, List<AccumulatorDefinition> accumulators) {
+    public void validateUseAccumulators(List<RawModeDeclaration> allRawModes, Set<String> declaredAccumulators, List<AccumulatorDefinition> accumulators) {
         for (RawModeDeclaration rmd : allRawModes) {
             if (rmd.useAccumulators() != null && !rmd.useAccumulators().isEmpty()) {
                 String[] tokens = rmd.useAccumulators().split("\\s+");
@@ -50,7 +50,7 @@ public final class StaticChecker {
                     } else {
                         qnameKey = token;
                     }
-                    if (!declaredAccumulators.containsKey(qnameKey) && !declaredAccumulators.containsKey(token)) {
+                    if (!declaredAccumulators.contains(qnameKey) && !declaredAccumulators.contains(token)) {
                         boolean found = false;
                         for (AccumulatorDefinition acc : accumulators) {
                             if (acc.name().equals(token) || acc.qnameKey().equals(qnameKey)) {

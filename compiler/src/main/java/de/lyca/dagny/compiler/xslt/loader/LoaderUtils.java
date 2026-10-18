@@ -4,6 +4,9 @@ import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
@@ -32,6 +35,377 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class LoaderUtils {
     private LoaderUtils() {}
+
+    // --- FlatNodeStore Navigation & Attribute Helpers ---
+
+    public static String getAttribute(FlatNodeStore store, int elemId, String name) {
+        if (store == null || elemId < 0) return null;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String qName = store.getQName(a);
+            if (name.equals(qName)) {
+                return store.getStringValue(a);
+            }
+        }
+        return null;
+    }
+
+    public static String getAttribute(FlatNodeStore store, int elemId, String nsUri, String localName) {
+        if (store == null || elemId < 0) return null;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String u = store.getUri(a);
+            String l = store.getLocalName(a);
+            if (Objects.equals(nsUri, u != null ? u : "") && Objects.equals(localName, l)) {
+                return store.getStringValue(a);
+            }
+        }
+        return null;
+    }
+
+    public static boolean hasAttribute(FlatNodeStore store, int elemId, String name) {
+        if (store == null || elemId < 0) return false;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String qName = store.getQName(a);
+            if (name.equals(qName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasAttribute(FlatNodeStore store, int elemId, String nsUri, String localName) {
+        if (store == null || elemId < 0) return false;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String u = store.getUri(a);
+            String l = store.getLocalName(a);
+            if (Objects.equals(nsUri, u != null ? u : "") && Objects.equals(localName, l)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String lookupNamespaceUri(FlatNodeStore store, int elemId, String prefix) {
+        if (store == null || elemId < 0) return null;
+        if ("xml".equals(prefix)) {
+            return "http://www.w3.org/XML/1998/namespace";
+        }
+        if ("xmlns".equals(prefix)) {
+            return null;
+        }
+        String p = prefix != null ? prefix : "";
+        int targetPCode = store.getNamePool().allocatePrefixCode(p);
+        if (targetPCode == -1 && !p.isEmpty()) {
+            return null;
+        }
+        int curr = elemId;
+        int[] nsDeclCount = store.getNsDeclCount();
+        int[] nsDeclStart = store.getNsDeclStart();
+        int[] nsPrefixCodes = store.getNsPrefixCodes();
+        int[] nsUriCodes = store.getNsUriCodes();
+        NamePool pool = store.getNamePool();
+
+        while (curr != NodeStore.NULL_NODE) {
+            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
+                int count = (nsDeclCount != null && curr < nsDeclCount.length) ? nsDeclCount[curr] : 0;
+                if (count > 0) {
+                    int start = nsDeclStart[curr];
+                    int end = start + count;
+                    for (int i = start; i < end; i++) {
+                        if (nsPrefixCodes[i] == targetPCode) {
+                            int uCode = nsUriCodes[i];
+                            if (uCode == NamePool.URI_NONE) {
+                                return null;
+                            }
+                            String uri = pool.getUriByCode(uCode);
+                            return (uri != null && !uri.isEmpty()) ? uri : null;
+                        }
+                    }
+                }
+            }
+            curr = store.getParent(curr);
+        }
+        return null;
+    }
+
+    public static void validateAllowedAttributes(FlatNodeStore store, int elemId, Set<String> allowedAttrs, String currentVersion) {
+        if (store == null || elemId < 0) return;
+        String elemName = store.getQName(elemId);
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String name = store.getQName(a);
+            if (name == null) continue;
+            if (name.startsWith("xmlns") || "xmlns".equals(name)) {
+                continue;
+            }
+            if (name.startsWith("xml:")) {
+                continue;
+            }
+            String uri = store.getUri(a);
+            String local = store.getLocalName(a) != null ? store.getLocalName(a) : name;
+            if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
+                throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
+            }
+            if (uri == null || uri.isEmpty()) {
+                if (!allowedAttrs.contains(local) && !STANDARD_ATTRIBUTES.contains(local)) {
+                    if (!isForwardsCompatible(store, elemId, currentVersion)) {
+                        throw new XsltStaticError("XTSE0090", "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
+                    }
+                }
+            }
+        }
+    }
+
+    public static boolean isForwardsCompatible(FlatNodeStore store, int elemId, String currentVersion) {
+        String ver = (store != null && elemId >= 0) ? extractVersion(store, elemId) : null;
+        if (ver == null) {
+            ver = currentVersion != null ? currentVersion : "3.0";
+        }
+        try {
+            return Double.parseDouble(ver) > 3.0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    public static String extractVersion(FlatNodeStore store, int elemId) {
+        if (store == null || elemId < 0) return null;
+        int curr = elemId;
+        while (curr != NodeStore.NULL_NODE && store.getNodeKind(curr) == NodeKind.ELEMENT) {
+            String elemUri = store.getUri(curr);
+            if (XSLT_NS.equals(elemUri)) {
+                String v = getAttribute(store, curr, "version");
+                if (v != null) return v.trim();
+            }
+            String v = getAttribute(store, curr, XSLT_NS, "version");
+            if (v != null) return v.trim();
+            v = getAttribute(store, curr, "xsl:version");
+            if (v != null) return v.trim();
+            v = getAttribute(store, curr, "version");
+            if (v != null) return v.trim();
+
+            curr = store.getParent(curr);
+        }
+        return null;
+    }
+
+    public static String extractXpathDefaultNamespace(FlatNodeStore store, int elemId) {
+        if (store == null || elemId < 0) return null;
+        boolean isXslt = XSLT_NS.equals(store.getUri(elemId));
+        if (isXslt) {
+            String v = getAttribute(store, elemId, "xpath-default-namespace");
+            if (v != null) return v.trim();
+        } else {
+            String v = getAttribute(store, elemId, XSLT_NS, "xpath-default-namespace");
+            if (v != null) return v.trim();
+            v = getAttribute(store, elemId, "xsl:xpath-default-namespace");
+            if (v != null) return v.trim();
+            v = getAttribute(store, elemId, "xpath-default-namespace");
+            if (v != null) return v.trim();
+        }
+        return null;
+    }
+
+    public static String extractExpandText(FlatNodeStore store, int elemId) {
+        if (store == null || elemId < 0) return null;
+        boolean isXslt = XSLT_NS.equals(store.getUri(elemId));
+        if (isXslt) {
+            String v = getAttribute(store, elemId, "expand-text");
+            if (v != null) return v.trim();
+        }
+        String v = getAttribute(store, elemId, XSLT_NS, "expand-text");
+        if (v != null) return v.trim();
+        v = getAttribute(store, elemId, "xsl:expand-text");
+        if (v != null) return v.trim();
+        return null;
+    }
+
+    public static boolean getInScopeExpandText(FlatNodeStore store, int elemId) {
+        int curr = elemId;
+        while (curr != NodeStore.NULL_NODE && curr >= 0) {
+            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
+                String exp = extractExpandText(store, curr);
+                if (exp != null) {
+                    return parseExpandTextValue(exp);
+                }
+            }
+            curr = store.getParent(curr);
+        }
+        return false;
+    }
+
+    public static String resolveModeQName(FlatNodeStore store, int elemId, String mode, String currentDefaultMode) {
+        if (mode == null || mode.isEmpty()) return mode;
+        mode = mode.trim();
+        if ("#unnamed".equals(mode)) return "#unnamed";
+        if ("#default".equals(mode)) {
+            return currentDefaultMode != null ? currentDefaultMode : "#default";
+        }
+        if ("#all".equals(mode) || "#current".equals(mode)) return mode;
+        return resolveQName(store, elemId, mode);
+    }
+
+    public static String resolveQName(FlatNodeStore store, int elemId, String qname) {
+        if (qname == null || qname.isEmpty()) return qname;
+        qname = qname.trim();
+        if (qname.startsWith("Q{")) {
+            int close = qname.indexOf('}');
+            if (close >= 0) {
+                String uri = qname.substring(2, close);
+                String local = qname.substring(close + 1).trim();
+                if (!isValidNCName(local)) {
+                    throw new XsltStaticError("XTSE0020", "Invalid local name in EQName: '" + local + "'");
+                }
+                if (uri.isEmpty()) {
+                    return local;
+                }
+                return "Q{" + uri + "}" + local;
+            }
+            return qname;
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            String prefix = qname.substring(0, colon);
+            String local = qname.substring(colon + 1);
+            if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
+                throw new XsltStaticError("XTSE0020", "Invalid QName: '" + qname + "'");
+            }
+            String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
+            if (uri != null) {
+                return "Q{" + uri + "}" + local;
+            } else {
+                throw new XsltStaticError("XTSE0280", "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+            }
+        }
+        if (colon == 0 || !isValidNCName(qname)) {
+            throw new XsltStaticError("XTSE0020", "Invalid NCName/QName: '" + qname + "'");
+        }
+        return qname;
+    }
+
+    public static Set<String> parseExtensionPrefixes(FlatNodeStore store, int elemId, Set<String> current) {
+        if (store == null || elemId < 0) return current;
+        String extPrefixes = getAttribute(store, elemId, "extension-element-prefixes");
+        if (extPrefixes == null) {
+            extPrefixes = getAttribute(store, elemId, XSLT_NS, "extension-element-prefixes");
+        }
+        if (extPrefixes == null) {
+            extPrefixes = getAttribute(store, elemId, "xsl:extension-element-prefixes");
+        }
+
+        if (extPrefixes == null || extPrefixes.isBlank()) {
+            return current;
+        }
+
+        Set<String> next = new HashSet<>(current);
+        String[] prefixes = extPrefixes.trim().split("\s+");
+        for (String prefix : prefixes) {
+            String uri;
+            if ("#default".equals(prefix)) {
+                uri = lookupNamespaceUri(store, elemId, "");
+            } else {
+                uri = lookupNamespaceUri(store, elemId, prefix);
+            }
+            if (uri == null) {
+                throw new XsltStaticError("XTSE0020", "Undeclared prefix in extension-element-prefixes: " + prefix);
+            }
+            if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
+                throw new XsltStaticError("XTSE0800", "Reserved namespace cannot be used as an extension namespace: " + uri);
+            }
+            next.add(uri);
+        }
+        return Collections.unmodifiableSet(next);
+    }
+
+    public static Map<String, String> getInScopeNamespaces(FlatNodeStore store, int elemId) {
+        return (store != null && elemId >= 0) ? store.getInScopeNamespaces(elemId) : Map.of();
+    }
+
+    public static Map<String, String> getLocalDeclaredNamespaces(FlatNodeStore store, int elemId) {
+        if (store == null || elemId < 0) return Map.of();
+        int count = store.getNsDeclCount(elemId);
+        if (count <= 0) return Map.of();
+        int start = store.getNsDeclStart(elemId);
+        int[] prefixCodes = store.getNsPrefixCodes();
+        int[] uriCodes = store.getNsUriCodes();
+        NamePool pool = store.getNamePool();
+        Map<String, String> map = new HashMap<>();
+        for (int i = start; i < start + count; i++) {
+            String prefix = pool.getPrefixByCode(prefixCodes[i]);
+            String uri = pool.getUriByCode(uriCodes[i]);
+            map.put(prefix != null ? prefix : "", uri != null ? uri : "");
+        }
+        return map;
+    }
+
+    public static String getInScopeDefaultCollation(FlatNodeStore store, int elemId) {
+        int curr = elemId;
+        while (curr != NodeStore.NULL_NODE && curr >= 0) {
+            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
+                boolean isXslt = XSLT_NS.equals(store.getUri(curr));
+                if (isXslt) {
+                    String val = getAttribute(store, curr, "default-collation");
+                    if (val != null) {
+                        val = val.trim();
+                        if (!val.isEmpty()) return validateCollationList(val);
+                    }
+                }
+                String val = getAttribute(store, curr, XSLT_NS, "default-collation");
+                if (val == null) {
+                    val = getAttribute(store, curr, "xsl:default-collation");
+                }
+                if (val == null) {
+                    val = getAttribute(store, curr, "default-collation");
+                }
+                if (val != null) {
+                    val = val.trim();
+                    if (!val.isEmpty()) return validateCollationList(val);
+                }
+            }
+            curr = store.getParent(curr);
+        }
+        return de.lyca.dagny.runtime.collation.CollationRegistry.CODEPOINT_URI;
+    }
+
+    public static boolean isPreserveSpace(FlatNodeStore store, int nodeId) {
+        int curr = nodeId;
+        while (curr != NodeStore.NULL_NODE && curr >= 0) {
+            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
+                String space = getAttribute(store, curr, "xml:space");
+                if (space == null) {
+                    space = getAttribute(store, curr, "http://www.w3.org/XML/1998/namespace", "space");
+                }
+                if (space != null) {
+                    return "preserve".equals(space.trim());
+                }
+            }
+            curr = store.getParent(curr);
+        }
+        return false;
+    }
+
+    public static SequenceType parseSequenceType(String asStr, FlatNodeStore store, int elemId, String defaultNs) {
+        if (asStr == null || asStr.isBlank()) {
+            return null;
+        }
+        java.util.function.Function<String, String> resolver = prefix -> {
+            if (prefix == null || prefix.isEmpty()) {
+                return defaultNs;
+            }
+            return (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
+        };
+        return SequenceTypeParser.parse(asStr, resolver);
+    }
+
+    public static String resolvePrefixForNameTest(FlatNodeStore store, int elemId, String prefix) {
+        if ("#default".equals(prefix)) {
+            return null;
+        }
+        String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
+        if (uri == null) {
+            throw new XsltStaticError("XTSE0280", "Undeclared prefix in strip-space/preserve-space: " + prefix);
+        }
+        return uri;
+    }
+
 
     // imports
 

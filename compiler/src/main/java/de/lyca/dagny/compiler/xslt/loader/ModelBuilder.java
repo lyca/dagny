@@ -30,12 +30,26 @@ public class ModelBuilder {
         return instructionBuilder;
     }
 
+    private static ParseContext createContextForElement(Element elem) {
+        Map<String, String> ns = elem != null ? LoaderUtils.getInScopeNamespaces(elem) : Map.of();
+        boolean expandText = elem != null && LoaderUtils.getInScopeExpandText(elem);
+        String defaultCollation = elem != null ? LoaderUtils.getInScopeDefaultCollation(elem) : null;
+        return new ParseContext(
+                "", ns,
+                null, "#default", expandText, "3.0",
+                0, 0,
+                false, Set.of(), 0, false,
+                List.of(), false, Set.of(), Set.of(),
+                Set.of(), Set.of(), Set.of(), Set.of(), defaultCollation
+        );
+    }
+
     public List<TemplateRule> parseTemplate(Element elem, String defaultMode, int importPrecedence, int minImportPrecedence) {
-        return parseTemplate(elem, defaultMode, importPrecedence, minImportPrecedence, ParseContext.root(elem, null, null));
+        return parseTemplate(elem, defaultMode, importPrecedence, minImportPrecedence, createContextForElement(elem));
     }
 
     public FunctionDefinition parseFunction(Element elem) {
-        return parseFunction(elem, ParseContext.root(elem, null, null));
+        return parseFunction(elem, createContextForElement(elem));
     }
 
 
