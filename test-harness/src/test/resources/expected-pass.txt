@@ -1,6 +1,5 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-18T14:24:21.875755+00:00
-# Total passing test cases: 9644
+# Total passing test cases: 9653
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -7155,11 +7154,16 @@ si-coco-018
 si-coco-019
 si-coco-020
 si-coco-021
+si-copy-001
+si-copy-002
 si-copy-003
 si-copy-004
 si-copy-005
 si-copy-006
+si-copy-007
 si-copy-008
+si-copy-009
+si-copy-010
 si-copy-011
 si-copy-020
 si-copy-021
@@ -7168,10 +7172,14 @@ si-copy-023
 si-copy-024
 si-copy-025
 si-copy-026
+si-copy-027
 si-copy-028
+si-copy-029
+si-copy-046
 si-copy-048
 si-copy-049
 si-copy-050
+si-copy-052
 si-copy-of-001
 si-copy-of-002
 si-copy-of-003

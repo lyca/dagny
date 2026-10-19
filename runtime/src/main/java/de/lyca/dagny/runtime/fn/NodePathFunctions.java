@@ -199,9 +199,13 @@ public final class NodePathFunctions {
     public static Sequence baseUri(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
-        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
-            Controller c = Controller.current();
-            String bu = c != null ? c.baseUri() : null;
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            String bu = sni.streamContext() != null && sni.streamContext().cursor() != null
+                    ? sni.streamContext().cursor().baseUri() : null;
+            if (bu == null || bu.isEmpty()) {
+                Controller c = Controller.current();
+                bu = c != null ? c.baseUri() : null;
+            }
             return (bu != null && !bu.isEmpty()) ? AnyUriValue.of(bu) : Sequence.empty();
         }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
@@ -1201,6 +1205,18 @@ public final class NodePathFunctions {
     public static Sequence documentUri(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
+        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            if (sni.nodeKind() != NodeKind.DOCUMENT) {
+                return Sequence.empty();
+            }
+            String uri = sni.streamContext() != null && sni.streamContext().cursor() != null
+                    ? sni.streamContext().cursor().baseUri() : null;
+            if (uri == null || uri.isEmpty()) {
+                Controller c = Controller.current();
+                uri = c != null ? c.baseUri() : null;
+            }
+            return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
+        }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:document-uri must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
@@ -1244,6 +1260,9 @@ public final class NodePathFunctions {
     public static Sequence unparsedEntityUri(Sequence entityNameSeq, Sequence nodeSeq) {
         if (nodeSeq != null && !nodeSeq.isEmpty()) {
             Item item = nodeSeq.head();
+            if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
+                return StringValue.EMPTY;
+            }
             if (!(item instanceof NodeItem ni)) {
                 throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-uri must be a node");
             }
@@ -1259,6 +1278,9 @@ public final class NodePathFunctions {
     public static Sequence unparsedEntityPublicId(Sequence entityNameSeq, Sequence nodeSeq) {
         if (nodeSeq != null && !nodeSeq.isEmpty()) {
             Item item = nodeSeq.head();
+            if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
+                return StringValue.EMPTY;
+            }
             if (!(item instanceof NodeItem ni)) {
                 throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-public-id must be a node");
             }

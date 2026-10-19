@@ -146,16 +146,59 @@ public final class CopyRuntime {
     // --- Deep Copy (xsl:copy / xsl:copy-of) Methods ---
 
     public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
-        return copyStart(Controller.current(), store, contextNode, true, serializer);
+        return copyStart(Controller.current(), store, contextNode, null, true, serializer);
     }
 
     public static boolean copyStart(NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
-        return copyStart(Controller.current(), store, contextNode, copyNamespaces, serializer);
+        return copyStart(Controller.current(), store, contextNode, null, copyNamespaces, serializer);
+    }
+
+    public static boolean copyStart(NodeStore store, int contextNode, Object selectAst, boolean copyNamespaces, XmlSerializer serializer) {
+        return copyStart(Controller.current(), store, contextNode, selectAst, copyNamespaces, serializer);
     }
 
     public static boolean copyStart(Controller ctrl, NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
+        return copyStart(ctrl, store, contextNode, null, copyNamespaces, serializer);
+    }
+
+    public static boolean copyStart(Controller ctrl, NodeStore store, int contextNode, Object selectAst, boolean copyNamespaces, XmlSerializer serializer) {
         if (ctrl == null) {
             ctrl = Controller.current();
+        }
+        if (selectAst != null) {
+            Sequence seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
+            if (seq == null || seq.isEmpty()) {
+                return false;
+            }
+            SequenceIterator it = seq.iterate();
+            Item first = it.next();
+            if (it.hasNext()) {
+                throw new XsltTypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
+            }
+            if (first instanceof AtomicItem ai) {
+                serializer.atomicValue(ai.stringValue());
+                return false;
+            } else if (first instanceof StreamedNodeItem sni) {
+                return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
+            } else if (first instanceof NodeItem ni) {
+                return copyStartNode(ctrl, ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+            } else {
+                serializer.atomicValue(first.stringValue());
+                return false;
+            }
+        }
+
+        if (contextNode >= 1_000_000_000 && ctrl != null) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item instanceof StreamedNodeItem sni) {
+                return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
+            } else if (item instanceof NodeItem ni) {
+                store = ni.nodeStore();
+                contextNode = ni.nodeId();
+            } else if (item instanceof AtomicItem ai) {
+                serializer.atomicValue(ai.stringValue());
+                return false;
+            }
         }
         if (store == null || contextNode < 0) {
             if (ctrl != null && ctrl.hasStreamContext()) {
@@ -166,26 +209,15 @@ public final class CopyRuntime {
             }
             throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
         }
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
-        if (contextNode >= 1_000_000_000 && ctrl != null) {
-            Item item = ctrl.getSyntheticItem(contextNode);
-            if (item instanceof StreamedNodeItem sni) {
-                return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
-            } else if (item instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                contextNode = ni.nodeId();
-            } else if (item instanceof AtomicItem ai) {
-                serializer.characters(ai.stringValue(), false);
-                return false;
-            }
-        }
-        if (store == null || contextNode < 0) {
-            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
-        }
+        return copyStartNode(ctrl, store, contextNode, copyNamespaces, serializer);
+    }
+
+    private static boolean copyStartNode(Controller ctrl, NodeStore store, int contextNode, boolean copyNamespaces, XmlSerializer serializer) {
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ELEMENT) {
+            if (ctrl != null) {
+                ctrl.pushStreamCopyElement(true);
+            }
             int code = store.getNameCode(contextNode);
             String local = store.getNamePool().getLocalName(code);
             String prefix = store.getNamePool().getPrefix(code);
@@ -218,6 +250,9 @@ public final class CopyRuntime {
             }
             return true;
         } else if (kind == NodeKind.DOCUMENT) {
+            if (ctrl != null) {
+                ctrl.pushStreamCopyElement(false);
+            }
             if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
                 cs.recordItem(NodeItem.of(store, contextNode));
             }
@@ -259,34 +294,13 @@ public final class CopyRuntime {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
-        if (store == null || contextNode < 0) {
-            if (ctrl != null && ctrl.popStreamCopyElement()) {
+        if (ctrl != null) {
+            if (ctrl.popStreamCopyElement()) {
                 serializer.endElement();
             }
             return;
         }
-        if (contextNode >= 1_000_000_000 && ctrl != null) {
-            Item item = ctrl.getSyntheticItem(contextNode);
-            if (item instanceof NodeItem ni) {
-                store = ni.nodeStore();
-                contextNode = ni.nodeId();
-            } else if (item instanceof StreamedNodeItem) {
-                if (ctrl.popStreamCopyElement()) {
-                    serializer.endElement();
-                }
-                return;
-            } else {
-                return;
-            }
-        }
-        if (store == null || contextNode < 0) {
-            if (ctrl != null && ctrl.popStreamCopyElement()) {
-                serializer.endElement();
-            }
-            return;
-        }
-        byte kind = store.getNodeKind(contextNode);
-        if (kind == NodeKind.ELEMENT) {
+        if (store != null && contextNode >= 0 && store.getNodeKind(contextNode) == NodeKind.ELEMENT) {
             serializer.endElement();
         }
     }
@@ -433,6 +447,9 @@ public final class CopyRuntime {
         if (item instanceof NodeItem ni) {
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
             serializer.resetAtomicState();
+        } else if (item instanceof StreamedNodeItem sni) {
+            serializeStreamedNode(sni, true, serializer);
+            serializer.resetAtomicState();
         } else if (item instanceof ArrayItem arr) {
             if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
                     "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
@@ -469,6 +486,30 @@ public final class CopyRuntime {
     }
 
     public static void serializeNodeSubtree(NodeStore store, int nodeId, boolean copyNamespaces, XmlSerializer serializer) {
+        if (nodeId >= 1_000_000_000) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null) {
+                Item item = ctrl.getSyntheticItem(nodeId);
+                if (item instanceof NodeItem ni) {
+                    store = ni.nodeStore();
+                    nodeId = ni.nodeId();
+                } else if (item instanceof StreamedNodeItem sni) {
+                    serializeStreamedNode(sni, copyNamespaces, serializer);
+                    return;
+                }
+            }
+        }
+        if (store == null || nodeId < 0) {
+            Controller ctrl = Controller.current();
+            if (ctrl != null && ctrl.hasStreamContext()) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                if (sni != null) {
+                    serializeStreamedNode(sni, copyNamespaces, serializer);
+                    return;
+                }
+            }
+            return;
+        }
         byte kind = store.getNodeKind(nodeId);
         switch (kind) {
             case NodeKind.DOCUMENT -> {

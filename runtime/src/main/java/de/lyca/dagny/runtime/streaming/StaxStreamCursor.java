@@ -1,16 +1,23 @@
 package de.lyca.dagny.runtime.streaming;
 
+import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
+import org.codehaus.stax2.XMLInputFactory2;
 import org.codehaus.stax2.XMLStreamReader2;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -24,6 +31,17 @@ import java.util.Objects;
  * for streamable evaluation.
  */
 public class StaxStreamCursor implements AutoCloseable {
+    private FlatNodeStoreBuilder createBuilder() {
+        de.lyca.dagny.runtime.transform.Controller ctrl = de.lyca.dagny.runtime.transform.Controller.current();
+        NamePool pool = ctrl != null ? ctrl.namePool() : null;
+        FlatNodeStoreBuilder builder = pool != null ? FlatNodeStore.builder(pool) : FlatNodeStore.builder();
+        if (baseUri != null) {
+            builder.setBaseUri(baseUri);
+            builder.setDocumentUri(baseUri);
+        }
+        return builder;
+    }
+
 
     @FunctionalInterface
     public interface AccumulatorHook {
@@ -43,10 +61,13 @@ public class StaxStreamCursor implements AutoCloseable {
         public record AttributeData(String prefix, String uri, String localName, String value) {}
     }
 
-    private final XMLStreamReader reader;
-    private final AutoCloseable closeableResource;
+    private XMLStreamReader reader;
+    private AutoCloseable closeableResource;
     private final String baseUri;
     private int depth;
+    private WhitespaceFilter whitespaceFilter;
+    private final List<Boolean> xmlSpacePreserveStack = new ArrayList<>();
+    private final List<Boolean> stripSpaceStack = new ArrayList<>();
     private final List<AccumulatorHook> preDescentHooks = new ArrayList<>();
     private final List<AccumulatorHook> postDescentHooks = new ArrayList<>();
     private final List<AccumulatorHook> leafHooks = new ArrayList<>();
@@ -69,6 +90,48 @@ public class StaxStreamCursor implements AutoCloseable {
         if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
             this.depth = 1;
             recordCurrentElement();
+        }
+    }
+
+    public WhitespaceFilter getWhitespaceFilter() {
+        return whitespaceFilter;
+    }
+
+    public void setWhitespaceFilter(WhitespaceFilter filter) {
+        this.whitespaceFilter = filter;
+        if (filter != null && !stripSpaceStack.isEmpty() && !ancestorStack.isEmpty()) {
+            boolean preserve = !xmlSpacePreserveStack.isEmpty() && xmlSpacePreserveStack.get(xmlSpacePreserveStack.size() - 1);
+            AncestorElement a = ancestorStack.get(ancestorStack.size() - 1);
+            boolean strip = !preserve && filter.shouldStrip(a.uri() != null ? a.uri() : "", a.localName());
+            stripSpaceStack.set(stripSpaceStack.size() - 1, strip);
+        }
+    }
+
+    public void reset() throws XMLStreamException {
+        if (baseUri != null && baseUri.startsWith("file:")) {
+            try {
+                if (closeableResource != null) {
+                    closeableResource.close();
+                }
+            } catch (Exception ignored) {}
+            try {
+                File file = new File(new URI(baseUri));
+                InputStream in = new BufferedInputStream(new FileInputStream(file));
+                this.closeableResource = in;
+                XMLInputFactory2 factory = StreamingSourceRuntime.createInputFactory();
+                this.reader = (XMLStreamReader2) factory.createXMLStreamReader(baseUri, in);
+                this.depth = 0;
+                this.ancestorStack.clear();
+                this.namespaceStack.clear();
+                this.xmlSpacePreserveStack.clear();
+                this.stripSpaceStack.clear();
+                if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+                    this.depth = 1;
+                    recordCurrentElement();
+                }
+            } catch (Exception e) {
+                throw new XMLStreamException("Failed to reset stream cursor", e);
+            }
         }
     }
 
@@ -161,6 +224,10 @@ public class StaxStreamCursor implements AutoCloseable {
         return baseUri;
     }
 
+    public String baseUri() {
+        return baseUri;
+    }
+
     public int getEventType() {
         return reader.getEventType();
     }
@@ -170,26 +237,51 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     public int next() throws XMLStreamException {
-        int event = reader.next();
-        if (event == XMLStreamConstants.START_ELEMENT) {
-            depth++;
-            recordCurrentElement();
-            for (AccumulatorHook hook : preDescentHooks) {
-                hook.onEvent(event, depth, reader);
+        while (reader.hasNext()) {
+            int event = reader.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                depth++;
+                recordCurrentElement();
+                for (AccumulatorHook hook : preDescentHooks) {
+                    hook.onEvent(event, depth, reader);
+                }
+                return event;
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                for (AccumulatorHook hook : postDescentHooks) {
+                    hook.onEvent(event, depth, reader);
+                }
+                removeCurrentElement();
+                depth--;
+                return event;
+            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.SPACE) {
+                boolean shouldStrip = !stripSpaceStack.isEmpty() ? stripSpaceStack.get(stripSpaceStack.size() - 1) : ancestorStack.isEmpty();
+                if (shouldStrip && isAllWhitespace(reader.getTextCharacters(), reader.getTextStart(), reader.getTextLength())) {
+                    continue;
+                }
+                for (AccumulatorHook hook : leafHooks) {
+                    hook.onEvent(event, depth, reader);
+                }
+                return event;
+            } else if (event == XMLStreamConstants.CDATA ||
+                       event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                for (AccumulatorHook hook : leafHooks) {
+                    hook.onEvent(event, depth, reader);
+                }
+                return event;
             }
-        } else if (event == XMLStreamConstants.END_ELEMENT) {
-            for (AccumulatorHook hook : postDescentHooks) {
-                hook.onEvent(event, depth, reader);
-            }
-            removeCurrentElement();
-            depth--;
-        } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA ||
-                   event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-            for (AccumulatorHook hook : leafHooks) {
-                hook.onEvent(event, depth, reader);
+            return event;
+        }
+        return XMLStreamConstants.END_DOCUMENT;
+    }
+
+    private static boolean isAllWhitespace(char[] chars, int start, int length) {
+        for (int i = start; i < start + length; i++) {
+            char c = chars[i];
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                return false;
             }
         }
-        return event;
+        return true;
     }
 
     private void recordCurrentElement() {
@@ -204,19 +296,30 @@ public class StaxStreamCursor implements AutoCloseable {
 
         int attrCount = reader.getAttributeCount();
         List<AncestorElement.AttributeData> attrs = attrCount > 0 ? new ArrayList<>(attrCount) : Collections.emptyList();
+        boolean preserve = !xmlSpacePreserveStack.isEmpty() && xmlSpacePreserveStack.get(xmlSpacePreserveStack.size() - 1);
         for (int i = 0; i < attrCount; i++) {
-            attrs.add(new AncestorElement.AttributeData(
-                    reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i),
-                    reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i),
-                    reader.getAttributeLocalName(i),
-                    reader.getAttributeValue(i)
-            ));
+            String aPrefix = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+            String aLocal = reader.getAttributeLocalName(i);
+            String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+            String aVal = reader.getAttributeValue(i);
+            attrs.add(new AncestorElement.AttributeData(aPrefix, aUri, aLocal, aVal));
+            if ("xml".equals(aPrefix) && "space".equals(aLocal)) {
+                if ("preserve".equals(aVal)) {
+                    preserve = true;
+                } else if ("default".equals(aVal)) {
+                    preserve = false;
+                }
+            }
         }
+        xmlSpacePreserveStack.add(preserve);
 
         String p = reader.getPrefix() == null ? "" : reader.getPrefix();
         String u = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
         String l = reader.getLocalName();
         ancestorStack.add(new AncestorElement(p, u, l, attrs, ns));
+
+        boolean strip = !preserve && whitespaceFilter != null && whitespaceFilter.shouldStrip(u != null ? u : "", l);
+        stripSpaceStack.add(strip);
     }
 
     private void removeCurrentElement() {
@@ -225,6 +328,12 @@ public class StaxStreamCursor implements AutoCloseable {
         }
         if (!namespaceStack.isEmpty()) {
             namespaceStack.remove(namespaceStack.size() - 1);
+        }
+        if (!xmlSpacePreserveStack.isEmpty()) {
+            xmlSpacePreserveStack.remove(xmlSpacePreserveStack.size() - 1);
+        }
+        if (!stripSpaceStack.isEmpty()) {
+            stripSpaceStack.remove(stripSpaceStack.size() - 1);
         }
     }
 
@@ -281,7 +390,7 @@ public class StaxStreamCursor implements AutoCloseable {
             int event = next();
             if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
                 sb.append(reader.getText());
-            } else if (event == XMLStreamConstants.END_ELEMENT && depth < targetDepth) {
+            } else if (event == XMLStreamConstants.END_DOCUMENT || (targetDepth > 0 && event == XMLStreamConstants.END_ELEMENT && depth < targetDepth)) {
                 break;
             }
         }
@@ -298,11 +407,7 @@ public class StaxStreamCursor implements AutoCloseable {
             throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize subtree");
         }
         int targetDepth = depth;
-        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-            builder.setDocumentUri(baseUri);
-        }
+        FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
         int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth);
         builder.endDocument();
@@ -320,11 +425,7 @@ public class StaxStreamCursor implements AutoCloseable {
             throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize snapshot subtree");
         }
         int targetDepth = depth;
-        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-            builder.setDocumentUri(baseUri);
-        }
+        FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
 
         // 1. Ancestor spine
@@ -362,11 +463,7 @@ public class StaxStreamCursor implements AutoCloseable {
         if (sni.nodeKind() == NodeKind.DOCUMENT) {
             return materializeDocument();
         }
-        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-            builder.setDocumentUri(baseUri);
-        }
+        FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
 
         List<AncestorElement> ancestors = new ArrayList<>(getAncestorElements());
@@ -413,11 +510,7 @@ public class StaxStreamCursor implements AutoCloseable {
      * Materializes the entire streaming document into a memory-backed FlatNodeStore.
      */
     public NodeItem materializeDocument() throws XMLStreamException {
-        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-            builder.setDocumentUri(baseUri);
-        }
+        FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
         if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
             copyCurrentElementAndSubtree(builder, depth);

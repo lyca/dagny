@@ -388,18 +388,22 @@ public final class Controller {
 
     public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
+        int curPos = currentPosition();
+        int curSz = currentSize();
+        int pos = curPos > 0 ? curPos : 1;
+        int sz = curSz > 0 ? curSz : 1;
         if (contextNode >= 1_000_000_000) {
             Item item = getSyntheticItem(contextNode);
-            if (item != null) return evalSequenceWithFocus(item, 1, 1, ast);
+            if (item != null) return evalSequenceWithFocus(item, pos, sz, ast);
         }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
-            if (sni != null) return evalSequenceWithFocus(sni, 1, 1, ast);
+            if (sni != null) return evalSequenceWithFocus(sni, pos, sz, ast);
         }
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
-                return bridge.evaluate(ast, store, contextNode, 1, 1, currentVariables());
+                return bridge.evaluate(ast, store, contextNode, pos, sz, currentVariables());
             } catch (Exception e) {
                 if (messageDepth() > 0) return Sequence.empty();
                 throw e;
@@ -1457,6 +1461,10 @@ public final class Controller {
 
     public Item getSyntheticItem(int id) {
         return transientNodes.get(id);
+    }
+
+    public Item removeSyntheticItem(int id) {
+        return transientNodes.remove(id);
     }
 
     public NodeStore resolveStore(NodeStore store, int contextNode) {

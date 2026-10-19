@@ -1043,25 +1043,14 @@ final class XPathFunctionEvaluator {
                         if (ctx.isFocusAbsent()) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
                         }
-                        int node = ctx.contextNode();
-                        NodeStore store = ctx.store();
-                        if (ctx.contextItem() instanceof NodeItem ni) {
-                            store = ni.nodeStore();
-                            node = ni.nodeId();
-                        } else if (ctx.currentItem() instanceof NodeItem ni) {
-                            store = ni.nodeStore();
-                            node = ni.nodeId();
-                        } else if (ctx.contextItem() != null) {
-                            throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:document-uri()");
+                        Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                        if (ci == null && ctx.currentItem() != null) {
+                            ci = ctx.currentItem();
                         }
-                        if (node < 0 || store == null) {
+                        if (ci == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
                         }
-                        if (node >= 1_000_000_000) {
-                            store = TransformRuntime.resolveStore(store, node);
-                            node = TransformRuntime.resolveNodeId(node);
-                        }
-                        return BuiltInFunctions.documentUri(Sequence.of(NodeItem.of(store, node)));
+                        return BuiltInFunctions.documentUri(Sequence.of(ci));
                     } else if (arity == 1) {
                         return BuiltInFunctions.documentUri(XPathEvaluator.eval(fn.arguments().get(0), ctx));
                     } else {
@@ -1107,19 +1096,17 @@ final class XPathFunctionEvaluator {
                         if (ctx.isFocusAbsent()) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
                         }
-                        NodeItem ni = null;
-                        if (ctx.contextItem() instanceof NodeItem cni) {
-                            ni = cni;
-                        } else if (ctx.currentItem() instanceof NodeItem cni) {
-                            ni = cni;
-                        } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
-                            ni = NodeItem.of(ctx.store(), ctx.contextNode());
-                        } else if (ctx.contextItem() != null) {
-                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-uri() must be a node");
-                        } else {
+                        Item node = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                        if (node == null && ctx.currentItem() != null) {
+                            node = ctx.currentItem();
+                        }
+                        if (node == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
                         }
-                        return BuiltInFunctions.unparsedEntityUri(XPathEvaluator.eval(fn.arguments().get(0), ctx), Sequence.of(ni));
+                        if (!(node instanceof NodeItem) && !(node instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem)) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-uri() must be a node");
+                        }
+                        return BuiltInFunctions.unparsedEntityUri(XPathEvaluator.eval(fn.arguments().get(0), ctx), Sequence.of(node));
                     } else if (arity == 2) {
                         return BuiltInFunctions.unparsedEntityUri(XPathEvaluator.eval(fn.arguments().get(0), ctx), XPathEvaluator.eval(fn.arguments().get(1), ctx));
                     } else {
@@ -1133,19 +1120,17 @@ final class XPathFunctionEvaluator {
                         if (ctx.isFocusAbsent()) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
                         }
-                        NodeItem ni = null;
-                        if (ctx.contextItem() instanceof NodeItem cni) {
-                            ni = cni;
-                        } else if (ctx.currentItem() instanceof NodeItem cni) {
-                            ni = cni;
-                        } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
-                            ni = NodeItem.of(ctx.store(), ctx.contextNode());
-                        } else if (ctx.contextItem() != null) {
-                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-public-id() must be a node");
-                        } else {
+                        Item node = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                        if (node == null && ctx.currentItem() != null) {
+                            node = ctx.currentItem();
+                        }
+                        if (node == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
                         }
-                        return BuiltInFunctions.unparsedEntityPublicId(XPathEvaluator.eval(fn.arguments().get(0), ctx), Sequence.of(ni));
+                        if (!(node instanceof NodeItem) && !(node instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem)) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-public-id() must be a node");
+                        }
+                        return BuiltInFunctions.unparsedEntityPublicId(XPathEvaluator.eval(fn.arguments().get(0), ctx), Sequence.of(node));
                     } else if (arity == 2) {
                         return BuiltInFunctions.unparsedEntityPublicId(XPathEvaluator.eval(fn.arguments().get(0), ctx), XPathEvaluator.eval(fn.arguments().get(1), ctx));
                     } else {
@@ -1266,23 +1251,15 @@ final class XPathFunctionEvaluator {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
                         }
                         Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                        if (ci == null && ctx.currentItem() != null) {
+                            ci = ctx.currentItem();
+                        }
                         if (ci == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
                         }
-                        if (!(ci instanceof NodeItem ni)) {
-                            throw new XsltDynamicError("XPTY0004", "Context item for fn:base-uri() must be a node");
-                        }
-                        String bu = ni.nodeStore().getBaseUri(ni.nodeId());
-                        return (bu != null && !bu.isEmpty()) ? AnyUriValue.of(bu) : Sequence.empty();
+                        return BuiltInFunctions.baseUri(Sequence.of(ci));
                     } else if (arity == 1) {
-                        Sequence arg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                        if (arg.isEmpty()) return Sequence.empty();
-                        Item item = arg.head();
-                        if (!(item instanceof NodeItem ni)) {
-                            throw new XsltDynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
-                        }
-                        String bu = ni.nodeStore().getBaseUri(ni.nodeId());
-                        return (bu != null && !bu.isEmpty()) ? AnyUriValue.of(bu) : Sequence.empty();
+                        return BuiltInFunctions.baseUri(XPathEvaluator.eval(fn.arguments().get(0), ctx));
                     }
                 }
                 break;

@@ -1574,7 +1574,11 @@ public final class AstInstructionEvaluator {
                 if (exp.ast() == null) {
                     continue;
                 }
-                Sequence res = XPathEvaluator.eval(exp.ast(), store, contextNode, currentVariables());
+                Controller ctrl = Controller.current();
+                int curPos = ctrl != null ? ctrl.currentPosition() : 0;
+                int curSz = ctrl != null ? ctrl.currentSize() : 0;
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
+                Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 res = XdmCoercion.atomize(res);
                 var it = res.iterate();
                 boolean first = true;
@@ -1626,7 +1630,10 @@ public final class AstInstructionEvaluator {
                 if (exp.ast() == null) {
                     continue;
                 }
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, 1, 1, currentVariables());
+                Controller ctrl = controller != null ? controller : Controller.current();
+                int curPos = ctrl != null ? ctrl.currentPosition() : 0;
+                int curSz = ctrl != null ? ctrl.currentSize() : 0;
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 res = XdmCoercion.atomize(res);
                 var it = res.iterate();

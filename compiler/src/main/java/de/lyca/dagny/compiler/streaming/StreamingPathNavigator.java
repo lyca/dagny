@@ -58,6 +58,32 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
             return;
         }
 
+        // Case 0bb: FunctionCallExpr "data"
+        if (selectAst instanceof FunctionCallExpr fn && "data".equals(fn.localName()) && fn.arguments().size() == 1) {
+            navigate(controller, sCtx, fn.arguments().get(0), (item, store, contextNode, depth) -> {
+                String val = null;
+                if (item != null) {
+                    val = item.stringValue();
+                } else if (store != null && contextNode >= 0) {
+                    val = store.getStringValue(contextNode);
+                } else if (contextNode >= 1_000_000_000 && controller != null) {
+                    Item syn = controller.getSyntheticItem(contextNode);
+                    if (syn != null) val = syn.stringValue();
+                }
+                if (val != null) {
+                    int synthId = controller != null ? controller.registerSyntheticItem(de.lyca.dagny.runtime.xdm.StringValue.of(val)) : -1;
+                    try {
+                        consumer.accept(null, null, synthId, depth);
+                    } finally {
+                        if (controller != null && synthId >= 1_000_000_000) {
+                            controller.removeSyntheticItem(synthId);
+                        }
+                    }
+                }
+            });
+            return;
+        }
+
         // Case 0c: SimpleMapExpr (e.g. expr / expr or expr ! expr)
         if (selectAst instanceof SimpleMapExpr map) {
             navigate(controller, sCtx, map.left(), (item, store, contextNode, depth) -> {
@@ -74,10 +100,16 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                         if (mappedItem instanceof StreamedNodeItem sni) {
                             consumer.accept(sni, null, -1, sni.depth());
                         } else if (mappedItem instanceof NodeItem ni) {
-                            consumer.accept(null, ni.nodeStore(), ni.nodeId(), 0);
+                            consumer.accept(null, ni.nodeStore(), ni.nodeId(), depth);
                         } else {
-                            int synthId = controller.registerSyntheticItem(mappedItem);
-                            consumer.accept(null, null, synthId, 0);
+                            int synthId = controller != null ? controller.registerSyntheticItem(mappedItem) : -1;
+                            try {
+                                consumer.accept(null, null, synthId, depth);
+                            } finally {
+                                if (controller != null && synthId >= 1_000_000_000) {
+                                    controller.removeSyntheticItem(synthId);
+                                }
+                            }
                         }
                     }
                 }
@@ -224,6 +256,17 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                         }
                     }
                 }
+            } else if (ev == XMLStreamConstants.CHARACTERS || ev == XMLStreamConstants.CDATA
+                    || ev == XMLStreamConstants.COMMENT || ev == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                sCtx.updateCurrentNode();
+                StreamedNodeItem item = sCtx.currentNode();
+                int itemDepth = sCtx.depth();
+                if (PatternMatcher.matchesNodeTest(step.nodeTest(), item, step.axis())) {
+                    childPos++;
+                    if (PatternMatcher.matchesStreamedStep(step, controller, item, vars, childPos)) {
+                        consumer.accept(item, null, -1, itemDepth);
+                    }
+                }
             } else if (ev == XMLStreamConstants.END_ELEMENT && c.depth() < rootDepth) {
                 break;
             }
@@ -232,11 +275,11 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
     private void navigateAllChildren(StreamContext sCtx, Controller.StreamNodeConsumer consumer) throws Exception {
         int parentDepth = sCtx.depth();
-        while (sCtx.nextChildElement(parentDepth)) {
+        while (sCtx.nextChildNode(parentDepth)) {
             StreamedNodeItem child = sCtx.currentNode();
             int chDepth = sCtx.depth();
             consumer.accept(child, null, -1, chDepth);
-            if (sCtx.depth() >= chDepth) {
+            if (child.nodeKind() == NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
                 sCtx.cursor().skipSubtree(chDepth);
             }
         }
@@ -348,6 +391,14 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                     if (PatternMatcher.matchesStreamedStep(step, controller, item, vars)) {
                         consumer.accept(item, null, -1, itemDepth);
                     }
+                } else if (ev == XMLStreamConstants.CHARACTERS || ev == XMLStreamConstants.CDATA
+                        || ev == XMLStreamConstants.COMMENT || ev == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                    sCtx.updateCurrentNode();
+                    StreamedNodeItem item = sCtx.currentNode();
+                    int itemDepth = sCtx.depth();
+                    if (PatternMatcher.matchesStreamedStep(step, controller, item, vars)) {
+                        consumer.accept(item, null, -1, itemDepth);
+                    }
                 } else if (ev == XMLStreamConstants.END_ELEMENT && c.depth() < rootDepth) {
                     break;
                 }
@@ -394,8 +445,14 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
             } else if (item instanceof NodeItem ni) {
                 consumer.accept(null, ni.nodeStore(), ni.nodeId(), 0);
             } else {
-                int synthId = controller.registerSyntheticItem(item);
-                consumer.accept(null, null, synthId, 0);
+                int synthId = controller != null ? controller.registerSyntheticItem(item) : -1;
+                try {
+                    consumer.accept(null, null, synthId, 0);
+                } finally {
+                    if (controller != null && synthId >= 1_000_000_000) {
+                        controller.removeSyntheticItem(synthId);
+                    }
+                }
             }
         }
     }

@@ -797,10 +797,11 @@ final class InstructionBytecodeCompiler {
             } else if (inst instanceof CopyInstruction copyInst) {
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
+                BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(copyInst.selectAst(), copyInst.select(), stylesheet), cdXPathNode);
                 cob.loadConstant(copyInst.copyNamespaces() ? 1 : 0);
                 cob.aload(4); // serializer
                 cob.invokestatic(cdCopyRuntime, "copyStart",
-                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_boolean, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_boolean, cdXmlSerializer));
                 var skipCopyChildrenLabel = cob.newLabel();
                 cob.ifeq(skipCopyChildrenLabel);
 
@@ -1436,69 +1437,91 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof ConditionalSequenceInstruction condSeq) {
                 int savedSlot = BytecodeCompiler.NEXT_LOCAL_SLOT.get();
-                int recorderSlot = savedSlot + 1;
-                BytecodeCompiler.NEXT_LOCAL_SLOT.set(savedSlot + 2);
+                List<List<XsltInstruction>> regularChunks = new ArrayList<>();
+                List<XsltInstruction> currentChunk = new ArrayList<>();
+                List<XsltInstruction> onEmptyInsts = new ArrayList<>();
+                for (XsltInstruction child : condSeq.instructions()) {
+                    if (child instanceof OnEmptyInstruction) {
+                        onEmptyInsts.add(child);
+                    } else if (child instanceof OnNonEmptyInstruction) {
+                        if (!currentChunk.isEmpty()) {
+                            regularChunks.add(List.copyOf(currentChunk));
+                            currentChunk.clear();
+                        }
+                    } else {
+                        currentChunk.add(child);
+                    }
+                }
+                if (!currentChunk.isEmpty()) {
+                    regularChunks.add(List.copyOf(currentChunk));
+                    currentChunk.clear();
+                }
+
+                int numChunks = regularChunks.size();
+                int[] chunkSlots = new int[numChunks];
+                for (int i = 0; i < numChunks; i++) {
+                    chunkSlots[i] = savedSlot + 1 + i;
+                }
+                BytecodeCompiler.NEXT_LOCAL_SLOT.set(savedSlot + 1 + numChunks);
+
                 try {
                     // Save real serializer to savedSlot
                     cob.aload(4);
                     cob.astore(savedSlot);
 
-                    // Create RecordingXmlSerializer in slot 3
                     ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
-                    cob.new_(cdRecorder);
-                    cob.dup();
-                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.astore(4);
+                    for (int i = 0; i < numChunks; i++) {
+                        cob.new_(cdRecorder);
+                        cob.dup();
+                        cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.dup();
+                        cob.astore(chunkSlots[i]);
+                        cob.astore(4);
 
-                    boolean hasOnNonEmpty = false;
-                    List<XsltInstruction> regularInsts = new ArrayList<>();
-                    List<XsltInstruction> onEmptyInsts = new ArrayList<>();
-                    for (XsltInstruction child : condSeq.instructions()) {
-                        if (child instanceof OnEmptyInstruction) {
-                            onEmptyInsts.add(child);
-                        } else if (child instanceof OnNonEmptyInstruction) {
-                            hasOnNonEmpty = true;
-                        } else {
-                            regularInsts.add(child);
-                        }
+                        emitInstructions(cob, thisClass, regularChunks.get(i), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
                     }
 
-                    // Emit regular instructions writing to slot 3 (recorder)
-                    emitInstructions(cob, thisClass, regularInsts, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
-
                     Label emptyLabel = cob.newLabel();
+                    Label hasContentLabel = cob.newLabel();
                     Label endLabel = cob.newLabel();
 
-                    // Check recorder.hasContent()
-                    cob.aload(4);
-                    cob.invokevirtual(cdRecorder, "hasContent", MethodTypeDesc.of(ConstantDescs.CD_boolean));
-                    cob.ifeq(emptyLabel);
+                    if (numChunks == 0) {
+                        cob.goto_(emptyLabel);
+                    } else {
+                        for (int i = 0; i < numChunks; i++) {
+                            cob.aload(chunkSlots[i]);
+                            cob.invokevirtual(cdRecorder, "hasContent", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                            cob.ifne(hasContentLabel);
+                        }
+                        cob.goto_(emptyLabel);
+                    }
 
                     // Non-empty case:
-                    if (!hasOnNonEmpty) {
-                        cob.aload(4); // recorder
-                        cob.aload(savedSlot); // real serializer
-                        cob.invokevirtual(cdRecorder, "replay", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
-                        cob.aload(savedSlot);
-                        cob.astore(4);
-                    } else {
-                        // restore real serializer to slot 3
-                        cob.aload(savedSlot);
-                        cob.astore(4);
+                    cob.labelBinding(hasContentLabel);
+                    cob.aload(savedSlot);
+                    cob.astore(4);
 
-                        List<XsltInstruction> execList = new ArrayList<>();
-                        for (XsltInstruction child : condSeq.instructions()) {
-                            if (child instanceof OnNonEmptyInstruction onne) {
-                                if (onne.select() != null || onne.selectAst() != null) {
-                                    execList.add(new ValueOfInstruction(onne.select(), onne.selectAst(), false));
-                                } else {
-                                    execList.addAll(onne.children());
-                                }
-                            } else if (!(child instanceof OnEmptyInstruction)) {
-                                execList.add(child);
+                    int chunkIndex = 0;
+                    boolean inChunk = false;
+                    for (XsltInstruction child : condSeq.instructions()) {
+                        if (child instanceof OnEmptyInstruction) {
+                            // Ignored in non-empty branch
+                        } else if (child instanceof OnNonEmptyInstruction onne) {
+                            inChunk = false;
+                            if (onne.select() != null || onne.selectAst() != null) {
+                                emitInstructions(cob, thisClass, List.of(new ValueOfInstruction(onne.select(), onne.selectAst(), false)), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                            } else {
+                                emitInstructions(cob, thisClass, onne.children(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                            }
+                        } else {
+                            if (!inChunk) {
+                                int cSlot = chunkSlots[chunkIndex++];
+                                cob.aload(cSlot); // recorder
+                                cob.aload(savedSlot); // real serializer
+                                cob.invokevirtual(cdRecorder, "replay", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
+                                inChunk = true;
                             }
                         }
-                        emitInstructions(cob, thisClass, execList, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
                     }
                     cob.goto_(endLabel);
 
@@ -1796,7 +1819,13 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof ForkInstruction fork) {
                 if (fork.children() != null && !fork.children().isEmpty()) {
-                    emitInstructions(cob, thisClass, fork.children(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                    List<XsltInstruction> children = fork.children();
+                    for (int i = 0; i < children.size(); i++) {
+                        if (i > 0) {
+                            cob.invokestatic(cdHelper, "resetStreamCursorIfStreaming", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
+                        emitInstructions(cob, thisClass, List.of(children.get(i)), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
+                    }
                 }
 
             } else if (inst instanceof FallbackInstruction fb) {

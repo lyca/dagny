@@ -617,8 +617,9 @@ final class TemplateDispatchCompiler {
                 cob.iload(7);
                 cob.iconst_3(); // TEXT
                 cob.if_icmpne(scNotText);
-                cob.aload(5); cob.aload(2); cob.iload(3);
-                cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
+                cob.aload(5);
+                cob.aload(2); cob.iload(3);
+                cob.invokestatic(cdHelper, "getTextRawValue", MethodTypeDesc.of(cdCharSequence, cdNodeStore, ConstantDescs.CD_int));
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
                 cob.return_();
@@ -685,8 +686,9 @@ final class TemplateDispatchCompiler {
                 cob.iconst_3(); // TEXT
                 cob.if_icmpne(tocEnd);
                 cob.labelBinding(tocTextOrAttr);
-                cob.aload(5); cob.aload(2); cob.iload(3);
-                cob.invokeinterface(cdNodeStore, "getRawValue", MethodTypeDesc.of(cdCharSequence, ConstantDescs.CD_int));
+                cob.aload(5);
+                cob.aload(2); cob.iload(3);
+                cob.invokestatic(cdHelper, "getTextRawValue", MethodTypeDesc.of(cdCharSequence, cdNodeStore, ConstantDescs.CD_int));
                 cob.iconst_0();
                 cob.invokevirtual(cdXmlSerializer, "characters", MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
                 cob.labelBinding(tocEnd);

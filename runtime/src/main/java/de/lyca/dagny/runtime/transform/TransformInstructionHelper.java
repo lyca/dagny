@@ -490,6 +490,22 @@ final class TransformInstructionHelper {
         }
     }
 
+        static CharSequence getTextRawValue(NodeStore store, int contextNode) {
+        if (store != null && contextNode >= 0) {
+            return store.getRawValue(contextNode);
+        }
+        if (contextNode >= 1_000_000_000) {
+            Item item = TransformRuntime.getSyntheticItem(contextNode);
+            if (item != null) return item.stringValue();
+        }
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && ctrl.hasStreamContext()) {
+            de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctrl.streamContext().currentNode();
+            if (sni != null) return sni.stringValue();
+        }
+        return "";
+    }
+
     static void checkContextItemPresent(Controller controller, int contextNode) {
         if (contextNode < 0) {
             if (controller == null || controller.streamContext() == null || controller.streamContext().currentNode() == null) {
@@ -532,5 +548,20 @@ final class TransformInstructionHelper {
         }
         if (store == null) return -1;
         return store.getNodeKind(contextNode);
+    }
+
+    public static void resetStreamCursorIfStreaming() {
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && ctrl.hasStreamContext()) {
+            de.lyca.dagny.runtime.streaming.StreamContext sc = ctrl.streamContext();
+            if (sc != null && sc.cursor() != null) {
+                try {
+                    sc.cursor().reset();
+                    sc.updateCurrentNode();
+                } catch (Exception e) {
+                    throw new RuntimeException("Failed to reset stream cursor for fork", e);
+                }
+            }
+        }
     }
 }

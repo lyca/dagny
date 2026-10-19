@@ -1383,8 +1383,8 @@ public final class TransformRuntime {
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item itm = it.next();
-            if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
-                String str = ni.stringValue();
+            if (itm instanceof de.lyca.dagny.runtime.xdm.XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
+                String str = xn.stringValue();
                 if (!str.isEmpty()) {
                     if (pendingText == null) pendingText = new StringBuilder(str);
                     else pendingText.append(str);
@@ -1513,6 +1513,10 @@ public final class TransformRuntime {
         TransformInstructionHelper.checkContextItemPresent(controller, contextNode);
     }
 
+        public static CharSequence getTextRawValue(NodeStore store, int contextNode) {
+        return TransformInstructionHelper.getTextRawValue(store, contextNode);
+    }
+
     public static int getFingerprint(NodeStore store, int contextNode) {
         return TransformInstructionHelper.getFingerprint(store, contextNode);
     }
@@ -1601,6 +1605,11 @@ public final class TransformRuntime {
 
     public static Item getSyntheticItem(int id) {
         return getController().getSyntheticItem(id);
+    }
+
+    public static Item removeSyntheticItem(int id) {
+        Controller c = getController();
+        return c != null ? c.removeSyntheticItem(id) : null;
     }
 
     public static NodeStore resolveStore(NodeStore store, int contextNode) {
@@ -1975,5 +1984,9 @@ public final class TransformRuntime {
                                   String[] langs, String[] caseOrders, String[] collations,
                                   String defaultCollation) {
         return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
+    }
+
+    public static void resetStreamCursorIfStreaming() {
+        TransformInstructionHelper.resetStreamCursorIfStreaming();
     }
 }

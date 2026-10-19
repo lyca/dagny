@@ -75,7 +75,7 @@ public final class StreamedNodeItem implements XdmNode {
                 yield elem;
             }
             case XMLStreamConstants.START_DOCUMENT ->
-                new StreamedNodeItem(context, NodeKind.DOCUMENT, 0, "", "", "", "");
+                new StreamedNodeItem(context, NodeKind.DOCUMENT, 0, "", "", "", null);
             case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA ->
                 new StreamedNodeItem(context, NodeKind.TEXT, depth, "", "", "", reader.getText());
             case XMLStreamConstants.COMMENT ->
@@ -175,7 +175,7 @@ public final class StreamedNodeItem implements XdmNode {
     public NodeItem snapshot() {
         if (streamContext != null && streamContext.cursor() != null) {
             try {
-                if (nodeKind == NodeKind.ELEMENT) {
+                if (nodeKind == NodeKind.ELEMENT || nodeKind == NodeKind.DOCUMENT) {
                     return streamContext.cursor().materializeSnapshotSubtree();
                 } else {
                     return streamContext.cursor().materializeSnapshotNode(this);
@@ -197,13 +197,13 @@ public final class StreamedNodeItem implements XdmNode {
         if (stringValue != null) {
             return stringValue;
         }
-        if (nodeKind == NodeKind.ELEMENT) {
+        if (nodeKind == NodeKind.ELEMENT || nodeKind == NodeKind.DOCUMENT) {
             if (streamContext != null && streamContext.cursor() != null) {
                 try {
                     stringValue = streamContext.cursor().readElementText();
                     return stringValue;
                 } catch (XMLStreamException e) {
-                    throw new RuntimeException("Failed to read element text in streaming mode", e);
+                    throw new RuntimeException("Failed to read text in streaming mode", e);
                 }
             }
             return "";

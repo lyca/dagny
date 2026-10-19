@@ -50,14 +50,23 @@ public final class StreamingTemplateDispatcher {
                         } else {
                             StreamedNodeItem prevNode = sCtx.currentNode();
                             if (item != null) sCtx.setCurrentNode(item);
+                            int cNode = contextNode;
+                            boolean synthRegistered = false;
+                            if (cNode < 0 && item != null) {
+                                cNode = controller.registerSyntheticItem(item);
+                                synthRegistered = true;
+                            }
                             try {
-                                stylesheet.applyTemplates(controller, null, -1, effMode, serializer);
+                                stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
                             } finally {
+                                if (synthRegistered) {
+                                    controller.removeSyntheticItem(cNode);
+                                }
                                 sCtx.setCurrentNode(prevNode);
                             }
                         }
                     }
-                    if (sCtx.depth() >= depth) {
+                    if ((item == null || item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) && sCtx.depth() >= depth) {
                         sCtx.cursor().skipSubtree(depth);
                     }
                 });
@@ -70,7 +79,13 @@ public final class StreamingTemplateDispatcher {
                         NodeItem slice = sCtx.cursor().materializeSubtree();
                         stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
                     } else {
-                        stylesheet.applyTemplates(controller, null, -1, effMode, serializer);
+                        StreamedNodeItem item = sCtx.currentNode();
+                        int cNode = controller.registerSyntheticItem(item);
+                        try {
+                            stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
+                        } finally {
+                            controller.removeSyntheticItem(cNode);
+                        }
                     }
                     if (sCtx.depth() >= chDepth) {
                         sCtx.cursor().skipSubtree(chDepth);
@@ -78,7 +93,6 @@ public final class StreamingTemplateDispatcher {
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
             if (e instanceof RuntimeException re) throw re;
             throw new RuntimeException("Error during streaming apply-templates", e);
         }
@@ -103,9 +117,18 @@ public final class StreamingTemplateDispatcher {
                     TransformRuntime.pushIteration(pos[0], -1);
                     StreamedNodeItem prevNode = sCtx.currentNode();
                     if (item != null) sCtx.setCurrentNode(item);
+                    int cNode = contextNode;
+                    boolean synthRegistered = false;
+                    if (cNode < 0 && item != null) {
+                        cNode = controller.registerSyntheticItem(item);
+                        synthRegistered = true;
+                    }
                     try {
-                        stylesheet.invokeForEachBody(feIdx, controller, store, contextNode, serializer);
+                        stylesheet.invokeForEachBody(feIdx, controller, store, cNode, serializer);
                     } finally {
+                        if (synthRegistered) {
+                            controller.removeSyntheticItem(cNode);
+                        }
                         sCtx.setCurrentNode(prevNode);
                         TransformRuntime.popIteration();
                     }
@@ -116,9 +139,12 @@ public final class StreamingTemplateDispatcher {
                     int chDepth = sCtx.depth();
                     pos[0]++;
                     TransformRuntime.pushIteration(pos[0], -1);
+                    StreamedNodeItem item = sCtx.currentNode();
+                    int cNode = controller.registerSyntheticItem(item);
                     try {
-                        stylesheet.invokeForEachBody(feIdx, controller, null, -1, serializer);
+                        stylesheet.invokeForEachBody(feIdx, controller, null, cNode, serializer);
                     } finally {
+                        controller.removeSyntheticItem(cNode);
                         TransformRuntime.popIteration();
                     }
                     if (sCtx.depth() >= chDepth) {
@@ -155,9 +181,18 @@ public final class StreamingTemplateDispatcher {
                     TransformRuntime.pushIteration(pos[0], -1);
                     StreamedNodeItem prevNode = sCtx.currentNode();
                     if (item != null) sCtx.setCurrentNode(item);
+                    int cNode = contextNode;
+                    boolean synthRegistered = false;
+                    if (cNode < 0 && item != null) {
+                        cNode = controller.registerSyntheticItem(item);
+                        synthRegistered = true;
+                    }
                     try {
-                        stylesheet.invokeIterateBody(iterIdx, controller, store, contextNode, serializer);
+                        stylesheet.invokeIterateBody(iterIdx, controller, store, cNode, serializer);
                     } finally {
+                        if (synthRegistered) {
+                            controller.removeSyntheticItem(cNode);
+                        }
                         sCtx.setCurrentNode(prevNode);
                         TransformRuntime.popIteration();
                     }
@@ -178,9 +213,12 @@ public final class StreamingTemplateDispatcher {
                     int chDepth = sCtx.depth();
                     pos[0]++;
                     TransformRuntime.pushIteration(pos[0], -1);
+                    StreamedNodeItem item = sCtx.currentNode();
+                    int cNode = controller.registerSyntheticItem(item);
                     try {
-                        stylesheet.invokeIterateBody(iterIdx, controller, null, -1, serializer);
+                        stylesheet.invokeIterateBody(iterIdx, controller, null, cNode, serializer);
                     } finally {
+                        controller.removeSyntheticItem(cNode);
                         TransformRuntime.popIteration();
                     }
                     if (IterateRuntime.isIterateBreak(controller)) {

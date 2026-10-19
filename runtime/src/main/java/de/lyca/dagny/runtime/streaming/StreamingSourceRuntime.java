@@ -3,7 +3,9 @@ package de.lyca.dagny.runtime.streaming;
 import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import org.codehaus.stax2.XMLInputFactory2;
@@ -129,7 +131,19 @@ public final class StreamingSourceRuntime {
         try {
             XMLInputFactory2 factory = createInputFactory();
             XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
-            return new StaxStreamCursor(reader, in, systemId);
+            StaxStreamCursor cursor = new StaxStreamCursor(reader, in, systemId);
+            if (controller != null) {
+                WhitespaceFilter filter = null;
+                CompiledStylesheet sheet = controller.activeCompiledStylesheet();
+                if (sheet != null) {
+                    filter = sheet.getWhitespaceFilter();
+                }
+                if (filter == null) {
+                    filter = controller.getAttachment("whitespaceFilter");
+                }
+                cursor.setWhitespaceFilter(filter);
+            }
+            return cursor;
         } catch (Exception e) {
             if (in != null) {
                 try {
@@ -175,8 +189,12 @@ public final class StreamingSourceRuntime {
     public static StaxStreamCursor openCursor(InputStream in, String systemId) throws XMLStreamException {
         Objects.requireNonNull(in, "in must not be null");
         XMLInputFactory2 factory = createInputFactory();
-        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
+        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, readerSafe(in));
         return new StaxStreamCursor(xmlReader, in, systemId);
+    }
+
+    private static InputStream readerSafe(InputStream in) {
+        return in;
     }
 
     /**
@@ -190,6 +208,17 @@ public final class StreamingSourceRuntime {
      * Binds a {@link StreamContext} wrapping the cursor and synchronizes streamable accumulators.
      */
     public static StreamContext enterStream(Controller controller, StaxStreamCursor cursor, String useAccumulators) {
+        if (controller != null && cursor != null && cursor.getWhitespaceFilter() == null) {
+            WhitespaceFilter filter = null;
+            CompiledStylesheet sheet = controller.activeCompiledStylesheet();
+            if (sheet != null) {
+                filter = sheet.getWhitespaceFilter();
+            }
+            if (filter == null) {
+                filter = controller.getAttachment("whitespaceFilter");
+            }
+            cursor.setWhitespaceFilter(filter);
+        }
         StreamContext streamContext = new StreamContext(cursor);
         if (controller != null) {
             controller.pushStreamContext(streamContext);

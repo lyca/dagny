@@ -26,6 +26,17 @@ public final class TransientNodeRegistry {
      */
     public int register(Item item) {
         int id = ++counter;
+        if (id < SYNTHETIC_ID_START) {
+            counter = SYNTHETIC_ID_START;
+            id = ++counter;
+        }
+        while (items.containsKey(id)) {
+            id = ++counter;
+            if (id < SYNTHETIC_ID_START) {
+                counter = SYNTHETIC_ID_START;
+                id = ++counter;
+            }
+        }
         items.put(id, item);
         return id;
     }
@@ -38,6 +49,18 @@ public final class TransientNodeRegistry {
         if (id > counter) {
             counter = id;
         }
+    }
+
+    /**
+     * Removes and returns the synthetic Item for the given ID.
+     * If all registered items have been removed, resets the ID counter to avoid ID exhaustion.
+     */
+    public Item remove(int id) {
+        Item removed = items.remove(id);
+        if (items.isEmpty()) {
+            counter = SYNTHETIC_ID_START;
+        }
+        return removed;
     }
 
     /**
