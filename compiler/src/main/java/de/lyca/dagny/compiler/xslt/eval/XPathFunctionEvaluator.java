@@ -37,10 +37,17 @@ final class XPathFunctionEvaluator {
                 capturedVars.putIfAbsent(e.getKey(), e.getValue());
             }
         }
+        Sequence[] capturedSlots = ctx.slots() != null ? ctx.slots().clone() : null;
         return new FunctionItem() {
             @Override
             public Sequence invoke(List<Sequence> args) {
+                return invoke(args, null);
+            }
+
+            @Override
+            public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
                 Map<String, Sequence> localVars = new HashMap<>(capturedVars);
+                Sequence[] localSlots = capturedSlots != null ? capturedSlots.clone() : null;
                 for (int i = 0; i < inlineFn.paramNames().size(); i++) {
                     String paramName = inlineFn.paramNames().get(i);
                     Sequence argVal = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
@@ -56,7 +63,7 @@ final class XPathFunctionEvaluator {
                         localVars.put(paramName.substring(colon + 1), argVal);
                     }
                 }
-                DynamicContext innerCtx = new DynamicContext(ctx.controller(), ctx.store(), ctx.contextNode(), ctx.position(), ctx.size(), localVars, ctx.contextItem(), ctx.currentNode(), ctx.currentItem(), ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation());
+                DynamicContext innerCtx = ctx.forFunctionBody(localVars, localSlots);
                 boolean prevInside = XPathEvaluator.INSIDE_FUNCTION_ITEM.get();
                 XPathEvaluator.INSIDE_FUNCTION_ITEM.set(true);
                 Sequence res;
