@@ -58,6 +58,8 @@ public final class GroupingRuntime {
         return selectNodes(resolveController(null), store, contextNode, ast);
     }
 
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
+
     public static int[] selectNodes(Controller controller, NodeStore store, int contextNode, Object ast) {
         controller = resolveController(controller);
         NodeStore origStore = store;
@@ -69,57 +71,49 @@ public final class GroupingRuntime {
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
-            List<Integer> list = new ArrayList<>();
+            int[] buf = new int[16];
+            int count = 0;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
-                if (store != origStore && controller != null) {
-                    int synthId = controller.registerSyntheticItem(NodeItem.of(store, c));
-                    list.add(synthId);
-                } else {
-                    list.add(c);
+                if (count == buf.length) {
+                    buf = Arrays.copyOf(buf, buf.length << 1);
                 }
+                buf[count++] = (store != origStore && controller != null) ? controller.registerSyntheticItem(NodeItem.of(store, c)) : c;
             }
-            return toIntArray(list);
+            return count == 0 ? EMPTY_INT_ARRAY : (count == buf.length ? buf : Arrays.copyOf(buf, count));
         }
 
         Sequence seq = controller != null ? controller.evalSequence(store, contextNode, ast) : Sequence.empty();
+        int size = seq.size();
+        if (size == 0) return EMPTY_INT_ARRAY;
 
-        List<Integer> list = new ArrayList<>();
+        int[] result = new int[size];
         if (seq instanceof NodeSequence ns) {
-            if (ns.nodeStore() != origStore && controller != null) {
-                final Controller c = controller;
-                ns.forEachNodeId(nid -> {
-                    int id = c.registerSyntheticItem(NodeItem.of(ns.nodeStore(), nid));
-                    list.add(id);
-                });
-            } else {
-                ns.forEachNodeId(list::add);
-            }
-        } else {
-            SequenceIterator it = seq.iterate();
-            while (it.hasNext()) {
-                Item item = it.next();
-                if (item instanceof NodeItem ni) {
-                    if (ni.nodeStore() != origStore && controller != null) {
-                        int id = controller.registerSyntheticItem(ni);
-                        list.add(id);
-                    } else {
-                        list.add(ni.nodeId());
-                    }
-                } else if (item != null && controller != null) {
-                    int id = controller.registerSyntheticItem(item);
-                    list.add(id);
+            if (ns.nodeStore() == origStore) {
+                System.arraycopy(ns.nodeIds(), 0, result, 0, size);
+            } else if (controller != null) {
+                int[] ids = ns.nodeIds();
+                NodeStore s = ns.nodeStore();
+                for (int i = 0; i < size; i++) {
+                    result[i] = controller.registerSyntheticItem(NodeItem.of(s, ids[i]));
                 }
             }
+            return result;
         }
-        return toIntArray(list);
-    }
 
-    private static int[] toIntArray(List<Integer> list) {
-        int[] arr = new int[list.size()];
-        for (int i = 0; i < arr.length; i++) {
-            arr[i] = list.get(i);
+        int idx = 0;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (idx >= result.length) {
+                result = Arrays.copyOf(result, Math.max(result.length * 2, idx + 1));
+            }
+            if (item instanceof NodeItem ni) {
+                result[idx++] = (ni.nodeStore() != origStore && controller != null) ? controller.registerSyntheticItem(ni) : ni.nodeId();
+            } else if (item != null && controller != null) {
+                result[idx++] = controller.registerSyntheticItem(item);
+            }
         }
-        return arr;
+        return idx == result.length ? result : Arrays.copyOf(result, idx);
     }
 
     public static GroupExecutionState prepareForEachGroup(

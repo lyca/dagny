@@ -1029,6 +1029,8 @@ public final class TransformRuntime {
         return getController().currentSize();
     }
 
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
+
     public static int[] selectNodes(NodeStore store, int contextNode, Object ast) {
         Controller ctrl = getController();
         NodeStore origStore = store;
@@ -1038,40 +1040,48 @@ public final class TransformRuntime {
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
-            List<Integer> list = new ArrayList<>();
+            int[] buf = new int[16];
+            int count = 0;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
-                if (store != origStore) {
-                    list.add(registerSyntheticItem(NodeItem.of(store, c)));
-                } else {
-                    list.add(c);
+                if (count == buf.length) {
+                    buf = Arrays.copyOf(buf, buf.length << 1);
                 }
+                buf[count++] = (store != origStore) ? registerSyntheticItem(NodeItem.of(store, c)) : c;
             }
-            return toIntArray(list);
+            return count == 0 ? EMPTY_INT_ARRAY : (count == buf.length ? buf : Arrays.copyOf(buf, count));
         }
         Sequence seq = ctrl.evalSequence(store, contextNode, ast);
-        List<Integer> list = new ArrayList<>();
+        int size = seq.size();
+        if (size == 0) return EMPTY_INT_ARRAY;
+
+        int[] result = new int[size];
         if (seq instanceof NodeSequence ns) {
-            if (ns.nodeStore() != origStore) {
-                ns.forEachNodeId(nid -> list.add(registerSyntheticItem(NodeItem.of(ns.nodeStore(), nid))));
+            if (ns.nodeStore() == origStore) {
+                System.arraycopy(ns.nodeIds(), 0, result, 0, size);
             } else {
-                ns.forEachNodeId(list::add);
-            }
-        } else {
-            SequenceIterator it = seq.iterate();
-            while (it.hasNext()) {
-                Item item = it.next();
-                if (item instanceof NodeItem ni) {
-                    if (ni.nodeStore() != origStore) {
-                        list.add(registerSyntheticItem(ni));
-                    } else {
-                        list.add(ni.nodeId());
-                    }
-                } else if (item != null) {
-                    list.add(registerSyntheticItem(item));
+                int[] ids = ns.nodeIds();
+                NodeStore s = ns.nodeStore();
+                for (int i = 0; i < size; i++) {
+                    result[i] = registerSyntheticItem(NodeItem.of(s, ids[i]));
                 }
             }
+            return result;
         }
-        return toIntArray(list);
+
+        int idx = 0;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (idx >= result.length) {
+                result = Arrays.copyOf(result, Math.max(result.length * 2, idx + 1));
+            }
+            if (item instanceof NodeItem ni) {
+                result[idx++] = (ni.nodeStore() != origStore) ? registerSyntheticItem(ni) : ni.nodeId();
+            } else if (item != null) {
+                result[idx++] = registerSyntheticItem(item);
+            }
+        }
+        return idx == result.length ? result : Arrays.copyOf(result, idx);
     }
 
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] sortAsts, String[] orders, String[] dataTypes, String[] collations, String[] emptyOrders) {
@@ -1920,11 +1930,7 @@ public final class TransformRuntime {
         throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
     }
 
-    private static int[] toIntArray(List<Integer> list) {
-        int[] arr = new int[list.size()];
-        for (int i = 0; i < list.size(); i++) arr[i] = list.get(i);
-        return arr;
-    }
+
 
     // --- Message Depth ---
 
