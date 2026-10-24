@@ -1159,343 +1159,29 @@ public final class BytecodeCompiler {
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     ruleBook, stylesheet, className, hasFailMode, constantPool, sortedRules, wildcardChildrenAst, attributeAst
             );
-            // Primary entry point: transform(Controller, NodeStore, String, String, XmlSerializer)V
-            clb.withMethodBody("transform", transformControllerWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(1); // controller
-                cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(cdController, cdController));
-                cob.astore(1); // ensure slot 1 has active controller
-
-                if (stylesheet.defaultCollation() != null) {
-                    cob.loadConstant(stylesheet.defaultCollation());
-                    cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                }
-                cob.aload(0);
-                cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
-                cob.loadConstant(className);
-                cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                cob.loadConstant(className);
-                cob.invokestatic(cdHelper, "initStylesheetAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                cob.loadConstant(className);
-                cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                cob.loadConstant(className);
-                cob.invokestatic(cdHelper, "initStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-
-                cob.loadConstant(className);
-                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());
-                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList());
-                emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList());
-                boolean isBc = false;
-                try {
-                    isBc = Double.parseDouble(stylesheet.version()) < 3.0;
-                } catch (Exception ignored) {}
-                cob.loadConstant(isBc ? 1 : 0);
-                cob.invokestatic(cdHelper, "initStylesheetModes",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean));
-
-                if (isBc) {
-                    Label hasInitTmpl = cob.newLabel();
-                    Label doneInitNode = cob.newLabel();
-                    cob.aload(4); // initialTemplate in slot 4
-                    cob.ifnonnull(hasInitTmpl);
-                    cob.aload(2); // store in slot 2
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                    cob.istore(8); // initNode in slot 8
-                    cob.goto_(doneInitNode);
-                    cob.labelBinding(hasInitTmpl);
-                    cob.iconst_m1();
-                    cob.istore(8);
-                    cob.labelBinding(doneInitNode);
-                } else {
-                    cob.aload(2); // store in slot 2
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                    cob.istore(8); // initNode in slot 8
-                }
-
-                // Bind global variables
-                List<VariableInstruction> sortedGlobals = sortGlobalVariables(stylesheet.globalVariables());
-                for (int i = 0; i < sortedGlobals.size(); i++) {
-                    VariableInstruction gv = sortedGlobals.get(i);
-                    if ("abstract".equals(gv.visibility())) {
-                        cob.loadConstant(gv.name());
-                        cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        continue;
-                    }
-                    if (gv.backwardsCompatible()) {
-                        cob.iconst_1();
-                        cob.invokestatic(cdHelper, "setInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
-                    }
-                    if (gv.baseUri() != null) {
-                        cob.loadConstant(gv.baseUri());
-                        cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    if (gv.select() != null || gv.selectAst() != null) {
-                        cob.aload(1); // controller in slot 1
-                        cob.aload(2); // store in slot 2
-                        if (gv.contextItemAbsent()) {
-                            cob.iconst_m1();
-                        } else {
-                            cob.iload(8); // contextNode in slot 8
-                        }
-                        cob.loadConstant(gv.name());
-                        emitXPathNode(cob, constantPool, resolveAst(gv.selectAst(), gv.select(), stylesheet), cdXPathNode);
-                        if (gv.asType() != null) {
-                            cob.loadConstant(gv.asType().toString());
-                            cob.invokevirtual(cdController, "bindVariable",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_Object, ConstantDescs.CD_String));
-                        } else {
-                            cob.invokevirtual(cdController, "bindVariable",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_Object));
-                        }
-                    } else {
-                        boolean allText = gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
-                        if (allText) {
-                            StringBuilder sb = new StringBuilder();
-                            for (XsltInstruction child : gv.body()) {
-                                StaticContentSerializer.serializeStaticContent(child, sb);
-                            }
-                            cob.aload(1); // controller in slot 1
-                            cob.loadConstant(gv.name());
-                            cob.loadConstant(sb.toString());
-                            if (gv.asType() != null) {
-                                cob.loadConstant(gv.asType().toString());
-                                cob.invokevirtual(cdController, "bindVariableLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            } else {
-                                cob.invokevirtual(cdController, "bindVariableLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            }
-                        } else {
-                            cob.aload(0); // this
-                            cob.aload(1); // controller
-                            cob.aload(2); // store
-                            cob.aload(2); // store
-                            cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int)); // contextNode
-                            cob.loadConstant(gv.asType() != null ? 1 : 0);
-                            cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean)); // serializer
-                            int origGvIdx = stylesheet.globalVariables().indexOf(gv);
-                            cob.loadConstant(gv.name());
-                            cob.invokestatic(cdHelper, "startEvaluatingVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                            cob.invokevirtual(thisClass, "init_global_var_" + origGvIdx, templateType);
-                        }
-                    }
-                    if (gv.baseUri() != null) {
-                        cob.loadConstant(gv.baseUri());
-                        cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    if (gv.backwardsCompatible()) {
-                        cob.invokestatic(cdHelper, "clearInstructionBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                }
-
-                Label hasMode = cob.newLabel();
-                Label modeReady = cob.newLabel();
-                cob.aload(3); // initialMode in slot 3
-                cob.ifnonnull(hasMode);
-                cob.loadConstant(stylesheet.defaultMode());
-                cob.goto_(modeReady);
-                cob.labelBinding(hasMode);
-                cob.aload(3); // initialMode
-                cob.loadConstant("#default");
-                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                Label notDefKeyword = cob.newLabel();
-                cob.ifeq(notDefKeyword);
-                cob.loadConstant(stylesheet.defaultMode());
-                cob.goto_(modeReady);
-                cob.labelBinding(notDefKeyword);
-                cob.aload(3); // initialMode
-                cob.loadConstant("#unnamed");
-                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                Label notUnnKeyword = cob.newLabel();
-                cob.ifeq(notUnnKeyword);
-                cob.loadConstant("#default");
-                cob.goto_(modeReady);
-                cob.labelBinding(notUnnKeyword);
-                cob.aload(3); // initialMode
-                cob.labelBinding(modeReady);
-                cob.astore(6); // effective mode in slot 6
-
-                Label modeValidated = cob.newLabel();
-                cob.aload(3); // initialMode in slot 3
-                cob.ifnull(modeValidated);
-                cob.aload(3);
-                cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
-                cob.astore(7); // normM in slot 7
-                cob.aload(7);
-                cob.loadConstant("#default");
-                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                cob.ifne(modeValidated);
-
-                if (stylesheet.defaultMode() != null && !stylesheet.defaultMode().equals("#default")) {
-                    cob.aload(7);
-                    cob.loadConstant(stylesheet.defaultMode());
-                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                    cob.ifne(modeValidated);
-                }
-
-                for (de.lyca.dagny.compiler.xslt.model.ModeDeclaration m : stylesheet.modes()) {
-                    String normM = m.name();
-                    if (normM == null || normM.isEmpty() || "#unnamed".equals(normM)) {
-                        normM = "#default";
-                    }
-                    if ("#default".equals(normM)) continue;
-                    Label nextMode = cob.newLabel();
-                    cob.aload(7);
-                    cob.loadConstant(normM);
-                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                    cob.ifeq(nextMode);
-                    if (stylesheet.declaredModesRequired() && "private".equals(m.visibility())) {
-                        cob.aload(3);
-                        cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    cob.goto_(modeValidated);
-                    cob.labelBinding(nextMode);
-                }
-                for (de.lyca.dagny.compiler.xslt.model.TemplateRule tr : stylesheet.templates()) {
-                    if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode())) {
-                        Label nextTm = cob.newLabel();
-                        cob.aload(7);
-                        cob.loadConstant(tr.mode());
-                        cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                        cob.ifeq(nextTm);
-                        cob.goto_(modeValidated);
-                        cob.labelBinding(nextTm);
-                    }
-                }
-                cob.aload(3);
-                cob.invokestatic(cdHelper, "throwInitialModePrivateOrNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                cob.labelBinding(modeValidated);
-
-                Label tryDefaultTemplate = cob.newLabel();
-                cob.aload(4); // initialTemplate in slot 4
-                cob.ifnull(tryDefaultTemplate);
-
-                Label notInitGlobals = cob.newLabel();
-                cob.aload(4);
-                cob.loadConstant("__dagny_init_globals_only__");
-                cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                cob.ifeq(notInitGlobals);
-                cob.return_();
-                cob.labelBinding(notInitGlobals);
-
-                // Explicit initialTemplate provided
-                for (Map.Entry<String, String> entry : namedTemplateMethodMap.entrySet()) {
-                    Label nextTmpl = cob.newLabel();
-                    cob.aload(4);
-                    cob.loadConstant(entry.getKey());
-                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                    cob.ifeq(nextTmpl);
-                    if (stylesheet.isPackage() && "private".equals(namedTemplateVisibilityMap.get(entry.getKey()))) {
-                        cob.aload(4);
-                        cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        cob.return_();
-                    } else {
-                        cob.aload(0); cob.aload(1); cob.aload(2);
-                        cob.aload(2);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        cob.aload(5); // serializer in slot 5
-                        cob.invokevirtual(thisClass, entry.getValue(), templateType);
-                        cob.return_();
-                    }
-                    cob.labelBinding(nextTmpl);
-                }
-                // Initial template not found
-                cob.aload(4);
-                cob.invokestatic(cdHelper, "throwInitialTemplateNotFound", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                cob.return_();
-
-                cob.labelBinding(tryDefaultTemplate);
-                String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
-                String defInitialKey = "xsl:initial-template";
-                if (defInitial == null) {
-                    for (String k : namedTemplateMethodMap.keySet()) {
-                        if ("xsl:initial-template".equals(k) || "Q{http://www.w3.org/1999/XSL/Transform}initial-template".equals(k)
-                                || k.endsWith(":initial-template")) {
-                            defInitial = namedTemplateMethodMap.get(k);
-                            defInitialKey = k;
-                            break;
-                        }
-                    }
-                }
-                if (defInitial != null) {
-                    if (stylesheet.isPackage() && "private".equals(namedTemplateVisibilityMap.get(defInitialKey))) {
-                        cob.loadConstant(defInitialKey);
-                        cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        cob.return_();
-                    } else {
-                        cob.aload(0); cob.aload(1); cob.aload(2); cob.aload(2);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        cob.aload(5); // serializer
-                        cob.invokevirtual(thisClass, defInitial, templateType);
-                        cob.return_();
-                    }
-                } else {
-                    cob.aload(0); // this
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.aload(2); // store
-                    cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-                    cob.aload(6); // effective initial mode in slot 6
-                    cob.aload(5); // serializer in slot 5
-                    cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
-                    cob.return_();
-                }
-            });
-
-            // Overloaded entry points for transform
-            clb.withMethodBody("transform", transformControllerWithModeType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aload(2);
-                cob.aload(3);
-                cob.aconst_null();
-                cob.aload(4);
-                cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
-                cob.return_();
-            });
-
-            clb.withMethodBody("transform", transformControllerType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aload(2);
-                cob.aconst_null();
-                cob.aconst_null();
-                cob.aload(3);
-                cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
-                cob.return_();
-            });
-
-            clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aload(2);
-                cob.aload(3);
-                cob.aload(4);
-                cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
-                cob.return_();
-            });
-
-            clb.withMethodBody("transform", transformWithModeType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aload(2);
-                cob.aconst_null();
-                cob.aload(3);
-                cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
-                cob.return_();
-            });
-
-            clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aconst_null();
-                cob.aconst_null();
-                cob.aload(2);
-                cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
-                cob.return_();
-            });
+            TransformMethodCompiler.compileTransformMethods(
+                    clb,
+                    thisClass,
+                    stylesheet,
+                    className,
+                    cdController,
+                    cdNodeStore,
+                    cdXmlSerializer,
+                    cdHelper,
+                    cdXPathNode,
+                    compiledStylesheetInterface,
+                    constantPool,
+                    namedTemplateMethodMap,
+                    namedTemplateVisibilityMap,
+                    templateType,
+                    applyTemplatesType,
+                    transformControllerWithModeAndTemplateType,
+                    transformControllerWithModeType,
+                    transformControllerType,
+                    transformWithModeAndTemplateType,
+                    transformWithModeType,
+                    transformType
+            );
             // Synthesize boolean isModeStreamable(String mode)
             clb.withMethodBody("isModeStreamable", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String), ClassFile.ACC_PUBLIC, cob -> {
                 List<String> streamableModes = new ArrayList<>();
@@ -1917,7 +1603,7 @@ public final class BytecodeCompiler {
         return false;
     }
 
-    private static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars) {
+    static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars) {
         if (vars == null || vars.size() <= 1) return vars;
 
         Map<String, VariableInstruction> byName = new java.util.LinkedHashMap<>();

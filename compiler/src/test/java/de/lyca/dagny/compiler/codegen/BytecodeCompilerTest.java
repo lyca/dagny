@@ -1042,4 +1042,60 @@ class BytecodeCompilerTest {
         assertThat(result).contains("<item id=\"0\">value_0</item>");
         assertThat(result).contains("<item id=\"299\">value_299</item>");
     }
+
+    @Test
+    void testBatchedGlobalVariablesAndInitialDispatch() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                """);
+        // 90 global variables
+        for (int i = 0; i < 90; i++) {
+            xslt.append("<xsl:variable name=\"g_").append(i).append("\" select=\"'val_").append(i).append("'\"/>\n");
+        }
+        // 60 modes
+        for (int i = 0; i < 60; i++) {
+            xslt.append("<xsl:mode name=\"mode_").append(i).append("\" on-no-match=\"shallow-copy\"/>\n");
+        }
+        // 110 named templates
+        for (int i = 0; i < 110; i++) {
+            xslt.append("<xsl:template name=\"tmpl_").append(i).append("\">");
+            xslt.append("<res id=\"").append(i).append("\"><xsl:value-of select=\"$g_").append(i % 90).append("\"/></res>");
+            xslt.append("</xsl:template>\n");
+        }
+        xslt.append("""
+                    <xsl:template match="/">
+                        <root><xsl:value-of select="$g_89"/></root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestBatchedGlobalsAndDispatch");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        // Verify batches for globals (90 / 40 -> 3 batches: 0, 1, 2)
+        assertThat(methodNames).contains("initGlobalVariables_batch_0", "initGlobalVariables_batch_1", "initGlobalVariables_batch_2");
+
+        // Verify batches for initial template dispatch (110 / 50 -> 3 batches: 0, 1, 2)
+        assertThat(methodNames).contains("dispatchInitialTemplate_batch_0", "dispatchInitialTemplate_batch_1", "dispatchInitialTemplate_batch_2");
+
+        // Verify batches for mode validation (60 / 50 -> 2 batches: 0, 1)
+        assertThat(methodNames).contains("validateInitialMode_batch_0", "validateInitialMode_batch_1");
+
+        // Execute transform with explicit initial template tmpl_105
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<input/>"));
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, "#default", "tmpl_105", serializer);
+
+        assertThat(writer.toString()).contains("<res id=\"105\">val_15</res>");
+    }
 }
