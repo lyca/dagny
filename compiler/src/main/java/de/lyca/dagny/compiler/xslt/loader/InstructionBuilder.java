@@ -1178,6 +1178,11 @@ public class InstructionBuilder {
         XPathNode namespaceContextAst = namespaceContext != null ? LoaderUtils.parseXPath(namespaceContext, context.xpathDefaultNamespace(), context.namespaces()) : null;
         String baseUri = context.hasAttribute(store, elemId, "base-uri") ? context.getAttribute(store, elemId, "base-uri").trim() : null;
         String schemaAware = context.hasAttribute(store, elemId, "schema-aware") ? context.getAttribute(store, elemId, "schema-aware").trim() : null;
+        if (schemaAware != null && !schemaAware.contains("{") && !schemaAware.contains("}")) {
+            if (!LoaderUtils.isBooleanLiteral(schemaAware)) {
+                throw new XsltStaticError("XTSE0020", "Invalid schema-aware attribute on xsl:evaluate: " + schemaAware);
+            }
+        }
 
         List<WithParamInstruction> withParams = new ArrayList<>();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {

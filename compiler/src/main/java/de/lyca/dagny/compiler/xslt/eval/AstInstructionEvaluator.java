@@ -174,6 +174,8 @@ public final class AstInstructionEvaluator {
         }
 
         Controller ctrl = TransformRuntime.getController();
+        boolean prevDynamicEvaluation = ctrl.dynamicEvaluation();
+        ctrl.setDynamicEvaluation(false);
         ctrl.pushTemplateFrame(func.params().size() + 8);
         TransformRuntime.pushTunnelParams();
         TransformRuntime.pushMode("#default");
@@ -247,6 +249,7 @@ public final class AstInstructionEvaluator {
             TransformRuntime.popMode();
             TransformRuntime.popTunnelParams();
             ctrl.popFrame();
+            ctrl.setDynamicEvaluation(prevDynamicEvaluation);
         }
     }
 
@@ -1050,35 +1053,11 @@ public final class AstInstructionEvaluator {
                     resultItems.add(StringValue.of(rec.recordedText()));
                 }
             } else if (inst instanceof EvaluateInstruction evalInst) {
-                Map<String, Sequence> localVars = new HashMap<>(currentVariables());
-                for (WithParamInstruction wp : evalInst.withParams()) {
-                    Sequence val = wp.selectAst() != null
-                            ? XPathEvaluator.eval(wp.selectAst(), store, contextNode, localVars)
-                            : Sequence.empty();
-                    localVars.put(wp.name(), val);
-                }
-                int targetContext = contextNode;
-                if (evalInst.contextItemAst() != null) {
-                    Sequence targetSeq = XPathEvaluator.eval(evalInst.contextItemAst(), store, contextNode, localVars);
-                    if (targetSeq.head() instanceof NodeItem ni) {
-                        targetContext = ni.nodeId();
-                    }
-                }
-                String dynamicQuery = evalInst.xpath();
-                if (evalInst.xpathAst() != null) {
-                    Sequence querySeq = XPathEvaluator.eval(evalInst.xpathAst(), store, contextNode, localVars);
-                    if (!querySeq.isEmpty()) {
-                        dynamicQuery = querySeq.head().stringValue();
-                    }
-                }
-                if (dynamicQuery != null && !dynamicQuery.isEmpty()) {
-                    XPathNode dynamicAst = XPathParser.parse(dynamicQuery);
-                    Sequence res = XPathEvaluator.eval(dynamicAst, store, targetContext, localVars);
-                    if (res != null && !res.isEmpty()) {
-                        SequenceIterator it = res.iterate();
-                        while (it.hasNext()) {
-                            resultItems.add(it.next());
-                        }
+                Sequence res = evaluateDynamicSequence(store, contextNode, evalInst);
+                if (res != null && !res.isEmpty()) {
+                    SequenceIterator it = res.iterate();
+                    while (it.hasNext()) {
+                        resultItems.add(it.next());
                     }
                 }
             }
@@ -1444,10 +1423,13 @@ public final class AstInstructionEvaluator {
         }
     }
 
-    public static void evaluateDynamic(NodeStore store, int contextNode, int evalId, XmlSerializer serializer) {
-        EvaluateInstruction inst = EVALUATE_INSTRUCTIONS.get(evalId);
+    public static Sequence evaluateDynamicSequence(NodeStore store, int contextNode, EvaluateInstruction inst) {
         if (inst == null) {
-            return;
+            return null;
+        }
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && !ctrl.dynamicEvaluationEnabled()) {
+            throw new XsltDynamicError("XTDE3175", "Dynamic evaluation of XPath expressions via xsl:evaluate is disabled");
         }
 
         Map<String, Sequence> targetVars = new HashMap<>();
@@ -1458,20 +1440,34 @@ public final class AstInstructionEvaluator {
                 if (wpAst != null) {
                     val = XPathEvaluator.eval(wpAst, store, contextNode, currentVariables());
                 } else if (wp.body() != null && !wp.body().isEmpty()) {
-                    StringBuilder sb = new StringBuilder();
-                    for (XsltInstruction child : wp.body()) {
-                        if (child instanceof LiteralText lt) sb.append(lt.text());
-                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                    boolean allText = wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
+                    if (allText) {
+                        StringBuilder sb = new StringBuilder();
+                        for (XsltInstruction child : wp.body()) {
+                            if (child instanceof LiteralText lt) sb.append(lt.text());
+                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                        }
+                        val = StringValue.of(sb.toString());
+                    } else {
+                        List<Item> pItems = new ArrayList<>();
+                        evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
+                        val = Sequence.of(pItems.toArray(Item[]::new));
                     }
-                    val = StringValue.of(sb.toString());
                 }
                 if (wp.asType() != null) {
                     val = TypeValidator.validateAndCoerceFunctionParam("with-param " + wp.name(), val, wp.asType());
                 }
                 targetVars.put(wp.name(), val);
-                int colon = wp.name().indexOf(':');
-                if (colon > 0) {
-                    targetVars.put(wp.name().substring(colon + 1), val);
+                if (wp.name().startsWith("Q{")) {
+                    int close = wp.name().indexOf('}');
+                    if (close > 0) {
+                        targetVars.put(wp.name().substring(close + 1), val);
+                    }
+                } else {
+                    int colon = wp.name().indexOf(':');
+                    if (colon > 0) {
+                        targetVars.put(wp.name().substring(colon + 1), val);
+                    }
                 }
             }
         }
@@ -1488,6 +1484,9 @@ public final class AstInstructionEvaluator {
                         String paramName = qn.localName();
                         if (qn.prefix() != null && !qn.prefix().isEmpty()) {
                             paramName = qn.prefix() + ":" + paramName;
+                        }
+                        if (qn.namespaceUri() != null && !qn.namespaceUri().isEmpty()) {
+                            targetVars.put("Q{" + qn.namespaceUri() + "}" + qn.localName(), entry.getValue());
                         }
                         targetVars.put(paramName, entry.getValue());
                         targetVars.put(qn.localName(), entry.getValue());
@@ -1528,7 +1527,13 @@ public final class AstInstructionEvaluator {
         boolean isSchemaAware = false;
         if (inst.schemaAwareAvt() != null) {
             String saVal = TransformRuntime.evaluateAvt(store, contextNode, inst.schemaAwareAvt()).trim();
-            isSchemaAware = "yes".equalsIgnoreCase(saVal) || "true".equalsIgnoreCase(saVal);
+            if ("yes".equals(saVal) || "true".equals(saVal) || "1".equals(saVal)) {
+                isSchemaAware = true;
+            } else if ("no".equals(saVal) || "false".equals(saVal) || "0".equals(saVal)) {
+                isSchemaAware = false;
+            } else {
+                throw new XsltDynamicError("XTDE0030", "Invalid effective value for schema-aware attribute on xsl:evaluate: " + saVal);
+            }
         }
 
         String dynamicQuery = null;
@@ -1542,9 +1547,9 @@ public final class AstInstructionEvaluator {
         }
 
         if (dynamicQuery == null) {
-            return;
+            return null;
         }
-        
+
         XPathNode dynamicAst;
         try {
             String defaultElemNs = inst.xpathDefaultNamespace();
@@ -1575,16 +1580,30 @@ public final class AstInstructionEvaluator {
                 inst.defaultCollation()
         );
 
-        TransformRuntime.getController().setDynamicEvaluation(true);
+        boolean prevDyn = ctrl != null && ctrl.dynamicEvaluation();
+        if (ctrl != null) {
+            ctrl.setDynamicEvaluation(true);
+        }
         Sequence result;
         try {
             result = XPathEvaluator.eval(dynamicAst, dynCtx);
         } finally {
-            TransformRuntime.getController().setDynamicEvaluation(false);
+            if (ctrl != null) {
+                ctrl.setDynamicEvaluation(prevDyn);
+            }
         }
 
         if (inst.asType() != null) {
             result = TypeValidator.validateAndCoerceFunctionReturn("xsl:evaluate as", result, inst.asType());
+        }
+        return result;
+    }
+
+    public static void evaluateDynamic(NodeStore store, int contextNode, int evalId, XmlSerializer serializer) {
+        EvaluateInstruction inst = EVALUATE_INSTRUCTIONS.get(evalId);
+        Sequence result = evaluateDynamicSequence(store, contextNode, inst);
+        if (result == null) {
+            return;
         }
 
         if (serializer instanceof CaptureSerializer cs) {

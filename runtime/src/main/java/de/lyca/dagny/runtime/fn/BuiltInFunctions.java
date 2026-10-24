@@ -461,6 +461,7 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) return "";
         Item item = seq.head();
         if (item instanceof StringValue sv) return sv.stringValue();
+        if (item instanceof AnyUriValue auv) return auv.stringValue();
         if (item instanceof UntypedAtomic ua) return ua.stringValue();
         if (item instanceof NodeItem ni) return ni.stringValue();
         throw new XsltTypeError("XPTY0004", "Expected xs:string or xs:untypedAtomic, but got " + item.getClass().getSimpleName());

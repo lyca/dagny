@@ -220,6 +220,7 @@ public final class Controller {
     private final Set<String> currentlyEvaluatingAccumulators = new HashSet<>();
     private String currentlyEvaluatingPostDescentAccumulator;
     private boolean dynamicEvaluation;
+    private boolean dynamicEvaluationEnabled = true;
 
     // --- Function & Result State ---
     private final Map<String, FunctionDefinition> activeFunctions = new HashMap<>();
@@ -862,6 +863,18 @@ public final class Controller {
 
     public void setDynamicEvaluation(boolean dynamicEvaluation) {
         this.dynamicEvaluation = dynamicEvaluation;
+    }
+
+    public boolean dynamicEvaluationEnabled() {
+        return dynamicEvaluationEnabled;
+    }
+
+    public boolean isDynamicEvaluationEnabled() {
+        return dynamicEvaluationEnabled;
+    }
+
+    public void setDynamicEvaluationEnabled(boolean enabled) {
+        this.dynamicEvaluationEnabled = enabled;
     }
 
     // --- Function & Result State ---
@@ -1633,6 +1646,7 @@ public final class Controller {
         currentlyEvaluatingAccumulators.clear();
         currentlyEvaluatingPostDescentAccumulator = null;
         dynamicEvaluation = false;
+        dynamicEvaluationEnabled = true;
         activeFunctions.clear();
         rawResultSequence = null;
         lastCapturedSequence = null;

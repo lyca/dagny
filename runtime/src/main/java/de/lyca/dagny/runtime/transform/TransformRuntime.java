@@ -168,6 +168,7 @@ public final class TransformRuntime {
         if (ambient != null && ambient != target) {
             target.setInitialContextNode(ambient.initialContextNode());
             target.setAssertionsEnabled(ambient.assertionsEnabled());
+            target.setDynamicEvaluationEnabled(ambient.dynamicEvaluationEnabled());
             if (ambient.initialDocument() != null) {
                 target.setInitialDocument(ambient.initialDocument());
             }
@@ -201,6 +202,8 @@ public final class TransformRuntime {
     public static Controller initTransform(Controller controller) {
         if (controller == null) {
             controller = getController();
+        } else if (!Controller.CURRENT.isBound()) {
+            UNMANAGED_CONTROLLER.set(controller);
         }
         setupControllerHooks(controller);
         while (controller.frameCount() > 1) {
@@ -1725,6 +1728,14 @@ public final class TransformRuntime {
 
     public static boolean areAssertionsEnabled() {
         return getController().assertionsEnabled();
+    }
+
+    public static void setDynamicEvaluationEnabled(boolean enabled) {
+        getController().setDynamicEvaluationEnabled(enabled);
+    }
+
+    public static boolean isDynamicEvaluationEnabled() {
+        return getController().dynamicEvaluationEnabled();
     }
 
     public static void clearRecordedMessages() {

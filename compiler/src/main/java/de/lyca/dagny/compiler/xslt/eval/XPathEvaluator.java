@@ -174,7 +174,7 @@ public final class XPathEvaluator {
                 if (slots != null && slot < slots.length && slots[slot] != null) {
                     return slots[slot];
                 }
-                if (controller != null) {
+                if (controller != null && !isDynamicEvaluation) {
                     Sequence val = controller.lookupVariable(slot);
                     if (val != null) {
                         return val;
@@ -204,7 +204,7 @@ public final class XPathEvaluator {
                 if (val == null && clark != null) val = vars.get("$" + clark);
                 if (val == null && (qname.uri() == null || qname.uri().isEmpty())) val = vars.get("$" + localName);
 
-                if (val == null && controller != null && !INSIDE_FUNCTION_ITEM.get()) {
+                if (val == null && controller != null && !isDynamicEvaluation && !INSIDE_FUNCTION_ITEM.get()) {
                     if (eqName != null) val = controller.lookupVariable(eqName);
                     if (val == null) val = controller.lookupVariable(varName);
                     if (val == null && clark != null) val = controller.lookupVariable(clark);
@@ -511,7 +511,7 @@ public final class XPathEvaluator {
                 || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + localName)) {
             return Sequence.empty();
         }
-        if (ctx.controller() != null && !INSIDE_FUNCTION_ITEM.get()) {
+        if (ctx.controller() != null && !ctx.isDynamicEvaluation() && !INSIDE_FUNCTION_ITEM.get()) {
             Frame f = ctx.controller().currentFrame();
             if (f != null && (f.hasVariable(varName) || (eqName != null && f.hasVariable(eqName))
                     || (clark != null && f.hasVariable(clark)) || f.hasVariable(localName))) {
