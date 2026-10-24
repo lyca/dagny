@@ -56,7 +56,7 @@ public final class XPathEvaluator {
             String defaultCollation,
             boolean isStaticContext,
             Sequence[] slots
-    ) {
+    ) implements DynamicCallContext {
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext) {
             this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null);
         }
@@ -151,7 +151,8 @@ public final class XPathEvaluator {
             }
             Item item = resolveItem(controller, store, contextNode, null);
             String baseUri = controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri();
-            return new DynamicContext(controller, store, contextNode, 1, 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, false, false, baseUri, false, resolveDefaultCollation(controller), false, null);
+            boolean focusAbsent = (contextNode == NodeStore.NULL_NODE && item == null);
+            return new DynamicContext(controller, store, contextNode, focusAbsent ? -1 : 1, focusAbsent ? -1 : 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, focusAbsent, false, baseUri, false, resolveDefaultCollation(controller), false, null);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {
@@ -249,6 +250,54 @@ public final class XPathEvaluator {
 
         public DynamicContext withVariable(int slot, String name, Sequence value) {
             return withVariable(slot, name, null, value);
+        }
+
+        public DynamicContext withoutFocus() {
+            return new DynamicContext(
+                    this.controller,
+                    this.store,
+                    NodeStore.NULL_NODE,
+                    -1,
+                    -1,
+                    this.vars,
+                    null,
+                    NodeStore.NULL_NODE,
+                    null,
+                    false,
+                    true,
+                    this.isDynamicEvaluation,
+                    this.baseUri,
+                    this.isSchemaAware,
+                    this.defaultCollation,
+                    this.isStaticContext,
+                    this.slots
+            );
+        }
+
+        public DynamicContext forFunctionBody(Map<String, Sequence> localVars, Sequence[] localSlots) {
+            return new DynamicContext(
+                    this.controller,
+                    this.store,
+                    NodeStore.NULL_NODE,
+                    -1,
+                    -1,
+                    localVars != null ? localVars : Collections.emptyMap(),
+                    null,
+                    NodeStore.NULL_NODE,
+                    null,
+                    false,
+                    true,
+                    this.isDynamicEvaluation,
+                    this.baseUri,
+                    this.isSchemaAware,
+                    this.defaultCollation,
+                    this.isStaticContext,
+                    localSlots
+            );
+        }
+
+        public DynamicContext forFunctionBody(Map<String, Sequence> localVars) {
+            return forFunctionBody(localVars, null);
         }
     }
 
@@ -380,9 +429,25 @@ public final class XPathEvaluator {
     }
 
     private static Sequence evalStepExpr(StepExpr step, DynamicContext ctx) {
-        List<NodeItem> items = evalStep(
-                ctx.contextNode() != -1 ? List.of(NodeItem.of(ctx.store(), ctx.contextNode())) : List.of(),
-                step, ctx);
+        if (ctx.isFocusAbsent()) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis step");
+        }
+        if (ctx.contextItem() != null && !(ctx.contextItem() instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+            throw new XsltDynamicError("XPTY0019", "Context item is not a node for axis step: " + ctx.contextItem());
+        }
+        List<NodeItem> current;
+        if (ctx.contextItem() instanceof NodeItem ni) {
+            current = List.of(ni);
+        } else if (ctx.contextItem() instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            return evalStreamedPath(sni, List.of(step), ctx);
+        } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
+            current = List.of(NodeItem.of(ctx.store(), ctx.contextNode()));
+        } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
+            return evalStreamedPath(ctx.controller().currentStreamedNode(), List.of(step), ctx);
+        } else {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis step");
+        }
+        List<NodeItem> items = evalStep(current, step, ctx);
         if (items.isEmpty()) return Sequence.empty();
         NodeStore s = items.get(0).nodeStore();
         boolean same = items.stream().allMatch(ni -> ni.nodeStore() == s);
@@ -675,6 +740,8 @@ public final class XPathEvaluator {
                     Item item = it.next();
                     if (item instanceof NodeItem ni) {
                         current.add(ni);
+                    } else if (item != null && !steps.isEmpty()) {
+                        throw new XsltDynamicError("XPTY0019", "Path step requires node, found: " + item);
                     }
                 }
             }

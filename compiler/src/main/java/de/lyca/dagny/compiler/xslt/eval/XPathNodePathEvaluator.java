@@ -24,6 +24,9 @@ final class XPathNodePathEvaluator {
         }
         NodeItem targetNodeItem;
         if (fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:path()");
+            }
             if (ctx.contextItem() != null) {
                 if (ctx.contextItem() instanceof NodeItem ni) {
                     targetNodeItem = ni;
@@ -179,7 +182,4 @@ final class XPathNodePathEvaluator {
             }
         }
     }
-
-
-
 }

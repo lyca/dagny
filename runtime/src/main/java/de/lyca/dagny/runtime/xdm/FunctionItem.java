@@ -19,6 +19,17 @@ public interface FunctionItem extends Item {
      */
     Sequence invoke(List<Sequence> args);
 
+    /**
+     * Invokes this function item with the supplied argument sequences and dynamic call context.
+     *
+     * @param args the argument sequences
+     * @param callContext dynamic call context at the invocation site
+     * @return the result sequence
+     */
+    default Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
+        return invoke(args);
+    }
+
     @Override
     default String stringValue() {
         throw new XsltTypeError("FOTY0013", "Function item does not have a string value");

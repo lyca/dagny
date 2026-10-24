@@ -963,9 +963,12 @@ final class XPathFunctionEvaluator {
                     if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
                     }
+                    if (ctx.contextItem() == null && (ctx.contextNode() < 0 || ctx.store() == null)) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
+                    }
                     Sequence target = ctx.contextItem() != null
                             ? Sequence.of(ctx.contextItem())
-                            : (ctx.contextNode() >= 0 ? Sequence.of(NodeItem.of(ctx.store(), ctx.contextNode())) : Sequence.empty());
+                            : Sequence.of(NodeItem.of(ctx.store(), ctx.contextNode()));
                     return BuiltInFunctions.number(target);
                 }
                 break;
@@ -993,14 +996,17 @@ final class XPathFunctionEvaluator {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
                     }
                     Item ci = ctx.contextItem() != null ? ctx.contextItem() : ctx.currentItem();
-                    if (ci instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
-                        if ("name".equals(name)) {
-                            return StringValue.of(xn.qName());
-                        } else if ("local-name".equals(name)) {
-                            return StringValue.of(xn.localName());
-                        } else {
-                            return StringValue.of(xn.uri());
+                    if (ci != null) {
+                        if (ci instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
+                            if ("name".equals(name)) {
+                                return StringValue.of(xn.qName());
+                            } else if ("local-name".equals(name)) {
+                                return StringValue.of(xn.localName());
+                            } else {
+                                return StringValue.of(xn.uri());
+                            }
                         }
+                        throw new XsltDynamicError("XPTY0004", "Context item for fn:" + name + "() is not a node");
                     }
                     int node = ctx.contextNode();
                     NodeStore store = ctx.store();
@@ -1049,6 +1055,9 @@ final class XPathFunctionEvaluator {
                         }
                         if (ci == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
+                        }
+                        if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:document-uri() is not a node");
                         }
                         return BuiltInFunctions.documentUri(Sequence.of(ci));
                     } else if (arity == 1) {
@@ -1204,7 +1213,7 @@ final class XPathFunctionEvaluator {
                     if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
                         return NodeItem.of(ctx.store(), ctx.currentNode());
                     }
-                    return Sequence.empty();
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
                 }
                 break;
             case "function-lookup":
@@ -1217,13 +1226,22 @@ final class XPathFunctionEvaluator {
             case "lang":
                 if (isFn) {
                     if (arity == 1) {
-                        Sequence testArg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
+                        if (ctx.isFocusAbsent()) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:lang()");
+                        }
                         int currNode = ctx.contextNode();
                         NodeStore currStore = ctx.store();
-                        if (ctx.contextItem() instanceof NodeItem ni) {
-                            currNode = ni.nodeId();
-                            currStore = ni.nodeStore();
+                        if (ctx.contextItem() != null) {
+                            if (ctx.contextItem() instanceof NodeItem ni) {
+                                currNode = ni.nodeId();
+                                currStore = ni.nodeStore();
+                            } else {
+                                throw new XsltDynamicError("XPTY0004", "Context item for fn:lang() is not a node");
+                            }
+                        } else if (currNode < 0 || currStore == null) {
+                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:lang()");
                         }
+                        Sequence testArg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                         return BuiltInFunctions.langNode(testArg, currStore, currNode);
                     } else if (arity == 2) {
                         Sequence testArg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
@@ -1256,6 +1274,9 @@ final class XPathFunctionEvaluator {
                         }
                         if (ci == null) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
+                        }
+                        if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+                            throw new XsltDynamicError("XPTY0004", "Context item for fn:base-uri() is not a node");
                         }
                         return BuiltInFunctions.baseUri(Sequence.of(ci));
                     } else if (arity == 1) {
@@ -1328,29 +1349,109 @@ final class XPathFunctionEvaluator {
                 }
                 Sequence keyName = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                 Sequence keyValue = XPathEvaluator.eval(fn.arguments().get(1), ctx);
-                Sequence top = (arity == 3) ? XPathEvaluator.eval(fn.arguments().get(2), ctx) : null;
-                return TransformRuntime.lookupKey(ctx.store(), ctx.contextNode(), keyName, keyValue, top);
+                Sequence top;
+                NodeStore keyStore = ctx.store();
+                int keyNode = ctx.contextNode();
+                if (arity == 3) {
+                    top = XPathEvaluator.eval(fn.arguments().get(2), ctx);
+                } else {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for key()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            keyStore = ni.nodeStore();
+                            keyNode = ni.nodeId();
+                        } else {
+                            throw new XsltDynamicError("XPTY0004", "Context item for key() is not a node");
+                        }
+                    } else if (keyNode < 0 || keyStore == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for key()");
+                    }
+                    top = null;
+                }
+                return TransformRuntime.lookupKey(keyStore, keyNode, keyName, keyValue, top);
             case "id":
                 if (arity < 1 || arity > 2) {
                     throw new XsltStaticError("XPST0017", "id() expects 1 or 2 arguments");
                 }
                 Sequence idRefs = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                Sequence topId = (arity == 2) ? XPathEvaluator.eval(fn.arguments().get(1), ctx) : null;
-                return TransformRuntime.lookupId(ctx.store(), ctx.contextNode(), idRefs, topId);
+                Sequence topId;
+                NodeStore idStore = ctx.store();
+                int idNode = ctx.contextNode();
+                if (arity == 2) {
+                    topId = XPathEvaluator.eval(fn.arguments().get(1), ctx);
+                } else {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for id()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            idStore = ni.nodeStore();
+                            idNode = ni.nodeId();
+                        } else {
+                            throw new XsltDynamicError("XPTY0004", "Context item for id() is not a node");
+                        }
+                    } else if (idNode < 0 || idStore == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for id()");
+                    }
+                    topId = null;
+                }
+                return TransformRuntime.lookupId(idStore, idNode, idRefs, topId);
             case "idref":
                 if (arity < 1 || arity > 2) {
                     throw new XsltStaticError("XPST0017", "idref() expects 1 or 2 arguments");
                 }
                 Sequence idRefs2 = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                Sequence topIdRef = (arity == 2) ? XPathEvaluator.eval(fn.arguments().get(1), ctx) : null;
-                return TransformRuntime.lookupIdref(ctx.store(), ctx.contextNode(), idRefs2, topIdRef);
+                Sequence topIdRef;
+                NodeStore idrefStore = ctx.store();
+                int idrefNode = ctx.contextNode();
+                if (arity == 2) {
+                    topIdRef = XPathEvaluator.eval(fn.arguments().get(1), ctx);
+                } else {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for idref()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            idrefStore = ni.nodeStore();
+                            idrefNode = ni.nodeId();
+                        } else {
+                            throw new XsltDynamicError("XPTY0004", "Context item for idref() is not a node");
+                        }
+                    } else if (idrefNode < 0 || idrefStore == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for idref()");
+                    }
+                    topIdRef = null;
+                }
+                return TransformRuntime.lookupIdref(idrefStore, idrefNode, idRefs2, topIdRef);
             case "element-with-id":
                 if (arity < 1 || arity > 2) {
                     throw new XsltStaticError("XPST0017", "element-with-id() expects 1 or 2 arguments");
                 }
                 Sequence idRefs3 = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                Sequence topElemId = (arity == 2) ? XPathEvaluator.eval(fn.arguments().get(1), ctx) : null;
-                return TransformRuntime.lookupElementWithId(ctx.store(), ctx.contextNode(), idRefs3, topElemId);
+                Sequence topElemId;
+                NodeStore elemIdStore = ctx.store();
+                int elemIdNode = ctx.contextNode();
+                if (arity == 2) {
+                    topElemId = XPathEvaluator.eval(fn.arguments().get(1), ctx);
+                } else {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for element-with-id()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        if (ctx.contextItem() instanceof NodeItem ni) {
+                            elemIdStore = ni.nodeStore();
+                            elemIdNode = ni.nodeId();
+                        } else {
+                            throw new XsltDynamicError("XPTY0004", "Context item for element-with-id() is not a node");
+                        }
+                    } else if (elemIdNode < 0 || elemIdStore == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for element-with-id()");
+                    }
+                    topElemId = null;
+                }
+                return TransformRuntime.lookupElementWithId(elemIdStore, elemIdNode, idRefs3, topElemId);
             case "current-group":
                 if (arity == 0) {
                     return TransformRuntime.getCurrentGroup(ctx.store());
@@ -1417,61 +1518,89 @@ final class XPathFunctionEvaluator {
                 break;
             case "copy-of":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:copy-of()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        return BuiltInFunctions.copyOf(ctx.contextItem());
+                    }
+                    if (ctx.contextNode() < 0 || ctx.store() == null) {
                         if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
                             return BuiltInFunctions.copyOf(ctx.controller().currentStreamedNode());
                         }
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:copy-of()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                    return BuiltInFunctions.copyOf(ci);
+                    return BuiltInFunctions.copyOf(NodeItem.of(ctx.store(), ctx.contextNode()));
                 }
                 break;
             case "snapshot":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:snapshot()");
+                    }
+                    if (ctx.contextItem() != null) {
+                        return BuiltInFunctions.snapshot(ctx.contextItem());
+                    }
+                    if (ctx.contextNode() < 0 || ctx.store() == null) {
                         if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
                             return BuiltInFunctions.snapshot(ctx.controller().currentStreamedNode());
                         }
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:snapshot()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
-                    return BuiltInFunctions.snapshot(ci);
+                    return BuiltInFunctions.snapshot(NodeItem.of(ctx.store(), ctx.contextNode()));
                 }
                 break;
             case "has-children":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:has-children()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.contextNode() >= 0 && ctx.store() != null ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                    if (ci == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:has-children()");
+                    }
+                    if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
+                        throw new XsltDynamicError("XPTY0004", "Context item for fn:has-children() is not a node");
+                    }
                     return BuiltInFunctions.hasChildren(ci);
                 }
                 break;
             case "generate-id":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:generate-id()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.contextNode() >= 0 && ctx.store() != null ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                    if (ci == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:generate-id()");
+                    }
+                    if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
+                        throw new XsltDynamicError("XPTY0004", "Context item for fn:generate-id() is not a node");
+                    }
                     return BuiltInFunctions.generateId(ci);
                 }
                 break;
             case "string-length":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.contextNode() >= 0 && ctx.store() != null ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                    if (ci == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
+                    }
                     return IntegerValue.of(ci.stringValue().length());
                 }
                 break;
             case "normalize-space":
                 if (arity == 0) {
-                    if (ctx.contextNode() < 0 && ctx.contextItem() == null) {
+                    if (ctx.isFocusAbsent()) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:normalize-space()");
                     }
-                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : NodeItem.of(ctx.store(), ctx.contextNode());
+                    Item ci = ctx.contextItem() != null ? ctx.contextItem() : (ctx.contextNode() >= 0 && ctx.store() != null ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
+                    if (ci == null) {
+                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:normalize-space()");
+                    }
                     return BuiltInFunctions.normalizeSpace(StringValue.of(ci.stringValue()));
                 }
                 break;
@@ -1552,6 +1681,9 @@ final class XPathFunctionEvaluator {
         int targetNode;
         NodeStore targetStore;
         if (fn.arguments().isEmpty()) {
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:root()");
+            }
             if (ctx.contextItem() != null) {
                 if (ctx.contextItem() instanceof NodeItem ni) {
                     targetNode = ni.nodeId();
