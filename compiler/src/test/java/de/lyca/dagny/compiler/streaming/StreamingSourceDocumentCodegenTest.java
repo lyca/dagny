@@ -190,4 +190,79 @@ class StreamingSourceDocumentCodegenTest {
 
         assertThat(writer.toString()).contains("<out><ans>1</ans><child>i1</child></out>");
     }
+
+    @Test
+    @DisplayName("Compiles and executes bodyless streamable source-document without empty try block error")
+    void testBodylessStreamingSourceDocument(@TempDir Path tempDir) throws Exception {
+        Path inputXml = tempDir.resolve("input.xml");
+        Files.writeString(inputXml, "<root><item/></root>");
+
+        String dummyXml = "<root/>";
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore dummyStore = xmlLoader.load(new StringReader(dummyXml));
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:source-document streamable="yes" href="%s"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(inputXml.toUri().toString());
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.BodylessStreamingTest");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        assertThat(ClassFile.of().verify(model)).isEmpty();
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(dummyStore, serializer);
+
+        assertThat(writer.toString()).contains("<out></out>");
+    }
+
+    @Test
+    @DisplayName("Compiles and executes empty xsl:try without empty try block error")
+    void testEmptyTryCatch() throws Exception {
+        String dummyXml = "<root/>";
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore dummyStore = xmlLoader.load(new StringReader(dummyXml));
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:try>
+                                <xsl:catch errors="*">
+                                    <caught/>
+                                </xsl:catch>
+                            </xsl:try>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader xsltLoader = new XsltLoader();
+        Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.EmptyTryTest");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        assertThat(ClassFile.of().verify(model)).isEmpty();
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(dummyStore, serializer);
+
+        assertThat(writer.toString()).contains("<out></out>");
+    }
 }

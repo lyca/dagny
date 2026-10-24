@@ -112,8 +112,8 @@ final class SourceDocumentInstructionCompiler {
                             MethodTypeDesc.of(cdStreamContext, cdController, cdStaxStreamCursor, ConstantDescs.CD_String));
                     cob.pop();
 
-                    cob.trying(tryBlock -> {
-                        if (sdi.children() != null && !sdi.children().isEmpty()) {
+                    if (sdi.children() != null && !sdi.children().isEmpty()) {
+                        cob.trying(tryBlock -> {
                             tryBlock.iconst_1();
                             tryBlock.iconst_1();
                             tryBlock.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
@@ -126,16 +126,16 @@ final class SourceDocumentInstructionCompiler {
                             tryBlock.invokevirtual(thisClass, "sourceDocumentStreamingBody_" + sdiIdx, templateType);
 
                             tryBlock.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-                        }
-                    }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
-                        catchBlock.astore(6); // Throwable
-                        catchBlock.aload(1); // controller
-                        catchBlock.aload(5); // cursor
-                        catchBlock.invokestatic(cdStreamingSourceRuntime, "exitStream",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdStaxStreamCursor));
-                        catchBlock.aload(6);
-                        catchBlock.athrow();
-                    }));
+                        }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
+                            catchBlock.astore(6); // Throwable
+                            catchBlock.aload(1); // controller
+                            catchBlock.aload(5); // cursor
+                            catchBlock.invokestatic(cdStreamingSourceRuntime, "exitStream",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdStaxStreamCursor));
+                            catchBlock.aload(6);
+                            catchBlock.athrow();
+                        }));
+                    }
 
                     cob.aload(1); // controller
                     cob.aload(5); // cursor

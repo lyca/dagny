@@ -1701,6 +1701,8 @@ final class InstructionBytecodeCompiler {
 
                     if (tc.tryBody() != null && !tc.tryBody().isEmpty()) {
                         emitInstructions(tryBlock, thisClass, tc.tryBody(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap, chunkManager, false);
+                    } else if (tc.select() == null && tc.selectAst() == null) {
+                        tryBlock.nop();
                     }
 
                     // commitTryScope flushes buffered output (if rollbackOutput) and returns original serializer
