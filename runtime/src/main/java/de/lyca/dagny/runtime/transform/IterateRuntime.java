@@ -1,14 +1,153 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.HashMap;
 import java.util.Map;
 
 public final class IterateRuntime {
     private IterateRuntime() {}
+
+    /**
+     * Execution state for iterating sequences formed by {@code xsl:iterate}.
+     * Consumes items lazily via {@link SequenceIterator} and cleans up scoped synthetic handles.
+     */
+    public static final class IterateExecutionState {
+        private final Controller ctrl;
+        private final SequenceIterator iterator;
+        private final int size;
+        private final NodeStore primaryStore;
+        private int position;
+        private int currentContextNode = -1;
+        private int activeSyntheticId = -1;
+
+        public IterateExecutionState(Controller ctrl, SequenceIterator iterator, int size, NodeStore primaryStore) {
+            this.ctrl = ctrl;
+            this.iterator = iterator != null ? iterator : SequenceIterator.empty();
+            this.size = size;
+            this.primaryStore = primaryStore;
+            this.position = 0;
+            this.currentContextNode = -1;
+            this.activeSyntheticId = -1;
+        }
+
+        public IterateExecutionState(SequenceIterator iterator, int size, NodeStore primaryStore) {
+            this(Controller.current(), iterator, size, primaryStore);
+        }
+
+        public boolean advance(Controller ctrl) {
+            if (ctrl == null) {
+                ctrl = this.ctrl != null ? this.ctrl : Controller.current();
+            }
+            if (activeSyntheticId >= TransientNodeRegistry.SYNTHETIC_ID_START) {
+                if (ctrl != null) {
+                    ctrl.removeSyntheticItem(activeSyntheticId);
+                }
+                activeSyntheticId = -1;
+            }
+            if (!iterator.hasNext()) {
+                currentContextNode = -1;
+                return false;
+            }
+            Item next = iterator.next();
+            position++;
+            if (next == null) {
+                currentContextNode = -1;
+                activeSyntheticId = -1;
+            } else if (next instanceof NodeItem ni && ni.nodeStore() == primaryStore) {
+                currentContextNode = ni.nodeId();
+                activeSyntheticId = -1;
+            } else {
+                if (ctrl != null) {
+                    activeSyntheticId = ctrl.registerSyntheticItem(next);
+                    currentContextNode = activeSyntheticId;
+                } else {
+                    currentContextNode = -1;
+                    activeSyntheticId = -1;
+                }
+            }
+            return true;
+        }
+
+        public boolean advance() {
+            return advance(this.ctrl);
+        }
+
+        public void close(Controller ctrl) {
+            if (ctrl == null) {
+                ctrl = this.ctrl != null ? this.ctrl : Controller.current();
+            }
+            if (activeSyntheticId >= TransientNodeRegistry.SYNTHETIC_ID_START) {
+                if (ctrl != null) {
+                    ctrl.removeSyntheticItem(activeSyntheticId);
+                }
+                activeSyntheticId = -1;
+            }
+            currentContextNode = -1;
+        }
+
+        public void close() {
+            close(this.ctrl);
+        }
+
+        public int position() {
+            return position;
+        }
+
+        public int size() {
+            return size;
+        }
+
+        public int currentContextNode() {
+            return currentContextNode;
+        }
+
+        public int activeSyntheticId() {
+            return activeSyntheticId;
+        }
+    }
+
+    public static IterateExecutionState prepareIterate(Controller ctrl, NodeStore store, int contextNode, Object selectAst) {
+        ctrl = ctrl != null ? ctrl : Controller.current();
+        NodeStore origStore = store;
+        if (ctrl != null) {
+            store = ctrl.resolveStore(store, contextNode);
+            contextNode = ctrl.resolveNodeId(contextNode);
+        }
+        Sequence seq;
+        if (selectAst == null) {
+            if (contextNode < 0) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            }
+            int count = 0;
+            for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
+                count++;
+            }
+            if (count == 0) {
+                seq = Sequence.empty();
+            } else {
+                int[] nodeIds = new int[count];
+                int idx = 0;
+                for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
+                    nodeIds[idx++] = c;
+                }
+                seq = NodeSequence.of(store, nodeIds, count);
+            }
+        } else {
+            seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
+        }
+        return new IterateExecutionState(ctrl, seq.iterate(), seq.size(), origStore);
+    }
+
+    public static IterateExecutionState prepareIterate(NodeStore store, int contextNode, Object selectAst) {
+        return prepareIterate(Controller.current(), store, contextNode, selectAst);
+    }
 
     public static void pushIterateScope(Controller ctrl) {
         ctrl.iterateStack().push(new HashMap<String, Sequence>());

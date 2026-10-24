@@ -1086,6 +1086,14 @@ public final class TransformRuntime {
         IterateRuntime.popIterateScope(getController());
     }
 
+    public static IterateRuntime.IterateExecutionState prepareIterate(NodeStore store, int contextNode, Object ast) {
+        return IterateRuntime.prepareIterate(getController(), store, contextNode, ast);
+    }
+
+    public static IterateRuntime.IterateExecutionState prepareIterate(Controller ctrl, NodeStore store, int contextNode, Object ast) {
+        return IterateRuntime.prepareIterate(ctrl, store, contextNode, ast);
+    }
+
     public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast) {
         IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, null);
     }
