@@ -189,6 +189,7 @@ public final class W3cTestSuiteRunner {
             TransformRuntime.setCurrentResultDocumentHandler(resultDocHandler);
             TransformRuntime.clearRecordedMessages();
             TransformRuntime.setAssertionsEnabled(tc.assertionsEnabled());
+            TransformRuntime.setDynamicEvaluationEnabled(tc.dynamicEvaluationEnabled());
             if (tc.assertion() != null && tc.assertion().requiresXml()) {
                 transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");
             }

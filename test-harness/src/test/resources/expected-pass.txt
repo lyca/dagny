@@ -1,5 +1,5 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 9654
+# Total passing test cases: 9659
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -1908,6 +1908,7 @@ error-0760a
 error-0760b
 error-0770a
 error-0780a
+error-0790a3
 error-0805a
 error-0810a
 error-0810b
@@ -2010,6 +2011,7 @@ error-3060a
 error-3085a
 error-3160a
 error-3170a
+error-3175a
 error-3185a
 error-3190a
 error-3195a
@@ -2085,11 +2087,13 @@ error-XPTY0004g
 evaluate-001
 evaluate-002
 evaluate-003
+evaluate-004
 evaluate-005
 evaluate-006
 evaluate-007
 evaluate-008
 evaluate-011
+evaluate-015
 evaluate-016
 evaluate-017
 evaluate-018
@@ -2100,6 +2104,7 @@ evaluate-018d
 evaluate-019
 evaluate-020
 evaluate-021
+evaluate-022
 evaluate-023
 evaluate-024
 evaluate-025

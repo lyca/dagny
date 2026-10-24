@@ -135,6 +135,7 @@ public final class W3cCatalogLoader {
 
             NodeList featNodes = tcElem.getElementsByTagName("feature");
             boolean featSupported = true;
+            boolean dynamicEvaluationEnabled = true;
             for (int f = 0; f < featNodes.getLength(); f++) {
                 Element fe = (Element) featNodes.item(f);
                 String featVal = fe.getAttribute("value").trim();
@@ -146,7 +147,9 @@ public final class W3cCatalogLoader {
                         break;
                     }
                 } else {
-                    if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal)) {
+                    if ("dynamic_evaluation".equals(featVal)) {
+                        dynamicEvaluationEnabled = false;
+                    } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal)) {
                         featSupported = false;
                         break;
                     }
@@ -378,7 +381,7 @@ public final class W3cCatalogLoader {
             String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
             cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                     assertion != null ? assertion.expectedDescription() : "", assertion,
-                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect));
+                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled));
             }
         }
 
