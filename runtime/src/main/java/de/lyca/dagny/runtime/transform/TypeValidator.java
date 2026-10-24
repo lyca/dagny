@@ -42,7 +42,7 @@ public final class TypeValidator {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XPTY0004";
             throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
         }
         if (asType.itemType() instanceof TypedFunctionTest) {
@@ -51,19 +51,19 @@ public final class TypeValidator {
         if (asType.matches(val)) {
             return val;
         }
-        Sequence coerced = coerceToType(val, asType.toString());
+        Sequence coerced = coerceFunctionParamToType(val, asType.toString());
         if (coerced.isEmpty()) {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XPTY0004";
             throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
         }
         if (!asType.matches(coerced)) {
             if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
                 throw new XsltTypeError("XPTY0004", "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
             }
-            String code = desc.startsWith("with-param") ? "XTTE0590" : "XTTE0790";
+            String code = desc.startsWith("with-param") ? "XTTE0590" : "XPTY0004";
             throw new XsltTypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
         }
         return coerced;
@@ -296,6 +296,32 @@ public final class TypeValidator {
             throw new XsltDynamicError(code, message);
         }
         throw new XsltTypeError(code, message);
+    }
+
+    private static Sequence coerceFunctionParamToType(Sequence seq, String asType) {
+        if (asType == null || asType.isEmpty() || seq == null || seq.isEmpty()) {
+            return seq != null ? seq : Sequence.empty();
+        }
+        String baseType = asType.trim();
+        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
+            baseType = baseType.substring(0, baseType.length() - 1).trim();
+        }
+        if (seq.size() == 1 && seq.head() instanceof StringValue sv) {
+            String cleanType = baseType;
+            if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
+                cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
+            }
+            return switch (cleanType) {
+                case "anyURI" -> Sequence.of(AnyUriValue.of(sv.value()));
+                case "untypedAtomic" -> Sequence.of(UntypedAtomic.of(sv.value()));
+                case "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> {
+                    Item c = NodeSequence.castStringToTargetType(sv.value(), baseType);
+                    yield c != null ? Sequence.of(c) : seq;
+                }
+                default -> seq;
+            };
+        }
+        return coerceToType(seq, asType);
     }
 
     public static Sequence coerceToType(Sequence seq, String asType) {

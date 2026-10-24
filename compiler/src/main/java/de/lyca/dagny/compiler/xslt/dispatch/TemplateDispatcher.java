@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -235,6 +236,42 @@ public final class TemplateDispatcher {
         return resolveNextMatchTwoChains(store, nodeId, modeConfig, specific, wild, currentRule, currentDeclOrder);
     }
 
+    /**
+     * Resolves ambiguous template matches per W3C XSLT 3.0 section 6.4:
+     * raises XTDE0540 when {@code on-multiple-match="fail"} and two distinct template
+     * declarations match with equal import precedence and priority.
+     */
+    static RuleEntry selectWinnerOrFail(List<RuleEntry> bestCandidates, String mode, String onMultipleMatch, String targetDescription) {
+        if (bestCandidates == null || bestCandidates.isEmpty()) {
+            return null;
+        }
+        RuleEntry winningEntry = bestCandidates.get(0);
+        if ("use-last".equals(onMultipleMatch) || bestCandidates.size() == 1) {
+            return winningEntry;
+        }
+        for (int i = 1; i < bestCandidates.size(); i++) {
+            RuleEntry cand = bestCandidates.get(i);
+            if (cand.importPrecedence() == winningEntry.importPrecedence()
+                    && Double.compare(cand.priority(), winningEntry.priority()) == 0
+                    && !winningEntry.isSameDeclaration(cand)) {
+                throw new XsltDynamicError("XTDE0540",
+                        "More than one template rule matches " + targetDescription + " in mode " + mode + " with the same highest priority");
+            }
+        }
+        return winningEntry;
+    }
+
+    private static boolean checkConflictOrStop(RuleEntry winningEntry, RuleEntry cand, NodeStore store, int nodeId, ModeConfig modeConfig) {
+        if (cand.importPrecedence() != winningEntry.importPrecedence()
+                || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
+            return true;
+        }
+        if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
+            selectWinnerOrFail(List.of(winningEntry, cand), modeConfig.mode(), modeConfig.onMultipleMatch(), "node " + nodeId);
+        }
+        return false;
+    }
+
     private DispatchResult resolveSingle(NodeStore store, int nodeId, ModeConfig modeConfig, RuleChain chain) {
         if (chain.isEmpty()) {
             return fallbackBuiltIn(store, nodeId, modeConfig);
@@ -252,15 +289,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 
@@ -296,15 +326,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 
@@ -340,15 +363,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 
@@ -392,15 +408,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 
@@ -438,15 +447,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 
@@ -498,15 +500,8 @@ public final class TemplateDispatcher {
                     }
                     winningEntry = cand;
                 }
-            } else {
-                if (cand.importPrecedence() != winningEntry.importPrecedence()
-                        || Double.compare(cand.priority(), winningEntry.priority()) != 0) {
-                    break;
-                }
-                if (matches(cand, store, nodeId) && !winningEntry.isSameDeclaration(cand)) {
-                    throw new XsltDynamicError("XTDE0540",
-                            "More than one template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with the same highest priority");
-                }
+            } else if (checkConflictOrStop(winningEntry, cand, store, nodeId, modeConfig)) {
+                break;
             }
         }
 

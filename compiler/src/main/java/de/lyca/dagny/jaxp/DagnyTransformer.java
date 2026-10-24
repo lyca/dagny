@@ -202,15 +202,7 @@ public final class DagnyTransformer extends Transformer {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
             }
 
-            Sequence result;
-            try {
-                result = AstInstructionEvaluator.executeFunction(store, -1, func.name(), funcArgs);
-            } catch (de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltDynamicError e) {
-                if ("XTTE0790".equals(e.errorCode())) {
-                    throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", e.getMessage(), e);
-                }
-                throw e;
-            }
+            Sequence result = AstInstructionEvaluator.executeFunction(store, -1, func.name(), funcArgs);
             this.lastRawResult = result;
             controller.setRawResultSequence(result);
             TransformRuntime.emitSequence(result, serializer);

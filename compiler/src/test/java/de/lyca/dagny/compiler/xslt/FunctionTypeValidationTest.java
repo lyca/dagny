@@ -162,10 +162,10 @@ class FunctionTypeValidationTest {
                 .hasMessageContaining("XTSE0080");
     }
 
-    // --- XTTE0790: function argument type validation ---
+    // --- XPTY0004: function argument type validation ---
 
     @Test
-    void testFunctionArgumentTypeMismatchThrowsXTTE0790() {
+    void testFunctionArgumentTypeMismatchThrowsXPTY0004() {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
@@ -182,7 +182,7 @@ class FunctionTypeValidationTest {
                 """;
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
                 .isInstanceOf(XsltTypeError.class)
-                .hasMessageContaining("XTTE0790");
+                .hasMessageContaining("XPTY0004");
     }
 
     // --- XTTE0780: function return type validation ---
