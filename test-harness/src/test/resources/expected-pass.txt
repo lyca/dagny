@@ -1,5 +1,5 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 9653
+# Total passing test cases: 9654
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -9006,6 +9006,7 @@ try-023
 try-024
 try-027
 try-032
+try-034
 try-035
 try-037
 try-039
