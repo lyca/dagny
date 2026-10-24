@@ -132,4 +132,63 @@ public class ResultDocumentTest {
             runTransform(stylesheet, xml);
         }).hasMessageContaining("XTDE1490");
     }
+
+    @Test
+    void testResultDocumentCdataSectionElements() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:ns="http://example.com/ns">
+                    <xsl:template match="/">
+                        <xsl:result-document href="out.xml" cdata-section-elements="ns:item">
+                            <ns:item>test &amp; value</ns:item>
+                        </xsl:result-document>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        TransformResult res = runTransform(stylesheet, xml);
+
+        String doc = res.secondary().get("out.xml");
+        assertThat(doc).contains("<ns:item xmlns:ns=\"http://example.com/ns\"><![CDATA[test & value]]></ns:item>");
+    }
+
+    @Test
+    void testResultDocumentCdataSectionElementsDynamicValidation() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:result-document href="out.xml" cdata-section-elements="{'undeclared:elem'}">
+                            <item>test</item>
+                        </xsl:result-document>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        assertThatThrownBy(() -> {
+            Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+            runTransform(stylesheet, xml);
+        }).isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
+          .hasMessageContaining("SEPM0016");
+    }
+
+    @Test
+    void testResultDocumentCdataSectionElementsStaticValidation() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:result-document href="out.xml" cdata-section-elements="undeclared:elem">
+                            <item>test</item>
+                        </xsl:result-document>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0280");
+    }
 }

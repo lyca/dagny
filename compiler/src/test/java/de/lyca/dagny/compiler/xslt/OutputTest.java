@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
@@ -209,5 +210,105 @@ public class OutputTest {
 
         String res1 = runTransform(stylesheet, xml);
         assertThat(res1).contains("href=\"http://example.org/%C3%A5rsrapport\"");
+    }
+
+    @Test
+    void testCdataSectionElementsExpandedQName() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:ns="http://example.com/ns">
+                    <xsl:output cdata-section-elements="ns:cdataElem Q{http://example.com/eq}eqElem"/>
+                    <xsl:template match="/">
+                        <root xmlns:m="http://example.com/ns" xmlns:eq="http://example.com/eq">
+                            <m:cdataElem>content1</m:cdataElem>
+                            <cdataElem>no-cdata</cdataElem>
+                            <eq:eqElem>content2</eq:eqElem>
+                        </root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<m:cdataElem xmlns:m=\"http://example.com/ns\"><![CDATA[content1]]></m:cdataElem>");
+        assertThat(res).contains("<cdataElem>no-cdata</cdataElem>");
+        assertThat(res).contains("<eq:eqElem xmlns:eq=\"http://example.com/eq\"><![CDATA[content2]]></eq:eqElem>");
+    }
+
+    @Test
+    void testCdataSectionElementsDefaultNamespace() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns="http://example.com/def">
+                    <xsl:output cdata-section-elements="item"/>
+                    <xsl:template match="/">
+                        <root>
+                            <item>in-cdata</item>
+                        </root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<item><![CDATA[in-cdata]]></item>");
+    }
+
+    @Test
+    void testCdataSectionElementsStaticValidation() {
+        String invalidPrefixXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:output cdata-section-elements="undeclared:elem"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(invalidPrefixXslt)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0280");
+
+        String invalidQNameXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:output cdata-section-elements="invalid::elem"/>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> new XsltLoader().load(new StringReader(invalidQNameXslt)))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE0020");
+    }
+
+    @Test
+    void testCdataMergingAndInterruptionEndToEnd() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:output cdata-section-elements="target"/>
+                    <xsl:template match="/">
+                        <root>
+                            <target>
+                                <xsl:text>part1_]]</xsl:text>
+                                <xsl:value-of select="'>_part2'"/>
+                                <xsl:comment>comment interruption</xsl:comment>
+                                <xsl:text>part3</xsl:text>
+                                <xsl:text disable-output-escaping="yes">&amp;</xsl:text>
+                                <xsl:text>part4</xsl:text>
+                                <sub>child</sub>
+                                <xsl:text>part5</xsl:text>
+                            </target>
+                        </root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String xml = "<root/>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains(
+                "<target><![CDATA[part1_]]]]><![CDATA[>_part2]]><!--comment interruption--><![CDATA[part3]]>&<![CDATA[part4]]><sub>child</sub><![CDATA[part5]]></target>"
+        );
     }
 }
