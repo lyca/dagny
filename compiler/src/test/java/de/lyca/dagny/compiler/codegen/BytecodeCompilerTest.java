@@ -1098,4 +1098,54 @@ class BytecodeCompilerTest {
 
         assertThat(writer.toString()).contains("<res id=\"105\">val_15</res>");
     }
+
+    @Test
+    void testPartitionedModeAndTemplateDispatch() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                """);
+        // 120 element match templates in default mode (to trigger fingerprint parts > 100)
+        for (int i = 0; i < 120; i++) {
+            xslt.append("<xsl:template match=\"elem_").append(i).append("\">");
+            xslt.append("<out id=\"").append(i).append("\"><xsl:next-match/></out>");
+            xslt.append("</xsl:template>\n");
+        }
+        // Fallback wildcard rule matching any element
+        xslt.append("""
+                    <xsl:template match="*">
+                        <wildcard><xsl:value-of select="local-name()"/></wildcard>
+                    </xsl:template>
+                    <xsl:template match="/">
+                        <root><xsl:apply-templates select="*"/></root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestPartitionedDispatch");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        // Verify fingerprint parts were synthesized (>100 element rules)
+        assertThat(methodNames).anyMatch(name -> name.contains("part_0"));
+        assertThat(methodNames).anyMatch(name -> name.contains("part_1"));
+
+        // Verify nextMatch batches (>80 rules -> batch_0 and batch_1)
+        assertThat(methodNames).contains("nextMatch_batch_0", "nextMatch_batch_1");
+
+        // Verify execution
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<elem_105/>"));
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        assertThat(writer.toString()).contains("<out id=\"105\"><wildcard>elem_105</wildcard></out>");
+    }
 }

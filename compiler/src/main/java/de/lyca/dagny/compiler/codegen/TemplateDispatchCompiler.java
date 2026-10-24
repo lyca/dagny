@@ -219,35 +219,11 @@ final class TemplateDispatchCompiler {
                 cob.return_();
             });
 
-            // Synthesize dedicated sub-methods for indexed node-kind dispatch
-            byte[] dispatchKinds = new byte[] {
-                    NodeKind.DOCUMENT,
-                    NodeKind.ELEMENT,
-                    NodeKind.ATTRIBUTE,
-                    NodeKind.TEXT,
-                    NodeKind.COMMENT,
-                    NodeKind.PROCESSING_INSTRUCTION,
-                    NodeKind.NAMESPACE,
-                    NodeKind.ANY
-            };
-            String[] kindMethodNames = new String[] {
-                    "applyTemplates_document",
-                    "applyTemplates_element",
-                    "applyTemplates_attribute",
-                    "applyTemplates_text",
-                    "applyTemplates_comment",
-                    "applyTemplates_pi",
-                    "applyTemplates_namespace",
-                    "applyTemplates_item"
-            };
-            for (int k = 0; k < dispatchKinds.length; k++) {
-                final byte kind = dispatchKinds[k];
-                final String methodName = kindMethodNames[k];
-                clb.withMethodBody(methodName, applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
-                    ModeDispatchCompiler.emitKindMethod(cob, kind, ruleBook, thisClass, templateType, applyTemplatesType,
-                            cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-                });
-            }
+            ModeDispatchCompiler.compileKindMethods(
+                    clb, thisClass, ruleBook, templateType, applyTemplatesType,
+                    cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
+                    constantPool, stylesheet, className, hasFailMode
+            );
 
             // Delegating overload: applyTemplates(NodeStore, int, String, XmlSerializer)
             clb.withMethodBody("applyTemplates", applyTemplatesWithoutCtrlType, ClassFile.ACC_PUBLIC, cob -> {
@@ -260,6 +236,67 @@ final class TemplateDispatchCompiler {
                 cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
                 cob.return_();
             });
+
+            // Synthesize batched applyImports
+            List<PrioritizedRule> patternRules = sortedRules.stream().filter(pr -> pr.rule().matchPattern() != null).toList();
+            int numApplyImportsBatches = (patternRules.size() + 79) / 80;
+            MethodTypeDesc applyImportsBatchType = MethodTypeDesc.of(
+                    ConstantDescs.CD_boolean, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_int, ConstantDescs.CD_int
+            );
+
+            for (int b = 0; b < numApplyImportsBatches; b++) {
+                int start = b * 80;
+                int end = Math.min(start + 80, patternRules.size());
+                List<PrioritizedRule> batch = patternRules.subList(start, end);
+                final int batchIdx = b;
+
+                clb.withMethodBody("applyImports_batch_" + batchIdx, applyImportsBatchType, ClassFile.ACC_PRIVATE, cob -> {
+                    for (PrioritizedRule pr : batch) {
+                        TemplateRule r = pr.rule();
+                        int i = pr.originalIndex();
+                        Label nextRule = cob.newLabel();
+
+                        cob.loadConstant(r.importPrecedence());
+                        cob.iload(6); // currentPrecedence
+                        cob.if_icmpge(nextRule);
+
+                        cob.loadConstant(r.importPrecedence());
+                        cob.iload(7); // currentMinPrecedence
+                        cob.if_icmplt(nextRule);
+
+                        if (!"#all".equals(r.mode())) {
+                            cob.loadConstant(r.mode());
+                            cob.aload(4); // mode
+                            cob.invokevirtual(ConstantDescs.CD_String, "equals",
+                                    MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            cob.ifeq(nextRule);
+                        }
+
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
+                        cob.invokestatic(cdHelper, "matchesPattern",
+                                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                        cob.ifeq(nextRule);
+
+                        cob.aload(4); // mode
+                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.aload(0); // this
+                        cob.aload(1); // controller
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        cob.aload(5); // serializer
+                        cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.iconst_1();
+                        cob.ireturn();
+
+                        cob.labelBinding(nextRule);
+                    }
+                    cob.iconst_0();
+                    cob.ireturn();
+                });
+            }
 
             // Synthesize applyImports(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("applyImports", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
@@ -284,48 +321,14 @@ final class TemplateDispatchCompiler {
                 cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(7); // kind in slot 7
 
-                for (PrioritizedRule pr : sortedRules) {
-                    TemplateRule r = pr.rule();
-                    if (r.matchPattern() == null) continue;
-                    int i = pr.originalIndex();
-                    String pattern = r.matchPattern();
-                    Label nextRule = cob.newLabel();
-
-                    cob.loadConstant(r.importPrecedence());
-                    cob.iload(6);
-                    cob.if_icmpge(nextRule);
-
-                    cob.loadConstant(r.importPrecedence());
-                    cob.iload(8);
-                    cob.if_icmplt(nextRule);
-
-                    if (!"#all".equals(r.mode())) {
-                        cob.loadConstant(r.mode());
-                        cob.aload(4); // mode
-                        cob.invokevirtual(ConstantDescs.CD_String, "equals",
-                                MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                        cob.ifeq(nextRule);
-                    }
-
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
-                    cob.invokestatic(cdHelper, "matchesPattern",
-                            MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                    cob.ifeq(nextRule);
-
-                    cob.aload(4); // mode
-                    cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    cob.aload(0); // this
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "template_" + i, templateType);
-                    cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                for (int b = 0; b < numApplyImportsBatches; b++) {
+                    cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+                    cob.iload(6); cob.iload(8);
+                    cob.invokevirtual(thisClass, "applyImports_batch_" + b, applyImportsBatchType);
+                    Label nextBatch = cob.newLabel();
+                    cob.ifeq(nextBatch);
                     cob.return_();
-
-                    cob.labelBinding(nextRule);
+                    cob.labelBinding(nextBatch);
                 }
 
                 cob.aload(0); // this
@@ -349,6 +352,73 @@ final class TemplateDispatchCompiler {
                 cob.invokevirtual(thisClass, "applyImports", applyTemplatesType);
                 cob.return_();
             });
+
+            // Synthesize batched nextMatch
+            record RankedRule(PrioritizedRule rule, int rank) {}
+            List<RankedRule> rankedRules = new ArrayList<>();
+            for (int rank = 0; rank < sortedRules.size(); rank++) {
+                PrioritizedRule pr = sortedRules.get(rank);
+                if (pr.rule().matchPattern() != null) {
+                    rankedRules.add(new RankedRule(pr, rank));
+                }
+            }
+            int numNextMatchBatches = (rankedRules.size() + 79) / 80;
+            MethodTypeDesc nextMatchBatchType = MethodTypeDesc.of(
+                    ConstantDescs.CD_boolean, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+            );
+
+            for (int b = 0; b < numNextMatchBatches; b++) {
+                int start = b * 80;
+                int end = Math.min(start + 80, rankedRules.size());
+                List<RankedRule> batch = rankedRules.subList(start, end);
+                final int batchIdx = b;
+
+                clb.withMethodBody("nextMatch_batch_" + batchIdx, nextMatchBatchType, ClassFile.ACC_PRIVATE, cob -> {
+                    for (RankedRule rr : batch) {
+                        PrioritizedRule pr = rr.rule();
+                        TemplateRule r = pr.rule();
+                        int rank = rr.rank();
+                        int i = pr.originalIndex();
+                        Label nextRule = cob.newLabel();
+
+                        cob.loadConstant(rank);
+                        cob.loadConstant(r.declarationId());
+                        cob.loadConstant(r.priority());
+                        cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
+                        cob.ifeq(nextRule);
+
+                        if (!"#all".equals(r.mode())) {
+                            cob.loadConstant(r.mode());
+                            cob.aload(4); // mode
+                            cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            cob.ifeq(nextRule);
+                        }
+
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
+                        cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                        cob.ifeq(nextRule);
+
+                        // Matched!
+                        cob.aload(4); // mode
+                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.aload(0); // this
+                        cob.aload(1); // controller
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        cob.aload(5); // serializer
+                        cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.iconst_1();
+                        cob.ireturn();
+
+                        cob.labelBinding(nextRule);
+                    }
+                    cob.iconst_0();
+                    cob.ireturn();
+                });
+            }
 
             // Synthesize nextMatch(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("nextMatch", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
@@ -374,46 +444,13 @@ final class TemplateDispatchCompiler {
                 cob.invokestatic(cdHelper, "getNodeKind", MethodTypeDesc.of(ConstantDescs.CD_byte, cdNodeStore, ConstantDescs.CD_int));
                 cob.istore(7); // kind in slot 7
 
-                for (int rank = 0; rank < sortedRules.size(); rank++) {
-                    PrioritizedRule pr = sortedRules.get(rank);
-                    TemplateRule r = pr.rule();
-                    if (r.matchPattern() == null) continue;
-                    int i = pr.originalIndex();
-                    String pattern = r.matchPattern();
-                    Label nextRule = cob.newLabel();
-
-                    cob.loadConstant(rank);
-                    cob.loadConstant(r.declarationId());
-                    cob.loadConstant(r.priority());
-                    cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
-                    cob.ifeq(nextRule);
-
-                    if (!"#all".equals(r.mode())) {
-                        cob.loadConstant(r.mode());
-                        cob.aload(4); // mode
-                        cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                        cob.ifeq(nextRule);
-                    }
-
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
-                    cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                    cob.ifeq(nextRule);
-
-                    // Matched!
-                    cob.aload(4); // mode
-                    cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    cob.aload(0); // this
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "template_" + i, templateType);
-                    cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                for (int b = 0; b < numNextMatchBatches; b++) {
+                    cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+                    cob.invokevirtual(thisClass, "nextMatch_batch_" + b, nextMatchBatchType);
+                    Label nextBatch = cob.newLabel();
+                    cob.ifeq(nextBatch);
                     cob.return_();
-
-                    cob.labelBinding(nextRule);
+                    cob.labelBinding(nextBatch);
                 }
 
                 // If no rule matched, execute built-in rule for the mode
@@ -426,7 +463,6 @@ final class TemplateDispatchCompiler {
                 cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
                 cob.return_();
             });
-
             // Delegating overload: nextMatch(NodeStore, int, String, XmlSerializer)
             clb.withMethodBody("nextMatch", applyTemplatesWithoutCtrlType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
