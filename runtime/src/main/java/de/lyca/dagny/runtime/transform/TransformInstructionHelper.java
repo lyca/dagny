@@ -1,4 +1,7 @@
 package de.lyca.dagny.runtime.transform;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import java.io.StringWriter;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -564,4 +567,38 @@ final class TransformInstructionHelper {
             }
         }
     }
+
+    static XmlSerializer createBufferingSerializer(StringWriter sw, Controller ctrl) {
+        XmlSerializer primary = ctrl != null ? ctrl.serializer() : null;
+        OutputProperties p = primary != null && primary.getProperties() != null
+                ? primary.getProperties()
+                : OutputProperties.DEFAULT;
+        OutputProperties sanitized = new OutputProperties(
+                p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
+                p.encoding(), p.indent(), p.mediaType(), true, p.standalone(), p.version(),
+                p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType()
+        );
+        return new XmlSerializer(sw, sanitized);
+    }
+
+    static void flushBufferingSerializer(XmlSerializer target, StringWriter sw) {
+        if (target != null && sw != null) {
+            target.characters(sw.toString(), true);
+        }
+    }
+
+    static boolean matchesErrorCode(String errorCode, String errorsPattern) {
+        if (errorsPattern == null || errorsPattern.isEmpty() || "*".equals(errorsPattern.trim())) return true;
+        for (String pat : errorsPattern.split("\\s+")) {
+            if ("*".equals(pat) || pat.equals(errorCode)) return true;
+            if (errorCode != null) {
+                if (errorCode.endsWith("}" + pat) || errorCode.endsWith(":" + pat)) return true;
+                if (pat.endsWith("}" + errorCode) || pat.endsWith(":" + errorCode)) return true;
+                if (pat.startsWith("*:") && (errorCode.endsWith("}" + pat.substring(2)) || errorCode.endsWith(":" + pat.substring(2)) || errorCode.equals(pat.substring(2)))) return true;
+                if (pat.endsWith(":*") && (errorCode.startsWith(pat.substring(0, pat.length() - 2) + ":") || errorCode.startsWith("Q{" + pat.substring(0, pat.length() - 2) + "}"))) return true;
+            }
+        }
+        return false;
+    }
+
 }

@@ -254,6 +254,9 @@ public final class Controller {
     private final Deque<String> resultDocUriStack = new ArrayDeque<>();
     private final Deque<XmlSerializer> serializerStack = new ArrayDeque<>();
     private int temporaryOutputDepth;
+    private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
+    public Deque<TryScope> tryScopeStack() { return tryScopeStack; }
+    public TryScope currentTryScope() { return tryScopeStack.peek(); }
 
     // --- Frames & Loop Stacks ---
     private final Deque<TemplateFrame> templateFrameStack = new ArrayDeque<>();
@@ -267,6 +270,125 @@ public final class Controller {
     public interface VariableBinder {
         void bindVariable(Controller controller, NodeStore store, int contextNode, String name, Object ast, String asTypeStr);
         void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
+    }
+
+    // --- TryScope Transaction Lifecycle ---
+
+    public XmlSerializer enterTryScope(XmlSerializer current, boolean rollbackOutput) {
+        java.io.StringWriter sw = null;
+        XmlSerializer bufferSer = null;
+        if (rollbackOutput) {
+            sw = new java.io.StringWriter();
+            OutputProperties p = current != null && current.getProperties() != null
+                    ? current.getProperties()
+                    : (serializer != null && serializer.getProperties() != null
+                            ? serializer.getProperties()
+                            : OutputProperties.DEFAULT);
+            OutputProperties sanitized = new OutputProperties(
+                    p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
+                    p.encoding(), p.indent(), p.mediaType(), true, p.standalone(), p.version(),
+                    p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
+                    p.htmlVersion(), p.allowDuplicateNames()
+            );
+            bufferSer = new XmlSerializer(sw, sanitized);
+        }
+
+        int mutations = current != null ? current.contentMutationCount() : 0;
+        TryScope scope = new TryScope(
+                rollbackOutput,
+                current,
+                sw,
+                bufferSer,
+                frames.size(),
+                serializerStack.size(),
+                resultDocUriStack.size(),
+                baseUriStack.size(),
+                defaultCollationStack.size(),
+                temporaryOutputDepth,
+                messageDepth,
+                primaryWrittenByResultDoc,
+                mutations
+        );
+        tryScopeStack.push(scope);
+        pushScope();
+
+        return rollbackOutput ? bufferSer : current;
+    }
+
+    public XmlSerializer enterTryScope(XmlSerializer current) {
+        return enterTryScope(current, true);
+    }
+
+    public XmlSerializer commitTryScope() {
+        if (tryScopeStack.isEmpty()) {
+            return serializer;
+        }
+        TryScope scope = tryScopeStack.pop();
+        popScope();
+
+        if (scope.rollbackOutput() && scope.bufferWriter() != null && scope.origSerializer() != null) {
+            String bufferedText = scope.bufferWriter().toString();
+            if (!bufferedText.isEmpty()) {
+                scope.origSerializer().characters(bufferedText, true);
+            }
+        }
+
+        if (!tryScopeStack.isEmpty()) {
+            tryScopeStack.peek().openedResultDocuments().addAll(scope.openedResultDocuments());
+        }
+
+        return scope.origSerializer();
+    }
+
+    public XmlSerializer rollbackTryScope(Throwable t) {
+        if (tryScopeStack.isEmpty()) {
+            return serializer;
+        }
+        TryScope scope = tryScopeStack.pop();
+
+        if (!scope.rollbackOutput()
+                && scope.origSerializer() != null
+                && scope.origSerializer().contentMutationCount() > scope.mutationCountSnapshot()) {
+            throw new XsltDynamicError("XTDE3530",
+                    "Cannot recover state of result tree in xsl:try because rollback-output is disabled and output was written");
+        }
+
+        while (frames.size() > scope.frameDepth()) {
+            popFrame();
+        }
+        while (serializerStack.size() > scope.serializerStackDepth()) {
+            serializerStack.pop();
+        }
+        while (resultDocUriStack.size() > scope.resultDocUriStackDepth()) {
+            resultDocUriStack.pop();
+        }
+        while (baseUriStack.size() > scope.baseUriStackDepth()) {
+            baseUriStack.pop();
+        }
+        while (defaultCollationStack.size() > scope.defaultCollationStackDepth()) {
+            defaultCollationStack.pop();
+        }
+        this.temporaryOutputDepth = scope.temporaryOutputDepth();
+        this.messageDepth = scope.messageDepth();
+        this.primaryWrittenByResultDoc = scope.primaryWrittenByResultDoc();
+
+        if (scope.rollbackOutput()) {
+            ResultDocumentHandler handler = resultDocumentHandler();
+            if (handler != null) {
+                for (String href : scope.openedResultDocuments()) {
+                    try {
+                        handler.discardResultDocument(href);
+                    } catch (Exception ignored) {}
+                }
+            }
+        } else {
+            if (!tryScopeStack.isEmpty()) {
+                tryScopeStack.peek().openedResultDocuments().addAll(scope.openedResultDocuments());
+            }
+        }
+
+        pushScope();
+        return scope.origSerializer();
     }
 
     public Controller(Executable exec, DynamicContext dynamicContext) {
@@ -1533,6 +1655,7 @@ public final class Controller {
         resultDocUriStack.clear();
         serializerStack.clear();
         temporaryOutputDepth = 0;
+        tryScopeStack.clear();
         stylesheetStore = null;
         templateFrameStack.clear();
         templateContextNodeStack.clear();

@@ -5,6 +5,8 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -354,5 +357,103 @@ class ControllerTest {
             assertThat(futures.get(i).get(10, TimeUnit.SECONDS)).isEqualTo("ok-" + i);
         }
         executor.shutdown();
+    }
+
+    @Test
+    @DisplayName("TryScope normal commit flushes buffer and commits variable scopes")
+    void testTryScopeCommitNormal() {
+        Controller c = new Controller();
+        StringWriter out = new StringWriter();
+        XmlSerializer origSer = new XmlSerializer(out);
+
+        XmlSerializer trySer = c.enterTryScope(origSer, true);
+        assertThat(trySer).isNotSameAs(origSer);
+        assertThat(c.tryScopeStack()).hasSize(1);
+
+        trySer.characters("hello from try", false);
+        assertThat(out.toString()).isEmpty(); // Buffered
+
+        XmlSerializer committed = c.commitTryScope();
+        assertThat(committed).isSameAs(origSer);
+        assertThat(c.tryScopeStack()).isEmpty();
+        assertThat(out.toString()).isEqualTo("hello from try");
+    }
+
+    @Test
+    @DisplayName("TryScope rollback discards output, unwinds stacks, and frees result document URIs")
+    void testTryScopeRollbackOnDynamicError() throws Exception {
+        Controller c = new Controller();
+        InMemoryResultDocumentHandler handler = new InMemoryResultDocumentHandler();
+        c.setResultDocumentHandler(handler);
+
+        StringWriter out = new StringWriter();
+        XmlSerializer origSer = new XmlSerializer(out);
+
+        c.pushBaseUri("http://example.com/base");
+        int initialFrames = c.frameCount();
+
+        XmlSerializer trySer = c.enterTryScope(origSer, true);
+        trySer.characters("this will be rolled back", false);
+
+        // Open secondary result document inside try scope
+        String secUri = "http://example.com/sec.xml";
+        XmlSerializer secSer = handler.openResultDocument(secUri, null);
+        c.currentTryScope().recordOpenedResultDocument(secUri);
+        secSer.characters("secondary doc content", false);
+        handler.closeResultDocument(secUri, secSer);
+
+        assertThat(handler.getResults()).containsKey(secUri);
+
+        // Push some internal stacks inside try
+        c.pushBaseUri("http://example.com/inner");
+        c.serializerStack().push(trySer);
+        c.resultDocUriStack().push(secUri);
+        c.pushScope();
+
+        // Now rollback
+        XmlSerializer restoredSer = c.rollbackTryScope(new RuntimeException("Simulated error"));
+        assertThat(restoredSer).isSameAs(origSer);
+        assertThat(out.toString()).isEmpty(); // Discarded!
+
+        // Stacks unwound
+        assertThat(c.currentBaseUri()).isEqualTo("http://example.com/base");
+        assertThat(c.serializerStack()).isEmpty();
+        assertThat(c.resultDocUriStack()).isEmpty();
+        // Fresh catch frame pushed (initialFrames + 1)
+        assertThat(c.frameCount()).isEqualTo(initialFrames + 1);
+
+        // Secondary result document was discarded and URI is freed!
+        assertThat(handler.getResults()).doesNotContainKey(secUri);
+        // Re-opening the same URI should now succeed without XTDE1490
+        XmlSerializer reopenSer = handler.openResultDocument(secUri, null);
+        assertThat(reopenSer).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Nested TryScope commits secondary docs to parent TryScope and rolls back if parent fails")
+    void testNestedTryScopeRollbackPropagation() throws Exception {
+        Controller c = new Controller();
+        InMemoryResultDocumentHandler handler = new InMemoryResultDocumentHandler();
+        c.setResultDocumentHandler(handler);
+
+        StringWriter out = new StringWriter();
+        XmlSerializer origSer = new XmlSerializer(out);
+
+        // Outer try
+        c.enterTryScope(origSer, true);
+        // Inner try
+        c.enterTryScope(c.currentTryScope().bufferSerializer(), true);
+
+        String docUri = "http://example.com/nested.xml";
+        handler.openResultDocument(docUri, null);
+        c.currentTryScope().recordOpenedResultDocument(docUri);
+
+        // Inner commits successfully
+        c.commitTryScope();
+        assertThat(c.currentTryScope().openedResultDocuments()).contains(docUri);
+
+        // Outer fails and rolls back
+        c.rollbackTryScope(new RuntimeException("Outer error"));
+        assertThat(handler.getResults()).doesNotContainKey(docUri);
     }
 }

@@ -32,6 +32,12 @@ public class InMemoryResultDocumentHandler implements ResultDocumentHandler {
         }
     }
 
+    @Override
+    public synchronized void discardResultDocument(String href) throws IOException {
+        openedHrefs.remove(href);
+        writers.remove(href);
+    }
+
     public synchronized Map<String, String> getResults() {
         Map<String, String> res = new HashMap<>();
         for (var entry : writers.entrySet()) {

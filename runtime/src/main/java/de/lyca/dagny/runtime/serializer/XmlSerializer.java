@@ -32,6 +32,11 @@ public class XmlSerializer {
     private boolean documentStarted = false;
     private boolean doctypeWritten = false;
     private boolean hasWrittenContent = false;
+    private int contentMutationCount = 0;
+
+    public int contentMutationCount() {
+        return contentMutationCount;
+    }
     protected boolean temporaryOutputState = false;
 
     public boolean isTemporaryOutputState() {
@@ -302,6 +307,7 @@ public class XmlSerializer {
 
     public void startElement(String prefix, String localName, String uri) {
         hasWrittenContent = true;
+        contentMutationCount++;
         try {
             ensureDocumentStarted(prefix, localName);
             if (elementStack.isEmpty()) {
@@ -477,6 +483,7 @@ public class XmlSerializer {
         }
         if (!text.toString().isBlank()) {
             hasWrittenContent = true;
+            contentMutationCount++;
         }
         if (elementStack.isEmpty() && !text.toString().isBlank()) {
             if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
@@ -523,6 +530,7 @@ public class XmlSerializer {
 
     public void comment(CharSequence text) {
         hasWrittenContent = true;
+        contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -553,6 +561,7 @@ public class XmlSerializer {
 
     public void processingInstruction(String target, CharSequence data) {
         hasWrittenContent = true;
+        contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -730,6 +739,7 @@ public class XmlSerializer {
     public void atomicValue(String val) {
         if (val != null && !val.isBlank()) {
             hasWrittenContent = true;
+            contentMutationCount++;
         }
         if (lastWasAtomic) {
             characters(" ", false);

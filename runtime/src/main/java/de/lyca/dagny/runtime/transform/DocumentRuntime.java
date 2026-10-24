@@ -623,6 +623,9 @@ public final class DocumentRuntime {
                 XmlSerializer secondary = handler.openResultDocument(effectiveUri, effectiveProps);
                 if (ctrl != null) {
                     ctrl.resultDocUriStack().push(effectiveUri);
+                    if (ctrl.currentTryScope() != null) {
+                        ctrl.currentTryScope().recordOpenedResultDocument(effectiveUri);
+                    }
                 }
                 return secondary;
             } catch (java.io.IOException e) {
@@ -696,6 +699,9 @@ public final class DocumentRuntime {
             if (ctrl != null) {
                 ctrl.setResultDocumentHandler(handler);
             }
+        }
+        if (ctrl != null && ctrl.currentTryScope() != null) {
+            ctrl.currentTryScope().recordOpenedResultDocument(href);
         }
         try {
             return handler.openResultDocument(href, effectiveProps);

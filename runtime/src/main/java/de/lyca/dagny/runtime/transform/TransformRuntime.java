@@ -1146,17 +1146,7 @@ public final class TransformRuntime {
     }
 
     public static boolean matchesErrorCode(String errorCode, String errorsPattern) {
-        if (errorsPattern == null || errorsPattern.isEmpty() || "*".equals(errorsPattern.trim())) return true;
-        for (String pat : errorsPattern.split("\\s+")) {
-            if ("*".equals(pat) || pat.equals(errorCode)) return true;
-            if (errorCode != null) {
-                if (errorCode.endsWith("}" + pat) || errorCode.endsWith(":" + pat)) return true;
-                if (pat.endsWith("}" + errorCode) || pat.endsWith(":" + errorCode)) return true;
-                if (pat.startsWith("*:") && (errorCode.endsWith("}" + pat.substring(2)) || errorCode.endsWith(":" + pat.substring(2)) || errorCode.equals(pat.substring(2)))) return true;
-                if (pat.endsWith(":*") && (errorCode.startsWith(pat.substring(0, pat.length() - 2) + ":") || errorCode.startsWith("Q{" + pat.substring(0, pat.length() - 2) + "}"))) return true;
-            }
-        }
-        return false;
+        return TransformInstructionHelper.matchesErrorCode(errorCode, errorsPattern);
     }
 
     // --- Output, Buffering & Serializers ---
@@ -1166,23 +1156,27 @@ public final class TransformRuntime {
     }
 
     public static XmlSerializer createBufferingSerializer(StringWriter sw) {
-        Controller ctrl = getController();
-        XmlSerializer primary = ctrl != null ? ctrl.serializer() : null;
-        OutputProperties p = primary != null && primary.getProperties() != null
-                ? primary.getProperties()
-                : OutputProperties.DEFAULT;
-        OutputProperties sanitized = new OutputProperties(
-                p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
-                p.encoding(), p.indent(), p.mediaType(), true, p.standalone(), p.version(),
-                p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType()
-        );
-        return new XmlSerializer(sw, sanitized);
+        return TransformInstructionHelper.createBufferingSerializer(sw, getController());
     }
 
     public static void flushBufferingSerializer(XmlSerializer target, StringWriter sw) {
-        if (target != null && sw != null) {
-            target.characters(sw.toString(), true);
-        }
+        TransformInstructionHelper.flushBufferingSerializer(target, sw);
+    }
+
+    public static XmlSerializer enterTryScope(XmlSerializer current, boolean rollbackOutput) {
+        return getController().enterTryScope(current, rollbackOutput);
+    }
+
+    public static XmlSerializer enterTryScope(XmlSerializer current) {
+        return getController().enterTryScope(current, true);
+    }
+
+    public static XmlSerializer commitTryScope() {
+        return getController().commitTryScope();
+    }
+
+    public static XmlSerializer rollbackTryScope(Throwable t) {
+        return getController().rollbackTryScope(t);
     }
 
     public static XmlSerializer createCaptureSerializer() {

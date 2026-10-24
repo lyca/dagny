@@ -5,4 +5,5 @@ import java.io.IOException;
 public interface ResultDocumentHandler {
     XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException;
     void closeResultDocument(String href, XmlSerializer serializer) throws IOException;
+    default void discardResultDocument(String href) throws IOException {}
 }
