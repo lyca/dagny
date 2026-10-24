@@ -1624,30 +1624,28 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof TryCatchInstruction tc) {
                 int origSerializerSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                int bufferWriterSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int trySelectSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int throwableSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int errorCodeSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int catchSelectSlot = cob.allocateLocal(TypeKind.REFERENCE);
 
+                boolean rollbackOutput = tc.rollbackOutput() == null
+                        || (!"no".equalsIgnoreCase(tc.rollbackOutput())
+                        && !"false".equalsIgnoreCase(tc.rollbackOutput())
+                        && !"0".equals(tc.rollbackOutput()));
+
                 // Save original serializer before try block so it is visible in exception handler frame
                 cob.aload(4);
                 cob.astore(origSerializerSlot);
 
-                cob.aload(1);
-                cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                // enterTryScope(origSerializer, rollbackOutput) -> returns try serializer
+                cob.aload(origSerializerSlot);
+                cob.loadConstant(rollbackOutput ? 1 : 0);
+                cob.invokestatic(cdHelper, "enterTryScope",
+                        MethodTypeDesc.of(cdXmlSerializer, cdXmlSerializer, ConstantDescs.CD_boolean));
+                cob.astore(4); // Replace slot 4 with try serializer
 
                 cob.trying(tryBlock -> {
-
-                    // Create buffering serializer
-                    tryBlock.invokestatic(cdHelper, "createBufferingWriter",
-                            MethodTypeDesc.of(ClassDesc.of("java.io.StringWriter")));
-                    tryBlock.astore(bufferWriterSlot);
-                    tryBlock.aload(bufferWriterSlot);
-                    tryBlock.invokestatic(cdHelper, "createBufferingSerializer",
-                            MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.io.StringWriter")));
-                    tryBlock.astore(4); // replace slot 4 with buffer serializer
-
                     if (tc.select() != null || tc.selectAst() != null) {
                         tryBlock.aload(2); // store
                         tryBlock.iload(3); // contextNode
@@ -1666,33 +1664,20 @@ final class InstructionBytecodeCompiler {
                         emitInstructions(tryBlock, thisClass, tc.tryBody(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap);
                     }
 
-                    // Flush buffer to original serializer
-                    tryBlock.aload(origSerializerSlot);
-                    tryBlock.aload(bufferWriterSlot);
-                    tryBlock.invokestatic(cdHelper, "flushBufferingSerializer",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, ClassDesc.of("java.io.StringWriter")));
-
-                    // Restore original serializer in slot 4
-                    tryBlock.aload(origSerializerSlot);
-                    tryBlock.astore(4);
-
-                    // Pop try scope on normal completion
-                    tryBlock.aload(1);
-                    tryBlock.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    // commitTryScope flushes buffered output (if rollbackOutput) and returns original serializer
+                    tryBlock.invokestatic(cdHelper, "commitTryScope",
+                            MethodTypeDesc.of(cdXmlSerializer));
+                    tryBlock.astore(4); // restore original serializer in slot 4
 
                 }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
                     // Throwable on stack
                     catchBlock.astore(throwableSlot);
 
-                    // Restore original serializer in slot 4
-                    catchBlock.aload(origSerializerSlot);
+                    // rollbackTryScope unwinds stacks, discards buffer & staged secondary docs, pushes catch scope, and returns original serializer
+                    catchBlock.aload(throwableSlot);
+                    catchBlock.invokestatic(cdHelper, "rollbackTryScope",
+                            MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.lang.Throwable")));
                     catchBlock.astore(4);
-
-                    // Pop try scope and push catch scope
-                    catchBlock.aload(1);
-                    catchBlock.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    catchBlock.aload(1);
-                    catchBlock.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                     // Bind error variables (:code, :description, etc.)
                     catchBlock.aload(throwableSlot);

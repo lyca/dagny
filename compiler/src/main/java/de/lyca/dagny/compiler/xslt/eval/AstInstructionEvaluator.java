@@ -955,6 +955,74 @@ public final class AstInstructionEvaluator {
                 }
             } else if (inst instanceof ForkInstruction fork) {
                 evaluateFunctionInstructions(store, contextNode, fork.children(), resultItems);
+            } else if (inst instanceof TryCatchInstruction tc) {
+                boolean rollbackOutput = tc.rollbackOutput() == null
+                        || (!"no".equalsIgnoreCase(tc.rollbackOutput())
+                        && !"false".equalsIgnoreCase(tc.rollbackOutput())
+                        && !"0".equals(tc.rollbackOutput()));
+
+                Controller ctrl = TransformRuntime.getController();
+                XmlSerializer origSer = ctrl != null ? ctrl.serializer() : null;
+                if (ctrl != null) {
+                    ctrl.enterTryScope(origSer, rollbackOutput);
+                }
+                int resultItemsSnapshot = resultItems.size();
+
+                try {
+                    if (tc.select() != null || tc.selectAst() != null) {
+                        XPathNode selectAst = tc.selectAst() != null ? tc.selectAst() : XPathParser.parse(tc.select());
+                        Sequence s = evalSequence(store, contextNode, selectAst);
+                        SequenceIterator it = s.iterate();
+                        while (it.hasNext()) {
+                            resultItems.add(it.next());
+                        }
+                    }
+                    if (tc.tryBody() != null && !tc.tryBody().isEmpty()) {
+                        evaluateFunctionInstructions(store, contextNode, tc.tryBody(), resultItems);
+                    }
+                    if (ctrl != null) {
+                        ctrl.commitTryScope();
+                    }
+                } catch (Throwable t) {
+                    if (ctrl != null) {
+                        ctrl.rollbackTryScope(t);
+                    }
+                    if (rollbackOutput) {
+                        while (resultItems.size() > resultItemsSnapshot) {
+                            resultItems.remove(resultItems.size() - 1);
+                        }
+                    }
+                    String errCode = TransformRuntime.bindErrorVariables(t);
+                    boolean handled = false;
+                    for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
+                        if (TransformRuntime.matchesErrorCode(errCode, cc.errors())) {
+                            handled = true;
+                            if (cc.select() != null || cc.selectAst() != null) {
+                                XPathNode cSelectAst = cc.selectAst() != null ? cc.selectAst() : XPathParser.parse(cc.select());
+                                Sequence s = evalSequence(store, contextNode, cSelectAst);
+                                SequenceIterator it = s.iterate();
+                                while (it.hasNext()) {
+                                    resultItems.add(it.next());
+                                }
+                            }
+                            if (cc.body() != null && !cc.body().isEmpty()) {
+                                evaluateFunctionInstructions(store, contextNode, cc.body(), resultItems);
+                            }
+                            if (ctrl != null) {
+                                ctrl.popScope();
+                            }
+                            break;
+                        }
+                    }
+                    if (!handled) {
+                        if (ctrl != null) {
+                            ctrl.popScope();
+                        }
+                        if (t instanceof RuntimeException re) throw re;
+                        if (t instanceof Error err) throw err;
+                        throw new RuntimeException(t);
+                    }
+                }
             } else if (inst instanceof NumberInstruction num) {
                 java.io.StringWriter sw = new java.io.StringWriter();
                 XmlSerializer xs = new XmlSerializer(sw);
