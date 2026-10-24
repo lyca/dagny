@@ -158,6 +158,74 @@ class TryCatchTest {
                 .hasMessageContaining("UNMATCHED_CODE");
     }
 
+
+    @Test
+    void testNestedTryCatchWithVariablesAndAttributes() throws Exception {
+        String xml = "<root><item val=\"1\"/><item val=\"2\"/><item val=\"3\"/></root>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="v1">
+                            <nested-v1>val1</nested-v1>
+                        </xsl:variable>
+                        <xsl:variable name="v2">
+                            <nested-v2>val2</nested-v2>
+                        </xsl:variable>
+                        <xsl:variable name="v3">
+                            <nested-v3>val3</nested-v3>
+                        </xsl:variable>
+                        <out>
+                            <xsl:attribute name="attr1">
+                                <xsl:value-of select="concat('prefix-', $v1)"/>
+                            </xsl:attribute>
+                            <xsl:try>
+                                <level1-start/>
+                                <xsl:variable name="v_l1">
+                                    <l1-var>in-l1</l1-var>
+                                </xsl:variable>
+                                <xsl:try>
+                                    <level2-start/>
+                                    <xsl:variable name="v_l2">
+                                        <l2-var>in-l2</l2-var>
+                                    </xsl:variable>
+                                    <xsl:try>
+                                        <level3-start/>
+                                        <xsl:message terminate="yes" select="'Level 3 explosion'"/>
+                                        <level3-end/>
+                                        <xsl:catch>
+                                            <level3-catch>
+                                                <xsl:value-of select="concat('caught3:', $v1, ':', $v_l1, ':', $v_l2)"/>
+                                            </level3-catch>
+                                        </xsl:catch>
+                                    </xsl:try>
+                                    <level2-end/>
+                                    <xsl:catch>
+                                        <level2-catch/>
+                                    </xsl:catch>
+                                </xsl:try>
+                                <level1-end/>
+                                <xsl:catch>
+                                    <level1-catch/>
+                                </xsl:catch>
+                            </xsl:try>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains("<out attr1=\"prefix-val1\">");
+        assertThat(result).contains("<level1-start></level1-start>");
+        assertThat(result).contains("<level2-start></level2-start>");
+        assertThat(result).contains("<level3-catch>caught3:val1:in-l1:in-l2</level3-catch>");
+        assertThat(result).contains("<level2-end></level2-end>");
+        assertThat(result).contains("<level1-end></level1-end>");
+        assertThat(result).doesNotContain("level3-start");
+        assertThat(result).doesNotContain("level3-end");
+        assertThat(result).doesNotContain("level2-catch");
+        assertThat(result).doesNotContain("level1-catch");
+    }
+
     private static String transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

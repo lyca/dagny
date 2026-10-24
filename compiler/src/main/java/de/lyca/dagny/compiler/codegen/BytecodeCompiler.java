@@ -54,7 +54,6 @@ public final class BytecodeCompiler {
     }
 
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
-    static final ThreadLocal<Integer> NEXT_LOCAL_SLOT = ThreadLocal.withInitial(() -> 20);
     private final ThreadLocal<Map<MergeInstruction, Integer>> currentMergeIndexMap = ThreadLocal.withInitial(IdentityHashMap::new);
     private final NamePool namePool;
 
