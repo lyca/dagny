@@ -3,6 +3,8 @@ package de.lyca.dagny.runtime.serializer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringWriter;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 public class XmlSerializerTest {
@@ -158,5 +160,84 @@ public class XmlSerializerTest {
         assertThat(sw.toString()).isEqualTo(
                 "<html><head><title>Test</title></head></html>"
         );
+    }
+
+    @Test
+    void testCdataAdjacentTextMerged() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("code"), null, null, "UTF-8", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+        serializer.startElement("code");
+        serializer.characters("part1");
+        serializer.characters("part2");
+        serializer.endElement("code");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[part1part2]]></code>");
+    }
+
+    @Test
+    void testCdataSplitClosingMarker() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("code"), null, null, "UTF-8", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+        serializer.startElement("code");
+        serializer.characters("foo]]");
+        serializer.characters(">bar");
+        serializer.endElement("code");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[foo]]]]><![CDATA[>bar]]></code>");
+    }
+
+    @Test
+    void testCdataDisableOutputEscapingInterruption() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("code"), null, null, "UTF-8", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+        serializer.startElement("code");
+        serializer.characters("hello");
+        serializer.characters("&", true);
+        serializer.characters("world");
+        serializer.endElement("code");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[hello]]>&<![CDATA[world]]></code>");
+    }
+
+    @Test
+    void testCdataUnencodableCharAscii() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("code"), null, null, "US-ASCII", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+        serializer.startElement("code");
+        serializer.characters("foo ª bar");
+        serializer.endElement("code");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[foo ]]>&#xaa;<![CDATA[ bar]]></code>");
+    }
+
+    @Test
+    void testCdataCharacterMapInterruption() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("code"), null, null, "UTF-8", false, null, true, null, "1.0", Map.of("&", "[AND]"), true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+        serializer.startElement("code");
+        serializer.characters("a & b");
+        serializer.endElement("code");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[a ]]>[AND]<![CDATA[ b]]></code>");
     }
 }

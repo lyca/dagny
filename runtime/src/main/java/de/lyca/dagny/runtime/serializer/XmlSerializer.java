@@ -2,6 +2,8 @@ package de.lyca.dagny.runtime.serializer;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
@@ -67,6 +69,11 @@ public class XmlSerializer {
     private boolean lastWasText = false;
     private boolean lastWasAtomic = false;
 
+    private boolean cdataOpen = false;
+    private int trailingCdataBrackets = 0;
+    private CharsetEncoder charsetEncoder;
+    private int maxEncodableChar = 0x10FFFF;
+
     public XmlSerializer(Appendable out) {
         this(out, OutputProperties.DEFAULT);
     }
@@ -75,6 +82,7 @@ public class XmlSerializer {
         this.out = out;
         this.properties = properties != null ? properties : OutputProperties.DEFAULT;
         validateProperties(this.properties);
+        initCharsetEncoder(this.properties.encoding());
     }
 
     public boolean isCurrentElementInNoNamespace() {
@@ -120,6 +128,7 @@ public class XmlSerializer {
         if (!documentStarted) {
             this.properties = properties != null ? properties : OutputProperties.DEFAULT;
             validateProperties(this.properties);
+            initCharsetEncoder(this.properties.encoding());
         }
     }
 
@@ -179,12 +188,125 @@ public class XmlSerializer {
         }
     }
 
+    private void initCharsetEncoder(String encoding) {
+        if (encoding == null || encoding.isEmpty()) {
+            this.charsetEncoder = null;
+            this.maxEncodableChar = 0x10FFFF;
+            return;
+        }
+        try {
+            Charset cs = Charset.forName(encoding);
+            String canonicalName = cs.name();
+            if ("UTF-8".equalsIgnoreCase(canonicalName) || canonicalName.startsWith("UTF-")) {
+                this.charsetEncoder = null;
+                this.maxEncodableChar = 0x10FFFF;
+            } else if ("US-ASCII".equalsIgnoreCase(canonicalName)) {
+                this.charsetEncoder = null;
+                this.maxEncodableChar = 0x7F;
+            } else if ("ISO-8859-1".equalsIgnoreCase(canonicalName)) {
+                this.charsetEncoder = null;
+                this.maxEncodableChar = 0xFF;
+            } else {
+                this.charsetEncoder = cs.newEncoder();
+                this.maxEncodableChar = 0x10FFFF;
+            }
+        } catch (Exception e) {
+            this.charsetEncoder = null;
+            this.maxEncodableChar = 0x10FFFF;
+        }
+    }
+
+    private boolean canEncode(int cp) {
+        if (cp > maxEncodableChar) {
+            return false;
+        }
+        if (charsetEncoder != null) {
+            if (cp <= 0xFFFF) {
+                return charsetEncoder.canEncode((char) cp);
+            } else {
+                return charsetEncoder.canEncode(Character.toString(cp));
+            }
+        }
+        return true;
+    }
+
+    private void closeCdataIfNeeded() throws IOException {
+        if (cdataOpen) {
+            out.append("]]>");
+            cdataOpen = false;
+            trailingCdataBrackets = 0;
+        }
+    }
+
+    private void writeCdataText(CharSequence text) throws IOException {
+        int len = text.length();
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            int cp;
+            int charCount;
+            String charStr;
+            if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(text.charAt(i + 1))) {
+                cp = Character.toCodePoint(c, text.charAt(i + 1));
+                charCount = 2;
+                charStr = text.subSequence(i, i + 2).toString();
+            } else {
+                cp = c;
+                charCount = 1;
+                charStr = String.valueOf(c);
+            }
+
+            if (hasCharMaps && charMaps.containsKey(charStr)) {
+                closeCdataIfNeeded();
+                out.append(charMaps.get(charStr));
+                if (charCount == 2) {
+                    i++;
+                }
+                continue;
+            }
+
+            if (!canEncode(cp)) {
+                closeCdataIfNeeded();
+                out.append("&#x").append(Integer.toHexString(cp)).append(';');
+                if (charCount == 2) {
+                    i++;
+                }
+                continue;
+            }
+
+            if (!cdataOpen) {
+                out.append("<![CDATA[");
+                cdataOpen = true;
+                trailingCdataBrackets = 0;
+            }
+
+            if (charCount == 2) {
+                trailingCdataBrackets = 0;
+                out.append(charStr);
+                i++;
+            } else if (c == ']') {
+                trailingCdataBrackets++;
+                out.append(']');
+            } else if (c == '>' && trailingCdataBrackets >= 2) {
+                out.append("]]><![CDATA[>");
+                trailingCdataBrackets = 0;
+            } else {
+                trailingCdataBrackets = 0;
+                out.append(c);
+            }
+        }
+    }
+
+
     public boolean hasWrittenContent() {
         return hasWrittenContent;
     }
 
     public void ensureDocumentEnded() {
         try {
+            closeCdataIfNeeded();
             closeStartTagIfNeeded();
             if (!documentStarted) {
                 ensureDocumentStarted(null, null);
@@ -309,6 +431,7 @@ public class XmlSerializer {
         hasWrittenContent = true;
         contentMutationCount++;
         try {
+            closeCdataIfNeeded();
             ensureDocumentStarted(prefix, localName);
             if (elementStack.isEmpty()) {
                 rootElementCount++;
@@ -506,14 +629,17 @@ public class XmlSerializer {
                     (currentElem.contains(":") && properties.cdataSectionElements().contains(currentElem.substring(currentElem.indexOf(':') + 1)))
             );
 
-            if (isCdata) {
-                out.append("<![CDATA[").append(text).append("]]>");
-            } else if (disableOutputEscaping && !temporaryOutputState) {
-                out.append(text);
-            } else if (isHtmlOrXhtml() && "html".equalsIgnoreCase(properties.method()) && isRawHtmlElement(currentElem)) {
-                out.append(text);
+            if (isCdata && (!disableOutputEscaping || temporaryOutputState)) {
+                writeCdataText(text);
             } else {
-                writeEscapedText(text);
+                closeCdataIfNeeded();
+                if (disableOutputEscaping && !temporaryOutputState) {
+                    out.append(text);
+                } else if (isHtmlOrXhtml() && "html".equalsIgnoreCase(properties.method()) && isRawHtmlElement(currentElem)) {
+                    out.append(text);
+                } else {
+                    writeEscapedText(text);
+                }
             }
             lastWasStartTag = false;
             lastWasEndTag = false;
@@ -540,6 +666,7 @@ public class XmlSerializer {
             }
         }
         try {
+            closeCdataIfNeeded();
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
 
@@ -571,6 +698,7 @@ public class XmlSerializer {
             }
         }
         try {
+            closeCdataIfNeeded();
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
 
@@ -643,6 +771,7 @@ public class XmlSerializer {
                     closeStartTagIfNeeded();
                 }
             }
+            closeCdataIfNeeded();
 
             if (!nsScopeStack.isEmpty()) {
                 nsScopeStack.pop();
