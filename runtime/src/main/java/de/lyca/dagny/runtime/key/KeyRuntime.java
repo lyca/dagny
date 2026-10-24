@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.KeyDefinition;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
@@ -121,10 +122,38 @@ public final class KeyRuntime {
         }
 
         NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
-        int rootNode = targetStore.getDocumentNode();
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
+        int rootNode;
+        if (topSeq != null && !topSeq.isEmpty()) {
+            Item topHead = topSeq.head();
+            if (topHead instanceof NodeItem ni) {
+                targetStore = ni.nodeStore();
+                rootNode = ni.nodeId();
+            } else if (topHead instanceof StreamedNodeItem sni) {
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Third argument to key() must be a node, found: " + topHead);
+            }
+        } else {
+            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            }
+            if (targetStore == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for key() function");
+            }
+            int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
+            int curr = rawNode;
+            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
+                curr = targetStore.getParent(curr);
+            }
+            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
+            if (rootNode == NodeStore.NULL_NODE || targetStore.getNodeKind(rootNode) != NodeKind.DOCUMENT) {
+                throw new XsltDynamicError("XTDE1270", "The root of the tree containing the context node is not a document node");
+            }
         }
 
         if (ctrl != null && ctrl.isKeyEvaluating(resolvedKeyName)) {
@@ -252,10 +281,28 @@ public final class KeyRuntime {
 
         NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
         int rootNode;
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
+        if (topSeq != null && !topSeq.isEmpty()) {
+            Item topHead = topSeq.head();
+            if (topHead instanceof NodeItem ni) {
+                targetStore = ni.nodeStore();
+                rootNode = ni.nodeId();
+            } else if (topHead instanceof StreamedNodeItem sni) {
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Second argument to id() must be a node, found: " + topHead);
+            }
         } else {
+            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            }
+            if (targetStore == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for id() function");
+            }
             int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
             int curr = rawNode;
             while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
@@ -318,10 +365,28 @@ public final class KeyRuntime {
 
         NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
         int rootNode;
-        if (topSeq != null && !topSeq.isEmpty() && topSeq.head() instanceof NodeItem ni) {
-            targetStore = ni.nodeStore();
-            rootNode = ni.nodeId();
+        if (topSeq != null && !topSeq.isEmpty()) {
+            Item topHead = topSeq.head();
+            if (topHead instanceof NodeItem ni) {
+                targetStore = ni.nodeStore();
+                rootNode = ni.nodeId();
+            } else if (topHead instanceof StreamedNodeItem sni) {
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Second argument to idref() must be a node, found: " + topHead);
+            }
         } else {
+            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
+                StreamedNodeItem sni = ctrl.currentStreamedNode();
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                rootNode = snap.nodeId();
+            }
+            if (targetStore == null) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for idref() function");
+            }
             int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
             int curr = rawNode;
             while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
