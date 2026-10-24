@@ -389,6 +389,9 @@ final class XPathFunctionEvaluator {
             case "accumulator-before":
             case "accumulator-after":
                 if (isFn) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:" + name + "() is not allowed in dynamic XPath evaluation");
+                    }
                     if (arity != 1) {
                         throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
                     }
@@ -592,6 +595,9 @@ final class XPathFunctionEvaluator {
                 break;
             case "unparsed-entity-uri":
                 if (isFnOrXpath) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:unparsed-entity-uri() is not allowed in dynamic XPath evaluation");
+                    }
                     if (arity == 1) {
                         if (ctx.isFocusAbsent()) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
@@ -616,6 +622,9 @@ final class XPathFunctionEvaluator {
                 break;
             case "unparsed-entity-public-id":
                 if (isFnOrXpath) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:unparsed-entity-public-id() is not allowed in dynamic XPath evaluation");
+                    }
                     if (arity == 1) {
                         if (ctx.isFocusAbsent()) {
                             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
@@ -647,6 +656,9 @@ final class XPathFunctionEvaluator {
                 if (isFn) {
                     if (ctx.isStaticContext()) {
                         throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
+                    }
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:regex-group() is not allowed in dynamic XPath evaluation");
                     }
                     if (arity != 1) {
                         throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
@@ -838,6 +850,9 @@ final class XPathFunctionEvaluator {
                 if (arity < 2 || arity > 3) {
                     throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
                 }
+                if (arity == 2 && ctx.isDynamicEvaluation()) {
+                    throw new XsltDynamicError("XTDE3160", "2-argument key() is not allowed in dynamic XPath evaluation");
+                }
                 Sequence keyName = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                 Sequence keyValue = XPathEvaluator.eval(fn.arguments().get(1), ctx);
                 Sequence top;
@@ -945,25 +960,45 @@ final class XPathFunctionEvaluator {
                 return TransformRuntime.lookupElementWithId(elemIdStore, elemIdNode, idRefs3, topElemId);
             case "current-group":
                 if (arity == 0) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:current-group() is not allowed in dynamic XPath evaluation");
+                    }
                     return TransformRuntime.getCurrentGroup(ctx.store());
                 }
                 break;
             case "current-grouping-key":
                 if (arity == 0) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:current-grouping-key() is not allowed in dynamic XPath evaluation");
+                    }
                     return TransformRuntime.getCurrentGroupingKey();
                 }
                 break;
             case "current-merge-group":
-                if (arity == 0) {
-                    return BuiltInFunctions.currentMergeGroup();
-                } else if (arity == 1) {
+                if (arity == 0 || arity == 1) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:current-merge-group() is not allowed in dynamic XPath evaluation");
+                    }
+                    if (arity == 0) {
+                        return BuiltInFunctions.currentMergeGroup();
+                    }
                     Sequence srcSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                     return BuiltInFunctions.currentMergeGroup(srcSeq);
                 }
                 break;
             case "current-merge-key":
                 if (arity == 0) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:current-merge-key() is not allowed in dynamic XPath evaluation");
+                    }
                     return BuiltInFunctions.currentMergeKey();
+                }
+                break;
+            case "element-available":
+            case "function-available":
+            case "type-available":
+                if (isFn && ctx.isDynamicEvaluation()) {
+                    throw new XsltDynamicError("XTDE3160", "fn:" + name + "() is not allowed in dynamic XPath evaluation");
                 }
                 break;
             case "resolve-uri":

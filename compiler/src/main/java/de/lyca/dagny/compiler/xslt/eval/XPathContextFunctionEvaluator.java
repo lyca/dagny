@@ -350,6 +350,9 @@ final class XPathContextFunctionEvaluator {
                 return TransformRuntime.lookupElementWithId(elemIdStore, elemIdNode, idRefs, null);
             }
             case "key": {
+                if (effCtx.isDynamicEvaluation()) {
+                    throw new XsltDynamicError("XTDE3160", "2-argument key() is not allowed in dynamic XPath evaluation");
+                }
                 NodeStore keyStore = effCtx.store();
                 int keyNode = effCtx.contextNode();
                 if (effCtx.contextItem() != null) {
@@ -368,6 +371,9 @@ final class XPathContextFunctionEvaluator {
             }
             case "accumulator-before":
             case "accumulator-after": {
+                if (effCtx.isDynamicEvaluation()) {
+                    throw new XsltDynamicError("XTDE3160", "fn:" + local + "() is not allowed in dynamic XPath evaluation");
+                }
                 boolean isAfter = "accumulator-after".equals(local);
                 Sequence arg0 = (args != null && !args.isEmpty()) ? args.get(0) : null;
                 if (arg0 == null || arg0.isEmpty()) {
