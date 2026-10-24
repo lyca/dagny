@@ -703,7 +703,20 @@ public final class XPathParser {
                     String name = kt.schemaAttributeTest().eqName().getText();
                     return new KindTest(NodeKind.ATTRIBUTE, name, null);
                 }
-                if (kt.documentTest() != null) return new KindTest(NodeKind.DOCUMENT);
+                if (kt.documentTest() != null) {
+                    var dt = kt.documentTest();
+                    if (dt.elementTest() != null) {
+                        var et = dt.elementTest();
+                        String name = et.elementNameOrWildcard() != null ? et.elementNameOrWildcard().getText() : null;
+                        String typeName = et.typeName() != null ? et.typeName().getText() : null;
+                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, name, typeName));
+                    }
+                    if (dt.schemaElementTest() != null) {
+                        String name = dt.schemaElementTest().eqName().getText();
+                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, name, null));
+                    }
+                    return new KindTest(NodeKind.DOCUMENT);
+                }
                 if (kt.anyKindTest() != null) return new KindTest(NodeKind.ANY);
                 return new KindTest(NodeKind.ANY);
             }

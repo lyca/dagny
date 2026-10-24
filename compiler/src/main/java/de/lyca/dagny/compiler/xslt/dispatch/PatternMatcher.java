@@ -474,6 +474,24 @@ public final class PatternMatcher {
             if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
                 return false;
             }
+            if (kt.kind() == NodeKind.DOCUMENT) {
+                if (kt.elementTest() != null) {
+                    int elemChild = NodeStore.NULL_NODE;
+                    for (int c = store.getFirstChild(nodeId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                        byte ck = store.getNodeKind(c);
+                        if (ck == NodeKind.ELEMENT) {
+                            if (elemChild != NodeStore.NULL_NODE) return false;
+                            elemChild = c;
+                        } else if (ck == NodeKind.TEXT) {
+                            String txt = store.getStringValue(c);
+                            if (txt != null && !txt.isBlank()) return false;
+                        }
+                    }
+                    if (elemChild == NodeStore.NULL_NODE) return false;
+                    return matchesNodeTest(kt.elementTest(), store, elemChild, Axis.CHILD);
+                }
+                return true;
+            }
             if (kt.name() != null && !kt.name().equals("*")) {
                 String local = store.getLocalName(nodeId);
                 String matchName = kt.name();
@@ -710,6 +728,12 @@ public final class PatternMatcher {
         } else if (test instanceof KindTest kt) {
             if (kt.kind() != NodeKind.ANY && kt.kind() != kind) {
                 return false;
+            }
+            if (kt.kind() == NodeKind.DOCUMENT) {
+                if (kt.elementTest() != null && node instanceof NodeItem ni) {
+                    return matchesNodeTest(kt, ni.nodeStore(), ni.nodeId(), axis);
+                }
+                return true;
             }
             if (kt.name() != null && !kt.name().equals("*")) {
                 String local = node.localName();
