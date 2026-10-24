@@ -219,9 +219,9 @@ public class ModelBuilder {
 
         boolean hasExplicitPriority = context.hasAttribute(store, elemId, "priority");
         for (String subPattern : subPatterns) {
-            XPathNode patternAst;
+            XPathNode parsedAst;
             try {
-                patternAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
             } catch (XsltStaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
@@ -230,16 +230,18 @@ public class ModelBuilder {
             } catch (Exception e) {
                 throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
             }
-            StaticChecker.validateMatchPatternAst(patternAst);
-            double priority;
-            if (hasExplicitPriority) {
-                priority = Double.parseDouble(context.getAttribute(store, elemId, "priority").trim());
-            } else {
-                priority = PriorityCalculator.calculateDefaultPriority(patternAst);
-            }
-            int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
-            for (String mode : modes) {
-                rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+            StaticChecker.validateMatchPatternAst(parsedAst);
+            for (XPathNode patternAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
+                double priority;
+                if (hasExplicitPriority) {
+                    priority = Double.parseDouble(context.getAttribute(store, elemId, "priority").trim());
+                } else {
+                    priority = PriorityCalculator.calculateDefaultPriority(patternAst);
+                }
+                int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
+                for (String mode : modes) {
+                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+                }
             }
         }
         return rules;
@@ -485,9 +487,6 @@ public class ModelBuilder {
                     }
                 }
 
-                XPathNode matchAst = XPathParser.parse(match, context.xpathDefaultNamespace(), store.getInScopeNamespaces(rChild));
-                checkNoVariableNamed(matchAst, "value", "Variable $value cannot be referenced in accumulator-rule match pattern");
-
                 String select = context.hasAttribute(store, rChild, "select") ? context.getAttribute(store, rChild, "select").trim() : null;
                 XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
                 List<XsltInstruction> body = null;
@@ -507,8 +506,14 @@ public class ModelBuilder {
                     body = instructionBuilder.parseInstructionList(store, rChild, context);
                 }
 
-                double priority = PriorityCalculator.calculateDefaultPriority(matchAst);
-                rules.add(new AccumulatorRule(match, matchAst, phase, select, selectAst, body, priority));
+                for (String subPattern : LoaderUtils.splitUnionPatterns(match)) {
+                    XPathNode parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), store.getInScopeNamespaces(rChild));
+                    checkNoVariableNamed(parsedAst, "value", "Variable $value cannot be referenced in accumulator-rule match pattern");
+                    for (XPathNode branchAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
+                        double priority = PriorityCalculator.calculateDefaultPriority(branchAst);
+                        rules.add(new AccumulatorRule(subPattern, branchAst, phase, select, selectAst, body, priority));
+                    }
+                }
             } else {
                 throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:accumulator: " + store.getLocalName(rChild));
             }

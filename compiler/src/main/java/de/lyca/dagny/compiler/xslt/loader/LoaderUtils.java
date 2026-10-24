@@ -694,27 +694,97 @@ public final class LoaderUtils {
         List<String> result = new ArrayList<>();
         int bracketDepth = 0;
         int parenDepth = 0;
+        int commentDepth = 0;
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;
         int start = 0;
 
         for (int i = 0; i < match.length(); i++) {
             char c = match.charAt(i);
+            if (commentDepth > 0) {
+                if (c == '(' && i + 1 < match.length() && match.charAt(i + 1) == ':') {
+                    commentDepth++;
+                    i++;
+                } else if (c == ':' && i + 1 < match.length() && match.charAt(i + 1) == ')') {
+                    commentDepth--;
+                    i++;
+                }
+                continue;
+            }
             if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
             else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
             else if (!inSingleQuote && !inDoubleQuote) {
-                if (c == '[') bracketDepth++;
+                if (c == '(' && i + 1 < match.length() && match.charAt(i + 1) == ':') {
+                    commentDepth++;
+                    i++;
+                } else if (c == '[') bracketDepth++;
                 else if (c == ']') bracketDepth--;
                 else if (c == '(') parenDepth++;
                 else if (c == ')') parenDepth--;
                 else if (c == '|' && bracketDepth == 0 && parenDepth == 0) {
                     result.add(match.substring(start, i).trim());
                     start = i + 1;
+                } else if (bracketDepth == 0 && parenDepth == 0
+                        && match.regionMatches(i, "union", 0, 5)
+                        && isTopLevelUnionKeyword(match, start, i)) {
+                    result.add(match.substring(start, i).trim());
+                    start = i + 5;
+                    i += 4;
                 }
             }
         }
         result.add(match.substring(start).trim());
         return result;
+    }
+
+    private static boolean isTopLevelUnionKeyword(String match, int start, int index) {
+        if (index > 0 && isNameOrTokenCharBeforeUnion(match.charAt(index - 1))) {
+            return false;
+        }
+        if (index + 5 < match.length() && isNameOrTokenCharAfterUnion(match.charAt(index + 5))) {
+            return false;
+        }
+        String left = XPathParser.stripComments(match.substring(start, index)).trim();
+        String right = XPathParser.stripComments(match.substring(index + 5)).trim();
+        if (left.isEmpty() || right.isEmpty()) {
+            return false;
+        }
+        char lastLeft = left.charAt(left.length() - 1);
+        if (lastLeft == '/' || lastLeft == ':' || lastLeft == '@' || lastLeft == '|') {
+            return false;
+        }
+        if (endsWithKeyword(left, "intersect") || endsWithKeyword(left, "except") || endsWithKeyword(left, "union")) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean endsWithKeyword(String s, String kw) {
+        if (!s.endsWith(kw)) return false;
+        int before = s.length() - kw.length() - 1;
+        return before < 0 || !isNameOrTokenCharBeforeUnion(s.charAt(before));
+    }
+
+    private static boolean isNameOrTokenCharBeforeUnion(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '}';
+    }
+
+    private static boolean isNameOrTokenCharAfterUnion(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '{';
+    }
+
+    public static List<XPathNode> unwrapTopLevelUnion(XPathNode patternAst) {
+        if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
+            List<XPathNode> branches = new ArrayList<>();
+            branches.addAll(unwrapTopLevelUnion(bin.left()));
+            branches.addAll(unwrapTopLevelUnion(bin.right()));
+            return branches;
+        }
+        if (patternAst instanceof FilterExpr filter && filter.predicates().isEmpty()
+                && filter.expr() instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
+            return unwrapTopLevelUnion(bin);
+        }
+        return List.of(patternAst);
     }
 
     public static boolean isValidQName(String name) {
