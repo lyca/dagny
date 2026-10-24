@@ -1078,13 +1078,8 @@ public final class TransformRuntime {
         return NodeSorter.sortNodes(store, contextNode, nodes, sortAsts, orders, dataTypes, null, null, collations, null);
     }
 
-    public static void pushIterateScope() {
-        IterateRuntime.pushIterateScope(getController());
-    }
-
-    public static void popIterateScope() {
-        IterateRuntime.popIterateScope(getController());
-    }
+    public static void pushIterateScope() { IterateRuntime.pushIterateScope(getController()); }
+    public static void popIterateScope() { IterateRuntime.popIterateScope(getController()); }
 
     public static IterateRuntime.IterateExecutionState prepareIterate(NodeStore store, int contextNode, Object ast) {
         return IterateRuntime.prepareIterate(getController(), store, contextNode, ast);
@@ -1126,29 +1121,12 @@ public final class TransformRuntime {
         IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asTypeStr);
     }
 
-    public static void advanceIterateParams() {
-        IterateRuntime.advanceIterateParams(getController());
-    }
-
-    public static void enterIterateBody() {
-        pushScope();
-    }
-
-    public static void exitIterateBody() {
-        popScope();
-    }
-
-    public static void triggerIterateBreak() {
-        IterateRuntime.triggerIterateBreak(getController());
-    }
-
-    public static boolean isIterateBreak() {
-        return IterateRuntime.isIterateBreak(getController());
-    }
-
-    public static void clearIterateBreak() {
-        IterateRuntime.clearIterateBreak(getController());
-    }
+    public static void advanceIterateParams() { IterateRuntime.advanceIterateParams(getController()); }
+    public static void enterIterateBody() { pushScope(); }
+    public static void exitIterateBody() { popScope(); }
+    public static void triggerIterateBreak() { IterateRuntime.triggerIterateBreak(getController()); }
+    public static boolean isIterateBreak() { return IterateRuntime.isIterateBreak(getController()); }
+    public static void clearIterateBreak() { IterateRuntime.clearIterateBreak(getController()); }
 
     // --- Error Variables & Pattern Matching ---
 

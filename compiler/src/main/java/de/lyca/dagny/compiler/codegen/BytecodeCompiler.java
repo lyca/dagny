@@ -200,6 +200,7 @@ public final class BytecodeCompiler {
         ClassDesc cdSegment = ClassDesc.of("de.lyca.dagny.runtime.grouping.AnalyzeStringSegment");
         ClassDesc cdGroupState = ClassDesc.of("de.lyca.dagny.runtime.grouping.GroupExecutionState");
         ClassDesc cdGroupingRuntime = ClassDesc.of("de.lyca.dagny.runtime.grouping.GroupingRuntime");
+        ClassDesc cdIterateExecutionState = ClassDesc.of("de.lyca.dagny.runtime.transform.IterateRuntime$IterateExecutionState");
         ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
         ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
         ClassDesc cdStreamingSourceRuntime = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
@@ -703,12 +704,8 @@ public final class BytecodeCompiler {
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
                     cob.aload(4); // select
-                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                    cob.astore(6); // nodes array in slot 6
-
-                    // int j = 0 (slot 7)
-                    cob.iconst_0();
-                    cob.istore(7);
+                    cob.invokestatic(cdHelper, "prepareIterate", MethodTypeDesc.of(cdIterateExecutionState, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                    cob.astore(6); // IterateExecutionState in slot 6
 
                     Label loopCheck = cob.newLabel();
                     Label loopBody = cob.newLabel();
@@ -718,21 +715,19 @@ public final class BytecodeCompiler {
                     cob.goto_(loopCheck);
 
                     cob.labelBinding(loopBody);
-                    // pushIteration(j + 1, nodes.length)
-                    cob.iload(7);
-                    cob.iconst_1();
-                    cob.iadd();
+                    // pushIteration(state.position(), state.size())
                     cob.aload(6);
-                    cob.arraylength();
+                    cob.invokevirtual(cdIterateExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(6);
+                    cob.invokevirtual(cdIterateExecutionState, "size", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
-                    // this.iterateBody_i(controller, store, nodes[j], serializer)
+                    // this.iterateBody_i(controller, store, state.currentContextNode(), serializer)
                     cob.aload(0); // this
                     cob.aload(1); // controller
                     cob.aload(2); // store
-                    cob.aload(6); // nodes
-                    cob.iload(7); // j
-                    cob.iaload(); // nodes[j]
+                    cob.aload(6); // state
+                    cob.invokevirtual(cdIterateExecutionState, "currentContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, "iterateBody_" + iterIdx, templateType);
 
@@ -746,16 +741,15 @@ public final class BytecodeCompiler {
                     // Advance next iteration parameters
                     cob.invokestatic(cdHelper, "advanceIterateParams", MethodTypeDesc.of(ConstantDescs.CD_void));
 
-                    // j++
-                    cob.iinc(7, 1);
-
                     cob.labelBinding(loopCheck);
-                    cob.iload(7); // j
-                    cob.aload(6); // nodes
-                    cob.arraylength();
-                    cob.if_icmplt(loopBody);
+                    cob.aload(6); // state
+                    cob.invokevirtual(cdIterateExecutionState, "advance", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                    cob.ifne(loopBody);
 
-                    // Loop completed normally (no break): execute on-completion if present
+                    // Loop completed normally (no break): state.close() and execute on-completion if present
+                    cob.aload(6); // state
+                    cob.invokevirtual(cdIterateExecutionState, "close", MethodTypeDesc.of(ConstantDescs.CD_void));
+
                     if (iter.onCompletion() != null) {
                         cob.aload(0); // this
                         cob.aload(1); // controller
@@ -767,6 +761,8 @@ public final class BytecodeCompiler {
                     cob.goto_(loopEnd);
 
                     cob.labelBinding(loopBreak);
+                    cob.aload(6); // state
+                    cob.invokevirtual(cdIterateExecutionState, "close", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "clearIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                     cob.labelBinding(loopEnd);

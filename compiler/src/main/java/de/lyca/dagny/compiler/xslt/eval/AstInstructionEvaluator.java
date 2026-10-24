@@ -22,6 +22,7 @@ import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.*;
+import de.lyca.dagny.runtime.transform.IterateRuntime.IterateExecutionState;
 import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
@@ -860,42 +861,47 @@ public final class AstInstructionEvaluator {
                             TransformRuntime.bindIterateParamLiteral(p.name(), "");
                         }
                     }
+                    Controller ctrl = TransformRuntime.getController();
                     XPathNode iterSelectAst = iter.selectAst();
-                    int[] nodes = TransformRuntime.selectNodes(store, contextNode, iterSelectAst);
-                    boolean broken = false;
-                    for (int j = 0; j < nodes.length; j++) {
-                        TransformRuntime.pushIteration(j + 1, nodes.length);
-                        TransformRuntime.enterIterateBody();
-                        try {
-                            evaluateFunctionInstructions(store, nodes[j], iter.body(), resultItems);
-                        } finally {
-                            TransformRuntime.exitIterateBody();
-                            TransformRuntime.popIteration();
+                    IterateExecutionState state = TransformRuntime.prepareIterate(ctrl, store, contextNode, iterSelectAst);
+                    try {
+                        boolean broken = false;
+                        while (state.advance(ctrl)) {
+                            TransformRuntime.pushIteration(state.position(), state.size());
+                            TransformRuntime.enterIterateBody();
+                            try {
+                                evaluateFunctionInstructions(store, state.currentContextNode(), iter.body(), resultItems);
+                            } finally {
+                                TransformRuntime.exitIterateBody();
+                                TransformRuntime.popIteration();
+                            }
+                            if (TransformRuntime.isIterateBreak()) {
+                                broken = true;
+                                TransformRuntime.clearIterateBreak();
+                                break;
+                            }
+                            TransformRuntime.advanceIterateParams();
                         }
-                        if (TransformRuntime.isIterateBreak()) {
-                            broken = true;
-                            TransformRuntime.clearIterateBreak();
-                            break;
-                        }
-                        TransformRuntime.advanceIterateParams();
-                    }
-                    if (!broken && iter.onCompletion() != null) {
-                        TransformRuntime.enterIterateBody();
-                        try {
-                            XPathNode compSelectAst = iter.onCompletion().selectAst();
-                            if (compSelectAst != null) {
-                                Sequence s = evalSequence(store, contextNode, compSelectAst);
-                                SequenceIterator sit = s.iterate();
-                                while (sit.hasNext()) {
-                                    resultItems.add(sit.next());
+                        if (!broken && iter.onCompletion() != null) {
+                            TransformRuntime.enterIterateBody();
+                            try {
+                                XPathNode compSelectAst = iter.onCompletion().selectAst();
+                                if (compSelectAst != null) {
+                                    Sequence s = evalSequence(store, contextNode, compSelectAst);
+                                    SequenceIterator sit = s.iterate();
+                                    while (sit.hasNext()) {
+                                        resultItems.add(sit.next());
+                                    }
                                 }
+                                if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
+                                    evaluateFunctionInstructions(store, contextNode, iter.onCompletion().body(), resultItems);
+                                }
+                            } finally {
+                                TransformRuntime.exitIterateBody();
                             }
-                            if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
-                                evaluateFunctionInstructions(store, contextNode, iter.onCompletion().body(), resultItems);
-                            }
-                        } finally {
-                            TransformRuntime.exitIterateBody();
                         }
+                    } finally {
+                        state.close(ctrl);
                     }
                 } finally {
                     TransformRuntime.popIterateScope();
