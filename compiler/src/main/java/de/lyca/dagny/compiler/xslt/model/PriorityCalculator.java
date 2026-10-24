@@ -4,7 +4,7 @@ import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 
 /**
- * Calculates W3C XSLT 3.0 default template priorities (§ 6.5).
+ * Calculates W3C XSLT 3.0 default template priorities (§ 6.4).
  */
 public final class PriorityCalculator {
 
@@ -23,6 +23,9 @@ public final class PriorityCalculator {
         if (patternAst instanceof FilterExpr filter) {
             if (filter.predicates().isEmpty()) {
                 return calculateDefaultPriority(filter.expr());
+            }
+            if (isContextItemExpr(filter.expr())) {
+                return 1.0;
             }
             return 0.5;
         }
@@ -63,6 +66,16 @@ public final class PriorityCalculator {
         }
 
         return 0.5;
+    }
+
+    private static boolean isContextItemExpr(XPathNode node) {
+        if (node instanceof ContextItemExpr) {
+            return true;
+        }
+        if (node instanceof FilterExpr filter) {
+            return isContextItemExpr(filter.expr());
+        }
+        return false;
     }
 
     private static double calculateStepPriority(StepExpr step) {

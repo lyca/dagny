@@ -547,7 +547,12 @@ final class ModeDispatchCompiler {
         for (RuleEntry s : specific) {
             for (RuleEntry w : wildcards) {
                 int cmp = RuleEntry.COMPARATOR.compare(s, w);
-                if (cmp > 0 || (cmp == 0 && s.conflictsWith(w))) {
+                if (cmp > 0) {
+                    return true;
+                }
+                if (s.importPrecedence() == w.importPrecedence()
+                        && Double.compare(s.priority(), w.priority()) == 0
+                        && !s.isSameDeclaration(w)) {
                     return true;
                 }
             }
