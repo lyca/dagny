@@ -652,7 +652,13 @@ public class ModelBuilder {
         Set<String> cdata = new HashSet<>();
         if (context.hasAttribute(store, elemId, "cdata-section-elements")) {
             for (String s : context.getAttribute(store, elemId, "cdata-section-elements").trim().split("\\s+")) {
-                if (!s.isEmpty()) cdata.add(s);
+                if (!s.isEmpty()) {
+                    String resolved = LoaderUtils.resolveCdataQName(store, elemId, s);
+                    cdata.add(resolved);
+                    if (s.contains(":")) {
+                        cdata.add(s);
+                    }
+                }
             }
         }
         String doctypePublic = context.hasAttribute(store, elemId, "doctype-public") ? context.getAttribute(store, elemId, "doctype-public").trim() : null;

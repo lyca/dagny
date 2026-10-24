@@ -227,7 +227,7 @@ public class XmlSerializerTest {
     }
 
     @Test
-    void testCdataCharacterMapInterruption() {
+    void testCdataCharacterMapNotAppliedInCdata() {
         StringWriter sw = new StringWriter();
         OutputProperties props = new OutputProperties(
                 "xml", false, Set.of("code"), null, null, "UTF-8", false, null, true, null, "1.0", Map.of("&", "[AND]"), true, true
@@ -238,6 +238,53 @@ public class XmlSerializerTest {
         serializer.endElement("code");
         serializer.ensureDocumentEnded();
 
-        assertThat(sw.toString()).isEqualTo("<code><![CDATA[a ]]>[AND]<![CDATA[ b]]></code>");
+        assertThat(sw.toString()).isEqualTo("<code><![CDATA[a & b]]></code>");
+    }
+
+    @Test
+    void testCdataExpandedQNameMatching() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("Q{http://example.com}item"), null, null, "UTF-8", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+
+        // Matching namespace and localName -> CDATA
+        serializer.startElement("ns", "item", "http://example.com");
+        serializer.characters("in-cdata");
+        serializer.endElement("ns", "item");
+
+        // Same local name but no namespace -> regular text
+        serializer.startElement("item");
+        serializer.characters("no-cdata");
+        serializer.endElement("item");
+
+        // Same local name but different namespace -> regular text
+        serializer.startElement("other", "item", "http://other.com");
+        serializer.characters("no-cdata-2");
+        serializer.endElement("other", "item");
+
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo(
+                "<ns:item><![CDATA[in-cdata]]></ns:item><item>no-cdata</item><other:item>no-cdata-2</other:item>"
+        );
+    }
+
+    @Test
+    void testCdataDefaultNamespaceMatching() {
+        StringWriter sw = new StringWriter();
+        OutputProperties props = new OutputProperties(
+                "xml", false, Set.of("Q{http://example.com}item"), null, null, "UTF-8", false, null, true, null, "1.0", null, true, true
+        );
+        XmlSerializer serializer = new XmlSerializer(sw, props);
+
+        // Unprefixed element in default namespace -> matches Q{http://example.com}item
+        serializer.startElement("", "item", "http://example.com");
+        serializer.characters("default-ns-cdata");
+        serializer.endElement("", "item");
+        serializer.ensureDocumentEnded();
+
+        assertThat(sw.toString()).isEqualTo("<item><![CDATA[default-ns-cdata]]></item>");
     }
 }

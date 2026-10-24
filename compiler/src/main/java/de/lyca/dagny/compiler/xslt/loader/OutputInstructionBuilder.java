@@ -261,6 +261,13 @@ public class OutputInstructionBuilder {
                 throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:result-document: " + doctypePublic);
             }
         }
+        if (cdataSectionElements != null && !cdataSectionElements.contains("{")) {
+            for (String s : cdataSectionElements.trim().split("\s+")) {
+                if (!s.isEmpty()) {
+                    LoaderUtils.resolveCdataQName(store, elemId, s);
+                }
+            }
+        }
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, children);

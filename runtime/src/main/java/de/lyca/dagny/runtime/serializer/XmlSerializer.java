@@ -240,8 +240,6 @@ public class XmlSerializer {
 
     private void writeCdataText(CharSequence text) throws IOException {
         int len = text.length();
-        Map<String, String> charMaps = properties.characterMaps();
-        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
 
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
@@ -256,15 +254,6 @@ public class XmlSerializer {
                 cp = c;
                 charCount = 1;
                 charStr = String.valueOf(c);
-            }
-
-            if (hasCharMaps && charMaps.containsKey(charStr)) {
-                closeCdataIfNeeded();
-                out.append(charMaps.get(charStr));
-                if (charCount == 2) {
-                    i++;
-                }
-                continue;
             }
 
             if (!canEncode(cp)) {
@@ -600,6 +589,37 @@ public class XmlSerializer {
         pendingAttributes.put(attrName, u);
     }
 
+    private boolean isCdataSectionElement() {
+        if (elementStack.isEmpty()) {
+            return false;
+        }
+        Set<String> cdataElements = properties.cdataSectionElements();
+        if (cdataElements == null || cdataElements.isEmpty()) {
+            return false;
+        }
+        String currentElem = elementStack.peek();
+        String currentLocal = !elementLocalNameStack.isEmpty() ? elementLocalNameStack.peek() : "";
+        String currentUri = !elementUriStack.isEmpty() ? elementUriStack.peek() : "";
+
+        if (currentUri != null && !currentUri.isEmpty()) {
+            if (cdataElements.contains("Q{" + currentUri + "}" + currentLocal)) {
+                return true;
+            }
+            if (currentElem != null && currentElem.contains(":") && cdataElements.contains(currentElem)) {
+                return true;
+            }
+            return false;
+        } else {
+            if (cdataElements.contains(currentLocal) || cdataElements.contains("Q{}" + currentLocal)) {
+                return true;
+            }
+            if (currentElem != null && cdataElements.contains(currentElem)) {
+                return true;
+            }
+            return false;
+        }
+    }
+
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null || text.length() == 0) {
             return;
@@ -624,10 +644,7 @@ public class XmlSerializer {
             }
 
             String currentElem = elementStack.peek();
-            boolean isCdata = currentElem != null && (
-                    properties.cdataSectionElements().contains(currentElem) ||
-                    (currentElem.contains(":") && properties.cdataSectionElements().contains(currentElem.substring(currentElem.indexOf(':') + 1)))
-            );
+            boolean isCdata = isCdataSectionElement();
 
             if (isCdata && (!disableOutputEscaping || temporaryOutputState)) {
                 writeCdataText(text);

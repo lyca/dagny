@@ -464,6 +464,48 @@ public final class LoaderUtils {
         return qname;
     }
 
+    public static String resolveCdataQName(FlatNodeStore store, int elemId, String qname) {
+        if (qname == null || qname.isEmpty()) return qname;
+        qname = qname.trim();
+        if (qname.startsWith("Q{")) {
+            int close = qname.indexOf('}');
+            if (close >= 0) {
+                String uri = qname.substring(2, close);
+                String local = qname.substring(close + 1).trim();
+                if (!isValidNCName(local)) {
+                    throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
+                }
+                if (uri.isEmpty()) {
+                    return local;
+                }
+                return "Q{" + uri + "}" + local;
+            }
+            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid EQName: '" + qname + "'");
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            String prefix = qname.substring(0, colon);
+            String local = qname.substring(colon + 1);
+            if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
+                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
+            }
+            String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
+            if (uri != null) {
+                return "Q{" + uri + "}" + local;
+            } else {
+                throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+            }
+        }
+        if (colon == 0 || !isValidNCName(qname)) {
+            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
+        }
+        String defaultNs = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, "") : null;
+        if (defaultNs != null && !defaultNs.isEmpty()) {
+            return "Q{" + defaultNs + "}" + qname;
+        }
+        return qname;
+    }
+
     public static Set<String> parseExtensionPrefixes(FlatNodeStore store, int elemId, Set<String> current, Map<Integer, Map<String, String>> overrides) {
         if (store == null || elemId < 0) return current;
         String extPrefixes = getAttribute(store, elemId, "extension-element-prefixes", overrides);

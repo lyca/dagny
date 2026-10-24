@@ -492,7 +492,7 @@ public final class DocumentRuntime {
         if (inScopeNsStr != null && !inScopeNsStr.isBlank()) {
             for (String pair : inScopeNsStr.split(" ")) {
                 int eq = pair.indexOf('=');
-                if (eq > 0) {
+                if (eq >= 0) {
                     inScopeNs.put(pair.substring(0, eq), pair.substring(eq + 1));
                 }
             }
@@ -518,7 +518,13 @@ public final class DocumentRuntime {
         if (cdataElementsStr != null && !cdataElementsStr.isBlank()) {
             cdataElements = new HashSet<>(cdataElements);
             for (String qn : cdataElementsStr.trim().split("\\s+")) {
-                if (!qn.isEmpty()) cdataElements.add(qn);
+                if (!qn.isEmpty()) {
+                    String resolved = resolveCdataQNameRuntime(qn, inScopeNs);
+                    cdataElements.add(resolved);
+                    if (qn.contains(":")) {
+                        cdataElements.add(qn);
+                    }
+                }
             }
         }
 
@@ -868,6 +874,50 @@ public final class DocumentRuntime {
     private static String evalAvtOpt(Controller ctrl, NodeStore store, int contextNode, String avtPattern) {
         if (avtPattern == null) return null;
         return ctrl != null ? ctrl.evaluateAvt(store, contextNode, avtPattern) : avtPattern;
+    }
+
+    private static String resolveCdataQNameRuntime(String qname, Map<String, String> inScopeNs) {
+        if (qname == null || qname.isEmpty()) {
+            throw new XsltDynamicError("SEPM0016", "Empty QName in cdata-section-elements");
+        }
+        qname = qname.trim();
+        if (qname.startsWith("Q{")) {
+            int close = qname.indexOf('}');
+            if (close >= 0) {
+                String uri = qname.substring(2, close);
+                String local = qname.substring(close + 1).trim();
+                if (!TypeValidator.isValidNCName(local)) {
+                    throw new XsltDynamicError("SEPM0016", "Invalid local name in EQName: '" + local + "'");
+                }
+                if (uri.isEmpty()) {
+                    return local;
+                }
+                return "Q{" + uri + "}" + local;
+            }
+            throw new XsltDynamicError("SEPM0016", "Invalid EQName: '" + qname + "'");
+        }
+        int colon = qname.indexOf(':');
+        if (colon > 0) {
+            String prefix = qname.substring(0, colon);
+            String local = qname.substring(colon + 1);
+            if (!TypeValidator.isValidNCName(prefix) || !TypeValidator.isValidNCName(local) || local.contains(":")) {
+                throw new XsltDynamicError("SEPM0016", "Invalid QName: '" + qname + "'");
+            }
+            String uri = inScopeNs != null ? inScopeNs.get(prefix) : null;
+            if (uri != null) {
+                return "Q{" + uri + "}" + local;
+            } else {
+                throw new XsltDynamicError("SEPM0016", "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+            }
+        }
+        if (colon == 0 || !TypeValidator.isValidNCName(qname)) {
+            throw new XsltDynamicError("SEPM0016", "Invalid NCName/QName: '" + qname + "'");
+        }
+        String defaultNs = inScopeNs != null ? inScopeNs.get("") : null;
+        if (defaultNs != null && !defaultNs.isEmpty()) {
+            return "Q{" + defaultNs + "}" + qname;
+        }
+        return qname;
     }
 
     private static boolean isValidBoolean(String s) {
