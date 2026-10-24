@@ -161,6 +161,7 @@ public final class BytecodeCompiler {
         ClassDesc cdCompiledStylesheet = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
         XPathNode wildcardChildrenAst = XPathParser.parse("?*");
         XPathNode attributeAst = XPathParser.parse("@*");
+        ChunkManager chunkManager = new ChunkManager();
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
@@ -379,7 +380,7 @@ public final class BytecodeCompiler {
                         cob.loadConstant(rule.baseUri());
                         cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
-                    emitInstructions(cob, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    emitInstructions(cob, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     if (rule.baseUri() != null) {
                         cob.loadConstant(rule.baseUri());
                         cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -515,7 +516,7 @@ public final class BytecodeCompiler {
                         cob.loadConstant(fe.defaultCollation());
                         cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
-                    emitInstructions(cob, thisClass, fe.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    emitInstructions(cob, thisClass, fe.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     if (fe.defaultCollation() != null) {
                         cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
@@ -623,7 +624,7 @@ public final class BytecodeCompiler {
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.aload(1);
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    emitInstructions(cob, thisClass, feg.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    emitInstructions(cob, thisClass, feg.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -776,7 +777,7 @@ public final class BytecodeCompiler {
                 // iterateBody_i(Controller controller, NodeStore store, int contextNode, XmlSerializer serializer)
                 clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                    emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
@@ -794,7 +795,7 @@ public final class BytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer));
                         }
                         if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
-                            emitInstructions(cob, thisClass, iter.onCompletion().body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                            emitInstructions(cob, thisClass, iter.onCompletion().body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                         }
                         cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
                         cob.return_();
@@ -809,7 +810,7 @@ public final class BytecodeCompiler {
                 // analyzeStringMatching_i(Controller controller, NodeStore store, int contextNode, XmlSerializer serializer)
                 if (asi.matchingSubstring() != null && !asi.matchingSubstring().isEmpty()) {
                     clb.withMethodBody("analyzeStringMatching_" + asiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                        emitInstructions(cob, thisClass, asi.matchingSubstring(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                        emitInstructions(cob, thisClass, asi.matchingSubstring(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                         cob.return_();
                     });
                 }
@@ -817,7 +818,7 @@ public final class BytecodeCompiler {
                 // analyzeStringNonMatching_i(Controller controller, NodeStore store, int contextNode, XmlSerializer serializer)
                 if (asi.nonMatchingSubstring() != null && !asi.nonMatchingSubstring().isEmpty()) {
                     clb.withMethodBody("analyzeStringNonMatching_" + asiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                        emitInstructions(cob, thisClass, asi.nonMatchingSubstring(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                        emitInstructions(cob, thisClass, asi.nonMatchingSubstring(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                         cob.return_();
                     });
                 }
@@ -923,7 +924,7 @@ public final class BytecodeCompiler {
                     cdDocumentRuntime, cdStreamingSourceRuntime, cdStaxStreamCursor, cdStreamContext,
                     constantPool, stylesheet,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                    sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap.get()
+                    sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap.get(), chunkManager
             );
 
             // Synthesize methods for each MergeInstruction: merge_i and mergeAction_i
@@ -997,7 +998,7 @@ public final class BytecodeCompiler {
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, mi.actionChildren(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                             forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -1018,7 +1019,7 @@ public final class BytecodeCompiler {
                                 cobVar.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                             }
                             emitInstructions(cobVar, thisClass, gv.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
-                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode());
+                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                             cobVar.loadConstant(gv.name());
                             cobVar.aload(4); // serializer in slot 4
                             if (gv.asType() != null) {
@@ -1656,6 +1657,13 @@ public final class BytecodeCompiler {
                 cob.invokestatic(cdHelper, "getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter, ConstantDescs.CD_String));
                 cob.areturn();
             });
+            while (chunkManager.hasPendingChunks()) {
+                ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
+                clb.withMethodBody(chunk.name(), templateType, ClassFile.ACC_PRIVATE, cob -> {
+                    InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap.get(), chunkManager, true);
+                    cob.return_();
+                });
+            }
         });
     }
 
@@ -1876,10 +1884,30 @@ public final class BytecodeCompiler {
                           Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
                           Map<String, String> namedTemplateMethodMap,
                           String defaultMode) {
+        emitInstructions(cob, thisClass, instructions, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
+                cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
+                iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
+                namedTemplateMethodMap, defaultMode, null);
+    }
+
+    void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
+                          ClassDesc cdController, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
+                          ClassDesc cdCharSequence, ClassDesc cdHelper, ClassDesc cdXPathNode,
+                          ClassDesc cdAvt, StylesheetConstantPool constantPool, Stylesheet stylesheet,
+                          Map<ForEachInstruction, Integer> forEachIndexMap,
+                          Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+                          Map<IterateInstruction, Integer> iterateIndexMap,
+                          Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+                          MethodTypeDesc analyzeStringType,
+                          Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+                          Map<String, String> namedTemplateMethodMap,
+                          String defaultMode,
+                          ChunkManager chunkManager) {
         InstructionBytecodeCompiler.emitInstructions(cob, thisClass, instructions, cdController, cdNodeStore,
                 cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap.get());
+                sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap.get(),
+                chunkManager, false);
     }
 
     static boolean isTrulyStatic(XsltInstruction inst) {

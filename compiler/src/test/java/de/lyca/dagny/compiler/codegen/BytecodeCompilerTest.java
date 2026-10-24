@@ -1000,4 +1000,46 @@ class BytecodeCompilerTest {
         assertThat(classBytesString).doesNotContain("ELIMINATED_FALSE");
         assertThat(classBytesString).doesNotContain("DEAD_WHEN_BRANCH");
     }
+    @Test
+    void testChunkMethodsSynthesizedForLargeTemplate() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <root>
+                """);
+        for (int i = 0; i < 300; i++) {
+            xslt.append("<item id=\"").append(i).append("\">value_").append(i).append("</item>\n");
+        }
+        xslt.append("""
+                        </root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestLargeTemplateChunking");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        // Verify chunk methods were synthesized
+        assertThat(methodNames).anyMatch(name -> name.startsWith("chunk_"));
+
+        // Verify execution
+        XmlTreeLoader xmlLoader = new XmlTreeLoader();
+        FlatNodeStore xmlStore = xmlLoader.load(new StringReader("<input/>"));
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<item id=\"0\">value_0</item>");
+        assertThat(result).contains("<item id=\"299\">value_299</item>");
+    }
 }
