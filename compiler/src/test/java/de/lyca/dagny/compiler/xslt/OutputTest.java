@@ -233,9 +233,9 @@ public class OutputTest {
         Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
 
         String res = runTransform(stylesheet, xml);
-        assertThat(res).contains("<m:cdataElem xmlns:m=\"http://example.com/ns\"><![CDATA[content1]]></m:cdataElem>");
+        assertThat(res).contains("<m:cdataElem><![CDATA[content1]]></m:cdataElem>");
         assertThat(res).contains("<cdataElem>no-cdata</cdataElem>");
-        assertThat(res).contains("<eq:eqElem xmlns:eq=\"http://example.com/eq\"><![CDATA[content2]]></eq:eqElem>");
+        assertThat(res).contains("<eq:eqElem><![CDATA[content2]]></eq:eqElem>");
     }
 
     @Test

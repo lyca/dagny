@@ -57,7 +57,7 @@ final class TransformInstructionHelper {
         if (inScopeNs == null) inScopeNs = Map.of();
 
         String uri = null;
-        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+        if (namespaceAvt != null) {
             uri = TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
                 throw new XsltDynamicError("XTDE0865", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
@@ -124,6 +124,10 @@ final class TransformInstructionHelper {
 
         if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
             if (uri != null && !uri.isEmpty() && !prefix.isEmpty()) {
+                String existingUri = serializer.getInScopeUri(prefix);
+                if (existingUri != null && !existingUri.equals(uri)) {
+                    prefix = serializer.generateInventedPrefix(prefix);
+                }
                 serializer.namespace(prefix, uri);
             }
             serializer.attribute(prefix.isEmpty() ? local : prefix + ":" + local, value != null ? value : "");
@@ -487,11 +491,6 @@ final class TransformInstructionHelper {
 
         if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
             serializer.startElement(prefix, local, uri);
-            if (uri != null && !uri.isEmpty()) {
-                serializer.namespace(prefix, uri);
-            } else if (namespaceAvt != null && !namespaceAvt.isEmpty() && uri != null && uri.isEmpty() && prefix.isEmpty()) {
-                serializer.namespace("", "");
-            }
         }
     }
 
@@ -757,4 +756,71 @@ final class TransformInstructionHelper {
         }
         return func.invoke(store, contextNode, args, ctrl);
     }
+
+    static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
+        Map<String, java.util.Set<String>> modeAccs = new java.util.HashMap<>();
+        java.util.Set<String> typedModes = new java.util.HashSet<>();
+        if (modeNames != null) {
+            for (int i = 0; i < modeNames.length; i++) {
+                String m = modeNames[i];
+                if (typeds != null && i < typeds.length) {
+                    String t = typeds[i];
+                    if ("yes".equals(t) || "true".equals(t) || "1".equals(t) || "strict".equals(t) || "lax".equals(t)) {
+                        typedModes.add(m);
+                    }
+                }
+                if (useAccumulators != null && i < useAccumulators.length && useAccumulators[i] != null && !useAccumulators[i].isEmpty()) {
+                    java.util.Set<String> set = new java.util.HashSet<>(java.util.Arrays.asList(useAccumulators[i].split(" ")));
+                    modeAccs.put(m, set);
+                } else {
+                    modeAccs.put(m, java.util.Set.of());
+                }
+            }
+        }
+        TransformRuntime.STYLESHEET_MODES.put(className, new TransformRuntime.ModeConfig(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, modeAccs, typedModes));
+    }
+
+    static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
+        initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, null, null);
+    }
+
+    static void checkModeTyped(String className, String mode) {
+        if (mode == null) return;
+        TransformRuntime.ModeConfig cfg = TransformRuntime.STYLESHEET_MODES.get(className);
+        if (cfg != null && cfg.typedModes() != null && cfg.typedModes().contains(mode)) {
+            throw new de.lyca.dagny.runtime.error.XsltTypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
+        }
+    }
+
+    static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, String initialTemplate) {
+        if (ctrl == null || store == null) return;
+        if (initialTemplate != null && !initialTemplate.isEmpty()) {
+            java.util.Set<String> all = new java.util.HashSet<>();
+            for (AccumulatorDefinition ad : ctrl.currentAccumulators()) {
+                all.add(ad.name());
+                all.add(ad.qnameKey());
+            }
+            ctrl.setApplicableAccumulators(store, all);
+            return;
+        }
+        TransformRuntime.ModeConfig cfg = TransformRuntime.STYLESHEET_MODES.get(className);
+        if (cfg != null && cfg.modeAccumulators() != null) {
+            String norm = initialMode != null && !initialMode.isEmpty() ? initialMode : "#default";
+            java.util.Set<String> accs = cfg.modeAccumulators().get(norm);
+            if (accs == null) {
+                accs = java.util.Set.of();
+            }
+            if (accs.contains("#all")) {
+                java.util.Set<String> all = new java.util.HashSet<>();
+                for (AccumulatorDefinition ad : ctrl.currentAccumulators()) {
+                    all.add(ad.name());
+                    all.add(ad.qnameKey());
+                }
+                ctrl.setApplicableAccumulators(store, all);
+            } else {
+                ctrl.setApplicableAccumulators(store, accs);
+            }
+        }
+    }
+
 }

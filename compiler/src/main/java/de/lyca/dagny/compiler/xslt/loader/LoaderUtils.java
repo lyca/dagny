@@ -191,6 +191,25 @@ public final class LoaderUtils {
         return null;
     }
 
+    public static String extractDefaultMode(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
+        if (store == null || elemId < 0) return null;
+        boolean isXslt = XSLT_NS.equals(store.getUri(elemId));
+        if (isXslt) {
+            String v = getAttribute(store, elemId, "default-mode", overrides);
+            if (v != null) return v.trim();
+        } else {
+            String v = getAttribute(store, elemId, XSLT_NS, "default-mode", overrides);
+            if (v != null) return v.trim();
+            v = getAttribute(store, elemId, "xsl:default-mode", overrides);
+            if (v != null) return v.trim();
+        }
+        return null;
+    }
+
+    public static String extractDefaultMode(FlatNodeStore store, int elemId) {
+        return extractDefaultMode(store, elemId, null);
+    }
+
     public static String extractExpandText(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
         if (store == null || elemId < 0) return null;
         boolean isXslt = XSLT_NS.equals(store.getUri(elemId));

@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -125,6 +126,24 @@ public final class AccumulatorRuntime {
             throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
         }
 
+        if (controller != null && controller.hasApplicableAccumulators(store)) {
+            Set<String> applicable = controller.getApplicableAccumulators(store);
+            boolean isApplicable = false;
+            for (String app : applicable) {
+                if (app.equals(matchedDef.name()) || app.equals(matchedDef.qnameKey())) {
+                    isApplicable = true;
+                    break;
+                }
+                if (matchedDef.name().endsWith("}" + app) || app.endsWith("}" + matchedDef.name())) {
+                    isApplicable = true;
+                    break;
+                }
+            }
+            if (!isApplicable) {
+                throw new XsltDynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to this tree");
+            }
+        }
+
         if (controller != null) {
             String postDescentAcc = controller.currentlyEvaluatingPostDescentAccumulator();
             if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
@@ -202,5 +221,51 @@ public final class AccumulatorRuntime {
             }
         }
         after.put(node, currentHolder[0]);
+    }
+
+    public static void preEvaluateApplicableAccumulators(Controller controller, NodeStore store, int contextNode) {
+        if (controller == null || store == null) return;
+        Set<String> applicable = controller.getApplicableAccumulators(store);
+        if (applicable == null || applicable.isEmpty()) return;
+        List<AccumulatorDefinition> accList = controller.currentAccumulators();
+        if (accList == null || accList.isEmpty()) return;
+        for (AccumulatorDefinition def : accList) {
+            boolean isApplicable = false;
+            for (String app : applicable) {
+                if ("#all".equals(app) || app.equals(def.name()) || app.equals(def.qnameKey())
+                        || def.name().endsWith("}" + app) || app.endsWith("}" + def.name())) {
+                    isApplicable = true;
+                    break;
+                }
+            }
+            if (isApplicable) {
+                getAccumulatorValue(controller, store, contextNode, def.qnameKey(), false);
+            }
+        }
+    }
+
+    public static void copyAccumulatorValues(Controller controller, NodeStore srcStore, NodeStore dstStore, Map<Integer, Integer> nodeMap) {
+        if (controller == null || srcStore == null || dstStore == null || nodeMap == null || nodeMap.isEmpty()) return;
+        Map<String, AccumulatorValues> srcMap = controller.getAllAccumulatorValues(srcStore);
+        if (srcMap == null || srcMap.isEmpty()) return;
+        for (Map.Entry<String, AccumulatorValues> entry : srcMap.entrySet()) {
+            String qname = entry.getKey();
+            AccumulatorValues srcAv = entry.getValue();
+            Map<Integer, Sequence> dstBefore = new HashMap<>();
+            Map<Integer, Sequence> dstAfter = new HashMap<>();
+            for (Map.Entry<Integer, Integer> mapEntry : nodeMap.entrySet()) {
+                int srcId = mapEntry.getKey();
+                int dstId = mapEntry.getValue();
+                Sequence b = srcAv.before().get(srcId);
+                if (b != null) {
+                    dstBefore.put(dstId, b);
+                }
+                Sequence a = srcAv.after().get(srcId);
+                if (a != null) {
+                    dstAfter.put(dstId, a);
+                }
+            }
+            controller.putAccumulatorValues(dstStore, qname, new AccumulatorValues(dstBefore, dstAfter));
+        }
     }
 }

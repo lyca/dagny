@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-25T17:51:57.882167617Z
-# Total passing test cases: 9769
+# Generated: 2026-10-25T20:32:16.386248823Z
+# Total passing test cases: 9818
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -149,6 +149,8 @@ accumulator-042
 accumulator-043
 accumulator-044s
 accumulator-045s
+accumulator-048
+accumulator-048s
 accumulator-049
 accumulator-049s
 accumulator-050
@@ -369,6 +371,7 @@ attribute-0803
 attribute-0804
 attribute-0805
 attribute-0902
+attribute-1301
 attribute-set-0101
 attribute-set-0102
 attribute-set-0104
@@ -519,6 +522,7 @@ axes-046
 axes-047
 axes-048
 axes-049
+axes-050
 axes-051
 axes-052
 axes-053
@@ -869,6 +873,8 @@ bug-1404
 bug-1405
 bug-1406
 bug-1701
+bug-1801
+bug-1802
 bug-1901
 bug-2001
 bug-2101
@@ -1261,6 +1267,8 @@ copy-2502
 copy-2701
 copy-2801
 copy-3001
+copy-3002
+copy-3003
 copy-3102
 copy-3302
 copy-3401
@@ -1723,19 +1731,25 @@ element-0004
 element-0005
 element-0006
 element-0101
+element-0102
 element-0103
 element-0104
 element-0105
 element-0108
+element-0110
+element-0111
 element-0201
 element-0301
 element-0302
 element-0303
 element-0304
+element-0305
 element-0306
 element-0307
 element-0308
 element-0309
+element-0310
+element-0311
 element-0312
 element-0607
 element-0608
@@ -3570,9 +3584,12 @@ mode-1103
 mode-1104
 mode-1105
 mode-1106a
+mode-1106b
 mode-1106c
 mode-1106d
+mode-1106e
 mode-1107a
+mode-1107b
 mode-1107c
 mode-1108
 mode-1201
@@ -3618,6 +3635,8 @@ mode-1435
 mode-1436
 mode-1437
 mode-1437a
+mode-1438
+mode-1439
 mode-1440
 mode-1441
 mode-1442
@@ -3625,18 +3644,22 @@ mode-1443
 mode-1444
 mode-1445
 mode-1446
+mode-1447
 mode-1501
 mode-1502
 mode-1503
 mode-1504
+mode-1505
 mode-1506
 mode-1507
 mode-1508
 mode-1509
+mode-1510
 mode-1511
 mode-1512
 mode-1513
 mode-1514
+mode-1515
 mode-1516
 mode-1517
 mode-1601
@@ -3645,7 +3668,9 @@ mode-1603
 mode-1604
 mode-1605
 mode-1606
+mode-1607
 mode-1608
+mode-1609
 mode-1610
 mode-1611
 mode-1612
@@ -3678,6 +3703,7 @@ mode-1803
 mode-1901
 mode-1903
 mode-1904
+mode-1905
 namespace-0101
 namespace-0201
 namespace-0202
@@ -3689,9 +3715,12 @@ namespace-0601
 namespace-0602
 namespace-0603
 namespace-0701
+namespace-0801
+namespace-0901
 namespace-0903
 namespace-0904
 namespace-0905
+namespace-0906
 namespace-0907
 namespace-0908
 namespace-0909
@@ -3713,6 +3742,7 @@ namespace-1601
 namespace-1602
 namespace-1701
 namespace-1801
+namespace-1901
 namespace-2001
 namespace-2101
 namespace-2201
@@ -3728,6 +3758,7 @@ namespace-2602
 namespace-2606
 namespace-2609
 namespace-2611
+namespace-2612
 namespace-2614
 namespace-2615
 namespace-2616
@@ -3757,22 +3788,30 @@ namespace-3105
 namespace-3106
 namespace-3107
 namespace-3108
+namespace-3109
 namespace-3110
+namespace-3111
+namespace-3112
+namespace-3113
 namespace-3114
 namespace-3115
 namespace-3116
 namespace-3117
 namespace-3118
 namespace-3119
+namespace-3120
+namespace-3121
 namespace-3122
 namespace-3123
 namespace-3124
 namespace-3125
+namespace-3126
 namespace-3127
 namespace-3128
 namespace-3129
 namespace-3130
 namespace-3131
+namespace-3132
 namespace-3133
 namespace-3134
 namespace-3135
@@ -3782,6 +3821,7 @@ namespace-3138
 namespace-3139
 namespace-3140
 namespace-3141
+namespace-3142
 namespace-3143
 namespace-3144
 namespace-3145
@@ -3797,6 +3837,8 @@ namespace-3154
 namespace-3155
 namespace-3156
 namespace-3157
+namespace-3158
+namespace-3159
 namespace-3160
 namespace-3161
 namespace-3162
@@ -3806,6 +3848,7 @@ namespace-3201
 namespace-3202
 namespace-3203
 namespace-3301
+namespace-3302
 namespace-3303
 namespace-3304
 namespace-3305
@@ -3840,9 +3883,11 @@ namespace-4005
 namespace-4006
 namespace-4007
 namespace-4008
+namespace-4009
 namespace-4301
 namespace-4302
 namespace-4401
+namespace-4501
 namespace-4601
 namespace-4801
 namespace-4901
@@ -6365,6 +6410,7 @@ sequence-0108
 sequence-0109
 sequence-0110
 sequence-0112
+sequence-0113
 sequence-0114
 sequence-0115
 sequence-0117
@@ -7254,6 +7300,7 @@ si-copy-049
 si-copy-050
 si-copy-051
 si-copy-052
+si-copy-200
 si-copy-of-001
 si-copy-of-002
 si-copy-of-003
@@ -9194,6 +9241,7 @@ type-0133
 type-0134
 type-0135
 type-0136
+type-0137
 type-0138
 type-0141
 type-0142
@@ -9393,6 +9441,7 @@ variable-0116
 variable-0117
 variable-0118
 variable-0119
+variable-0121
 variable-0122
 variable-0123
 variable-0201

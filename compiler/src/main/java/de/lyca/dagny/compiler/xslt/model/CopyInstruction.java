@@ -12,14 +12,19 @@ public record CopyInstruction(
         XPathNode selectAst,
         boolean copyNamespaces,
         boolean inheritNamespaces,
+        boolean copyAccumulators,
         List<String> useAttributeSets,
         List<XsltInstruction> children
 ) implements XsltInstruction {
     public CopyInstruction(String select, List<XsltInstruction> children) {
-        this(select, null, true, true, List.of(), children);
+        this(select, null, true, true, false, List.of(), children);
     }
 
     public CopyInstruction(String select, List<String> useAttributeSets, List<XsltInstruction> children) {
-        this(select, null, true, true, useAttributeSets, children);
+        this(select, null, true, true, false, useAttributeSets, children);
+    }
+
+    public CopyInstruction(String select, XPathNode selectAst, boolean copyNamespaces, boolean inheritNamespaces, List<String> useAttributeSets, List<XsltInstruction> children) {
+        this(select, selectAst, copyNamespaces, inheritNamespaces, false, useAttributeSets, children);
     }
 }

@@ -12,5 +12,6 @@ public record RawModeDeclaration(
         Boolean streamable,
         String visibility,
         String useAccumulators,
+        String typed,
         Map<String, String> inScopeNamespaces
 ) {}

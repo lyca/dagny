@@ -151,6 +151,7 @@ public final class Controller {
     private final Frame globalFrame;
     private final Deque<Frame> frames = new ArrayDeque<>();
     private final IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache = new IdentityHashMap<>();
+    private final IdentityHashMap<NodeStore, Set<String>> applicableAccumulators = new IdentityHashMap<>();
     private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
     private final List<KeyDefinition> currentKeys = new ArrayList<>();
     private final Set<String> currentlyEvaluatingKeys = new HashSet<>();
@@ -781,9 +782,27 @@ public final class Controller {
         return accumulatorCache;
     }
 
+    public void setApplicableAccumulators(NodeStore store, Set<String> accNames) {
+        if (store != null) {
+            applicableAccumulators.put(store, accNames != null ? new HashSet<>(accNames) : Set.of());
+        }
+    }
+
+    public Set<String> getApplicableAccumulators(NodeStore store) {
+        return applicableAccumulators.get(store);
+    }
+
+    public boolean hasApplicableAccumulators(NodeStore store) {
+        return applicableAccumulators.containsKey(store);
+    }
+
     public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) {
         Map<String, AccumulatorValues> storeMap = accumulatorCache.get(store);
         return storeMap != null ? storeMap.get(qname) : null;
+    }
+
+    public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) {
+        return accumulatorCache.get(store);
     }
 
     public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) {
@@ -1642,6 +1661,8 @@ public final class Controller {
         currentRule = null;
         documentCache.clear();
         currentAccumulators.clear();
+        applicableAccumulators.clear();
+        accumulatorCache.clear();
         currentlyEvaluatingVariables.clear();
         currentlyEvaluatingAccumulators.clear();
         currentlyEvaluatingPostDescentAccumulator = null;

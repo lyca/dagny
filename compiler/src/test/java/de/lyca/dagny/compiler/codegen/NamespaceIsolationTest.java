@@ -36,7 +36,8 @@ class NamespaceIsolationTest {
         String xsltAlpha = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-alpha">
+                    xmlns:a="http://example.com/ns-alpha"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:value-of select="//a:elem"/></out>
                     </xsl:template>
@@ -46,7 +47,8 @@ class NamespaceIsolationTest {
         String xsltBeta = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-beta">
+                    xmlns:a="http://example.com/ns-beta"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:value-of select="//a:elem"/></out>
                     </xsl:template>
@@ -75,7 +77,8 @@ class NamespaceIsolationTest {
         String xsltAlpha = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-alpha">
+                    xmlns:a="http://example.com/ns-alpha"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:apply-templates select="root/*"/></out>
                     </xsl:template>
@@ -88,7 +91,8 @@ class NamespaceIsolationTest {
         String xsltBeta = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-beta">
+                    xmlns:a="http://example.com/ns-beta"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:apply-templates select="root/*"/></out>
                     </xsl:template>
@@ -164,7 +168,8 @@ class NamespaceIsolationTest {
         String xsltAlpha = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:x="http://example.com/ns-alpha">
+                    xmlns:x="http://example.com/ns-alpha"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out val="{//item[x:flag]/x:flag/@val}">
                             <xsl:value-of select="//item[x:flag]/@id"/>
@@ -176,7 +181,8 @@ class NamespaceIsolationTest {
         String xsltBeta = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:x="http://example.com/ns-beta">
+                    xmlns:x="http://example.com/ns-beta"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out val="{//item[x:flag]/x:flag/@val}">
                             <xsl:value-of select="//item[x:flag]/@id"/>
@@ -208,7 +214,8 @@ class NamespaceIsolationTest {
         String xsltAlpha = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-alpha">
+                    xmlns:a="http://example.com/ns-alpha"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:value-of select="//a:elem"/></out>
                     </xsl:template>
@@ -218,7 +225,8 @@ class NamespaceIsolationTest {
         String xsltBeta = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:a="http://example.com/ns-beta">
+                    xmlns:a="http://example.com/ns-beta"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out><xsl:value-of select="//a:elem"/></out>
                     </xsl:template>

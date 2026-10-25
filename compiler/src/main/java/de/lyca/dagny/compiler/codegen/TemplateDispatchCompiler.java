@@ -141,6 +141,10 @@ final class TemplateDispatchCompiler {
                 cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(4);
 
+                cob.loadConstant(className);
+                cob.aload(4); // mode
+                cob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));

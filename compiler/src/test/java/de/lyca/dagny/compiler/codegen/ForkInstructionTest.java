@@ -117,7 +117,8 @@ class ForkInstructionTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:f="http://example.com/fn">
+                    xmlns:f="http://example.com/fn"
+                    exclude-result-prefixes="#all">
                     <xsl:function name="f:makeProngs" as="element()*">
                         <xsl:fork>
                             <one>A</one>

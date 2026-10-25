@@ -205,7 +205,8 @@ public class SequenceTypeValidationTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <xsl:call-template name="test">
                             <xsl:with-param name="p" as="xs:integer" select="42"/>
@@ -309,7 +310,8 @@ public class SequenceTypeValidationTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <xsl:call-template name="sub">
                             <xsl:with-param name="p" as="xs:integer?" select="()"/>

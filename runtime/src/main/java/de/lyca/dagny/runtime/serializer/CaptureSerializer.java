@@ -26,6 +26,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * CaptureSerializer records immediate sequence constructor items and constructs
@@ -91,6 +92,16 @@ public class CaptureSerializer extends XmlSerializer {
                 p.isMethodExplicit(),
                 p.includeContentType()
         );
+    }
+
+    @Override
+    public boolean hasActiveDefaultNamespace() {
+        for (Map<String, String> scope : nsScopeStack) {
+            if (scope.containsKey("")) {
+                return !scope.get("").isEmpty();
+            }
+        }
+        return false;
     }
 
     @Override
@@ -241,6 +252,9 @@ public class CaptureSerializer extends XmlSerializer {
         int elemId = isRoot ? elemBuilder.startRootElement(code) : elemBuilder.startElement(code);
         elemIdStack.push(elemId);
         elementDepth++;
+        if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty()) && hasActiveDefaultNamespace()) {
+            namespace("", "");
+        }
     }
 
     @Override

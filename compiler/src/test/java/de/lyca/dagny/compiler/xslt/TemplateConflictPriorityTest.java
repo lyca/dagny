@@ -220,6 +220,7 @@ class TemplateConflictPriorityTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                                 xmlns:xs="http://www.w3.org/2001/XMLSchema"
                                 exclude-result-prefixes="xs">
+                    <xsl:mode use-accumulators="#all"/>
                     <xsl:accumulator name="acc" as="xs:integer" initial-value="0">
                         <xsl:accumulator-rule match="b" select="$value + 10"/>
                         <xsl:accumulator-rule match="a | *" select="$value + 1"/>

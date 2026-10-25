@@ -523,30 +523,32 @@ public final class PrecedenceResolver {
             isBc = Double.parseDouble(loaded.version()) < 3.0;
         } catch (Exception ignored) {}
 
-        staticChecker.validateUseAccumulators(allRawModes, declaredAccumulators, accumulators);
+        if (!isImported) {
+            staticChecker.validateUseAccumulators(allRawModes, declaredAccumulators, accumulators);
 
-        List<ModeDeclaration> mergedLocalModes = modelBuilder.mergeModeDeclarations(allRawModes, isBc);
-        for (ModeDeclaration m : mergedLocalModes) {
-            boolean exists = false;
-            for (ModeDeclaration mm : modes) {
-                if (mm.name().equals(m.name())) {
-                    exists = true;
-                    break;
+            List<ModeDeclaration> mergedLocalModes = modelBuilder.mergeModeDeclarations(allRawModes, isBc);
+            for (ModeDeclaration m : mergedLocalModes) {
+                boolean exists = false;
+                for (ModeDeclaration mm : modes) {
+                    if (mm.name().equals(m.name())) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    modes.add(m);
                 }
             }
-            if (!exists) {
-                modes.add(m);
+            Set<String> explicitModeNames = new HashSet<>();
+            for (ModeDeclaration m : modes) {
+                explicitModeNames.add(m.name());
             }
-        }
-        Set<String> explicitModeNames = new HashSet<>();
-        for (ModeDeclaration m : modes) {
-            explicitModeNames.add(m.name());
-        }
-        Set<String> existingModes = new HashSet<>(explicitModeNames);
-        for (TemplateRule tr : templates) {
-            if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode()) && !"#all".equals(tr.mode())) {
-                if (existingModes.add(tr.mode())) {
-                    modes.add(new ModeDeclaration(tr.mode(), null, null, false, false, false, null));
+            Set<String> existingModes = new HashSet<>(explicitModeNames);
+            for (TemplateRule tr : templates) {
+                if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode()) && !"#all".equals(tr.mode())) {
+                    if (existingModes.add(tr.mode())) {
+                        modes.add(new ModeDeclaration(tr.mode(), null, null, false, false, false, null));
+                    }
                 }
             }
         }
@@ -557,7 +559,7 @@ public final class PrecedenceResolver {
             ModeDeclaration md = modes.get(mi);
             if (md.visibility() == null && !acceptedModeNames.contains(md.name())) {
                 String defaultVis = "#default".equals(md.name()) ? "private" : (!loaded.declaredModesRequired() ? "public" : "private");
-                modes.set(mi, new ModeDeclaration(md.name(), md.onNoMatch(), md.onMultipleMatch(), md.warningOnNoMatch(), md.warningOnMultipleMatch(), md.streamable(), defaultVis));
+                modes.set(mi, md.withVisibility(defaultVis));
             }
         }
 

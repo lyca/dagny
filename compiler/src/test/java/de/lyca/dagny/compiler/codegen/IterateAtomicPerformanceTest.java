@@ -101,7 +101,8 @@ class IterateAtomicPerformanceTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out>
                             <xsl:iterate select="1 to 3">
@@ -141,7 +142,8 @@ class IterateAtomicPerformanceTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                                xmlns:f="http://example.com/fn">
+                                xmlns:f="http://example.com/fn"
+                                exclude-result-prefixes="#all">
                     <xsl:function name="f:sum-range">
                         <xsl:param name="n"/>
                         <xsl:iterate select="1 to $n">

@@ -98,7 +98,7 @@ public class XmlSerializer {
         return false;
     }
 
-    protected String generateInventedPrefix(String basePrefix) {
+    public String generateInventedPrefix(String basePrefix) {
         String base = (basePrefix == null || basePrefix.isEmpty()) ? "ns" : basePrefix;
         int i = 0;
         while (true) {
@@ -118,6 +118,16 @@ public class XmlSerializer {
             }
             i++;
         }
+    }
+
+    public String getInScopeUri(String prefix) {
+        String p = prefix != null ? prefix : "";
+        for (Map<String, String> scope : nsScopeStack) {
+            if (scope.containsKey(p)) {
+                return scope.get(p);
+            }
+        }
+        return null;
     }
 
     public OutputProperties getProperties() {
@@ -462,6 +472,10 @@ public class XmlSerializer {
             insideTag = true;
             startTagEmitted = false;
             indentLevel++;
+
+            if (p.isEmpty() && u.isEmpty() && hasActiveDefaultNamespace()) {
+                namespace("", "");
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -518,6 +532,24 @@ public class XmlSerializer {
         }
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
+
+        if (p.isEmpty() && u.isEmpty()) {
+            boolean parentHasDefaultNs = false;
+            var it = nsScopeStack.iterator();
+            if (it.hasNext()) it.next();
+            while (it.hasNext()) {
+                Map<String, String> parentScope = it.next();
+                if (parentScope.containsKey("")) {
+                    if (!parentScope.get("").isEmpty()) {
+                        parentHasDefaultNs = true;
+                    }
+                    break;
+                }
+            }
+            if (!parentHasDefaultNs) {
+                return;
+            }
+        }
 
         if (p.isEmpty() && !u.isEmpty() && !elementPrefixStack.isEmpty() && elementPrefixStack.peek().isEmpty() && !elementUriStack.isEmpty() && elementUriStack.peek().isEmpty()) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0440", "Cannot add default namespace with non-empty URI to an element in no namespace");
@@ -935,6 +967,37 @@ public class XmlSerializer {
         }
     }
 
+    private void ensureElementNamespaceDeclared() {
+        if (elementPrefixStack.isEmpty() || elementUriStack.isEmpty()) {
+            return;
+        }
+        String p = elementPrefixStack.peek();
+        String u = elementUriStack.peek();
+        if (u == null || u.isEmpty()) {
+            return;
+        }
+        String attrName = p.isEmpty() ? "xmlns" : "xmlns:" + p;
+        if (!pendingAttributes.containsKey(attrName)) {
+            boolean alreadyInScope = false;
+            for (Map<String, String> scope : nsScopeStack) {
+                if (u.equals(scope.get(p))) {
+                    alreadyInScope = true;
+                    break;
+                }
+                if (scope.containsKey(p)) {
+                    break;
+                }
+            }
+            if (!alreadyInScope) {
+                pendingAttributes.put(attrName, u);
+                Map<String, String> currentScope = nsScopeStack.peek();
+                if (currentScope != null) {
+                    currentScope.put(p, u);
+                }
+            }
+        }
+    }
+
     private void closeStartTagIfNeeded() throws IOException {
         if (insideTag) {
             if ("text".equalsIgnoreCase(properties.method())) {
@@ -942,6 +1005,7 @@ public class XmlSerializer {
                 pendingAttributes.clear();
                 return;
             }
+            ensureElementNamespaceDeclared();
             emitStartTagHeader();
             if (elementStack.size() == 1 && !properties.isMethodExplicit()) {
                 String rootName = elementStack.peek();

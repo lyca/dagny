@@ -19,7 +19,7 @@ class FunctionTest {
     void testBasicFunctionCall() throws Exception {
         String xml = "<root><num>21</num></root>";
         String xslt = """
-                <xsl:stylesheet version="3.0"
+                <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:f="http://example.com/functions">
 
@@ -42,7 +42,7 @@ class FunctionTest {
     void testMultiParamFunction() throws Exception {
         String xml = "<root><a val=\"15\"/><b val=\"27\"/></root>";
         String xslt = """
-                <xsl:stylesheet version="3.0"
+                <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:f="http://example.com/math">
 
@@ -66,7 +66,7 @@ class FunctionTest {
     void testRecursiveFunctionFactorial() throws Exception {
         String xml = "<root><val>5</val></root>";
         String xslt = """
-                <xsl:stylesheet version="3.0"
+                <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:f="http://example.com/functions">
 
@@ -96,7 +96,7 @@ class FunctionTest {
     void testFunctionWithInternalVariable() throws Exception {
         String xml = "<data><val>7</val></data>";
         String xslt = """
-                <xsl:stylesheet version="3.0"
+                <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:my="http://example.com/ns">
 
@@ -120,7 +120,7 @@ class FunctionTest {
     void testFunctionReturningElement() throws Exception {
         String xml = "<data><val>hello</val></data>";
         String xslt = """
-                <xsl:stylesheet version="3.0"
+                <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:my="http://example.com/ns">
 

@@ -267,7 +267,7 @@ public class XmlSerializerTest {
         serializer.ensureDocumentEnded();
 
         assertThat(sw.toString()).isEqualTo(
-                "<ns:item><![CDATA[in-cdata]]></ns:item><item>no-cdata</item><other:item>no-cdata-2</other:item>"
+                "<ns:item xmlns:ns=\"http://example.com\"><![CDATA[in-cdata]]></ns:item><item>no-cdata</item><other:item xmlns:other=\"http://other.com\">no-cdata-2</other:item>"
         );
     }
 
@@ -285,6 +285,6 @@ public class XmlSerializerTest {
         serializer.endElement("", "item");
         serializer.ensureDocumentEnded();
 
-        assertThat(sw.toString()).isEqualTo("<item><![CDATA[default-ns-cdata]]></item>");
+        assertThat(sw.toString()).isEqualTo("<item xmlns=\"http://example.com\"><![CDATA[default-ns-cdata]]></item>");
     }
 }

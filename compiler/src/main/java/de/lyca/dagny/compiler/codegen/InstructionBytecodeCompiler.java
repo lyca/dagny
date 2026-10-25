@@ -548,30 +548,24 @@ final class InstructionBytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
                 if (elem.uri() != null && !elem.uri().isEmpty()) {
-                    cob.aload(4);
-                    cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
-                    cob.loadConstant(elem.uri());
-                    cob.invokevirtual(cdXmlSerializer, "namespace",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                } else if (elem.prefix() != null && !elem.prefix().isEmpty() && elem.inScopeNamespaces() != null && elem.inScopeNamespaces().containsKey(elem.prefix())) {
-                    cob.aload(4);
-                    cob.loadConstant(elem.prefix());
-                    cob.loadConstant(elem.inScopeNamespaces().get(elem.prefix()));
-                    cob.invokevirtual(cdXmlSerializer, "namespace",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    if (elem.inScopeNamespaces() == null) {
+                        cob.aload(4);
+                        cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
+                        cob.loadConstant(elem.uri());
+                        cob.invokevirtual(cdXmlSerializer, "namespace",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    }
                 }
-                if (elem.inScopeNamespaces() != null && elem.attributes() != null) {
-                    for (String attrKey : elem.attributes().keySet()) {
-                        int colon = attrKey.indexOf(58);
-                        if (colon > 0) {
-                            String p = attrKey.substring(0, colon);
-                            if (!"xml".equals(p) && !"xmlns".equals(p) && elem.inScopeNamespaces().containsKey(p)) {
-                                cob.aload(4);
-                                cob.loadConstant(p);
-                                cob.loadConstant(elem.inScopeNamespaces().get(p));
-                                cob.invokevirtual(cdXmlSerializer, "namespace",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            }
+                if (elem.inScopeNamespaces() != null) {
+                    for (Map.Entry<String, String> nsEntry : elem.inScopeNamespaces().entrySet()) {
+                        String p = nsEntry.getKey();
+                        String u = nsEntry.getValue();
+                        if (!"xml".equals(p) && !"xmlns".equals(p)) {
+                            cob.aload(4);
+                            cob.loadConstant(p != null ? p : "");
+                            cob.loadConstant(u != null ? u : "");
+                            cob.invokevirtual(cdXmlSerializer, "namespace",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         }
                     }
                 }
@@ -773,7 +767,11 @@ final class InstructionBytecodeCompiler {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
                     cob.loadConstant(attr.id());
                     cob.loadConstant(attr.nameAvt());
-                    cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
+                    if (attr.namespaceAvt() != null) {
+                        cob.loadConstant(attr.namespaceAvt());
+                    } else {
+                        cob.aconst_null();
+                    }
 
                     // Load recordedText as value
                     cob.loadConstant(" ");
@@ -791,7 +789,11 @@ final class InstructionBytecodeCompiler {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
                     cob.loadConstant(attr.id());
                     cob.loadConstant(attr.nameAvt());
-                    cob.loadConstant(attr.namespaceAvt() != null ? attr.namespaceAvt() : "");
+                    if (attr.namespaceAvt() != null) {
+                        cob.loadConstant(attr.namespaceAvt());
+                    } else {
+                        cob.aconst_null();
+                    }
 
                     String selectVal = attr.select();
                     if ((selectVal != null && !selectVal.isEmpty()) || attr.selectAst() != null) {
@@ -816,7 +818,11 @@ final class InstructionBytecodeCompiler {
                 cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
                 cob.loadConstant(dynElem.id());
                 cob.loadConstant(dynElem.nameAvt());
-                cob.loadConstant(dynElem.namespaceAvt() != null ? dynElem.namespaceAvt() : "");
+                if (dynElem.namespaceAvt() != null) {
+                    cob.loadConstant(dynElem.namespaceAvt());
+                } else {
+                    cob.aconst_null();
+                }
                 cob.invokestatic(cdHelper, "startElementDynamic",
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int,
                                 ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
@@ -877,9 +883,10 @@ final class InstructionBytecodeCompiler {
                 cob.iload(3); // contextNode
                 BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(copyOfInst.selectAst(), copyOfInst.select(), stylesheet), cdXPathNode);
                 cob.loadConstant(copyOfInst.copyNamespaces() ? 1 : 0);
+                cob.loadConstant(copyOfInst.copyAccumulators() ? 1 : 0);
                 cob.aload(4); // serializer
                 cob.invokestatic(cdCopyRuntime, "copyOf",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_boolean, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_boolean, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
                 if (val.baseUri() != null) {
@@ -1094,7 +1101,7 @@ final class InstructionBytecodeCompiler {
                         cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
                     } else if ("#unnamed".equals(apply.mode())) {
                         cob.loadConstant("#default");
-                    } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
+                    } else if (apply.mode() != null) {
                         cob.loadConstant(apply.mode());
                     } else {
                         cob.loadConstant(defaultMode);
@@ -1113,7 +1120,7 @@ final class InstructionBytecodeCompiler {
                         cob.invokestatic(cdHelper, "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
                     } else if ("#unnamed".equals(apply.mode())) {
                         cob.loadConstant("#default");
-                    } else if (apply.mode() != null && !"#default".equals(apply.mode())) {
+                    } else if (apply.mode() != null) {
                         cob.loadConstant(apply.mode());
                     } else {
                         cob.loadConstant(defaultMode);

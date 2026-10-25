@@ -44,7 +44,8 @@ class TryCatchTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:err="http://www.w3.org/2005/xqt-errors">
+                    xmlns:err="http://www.w3.org/2005/xqt-errors"
+                    exclude-result-prefixes="#all">
                     <xsl:template match="/">
                         <out>
                             <xsl:try>

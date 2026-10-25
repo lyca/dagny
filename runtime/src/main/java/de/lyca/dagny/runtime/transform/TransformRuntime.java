@@ -66,7 +66,11 @@ public final class TransformRuntime {
 
     public record DynamicElementContext(Map<String, String> inScopeNamespaces, String defaultNamespace) {}
 
-    public record ModeConfig(String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {}
+    public record ModeConfig(String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, Map<String, Set<String>> modeAccumulators, Set<String> typedModes) {
+        public ModeConfig(String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
+            this(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, Map.of(), Set.of());
+        }
+    }
 
     // --- Registries ---
 
@@ -76,7 +80,7 @@ public final class TransformRuntime {
     private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
     private static final Map<String, WhitespaceFilter> STYLESHEET_WHITESPACE_FILTERS = new ConcurrentHashMap<>();
-    private static final Map<String, ModeConfig> STYLESHEET_MODES = new ConcurrentHashMap<>();
+    static final Map<String, ModeConfig> STYLESHEET_MODES = new ConcurrentHashMap<>();
     static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
     static final Map<String, Map<Integer, Map<String, String>>> ATTRIBUTE_CONTEXTS = new ConcurrentHashMap<>();
     private static final Map<Integer, SequenceProducer> WITH_PARAM_PRODUCERS = new ConcurrentHashMap<>();
@@ -404,8 +408,22 @@ public final class TransformRuntime {
         STYLESHEET_MODES.put(className, new ModeConfig(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible));
     }
 
+    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
+        TransformInstructionHelper.initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, typeds, useAccumulators);
+    }
+
     public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-        registerStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible);
+        TransformInstructionHelper.initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible);
+    }
+
+    public static void checkModeTyped(String className, String mode) { TransformInstructionHelper.checkModeTyped(className, mode); }
+
+    public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode) {
+        TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, null);
+    }
+
+    public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, String initialTemplate) {
+        TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, initialTemplate);
     }
 
     public static void registerElementContext(String className, int id, Map<String, String> inScopeNs, String defaultNs) {
@@ -1342,7 +1360,7 @@ public final class TransformRuntime {
         String defaultNs = ctx != null ? ctx.defaultNamespace() : null;
 
         String uri = null;
-        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+        if (namespaceAvt != null) {
             uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
                 throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
@@ -1366,11 +1384,6 @@ public final class TransformRuntime {
 
         if (serializer != null && !isTemplateReturningSequence()) {
             serializer.startElement(prefix, local, uri);
-            if (uri != null && !uri.isEmpty()) {
-                serializer.namespace(prefix, uri);
-            } else if (namespaceAvt != null && !namespaceAvt.isEmpty() && uri != null && uri.isEmpty() && prefix.isEmpty()) {
-                serializer.namespace("", "");
-            }
         }
     }
 
@@ -1909,9 +1922,7 @@ public final class TransformRuntime {
         return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args);
     }
 
-    public static void throwAbstractFunctionError(String name) {
-        TransformInstructionHelper.throwAbstractFunctionError(name);
-    }
+    public static void throwAbstractFunctionError(String name) { TransformInstructionHelper.throwAbstractFunctionError(name); }
 
     public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
         TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use);
@@ -1923,31 +1934,17 @@ public final class TransformRuntime {
 
     // --- Exceptions & Errors ---
 
-    public static void throwAbstractTemplateError(String name) {
-        TransformInstructionHelper.throwAbstractTemplateError(name);
-    }
+    public static void throwAbstractTemplateError(String name) { TransformInstructionHelper.throwAbstractTemplateError(name); }
 
-    public static void throwInitialModePrivateOrNotFound(String name) {
-        TransformInstructionHelper.throwInitialModePrivateOrNotFound(name);
-    }
+    public static void throwInitialModePrivateOrNotFound(String name) { TransformInstructionHelper.throwInitialModePrivateOrNotFound(name); }
 
-    public static void throwInitialTemplateNotFound(String name) {
-        TransformInstructionHelper.throwInitialTemplateNotFound(name);
-    }
+    public static void throwInitialTemplateNotFound(String name) { TransformInstructionHelper.throwInitialTemplateNotFound(name); }
 
-    public static void throwInitialTemplatePrivate(String name) {
-        TransformInstructionHelper.throwInitialTemplatePrivate(name);
-    }
+    public static void throwInitialTemplatePrivate(String name) { TransformInstructionHelper.throwInitialTemplatePrivate(name); }
 
-    public static void throwAbsentContextItem() {
-        TransformInstructionHelper.throwAbsentContextItem();
-    }
+    public static void throwAbsentContextItem() { TransformInstructionHelper.throwAbsentContextItem(); }
 
-    public static void raiseUnsupportedInstruction(String name) {
-        TransformInstructionHelper.raiseUnsupportedInstruction(name);
-    }
-
-
+    public static void raiseUnsupportedInstruction(String name) { TransformInstructionHelper.raiseUnsupportedInstruction(name); }
 
     // --- Message Depth & Validation ---
     public static void enterMessage() { MessageRuntime.enterMessage(getController()); }
@@ -1983,7 +1980,5 @@ public final class TransformRuntime {
         return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
     }
 
-    public static void resetStreamCursorIfStreaming() {
-        TransformInstructionHelper.resetStreamCursorIfStreaming();
-    }
+    public static void resetStreamCursorIfStreaming() { TransformInstructionHelper.resetStreamCursorIfStreaming(); }
 }

@@ -873,9 +873,46 @@ public class ModelBuilder {
             }
         }
 
+        String typed = null;
+        if (context.hasAttribute(store, elemId, "typed")) {
+            typed = context.getAttribute(store, elemId, "typed").trim();
+            if (!Set.of("yes", "no", "true", "false", "1", "0", "strict", "lax", "unspecified").contains(typed)) {
+                throw new XsltStaticError("XTSE0020", "invalid typed value on xsl:mode: " + typed);
+            }
+        }
+
         String useAccumulators = context.hasAttribute(store, elemId, "use-accumulators") ? context.getAttribute(store, elemId, "use-accumulators").trim() : null;
         return new RawModeDeclaration(name, importPrecedence, onNoMatch, onMultipleMatch,
-                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility, useAccumulators, store.getInScopeNamespaces(elemId));
+                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility, useAccumulators, typed, store.getInScopeNamespaces(elemId));
+    }
+
+    public static Set<String> resolveUseAccumulators(RawModeDeclaration r) {
+        if (r.useAccumulators() == null) return null;
+        String val = r.useAccumulators().trim();
+        if (val.isEmpty()) return Set.of();
+        if ("#all".equals(val)) return Set.of("#all");
+        Set<String> set = new HashSet<>();
+        for (String token : val.split("\s+")) {
+            if (token.isEmpty()) continue;
+            if ("#all".equals(token)) {
+                set.add("#all");
+            } else if (token.startsWith("Q{")) {
+                set.add(token);
+            } else if (token.contains(":")) {
+                int colon = token.indexOf(':');
+                String pfx = token.substring(0, colon);
+                String loc = token.substring(colon + 1);
+                String uri = r.inScopeNamespaces() != null ? r.inScopeNamespaces().get(pfx) : null;
+                if (uri != null) {
+                    set.add("Q{" + uri + "}" + loc);
+                } else {
+                    set.add(token);
+                }
+            } else {
+                set.add(token);
+            }
+        }
+        return set;
     }
 
     public List<ModeDeclaration> mergeModeDeclarations(List<RawModeDeclaration> rawModes, boolean isBc) {
@@ -927,10 +964,21 @@ public class ModelBuilder {
                     RawModeDeclaration::visibility, "#default".equals(modeName) ? "private" : null
             );
 
+            String effTyped = mergeProperty(
+                    modeName, "typed", decls,
+                    RawModeDeclaration::typed, "unspecified"
+            );
+
+            Set<String> effUseAccumulators = mergeProperty(
+                    modeName, "use-accumulators", decls,
+                    ModelBuilder::resolveUseAccumulators, Set.of()
+            );
+
             merged.add(new ModeDeclaration(
                     modeName, effOnNoMatch, effOnMultipleMatch,
                     effWarningOnNoMatch, effWarningOnMultipleMatch,
-                    effStreamable, effVisibility
+                    effStreamable, effVisibility,
+                    effTyped, effUseAccumulators
             ));
         }
 

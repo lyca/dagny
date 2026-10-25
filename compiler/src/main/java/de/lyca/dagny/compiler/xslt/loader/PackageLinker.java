@@ -263,7 +263,7 @@ public final class PackageLinker {
             if (!acceptedModeNames.add(mEq)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted mode from used package: " + mEq);
             }
-            modes.add(new ModeDeclaration(md.name(), md.onNoMatch(), md.onMultipleMatch(), md.warningOnNoMatch(), md.warningOnMultipleMatch(), md.streamable(), effectiveVis));
+            modes.add(md.withVisibility(effectiveVis));
             declaredModeNames.add(mEq);
             declaredModeNames.add(md.name());
         }
@@ -1259,10 +1259,7 @@ public final class PackageLinker {
             }
             String effVis = resolveEffectiveVisibility("mode", m.name(), 0, m.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(m.visibility())) {
-                modes.set(i, new ModeDeclaration(
-                        m.name(), m.onNoMatch(), m.onMultipleMatch(), m.warningOnNoMatch(),
-                        m.warningOnMultipleMatch(), m.streamable(), effVis
-                ));
+                modes.set(i, m.withVisibility(effVis));
             }
         }
 

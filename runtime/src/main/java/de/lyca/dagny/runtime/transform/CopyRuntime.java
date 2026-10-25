@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -23,6 +24,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +58,15 @@ public final class CopyRuntime {
         String prefix = store.getNamePool().getPrefix(code);
         String uri = store.getNamePool().getUri(code);
         serializer.startElement(prefix, local, uri);
-        if (uri != null && !uri.isEmpty()) {
+        Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
+        if (inScope != null) {
+            for (Map.Entry<String, String> entry : inScope.entrySet()) {
+                String p = entry.getKey();
+                if (!"xml".equals(p)) {
+                    serializer.namespace(p, entry.getValue());
+                }
+            }
+        } else if (uri != null && !uri.isEmpty()) {
             serializer.namespace(prefix, uri);
         }
     }
@@ -309,11 +319,19 @@ public final class CopyRuntime {
         copyOf(Controller.current(), store, contextNode, ast, true, serializer);
     }
 
+    public static void copyOf(NodeStore store, int contextNode, Object ast, boolean copyNamespaces, boolean copyAccumulators, XmlSerializer serializer) {
+        copyOf(Controller.current(), store, contextNode, ast, copyNamespaces, copyAccumulators, serializer);
+    }
+
     public static void copyOf(NodeStore store, int contextNode, Object ast, boolean copyNamespaces, XmlSerializer serializer) {
-        copyOf(Controller.current(), store, contextNode, ast, copyNamespaces, serializer);
+        copyOf(Controller.current(), store, contextNode, ast, copyNamespaces, false, serializer);
     }
 
     public static void copyOf(Controller ctrl, NodeStore store, int contextNode, Object ast, boolean copyNamespaces, XmlSerializer serializer) {
+        copyOf(ctrl, store, contextNode, ast, copyNamespaces, false, serializer);
+    }
+
+    public static void copyOf(Controller ctrl, NodeStore store, int contextNode, Object ast, boolean copyNamespaces, boolean copyAccumulators, XmlSerializer serializer) {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
@@ -334,9 +352,29 @@ public final class CopyRuntime {
                     if (item instanceof NodeItem ni) {
                         byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
                         if (kind == NodeKind.ELEMENT) {
-                            copiedItems.add(NodeItem.of(createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId()), 0));
+                            Map<Integer, Integer> nodeMap = new HashMap<>();
+                            NodeStore newStore = createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap);
+                            if (ctrl != null && copyAccumulators) {
+                                Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
+                                if (srcAccs != null) {
+                                    ctrl.setApplicableAccumulators(newStore, srcAccs);
+                                }
+                                AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
+                                AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                            }
+                            copiedItems.add(NodeItem.of(newStore, 0));
                         } else if (kind == NodeKind.DOCUMENT) {
-                            copiedItems.add(NodeItem.of(createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId()), 0));
+                            Map<Integer, Integer> nodeMap = new HashMap<>();
+                            NodeStore newStore = createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap);
+                            if (ctrl != null && copyAccumulators) {
+                                Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
+                                if (srcAccs != null) {
+                                    ctrl.setApplicableAccumulators(newStore, srcAccs);
+                                }
+                                AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
+                                AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                            }
+                            copiedItems.add(NodeItem.of(newStore, 0));
                         } else {
                             copiedItems.add(item);
                         }
@@ -600,6 +638,10 @@ public final class CopyRuntime {
     }
 
     public static NodeStore createRootlessElementStore(Controller ctrl, NodeStore src, int elemNodeId) {
+        return createRootlessElementStore(ctrl, src, elemNodeId, null);
+    }
+
+    public static NodeStore createRootlessElementStore(Controller ctrl, NodeStore src, int elemNodeId, Map<Integer, Integer> nodeMap) {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
         String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(elemNodeId);
         if (baseUri != null) {
@@ -607,6 +649,9 @@ public final class CopyRuntime {
         }
         int code = src.getNameCode(elemNodeId);
         int rootElem = builder.startRootElement(code);
+        if (nodeMap != null) {
+            nodeMap.put(elemNodeId, rootElem);
+        }
         Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
         if (ns != null && !ns.isEmpty()) {
             for (Map.Entry<String, String> entry : ns.entrySet()) {
@@ -614,10 +659,13 @@ public final class CopyRuntime {
             }
         }
         for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
-            builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
+            int aId = builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
+            if (nodeMap != null) {
+                nodeMap.put(a, aId);
+            }
         }
         for (int c = src.getFirstChild(elemNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder);
+            copyNodeToBuilder(src, c, builder, nodeMap);
         }
         builder.endElement();
         return builder.build();
@@ -628,30 +676,47 @@ public final class CopyRuntime {
     }
 
     public static NodeStore createDocumentCopyStore(Controller ctrl, NodeStore src, int docNodeId) {
+        return createDocumentCopyStore(ctrl, src, docNodeId, null);
+    }
+
+    public static NodeStore createDocumentCopyStore(Controller ctrl, NodeStore src, int docNodeId, Map<Integer, Integer> nodeMap) {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
         String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(docNodeId);
         if (baseUri != null) {
             builder.setBaseUri(baseUri);
         }
         builder.startDocument();
+        if (nodeMap != null) {
+            nodeMap.put(docNodeId, 0);
+        }
         for (int c = src.getFirstChild(docNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder);
+            copyNodeToBuilder(src, c, builder, nodeMap);
         }
         builder.endDocument();
         return builder.build();
     }
 
     public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
+        copyNodeToBuilder(src, nodeId, dst, null);
+    }
+
+    public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst, Map<Integer, Integer> nodeMap) {
         byte kind = src.getNodeKind(nodeId);
         switch (kind) {
             case NodeKind.DOCUMENT -> {
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, 0);
+                }
                 for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
-                    copyNodeToBuilder(src, c, dst);
+                    copyNodeToBuilder(src, c, dst, nodeMap);
                 }
             }
             case NodeKind.ELEMENT -> {
                 int code = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
                 int elemId = dst.startElement(code);
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, elemId);
+                }
                 Map<String, String> ns = src.getInScopeNamespaces(nodeId);
                 if (ns != null && !ns.isEmpty()) {
                     for (Map.Entry<String, String> entry : ns.entrySet()) {
@@ -660,22 +725,41 @@ public final class CopyRuntime {
                 }
                 for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
                     int aCode = allocateCodeInDst(src, src.getNameCode(a), dst);
-                    dst.addAttribute(aCode, src.getRawValue(a));
+                    int aId = dst.addAttribute(aCode, src.getRawValue(a));
+                    if (nodeMap != null) {
+                        nodeMap.put(a, aId);
+                    }
                 }
                 for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
-                    copyNodeToBuilder(src, c, dst);
+                    copyNodeToBuilder(src, c, dst, nodeMap);
                 }
                 dst.endElement();
             }
-            case NodeKind.TEXT -> dst.addText(src.getRawValue(nodeId));
-            case NodeKind.COMMENT -> dst.addComment(src.getRawValue(nodeId));
+            case NodeKind.TEXT -> {
+                int tId = dst.addText(src.getRawValue(nodeId));
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, tId);
+                }
+            }
+            case NodeKind.COMMENT -> {
+                int cId = dst.addComment(src.getRawValue(nodeId));
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, cId);
+                }
+            }
             case NodeKind.PROCESSING_INSTRUCTION -> {
                 int piCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
-                dst.addProcessingInstruction(piCode, src.getRawValue(nodeId));
+                int piId = dst.addProcessingInstruction(piCode, src.getRawValue(nodeId));
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, piId);
+                }
             }
             case NodeKind.ATTRIBUTE -> {
                 int aCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
-                dst.addAttribute(aCode, src.getRawValue(nodeId));
+                int aId = dst.addAttribute(aCode, src.getRawValue(nodeId));
+                if (nodeMap != null) {
+                    nodeMap.put(nodeId, aId);
+                }
             }
             case NodeKind.NAMESPACE -> dst.addNamespaceDeclaration(-1, src.getPrefix(nodeId), src.getUri(nodeId));
         }

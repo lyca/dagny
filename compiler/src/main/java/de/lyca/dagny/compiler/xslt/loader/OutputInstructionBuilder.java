@@ -289,6 +289,7 @@ public class OutputInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "use-attribute-sets", "copy-namespaces", "inherit-namespaces", "validation", "type"), context.version(), context.attributeOverrides());
         boolean copyNamespaces = true;
         boolean inheritNamespaces = true;
+        boolean copyAccumulators = false;
         String validation = null;
         String type = null;
 
@@ -300,6 +301,7 @@ public class OutputInstructionBuilder {
                 switch (name) {
                     case "copy-namespaces" -> copyNamespaces = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "copy-namespaces");
                     case "inherit-namespaces" -> inheritNamespaces = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "inherit-namespaces");
+                    case "copy-accumulators" -> copyAccumulators = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "copy-accumulators");
                     case "validation" -> {
                         validation = attr.value().trim();
                         LoaderUtils.validateValidationAttribute(validation, "xsl:copy");
@@ -324,7 +326,7 @@ public class OutputInstructionBuilder {
         String useAttrSetsStr = context.getAttribute(store, elemId, "use-attribute-sets");
         List<String> useAttributeSets = LoaderUtils.parseUseAttributeSets(useAttrSetsStr);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new CopyInstruction(select, selectAst, copyNamespaces, inheritNamespaces, useAttributeSets, children);
+        return new CopyInstruction(select, selectAst, copyNamespaces, inheritNamespaces, copyAccumulators, useAttributeSets, children);
     }
 
     public static boolean isInsideFunction(FlatNodeStore store, int elemId) {
@@ -365,6 +367,7 @@ public class OutputInstructionBuilder {
     public CopyOfInstruction parseCopyOf(FlatNodeStore store, int elemId, ParseContext context) {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "copy-namespaces", "copy-accumulators", "validation", "type"), context.version(), context.attributeOverrides());
         boolean copyNamespaces = true;
+        boolean copyAccumulators = false;
         String validation = null;
         String type = null;
 
@@ -375,7 +378,7 @@ public class OutputInstructionBuilder {
             if (uri == null || uri.isEmpty() || LoaderUtils.XSLT_NS.equals(uri)) {
                 switch (name) {
                     case "copy-namespaces" -> copyNamespaces = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "copy-namespaces");
-                    case "copy-accumulators" -> LoaderUtils.parseBooleanAttribute(attr.value().trim(), "copy-accumulators");
+                    case "copy-accumulators" -> copyAccumulators = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "copy-accumulators");
                     case "validation" -> {
                         validation = attr.value().trim();
                         LoaderUtils.validateValidationAttribute(validation, "xsl:copy-of");
@@ -401,7 +404,7 @@ public class OutputInstructionBuilder {
 
         String select = context.getAttribute(store, elemId, "select").trim();
         XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
-        return new CopyOfInstruction(select, selectAst, copyNamespaces);
+        return new CopyOfInstruction(select, selectAst, copyNamespaces, copyAccumulators);
     }
 
     private NamespaceAliasDefinition findApplicableAlias(ParseContext context, String prefix, String uri) {
@@ -447,6 +450,24 @@ public class OutputInstructionBuilder {
                         if ("#all".equals(p)) {
                             excludeAll = true;
                         } else if ("#default".equals(p)) {
+                            excludedPrefixes.add("");
+                        } else if (!p.isEmpty()) {
+                            excludedPrefixes.add(p);
+                        }
+                    }
+                }
+                String ext = null;
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(curr))) {
+                    ext = context.getAttribute(store, curr, "extension-element-prefixes");
+                } else {
+                    ext = context.getAttribute(store, curr, LoaderUtils.XSLT_NS, "extension-element-prefixes");
+                    if (ext == null) {
+                        ext = context.getAttribute(store, curr, "xsl:extension-element-prefixes");
+                    }
+                }
+                if (ext != null) {
+                    for (String p : ext.trim().split("\\s+")) {
+                        if ("#default".equals(p)) {
                             excludedPrefixes.add("");
                         } else if (!p.isEmpty()) {
                             excludedPrefixes.add(p);

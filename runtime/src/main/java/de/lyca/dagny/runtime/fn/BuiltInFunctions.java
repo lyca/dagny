@@ -482,7 +482,7 @@ public final class BuiltInFunctions {
         if (head instanceof QNameValue qv) {
             String uri = qv.namespaceUri();
             if (uri == null || uri.isEmpty()) {
-                return Sequence.empty();
+                return StringValue.of("");
             }
             return StringValue.of(uri);
         }

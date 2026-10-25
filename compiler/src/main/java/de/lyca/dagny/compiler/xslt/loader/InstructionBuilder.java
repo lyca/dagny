@@ -149,12 +149,16 @@ public class InstructionBuilder {
             activeBaseUri = FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
         }
 
+        String elemDefMode = LoaderUtils.extractDefaultMode(store, elemId, context.attributeOverrides());
+        String activeDefMode = elemDefMode != null ? LoaderUtils.resolveModeQName(store, elemId, elemDefMode, context.defaultMode()) : context.defaultMode();
+
         ParseContext elemContext = context
                 .withXpathDefaultNamespace(activeNs)
                 .withVersion(activeVer)
                 .withExtensionNamespaces(activeExtPrefixes)
                 .withExpandText(currentExpand)
-                .withBaseUri(activeBaseUri);
+                .withBaseUri(activeBaseUri)
+                .withDefaultMode(activeDefMode);
 
         return parseInstructionInternal(store, elemId, elemContext);
     }

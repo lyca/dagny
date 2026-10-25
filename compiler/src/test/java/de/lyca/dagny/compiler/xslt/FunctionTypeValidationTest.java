@@ -237,7 +237,8 @@ class FunctionTypeValidationTest {
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:xs="http://www.w3.org/2001/XMLSchema"
-                    xmlns:f="http://example.com/fn">
+                    xmlns:f="http://example.com/fn"
+                    exclude-result-prefixes="#all">
                     <xsl:function name="f:to-double" as="xs:double">
                         <xsl:param name="val" as="xs:double"/>
                         <xsl:sequence select="$val * 1.5"/>
@@ -257,7 +258,8 @@ class FunctionTypeValidationTest {
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                     xmlns:xs="http://www.w3.org/2001/XMLSchema"
-                    xmlns:f="http://example.com/fn">
+                    xmlns:f="http://example.com/fn"
+                    exclude-result-prefixes="#all">
                     <xsl:variable name="v" as="xs:integer*" select="()"/>
                     <xsl:function name="f:emptyOk" as="xs:integer?">
                         <xsl:param name="x" as="xs:string*"/>
@@ -277,7 +279,8 @@ class FunctionTypeValidationTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    exclude-result-prefixes="#all">
                     <xsl:function name="Q{http://example.com/math}double" as="xs:integer">
                         <xsl:param name="x" as="xs:integer"/>
                         <xsl:sequence select="$x * 2"/>

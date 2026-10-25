@@ -110,8 +110,10 @@ final class TransformMethodCompiler {
                 isBc = Double.parseDouble(stylesheet.version()) < 3.0;
             } catch (Exception ignored) {}
             cob.loadConstant(isBc ? 1 : 0);
+            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(m -> m.typed() != null ? m.typed() : "unspecified").toList());
+            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(m -> m.useAccumulators() != null ? String.join(" ", m.useAccumulators()) : "").toList());
             cob.invokestatic(cdHelper, "initStylesheetModes",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
 
             if (isBc) {
                 Label hasInitTmpl = cob.newLabel();
@@ -146,6 +148,17 @@ final class TransformMethodCompiler {
             cob.aload(3); // initialMode in slot 3
             cob.invokevirtual(thisClass, "resolveEffectiveInitialMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
             cob.astore(6);
+
+            cob.aload(1); // controller
+            cob.aload(2); // store
+            cob.loadConstant(className);
+            cob.aload(6); // initial mode
+            cob.aload(4); // initial template
+            cob.invokestatic(cdHelper, "initInitialDocumentAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+
+            cob.loadConstant(className);
+            cob.aload(6); // initial mode
+            cob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             // Validate initial mode
             cob.aload(0);

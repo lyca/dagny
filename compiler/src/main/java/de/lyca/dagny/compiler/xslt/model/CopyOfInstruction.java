@@ -8,9 +8,14 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 public record CopyOfInstruction(
         String select,
         XPathNode selectAst,
-        boolean copyNamespaces
+        boolean copyNamespaces,
+        boolean copyAccumulators
 ) implements XsltInstruction {
     public CopyOfInstruction(String select) {
-        this(select, null, true);
+        this(select, null, true, false);
+    }
+
+    public CopyOfInstruction(String select, XPathNode selectAst, boolean copyNamespaces) {
+        this(select, selectAst, copyNamespaces, false);
     }
 }
