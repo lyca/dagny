@@ -95,6 +95,10 @@ public class InstructionBuilder {
             }
         }
 
+        return wrapConditionals(instructions);
+    }
+
+    private List<XsltInstruction> wrapConditionals(List<XsltInstruction> instructions) {
         boolean seenOnEmpty = false;
         boolean hasConditional = false;
         for (XsltInstruction inst : instructions) {
@@ -673,6 +677,7 @@ public class InstructionBuilder {
         if (body.isEmpty()) {
             body.add(new SequenceInstruction(".", LoaderUtils.parseXPath(".", context.xpathDefaultNamespace(), context.namespaces()), List.of()));
         }
+        body = wrapConditionals(body);
         return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId));
     }
 
@@ -698,6 +703,7 @@ public class InstructionBuilder {
                 outputBuilder.addTextNode(store, c, body, context);
             }
         }
+        body = wrapConditionals(body);
         return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId));
     }
 
@@ -788,6 +794,7 @@ public class InstructionBuilder {
                 outputBuilder.addTextNode(store, c, body, context);
             }
         }
+        body = wrapConditionals(body);
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;
         String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
         return new ForEachGroupInstruction(
@@ -1050,6 +1057,7 @@ public class InstructionBuilder {
             throw new XsltStaticError("XTSE3140", "xsl:try must contain at least one xsl:catch clause");
         }
 
+        tryBody = wrapConditionals(tryBody);
         return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses);
     }
 
@@ -1093,6 +1101,7 @@ public class InstructionBuilder {
             }
         }
 
+        body = wrapConditionals(body);
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         return new IterateInstruction(select, selectAst, params, body, onCompletion);
     }

@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-25T12:34:50.754589530Z
-# Total passing test cases: 9698
+# Generated: 2026-10-25T17:51:57.882167617Z
+# Total passing test cases: 9769
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -917,6 +917,7 @@ bug-6401
 built-in-templates-0101
 built-in-templates-0102
 built-in-templates-0301
+call-template-0001
 call-template-0101
 call-template-0102
 call-template-0103
@@ -1162,11 +1163,15 @@ construct-node-031
 construct-node-032
 construct-node-033
 context-item-001
+context-item-002
+context-item-004
+context-item-005
 context-item-007
 context-item-008
 context-item-009
 context-item-011
 context-item-012
+context-item-013
 context-item-015
 context-item-016
 context-item-018
@@ -1176,6 +1181,7 @@ context-item-907
 context-item-908
 context-item-909
 context-item-911
+context-item-912
 copy-0101
 copy-0102
 copy-0103
@@ -1221,10 +1227,15 @@ copy-1101
 copy-1201
 copy-1202
 copy-1203
+copy-1205
 copy-1206
+copy-1207
+copy-1208
+copy-1209
 copy-1211
 copy-1212
 copy-1213
+copy-1214
 copy-1215
 copy-1216
 copy-1217
@@ -1714,8 +1725,10 @@ element-0006
 element-0101
 element-0103
 element-0104
+element-0105
 element-0108
 element-0201
+element-0301
 element-0302
 element-0303
 element-0304
@@ -2808,6 +2821,7 @@ initial-function-902
 initial-function-903
 initial-function-904
 initial-function-905
+initial-mode-001
 initial-mode-002
 initial-mode-005
 initial-template-080
@@ -3017,7 +3031,11 @@ lre-026
 lre-027
 lre-028
 lre-104
+lre-105
+lre-106
+lre-107
 lre-108
+lre-109
 lre-110
 maps-001
 maps-002
@@ -4128,6 +4146,7 @@ on-empty-006
 on-empty-007
 on-empty-008
 on-empty-009
+on-empty-010
 on-empty-011
 on-empty-012
 on-empty-100
@@ -4174,6 +4193,7 @@ on-empty-109c
 on-empty-109d
 on-empty-110
 on-empty-111
+on-empty-112
 on-empty-115a
 on-empty-115c
 on-empty-115d
@@ -4186,6 +4206,7 @@ on-non-empty-005
 on-non-empty-006
 on-non-empty-008
 on-non-empty-009
+on-non-empty-010
 on-non-empty-011
 on-non-empty-012
 on-non-empty-013
@@ -4380,6 +4401,7 @@ output-0701
 output-0702
 output-0705
 output-0708
+output-0714
 output-0723
 output-0724
 output-0725
@@ -6325,6 +6347,7 @@ seqtor-040b
 seqtor-040c
 seqtor-040d
 seqtor-040e
+seqtor-042
 seqtor-043a
 seqtor-043c
 seqtor-043d
@@ -7218,10 +7241,18 @@ si-copy-026
 si-copy-027
 si-copy-028
 si-copy-029
+si-copy-040
+si-copy-041
+si-copy-042
+si-copy-043
+si-copy-044
+si-copy-045
 si-copy-046
+si-copy-047
 si-copy-048
 si-copy-049
 si-copy-050
+si-copy-051
 si-copy-052
 si-copy-of-001
 si-copy-of-002
@@ -7244,6 +7275,7 @@ si-copy-of-026
 si-copy-of-027
 si-copy-of-801
 si-document-001
+si-document-002
 si-document-003
 si-document-004
 si-document-005
@@ -7273,6 +7305,15 @@ si-element-024
 si-element-025
 si-element-026
 si-element-029
+si-element-040
+si-element-041
+si-element-042
+si-element-043
+si-element-044
+si-element-045
+si-element-046
+si-element-047
+si-element-048
 si-element-049
 si-element-203
 si-element-204
@@ -7303,6 +7344,9 @@ si-element-247
 si-element-248
 si-element-250
 si-element-251
+si-element-253
+si-element-254
+si-element-255
 si-element-257
 si-element-258
 si-element-259
@@ -7519,6 +7563,15 @@ si-lre-024
 si-lre-025
 si-lre-026
 si-lre-029
+si-lre-040
+si-lre-041
+si-lre-042
+si-lre-043
+si-lre-044
+si-lre-045
+si-lre-046
+si-lre-047
+si-lre-048
 si-lre-203
 si-lre-204
 si-lre-205
@@ -7549,6 +7602,9 @@ si-lre-248
 si-lre-249
 si-lre-251
 si-lre-252
+si-lre-253
+si-lre-254
+si-lre-255
 si-lre-257
 si-lre-258
 si-lre-259
@@ -7591,6 +7647,7 @@ si-on-empty-023
 si-on-empty-024
 si-on-empty-025
 si-on-empty-026
+si-on-empty-027
 si-on-empty-028
 si-on-empty-029
 si-on-empty-030
@@ -7604,6 +7661,7 @@ si-on-empty-039
 si-on-empty-040
 si-on-empty-041
 si-on-empty-042
+si-on-empty-043
 si-on-non-empty-001
 si-on-non-empty-001a
 si-on-non-empty-002
@@ -7644,6 +7702,7 @@ si-on-non-empty-039
 si-on-non-empty-040
 si-on-non-empty-041
 si-on-non-empty-042
+si-on-non-empty-043
 si-on-non-empty-044
 si-perform-sort-001
 si-perform-sort-002
@@ -8411,6 +8470,7 @@ sx-gc-eq-020
 sx-gc-eq-021
 sx-gc-eq-022
 sx-gc-eq-023
+sx-gc-eq-024
 sx-gc-eq-025
 sx-gc-eq-028
 sx-gc-eq-103
@@ -9679,15 +9739,26 @@ xpath-default-namespace-1102
 xpath-default-namespace-1201
 xpath-default-namespace-1202
 xsl-document-0101
+xsl-document-0102
+xsl-document-0103
 xsl-document-0104
+xsl-document-0105
 xsl-document-0106
 xsl-document-0107
+xsl-document-0202
 xsl-document-0203
+xsl-document-0301
 xsl-document-0302
+xsl-document-0402
 xsl-document-0403
+xsl-document-0404
+xsl-document-0501
 xsl-document-0601
+xsl-document-0602
 xsl-document-0603
+xsl-document-0604
 xsl-document-0605
+xsl-document-0606
 xsl-document-0701
 xsl-document-0801
 xslt-compat-002

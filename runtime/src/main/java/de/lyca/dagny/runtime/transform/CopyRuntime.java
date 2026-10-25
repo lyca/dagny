@@ -644,8 +644,13 @@ public final class CopyRuntime {
     public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
         byte kind = src.getNodeKind(nodeId);
         switch (kind) {
+            case NodeKind.DOCUMENT -> {
+                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
+                    copyNodeToBuilder(src, c, dst);
+                }
+            }
             case NodeKind.ELEMENT -> {
-                int code = src.getNameCode(nodeId);
+                int code = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
                 int elemId = dst.startElement(code);
                 Map<String, String> ns = src.getInScopeNamespaces(nodeId);
                 if (ns != null && !ns.isEmpty()) {
@@ -654,7 +659,8 @@ public final class CopyRuntime {
                     }
                 }
                 for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
-                    dst.addAttribute(src.getNameCode(a), src.getRawValue(a));
+                    int aCode = allocateCodeInDst(src, src.getNameCode(a), dst);
+                    dst.addAttribute(aCode, src.getRawValue(a));
                 }
                 for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
                     copyNodeToBuilder(src, c, dst);
@@ -663,8 +669,26 @@ public final class CopyRuntime {
             }
             case NodeKind.TEXT -> dst.addText(src.getRawValue(nodeId));
             case NodeKind.COMMENT -> dst.addComment(src.getRawValue(nodeId));
-            case NodeKind.PROCESSING_INSTRUCTION -> dst.addProcessingInstruction(src.getNameCode(nodeId), src.getRawValue(nodeId));
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                int piCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
+                dst.addProcessingInstruction(piCode, src.getRawValue(nodeId));
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int aCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
+                dst.addAttribute(aCode, src.getRawValue(nodeId));
+            }
+            case NodeKind.NAMESPACE -> dst.addNamespaceDeclaration(-1, src.getPrefix(nodeId), src.getUri(nodeId));
         }
+    }
+
+    private static int allocateCodeInDst(NodeStore src, int nameCode, FlatNodeStoreBuilder dst) {
+        if (dst.getNamePool() == src.getNamePool() || nameCode < 0) {
+            return nameCode;
+        }
+        String local = src.getNamePool().getLocalName(nameCode);
+        String prefix = src.getNamePool().getPrefix(nameCode);
+        String uri = src.getNamePool().getUri(nameCode);
+        return dst.getNamePool().allocate(prefix != null ? prefix : "", uri != null ? uri : "", local != null ? local : "");
     }
 
     public static String serializeJson(Item item) {

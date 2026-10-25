@@ -71,6 +71,7 @@ public final class TransformRuntime {
     // --- Registries ---
 
     private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
+    private static final Map<String, Map<String, Integer>> STYLESHEET_FUNCTION_INDICES = new ConcurrentHashMap<>();
     private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
     private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
     private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
@@ -166,7 +167,9 @@ public final class TransformRuntime {
         if (target == null) return;
         Controller ambient = UNMANAGED_CONTROLLER.get();
         if (ambient != null && ambient != target) {
-            target.setInitialContextNode(ambient.initialContextNode());
+            if (ambient.initialContextNode() != -1) {
+                target.setInitialContextNode(ambient.initialContextNode());
+            }
             target.setAssertionsEnabled(ambient.assertionsEnabled());
             target.setDynamicEvaluationEnabled(ambient.dynamicEvaluationEnabled());
             if (ambient.initialDocument() != null) {
@@ -240,7 +243,7 @@ public final class TransformRuntime {
     }
 
     public static void setActiveStylesheet(CompiledStylesheet stylesheet) {
-        Controller ctrl = Controller.current();
+        Controller ctrl = getController();
         if (ctrl != null) {
             ctrl.setActiveCompiledStylesheet(stylesheet);
         } else {
@@ -249,7 +252,7 @@ public final class TransformRuntime {
     }
 
     public static CompiledStylesheet getActiveStylesheet() {
-        Controller ctrl = Controller.current();
+        Controller ctrl = getController();
         if (ctrl != null && ctrl.activeCompiledStylesheet() != null) {
             return ctrl.activeCompiledStylesheet();
         }
@@ -286,6 +289,7 @@ public final class TransformRuntime {
         ELEMENT_CONTEXTS.remove(className);
         ATTRIBUTE_CONTEXTS.remove(className);
         STYLESHEET_INITIALIZERS.remove(className);
+        STYLESHEET_FUNCTION_INDICES.remove(className);
     }
 
     public static void clearAllStylesheetRegistrations() {
@@ -308,7 +312,32 @@ public final class TransformRuntime {
     public static void registerStylesheetFunctions(String className, List<? extends FunctionDefinition> functions) {
         if (functions != null) {
             STYLESHEET_FUNCTIONS.put(className, new ArrayList<>(functions));
+            Map<String, Integer> indexMap = new HashMap<>();
+            for (int i = 0; i < functions.size(); i++) {
+                FunctionDefinition f = functions.get(i);
+                indexMap.put(f.name() + "#" + f.arity(), i);
+                String name = f.name();
+                String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
+                indexMap.putIfAbsent(local + "#" + f.arity(), i);
+                if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
+                    indexMap.put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), i);
+                } else {
+                    indexMap.put("Q{}" + local + "#" + f.arity(), i);
+                }
+            }
+            STYLESHEET_FUNCTION_INDICES.put(className, indexMap);
         }
+    }
+
+    public static Integer getFunctionIndex(String className, String name, int arity) {
+        if (className == null || name == null) return null;
+        Map<String, Integer> indexMap = STYLESHEET_FUNCTION_INDICES.get(className);
+        if (indexMap == null) return null;
+        Integer idx = indexMap.get(name + "#" + arity);
+        if (idx == null && name.contains(":")) {
+            idx = indexMap.get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+        }
+        return idx;
     }
 
     public static void initStylesheetFunctions(String className) {
@@ -563,7 +592,7 @@ public final class TransformRuntime {
                 }
             }
             if (!propagated && serializer != null) {
-                if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
+                if (serializer instanceof CaptureSerializer cs) {
                     cs.recordSequence(coerced);
                 } else {
                     boolean first = true;
@@ -959,34 +988,16 @@ public final class TransformRuntime {
         getController().bindVariable(name, new AbstractVariableSequence(name));
     }
 
+    public static void bindCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        TransformInstructionHelper.bindCapturedParam(getController(), name, capturedSerializer, asTypeStr);
+    }
+
+    public static void bindCapturedTunnelParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        TransformInstructionHelper.bindCapturedTunnelParam(getController(), name, capturedSerializer, asTypeStr);
+    }
+
     public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        try {
-            Sequence val = Sequence.empty();
-            if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
-                val = cs.getCapturedSequence();
-            } else if (capturedSerializer != null) {
-                String text = capturedSerializer.toString();
-                if (asTypeStr == null && text != null) {
-                    try {
-                        NodeStore ns = DocumentRuntime.loadXmlFragment(getController(), text);
-                        val = Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
-                    } catch (Exception ignored) {
-                        val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
-                    }
-                } else {
-                    val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
-                }
-            }
-            if (asTypeStr != null) {
-                val = validateAndCoerce(name, val, asTypeStr);
-            }
-            Controller ctrl = getController();
-            ctrl.bindVariable(name, val);
-            ctrl.globalFrame().setVariable(name, val);
-        } finally {
-            exitTemporaryOutputState();
-            finishEvaluatingVariable(name);
-        }
+        TransformInstructionHelper.bindCapturedVariable(getController(), name, capturedSerializer, asTypeStr);
     }
 
     public static void startEvaluatingVariable(String name) {
@@ -1053,6 +1064,7 @@ public final class TransformRuntime {
         }
         Sequence seq = ctrl.evalSequence(store, contextNode, ast);
         int size = seq.size();
+
         if (size == 0) return EMPTY_INT_ARRAY;
 
         int[] result = new int[size];
@@ -1190,8 +1202,11 @@ public final class TransformRuntime {
 
     public static String finishCaptureSerializer(XmlSerializer serializer) {
         exitTemporaryOutputState();
-        if (serializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
-            return formatSequence(cs.getCapturedSequence());
+        if (serializer instanceof CaptureSerializer cs) {
+            if (cs.hasAsType() && cs.getCapturedSequence() != null) {
+                return formatSequence(cs.getCapturedSequence());
+            }
+            return cs.toString();
         }
         return serializer != null ? serializer.toString() : "";
     }
@@ -1891,71 +1906,55 @@ public final class TransformRuntime {
     }
 
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
-        int arity = args != null ? args.size() : 0;
-        FunctionDefinition func = getFunction(name, arity);
-        if (func == null && name.contains(":")) {
-            func = getFunction(name.substring(name.indexOf(':') + 1), arity);
-        }
-        if (func == null) {
-            throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
-        }
-        if ("abstract".equals(func.visibility())) {
-            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
-        }
-        return func.invoke(store, contextNode, args, getController());
+        return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args);
+    }
+
+    public static void throwAbstractFunctionError(String name) {
+        TransformInstructionHelper.throwAbstractFunctionError(name);
+    }
+
+    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
+        TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use);
+    }
+
+    public static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) {
+        TransformInstructionHelper.emitCapturedDocument(captureSerializer, targetSerializer);
     }
 
     // --- Exceptions & Errors ---
 
     public static void throwAbstractTemplateError(String name) {
-        throw new XsltDynamicError("XTDE3052", "Cannot call abstract template: " + name);
+        TransformInstructionHelper.throwAbstractTemplateError(name);
     }
 
     public static void throwInitialModePrivateOrNotFound(String name) {
-        throw new XsltDynamicError("XTDE0045", "Initial mode '" + name + "' is not declared public or does not exist");
+        TransformInstructionHelper.throwInitialModePrivateOrNotFound(name);
     }
 
     public static void throwInitialTemplateNotFound(String name) {
-        throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
+        TransformInstructionHelper.throwInitialTemplateNotFound(name);
     }
 
     public static void throwInitialTemplatePrivate(String name) {
-        throw new XsltDynamicError("XTDE0040", "Initial template must be public: " + name);
+        TransformInstructionHelper.throwInitialTemplatePrivate(name);
     }
 
     public static void throwAbsentContextItem() {
-        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        TransformInstructionHelper.throwAbsentContextItem();
     }
 
     public static void raiseUnsupportedInstruction(String name) {
-        throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
+        TransformInstructionHelper.raiseUnsupportedInstruction(name);
     }
 
 
 
-    // --- Message Depth ---
-
-    public static void enterMessage() {
-        getController().setMessageDepth(getController().messageDepth() + 1);
-    }
-
-    public static void exitMessage() {
-        getController().setMessageDepth(Math.max(0, getController().messageDepth() - 1));
-    }
-
-    public static boolean isInMessage() {
-        return getController().messageDepth() > 0;
-    }
-
-    // --- Validation Helpers ---
-
-    public static boolean isValidQName(String name) {
-        return TypeValidator.isValidQName(name);
-    }
-
-    public static boolean isValidNCName(String s) {
-        return TypeValidator.isValidNCName(s);
-    }
+    // --- Message Depth & Validation ---
+    public static void enterMessage() { MessageRuntime.enterMessage(getController()); }
+    public static void exitMessage() { MessageRuntime.exitMessage(getController()); }
+    public static boolean isInMessage() { return MessageRuntime.isInMessage(getController()); }
+    public static boolean isValidQName(String name) { return TypeValidator.isValidQName(name); }
+    public static boolean isValidNCName(String s) { return TypeValidator.isValidNCName(s); }
 
     // --- Dynamic Attribute, Comment, PI, Assert Overloads ---
 

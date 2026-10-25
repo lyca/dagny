@@ -57,8 +57,9 @@ public final class DagnyTransformer extends Transformer {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
-        this.controller = controller != null ? controller : new Controller();
         this.namePool = namePool != null ? namePool : NamePool.getDefault();
+        this.controller = controller != null ? controller : new Controller();
+        this.controller.setNamePool(this.namePool);
         this.xmlLoader = new XmlTreeLoader(this.namePool);
         if (stylesheet != null && stylesheet.namespaces() != null) {
             this.controller.setStylesheetNamespaces(stylesheet.namespaces());
@@ -121,9 +122,10 @@ public final class DagnyTransformer extends Transformer {
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
         controller.reset();
         controller.setNamePool(this.namePool);
+        controller.setActiveCompiledStylesheet(this.compiledStylesheet);
         FlatNodeStore store = loadSourceToStore(xmlSource);
         controller.setInitialDocument(store);
-        int defaultInitNode = store != null ? store.getDocumentNode() : -1;
+        int defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
         controller.setInitialContextNode(defaultInitNode);
         TransformRuntime.inheritAmbientState(controller);
         Writer writer = getResultWriter(xmlResult);

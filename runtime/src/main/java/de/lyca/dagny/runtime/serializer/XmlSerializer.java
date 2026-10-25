@@ -30,7 +30,7 @@ public class XmlSerializer {
 
     private Appendable out;
     private OutputProperties properties;
-    private boolean insideTag = false;
+    protected boolean insideTag = false;
     private boolean documentStarted = false;
     private boolean doctypeWritten = false;
     private boolean hasWrittenContent = false;
@@ -98,7 +98,7 @@ public class XmlSerializer {
         return false;
     }
 
-    private String generateInventedPrefix(String basePrefix) {
+    protected String generateInventedPrefix(String basePrefix) {
         String base = (basePrefix == null || basePrefix.isEmpty()) ? "ns" : basePrefix;
         int i = 0;
         while (true) {

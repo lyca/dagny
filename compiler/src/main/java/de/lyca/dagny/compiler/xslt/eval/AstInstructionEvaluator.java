@@ -137,121 +137,7 @@ public final class AstInstructionEvaluator {
     }
 
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
-
-        int arity = args != null ? args.size() : 0;
-        FunctionDefinition func = getFunction(name, arity);
-        if (func == null && name.contains(":")) {
-            func = getFunction(name.substring(name.indexOf(':') + 1), arity);
-        }
-        if (func == null) {
-            throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
-        }
-        if ("abstract".equals(func.visibility())) {
-            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
-        }
-        FunctionCacheKey cacheKey = null;
-        if (func.cached()) {
-            List<List<Item>> argItems = new ArrayList<>();
-            if (args != null) {
-                for (Sequence arg : args) {
-                    List<Item> items = new ArrayList<>(arg.size());
-                    for (int j = 0; j < arg.size(); j++) {
-                        items.add(arg.itemAt(j));
-                    }
-                    argItems.add(items);
-                }
-            }
-            cacheKey = new FunctionCacheKey(func.name(), arity, argItems);
-            Sequence cached = getFunctionCache().get(cacheKey);
-            if (cached != null) {
-                return cached;
-            }
-        }
-        if (Boolean.TRUE.equals(TransformRuntime.getController().dynamicEvaluation())) {
-            boolean allowed = "public".equals(func.declaredVisibility()) || "final".equals(func.declaredVisibility());
-            if (!allowed) {
-                throw new XsltDynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
-            }
-        }
-
-        Controller ctrl = TransformRuntime.getController();
-        boolean prevDynamicEvaluation = ctrl.dynamicEvaluation();
-        ctrl.setDynamicEvaluation(false);
-        ctrl.pushTemplateFrame(func.params().size() + 8);
-        TransformRuntime.pushTunnelParams();
-        TransformRuntime.pushMode("#default");
-        TransformRuntime.getController().tunnelStack().peek().clear();
-        try {
-            for (int i = 0; i < func.params().size(); i++) {
-                ParamInstruction param = func.params().get(i);
-                Sequence val = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
-                if (param.asType() != null) {
-                    val = TypeValidator.validateAndCoerceFunctionParam("function " + name + " parameter $" + param.name(), val, param.asType());
-                }
-                ctrl.currentFrame().setVariable(param.name(), val);
-            }
-
-            List<Item> resultItems = new ArrayList<>();
-            ctrl.pushMergeContext(MergeGroup.ABSENT);
-            try {
-                TransformRuntime.enterTemporaryOutputState();
-                try {
-                    evaluateFunctionInstructions(store, -1, func.body(), resultItems);
-                } finally {
-                    TransformRuntime.exitTemporaryOutputState();
-                }
-            } finally {
-                ctrl.popMergeContext();
-            }
-
-            List<Item> mergedItems = new ArrayList<>();
-            StringBuilder pendingText = null;
-            for (Item itm : resultItems) {
-                if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
-                    if (pendingText == null) pendingText = new StringBuilder();
-                    pendingText.append(ni.stringValue());
-                } else {
-                    if (pendingText != null) {
-                        if (!pendingText.isEmpty()) {
-                            NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
-                            if (mergedNode != null) mergedItems.add(mergedNode);
-                            else mergedItems.add(StringValue.of(""));
-                        } else {
-                            mergedItems.add(StringValue.of(""));
-                        }
-                        pendingText = null;
-                    }
-                    mergedItems.add(itm);
-                }
-            }
-            if (pendingText != null) {
-                if (!pendingText.isEmpty()) {
-                    NodeItem mergedNode = createSyntheticTextNode(pendingText.toString());
-                    if (mergedNode != null) mergedItems.add(mergedNode);
-                    else mergedItems.add(StringValue.of(""));
-                } else {
-                    mergedItems.add(StringValue.of(""));
-                }
-            }
-
-            Sequence result = Sequence.of(mergedItems.toArray(Item[]::new));
-            SequenceType returnType = func.asSequenceType();
-            if (returnType == null && func.asType() != null && !func.asType().isBlank()) {
-                returnType = SEQUENCE_TYPE_CACHE.computeIfAbsent(func.asType().trim(), SequenceTypeParser::parse);
-            }
-            if (returnType != null) {
-                result = TypeValidator.validateAndCoerceFunctionReturn("function " + name, result, returnType);
-            }
-            if (cacheKey != null) {
-                getFunctionCache().put(cacheKey, result);
-            }
-            return result;
-        } finally {
-            TransformRuntime.popMode();
-            TransformRuntime.popTunnelParams();
-            ctrl.popFrame();
-            ctrl.setDynamicEvaluation(prevDynamicEvaluation);
-        }
+        return TransformRuntime.executeFunction(store, contextNode, name, args);
     }
 
     public static void registerMapEntryInstruction(int id, MapEntryInstruction inst) {
@@ -688,19 +574,51 @@ public final class AstInstructionEvaluator {
                 String str;
                 XPathNode valOfSelectAst = valOf.selectAst();
                 if (valOfSelectAst != null) {
-                    Sequence val = evalSequence(store, contextNode, valOfSelectAst);
-                    if (val.isEmpty()) {
+                    Sequence seq = evalSequence(store, contextNode, valOfSelectAst);
+                    if (seq == null || seq.isEmpty()) {
                         str = "";
-                    } else if (val.size() == 1) {
-                        str = val.head().stringValue();
                     } else {
-                        String sep = valOf.separator() != null ? valOf.separator() : " ";
-                        StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < val.size(); i++) {
-                            if (i > 0) sb.append(sep);
-                            sb.append(val.itemAt(i).stringValue());
+                        List<Item> merged = new ArrayList<>();
+                        StringBuilder pendingText = null;
+                        SequenceIterator it = seq.iterate();
+                        while (it.hasNext()) {
+                            Item itm = it.next();
+                            if (itm instanceof de.lyca.dagny.runtime.xdm.XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
+                                String s = xn.stringValue();
+                                if (!s.isEmpty()) {
+                                    if (pendingText == null) pendingText = new StringBuilder(s);
+                                    else pendingText.append(s);
+                                }
+                            } else {
+                                if (pendingText != null) {
+                                    merged.add(StringValue.of(pendingText.toString()));
+                                    pendingText = null;
+                                }
+                                merged.add(itm);
+                            }
                         }
-                        str = sb.toString();
+                        if (pendingText != null) merged.add(StringValue.of(pendingText.toString()));
+                        if (merged.isEmpty()) {
+                            str = "";
+                        } else {
+                            Sequence.Builder mb = Sequence.builder();
+                            for (Item item : merged) mb.add(item);
+                            Sequence result = XdmCoercion.atomize(mb.build());
+                            if (result.size() == 1) {
+                                str = result.head().stringValue();
+                            } else {
+                                String sep = valOf.separator() != null ? (valOf.separator().contains("{") ? TransformRuntime.evaluateAvt(store, contextNode, valOf.separator()) : valOf.separator()) : " ";
+                                StringBuilder sb = new StringBuilder();
+                                SequenceIterator iter = result.iterate();
+                                boolean first = true;
+                                while (iter.hasNext()) {
+                                    if (!first) sb.append(sep);
+                                    sb.append(iter.next().stringValue());
+                                    first = false;
+                                }
+                                str = sb.toString();
+                            }
+                        }
                     }
                 } else if (valOf.body() != null) {
                     List<Item> bodyItems = new ArrayList<>();

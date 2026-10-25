@@ -162,7 +162,8 @@ public class ModelBuilder {
                     if (contextItemCount > 1) {
                         throw new XsltStaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
                     }
-                    String use = context.hasAttribute(store, c, "use") ? context.getAttribute(store, c, "use").trim() : "required";
+                    String defaultUse = context.hasAttribute(store, elemId, "name") ? "optional" : "required";
+                    String use = context.hasAttribute(store, c, "use") ? context.getAttribute(store, c, "use").trim() : defaultUse;
                     if (!Set.of("required", "optional", "absent").contains(use)) {
                         throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:context-item: " + use);
                     }

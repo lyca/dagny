@@ -1,7 +1,18 @@
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -51,5 +62,96 @@ public record FunctionDefinition(
     @Override
     public int arity() {
         return params.size();
+    }
+
+    @Override
+    public Sequence invoke(NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {
+        if (ctrl == null) {
+            ctrl = TransformRuntime.getController();
+        }
+        if (Boolean.TRUE.equals(ctrl.dynamicEvaluation())) {
+            boolean allowed = "public".equals(declaredVisibility) || "final".equals(declaredVisibility);
+            if (!allowed) {
+                throw new XsltDynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
+            }
+        }
+
+        AstInstructionEvaluator.FunctionCacheKey cacheKey = null;
+        if (cached) {
+            List<List<Item>> argItems = new ArrayList<>();
+            if (args != null) {
+                for (Sequence arg : args) {
+                    List<Item> items = new ArrayList<>(arg.size());
+                    for (int j = 0; j < arg.size(); j++) {
+                        items.add(arg.itemAt(j));
+                    }
+                    argItems.add(items);
+                }
+            }
+            cacheKey = new AstInstructionEvaluator.FunctionCacheKey(name, arity(), argItems);
+            Sequence cachedSeq = AstInstructionEvaluator.getFunctionCache().get(cacheKey);
+            if (cachedSeq != null) {
+                return cachedSeq;
+            }
+        }
+
+        boolean prevDynamicEvaluation = ctrl.dynamicEvaluation();
+        ctrl.setDynamicEvaluation(false);
+        ctrl.pushTemplateFrame(params.size() + 8);
+        TransformRuntime.pushTunnelParams();
+        TransformRuntime.pushMode("#default");
+        ctrl.tunnelStack().peek().clear();
+        ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+        try {
+            for (int i = 0; i < params.size(); i++) {
+                ParamInstruction param = params.get(i);
+                Sequence val = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
+                if (param.asType() != null) {
+                    val = TypeValidator.validateAndCoerceFunctionParam("function " + name + " parameter $" + param.name(), val, param.asType());
+                }
+                ctrl.currentFrame().setVariable(param.name(), val);
+                ctrl.currentFrame().setParam(param.name(), val);
+            }
+
+            CaptureSerializer cs = new CaptureSerializer(new java.io.StringWriter(), true);
+            CompiledStylesheet compiled = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
+            if (compiled == null) {
+                compiled = TransformRuntime.getActiveStylesheet();
+            }
+            Integer fnIdx = null;
+            if (compiled != null) {
+                fnIdx = TransformRuntime.getFunctionIndex(compiled.getClass().getName(), name, arity());
+            }
+
+            TransformRuntime.enterTemporaryOutputState();
+            try {
+                if (compiled != null && fnIdx != null) {
+                    compiled.invokeFunction(fnIdx, ctrl, store, -1, cs);
+                } else {
+                    AstInstructionEvaluator.evaluateFunctionInstructions(store, -1, body, cs.getCapturedItems());
+                }
+            } finally {
+                TransformRuntime.exitTemporaryOutputState();
+            }
+
+            Sequence rawResult = cs.toMergedSequence();
+            Sequence result = rawResult;
+            if (asSequenceType != null) {
+                result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, asSequenceType);
+            } else if (asType != null && !asType.isBlank()) {
+                result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, SequenceTypeParser.parse(asType));
+            }
+
+            if (cached && cacheKey != null) {
+                AstInstructionEvaluator.getFunctionCache().put(cacheKey, result);
+            }
+            return result;
+        } finally {
+            ctrl.popMergeContext();
+            ctrl.setDynamicEvaluation(prevDynamicEvaluation);
+            ctrl.popFrame();
+            TransformRuntime.popTunnelParams();
+            TransformRuntime.popMode();
+        }
     }
 }

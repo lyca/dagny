@@ -1,4 +1,6 @@
 package de.lyca.dagny.runtime.transform;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import java.io.StringWriter;
@@ -601,4 +603,158 @@ final class TransformInstructionHelper {
         return false;
     }
 
+
+    static void throwAbstractFunctionError(String name) {
+        throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
+    }
+
+    static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
+        Item contextItem = null;
+        if (contextNode >= 1_000_000_000 && ctrl != null) {
+            contextItem = ctrl.getSyntheticItem(contextNode);
+        } else if (contextNode >= 0 && store != null) {
+            contextItem = NodeItem.of(store, contextNode);
+        }
+        if (contextItem == null) {
+            if ("required".equals(use)) {
+                throw new XsltDynamicError("XPDY0002", "Context item is absent for template requiring context item");
+            }
+            return;
+        }
+        if (asTypeStr != null && !asTypeStr.isEmpty()) {
+            Sequence seq = Sequence.of(contextItem);
+            try {
+                SequenceType st = SequenceTypeParser.parse(asTypeStr);
+                if (!st.matches(seq)) {
+                    throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asTypeStr + ": " + contextItem);
+                }
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asTypeStr + ": " + contextItem, e);
+            }
+        }
+    }
+
+    static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) {
+        if (captureSerializer instanceof CaptureSerializer cs) {
+            NodeItem docNode = cs.constructComplexContentDocument();
+            if (targetSerializer instanceof CaptureSerializer targetCs) {
+                targetCs.recordItem(docNode);
+            } else {
+                CopyRuntime.serializeNodeSubtree(docNode.nodeStore(), docNode.nodeId(), targetSerializer);
+            }
+        }
+    }
+
+    static void throwAbstractTemplateError(String name) {
+        throw new XsltDynamicError("XTDE3052", "Cannot call abstract template: " + name);
+    }
+
+    static void throwInitialModePrivateOrNotFound(String name) {
+        throw new XsltDynamicError("XTDE0045", "Initial mode '" + name + "' is not declared public or does not exist");
+    }
+
+    static void throwInitialTemplateNotFound(String name) {
+        throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
+    }
+
+    static void throwInitialTemplatePrivate(String name) {
+        throw new XsltDynamicError("XTDE0040", "Initial template must be public: " + name);
+    }
+
+    static void throwAbsentContextItem() {
+        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+    }
+
+    static void raiseUnsupportedInstruction(String name) {
+        throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
+    }
+
+    static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        Sequence val = ctrl.currentFrame().getParam(name);
+        if (val == null) {
+            if (capturedSerializer instanceof CaptureSerializer cs) {
+                if (cs.getCapturedSequence() != null) {
+                    val = cs.getCapturedSequence();
+                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+                    val = cs.toMergedSequence();
+                } else {
+                    val = Sequence.of(cs.constructComplexContentDocument());
+                }
+            } else if (capturedSerializer != null) {
+                val = createLiteralValue(ctrl, capturedSerializer.toString(), asTypeStr);
+            } else {
+                val = Sequence.empty();
+            }
+        }
+        if (asTypeStr != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        Sequence val = ctrl.tunnelStack().peek().get(name);
+        if (val == null) {
+            if (capturedSerializer instanceof CaptureSerializer cs) {
+                if (cs.getCapturedSequence() != null) {
+                    val = cs.getCapturedSequence();
+                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+                    val = cs.toMergedSequence();
+                } else {
+                    val = Sequence.of(cs.constructComplexContentDocument());
+                }
+            } else if (capturedSerializer != null) {
+                val = createLiteralValue(ctrl, capturedSerializer.toString(), asTypeStr);
+            } else {
+                val = Sequence.empty();
+            }
+        }
+        if (asTypeStr != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        try {
+            Sequence val = Sequence.empty();
+            if (capturedSerializer instanceof CaptureSerializer cs) {
+                if (cs.getCapturedSequence() != null) {
+                    val = cs.getCapturedSequence();
+                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+                    val = cs.toMergedSequence();
+                } else {
+                    val = Sequence.of(cs.constructComplexContentDocument());
+                }
+            } else if (capturedSerializer != null) {
+                String text = capturedSerializer.toString();
+                val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+            }
+            if (asTypeStr != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr);
+            }
+            ctrl.bindVariable(name, val);
+            ctrl.globalFrame().setVariable(name, val);
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
+            TransformRuntime.finishEvaluatingVariable(name);
+        }
+    }
+
+    static Sequence executeFunction(Controller ctrl, NodeStore store, int contextNode, String name, List<Sequence> args) {
+        int arity = args != null ? args.size() : 0;
+        FunctionDefinition func = TransformRuntime.getFunction(name, arity);
+        if (func == null && name.contains(":")) {
+            func = TransformRuntime.getFunction(name.substring(name.indexOf(':') + 1), arity);
+        }
+        if (func == null) {
+            throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
+        }
+        if ("abstract".equals(func.visibility())) {
+            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
+        }
+        return func.invoke(store, contextNode, args, ctrl);
+    }
 }

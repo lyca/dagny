@@ -187,8 +187,8 @@ final class TransformMethodCompiler {
                     cob.aload(0);
                     cob.aload(1);
                     cob.aload(2);
-                    cob.aload(2);
-                    cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                    cob.aload(1); // controller
+                    cob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, defInitial, templateType);
                     cob.return_();
@@ -518,8 +518,8 @@ final class TransformMethodCompiler {
                         cob.aload(0); // this
                         cob.aload(1); // controller
                         cob.aload(2); // store
-                        cob.aload(2); // store
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(1); // controller
+                        cob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                         cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, entry.getValue(), templateType);
                     }

@@ -373,6 +373,14 @@ public final class BytecodeCompiler {
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                    if (rule.contextItemAs() != null) {
+                        cob.aload(1); // controller
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        cob.loadConstant(rule.contextItemAs());
+                        cob.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
+                        cob.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    }
                     if (rule.defaultCollation() != null) {
                         cob.loadConstant(rule.defaultCollation());
                         cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -398,6 +406,24 @@ public final class BytecodeCompiler {
                     if (rule.backwardsCompatible()) {
                         cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                    cob.return_();
+                });
+            }
+
+            // Synthesize dedicated bytecode methods for each stylesheet function: function_0, function_1, ...
+            for (int i = 0; i < stylesheet.functions().size(); i++) {
+                FunctionDefinition fn = stylesheet.functions().get(i);
+                final int fnIdx = i;
+                clb.withMethodBody("function_" + fnIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    if ("abstract".equals(fn.visibility())) {
+                        cob.loadConstant(fn.name() != null ? fn.name() : "");
+                        cob.invokestatic(cdHelper, "throwAbstractFunctionError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.return_();
+                        return;
+                    }
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    emitInstructions(cob, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
             }
@@ -1326,6 +1352,38 @@ public final class BytecodeCompiler {
                     cob.iload(4); // contextNode
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, "template_" + i, templateType);
+                    cob.return_();
+                }
+                cob.labelBinding(defLabel);
+                cob.return_();
+            });
+
+            // Synthesize invokeFunction
+            MethodTypeDesc invokeFunctionType = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
+            clb.withMethodBody("invokeFunction", invokeFunctionType, ClassFile.ACC_PUBLIC, cob -> {
+                int count = stylesheet.functions().size();
+                if (count == 0) {
+                    cob.return_();
+                    return;
+                }
+                Label defLabel = cob.newLabel();
+                List<SwitchCase> cases = new ArrayList<>(count);
+                Map<Integer, Label> caseLabels = new HashMap<>();
+                for (int i = 0; i < count; i++) {
+                    Label l = cob.newLabel();
+                    caseLabels.put(i, l);
+                    cases.add(SwitchCase.of(i, l));
+                }
+                cob.iload(1); // index
+                cob.tableswitch(0, count - 1, defLabel, cases);
+                for (int i = 0; i < count; i++) {
+                    cob.labelBinding(caseLabels.get(i));
+                    cob.aload(0); // this
+                    cob.aload(2); // controller
+                    cob.aload(3); // store
+                    cob.iload(4); // contextNode
+                    cob.aload(5); // serializer
+                    cob.invokevirtual(thisClass, "function_" + i, templateType);
                     cob.return_();
                 }
                 cob.labelBinding(defLabel);

@@ -317,6 +317,12 @@ public final class FlatNodeStoreBuilder {
         return startElement(code, line, column);
     }
 
+    public void setElementNameCode(int elemId, int newCode) {
+        if (elemId >= 0 && elemId < nodeCount) {
+            nameCode[elemId] = newCode;
+        }
+    }
+
     public void endElement() {
         if (stackTop < 0) {
             throw new IllegalStateException("No open element to close");

@@ -88,4 +88,7 @@ public interface CompiledStylesheet {
 
     default void invokeTemplate(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
     }
+
+    default void invokeFunction(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    }
 }

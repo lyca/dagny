@@ -92,4 +92,15 @@ public final class MessageRuntime {
         }
         return true;
     }
+    public static void enterMessage(Controller ctrl) {
+        if (ctrl != null) ctrl.setMessageDepth(ctrl.messageDepth() + 1);
+    }
+
+    public static void exitMessage(Controller ctrl) {
+        if (ctrl != null) ctrl.setMessageDepth(Math.max(0, ctrl.messageDepth() - 1));
+    }
+
+    public static boolean isInMessage(Controller ctrl) {
+        return ctrl != null && ctrl.messageDepth() > 0;
+    }
 }
