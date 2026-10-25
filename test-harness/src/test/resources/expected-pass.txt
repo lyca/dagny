@@ -1,5 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 9659
+# Generated: 2026-10-25T10:05:12.169751059Z
+# Total passing test cases: 9673
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -887,6 +888,7 @@ bug-3301
 bug-3501
 bug-3601
 bug-3701
+bug-3801
 bug-3901
 bug-4001
 bug-4101
@@ -1172,6 +1174,7 @@ context-item-904
 context-item-907
 context-item-908
 context-item-909
+context-item-911
 copy-0101
 copy-0102
 copy-0103
@@ -1217,6 +1220,7 @@ copy-1101
 copy-1201
 copy-1202
 copy-1203
+copy-1206
 copy-1211
 copy-1212
 copy-1213
@@ -1224,6 +1228,7 @@ copy-1215
 copy-1216
 copy-1217
 copy-1218
+copy-1219
 copy-1221
 copy-1301
 copy-1501
@@ -1272,6 +1277,9 @@ copy-4701
 copy-4702
 copy-4801
 copy-4802
+copy-4803
+copy-4804
+copy-4805
 copy-4901
 copy-5201
 copy-of-001
@@ -1964,6 +1972,7 @@ error-1260c
 error-1260d
 error-1260e
 error-1260f
+error-1270b
 error-1280a-30
 error-1280b-30
 error-1280c-30
@@ -2012,6 +2021,7 @@ error-3085a
 error-3160a
 error-3170a
 error-3175a
+error-3180a
 error-3185a
 error-3190a
 error-3195a
@@ -2083,7 +2093,9 @@ error-XPST0008c
 error-XPST0017a
 error-XPST0017b
 error-XPTY0004c
+error-XPTY0004f
 error-XPTY0004g
+error-XPTY0019a
 evaluate-001
 evaluate-002
 evaluate-003
@@ -2678,6 +2690,7 @@ higher-order-functions-072
 higher-order-functions-073
 higher-order-functions-074
 higher-order-functions-075
+higher-order-functions-076
 id-002
 id-003
 id-004
@@ -2703,6 +2716,7 @@ id-024
 id-025
 id-026
 id-027
+id-028
 id-029
 id-030
 id-031
@@ -5981,6 +5995,7 @@ resolve-uri-012
 resolve-uri-013
 resolve-uri-014
 resolve-uri-015
+resolve-uri-016
 resolve-uri-017
 resolve-uri-018
 resolve-uri-019

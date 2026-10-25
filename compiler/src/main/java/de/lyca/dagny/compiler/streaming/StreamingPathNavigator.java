@@ -25,7 +25,6 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import javax.xml.stream.XMLStreamConstants;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -254,27 +253,34 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
         StaxStreamCursor c = sCtx.cursor();
         int childPos = 0;
         while (c.hasNext()) {
-            int event = c.next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                if (c.depth() > rootDepth) {
-                    sCtx.updateCurrentNode();
-                    StreamedNodeItem desc = sCtx.currentNode();
-                    int d = sCtx.depth();
-                    if (PatternMatcher.matchesNodeTest(step.nodeTest(), desc, step.axis())) {
-                        childPos++;
-                        if (PatternMatcher.matchesStreamedStep(step, controller, desc, vars, childPos)) {
-                            consumer.accept(desc, null, -1, d);
-                            if (outermostOnly && sCtx.depth() >= d) {
-                                sCtx.cursor().skipSubtree(d);
-                            }
+            int ev = c.next();
+            if (ev == XMLStreamConstants.START_ELEMENT) {
+                sCtx.updateCurrentNode();
+                StreamedNodeItem item = sCtx.currentNode();
+                int itemDepth = sCtx.depth();
+                if (PatternMatcher.matchesNodeTest(step.nodeTest(), item, step.axis())) {
+                    childPos++;
+                    if (PatternMatcher.matchesStreamedStep(step, controller, item, vars, childPos)) {
+                        consumer.accept(item, null, -1, itemDepth);
+                        if (outermostOnly && c.depth() >= itemDepth) {
+                            c.skipSubtree(itemDepth);
                         }
                     }
                 }
-            } else if (event == XMLStreamConstants.END_ELEMENT) {
-                if (c.depth() <= rootDepth) {
-                    sCtx.updateCurrentNode();
-                    break;
+            } else if (ev == XMLStreamConstants.CHARACTERS || ev == XMLStreamConstants.CDATA
+                    || ev == XMLStreamConstants.COMMENT || ev == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                sCtx.updateCurrentNode();
+                StreamedNodeItem item = sCtx.currentNode();
+                int itemDepth = sCtx.depth();
+                if (PatternMatcher.matchesNodeTest(step.nodeTest(), item, step.axis())) {
+                    childPos++;
+                    if (PatternMatcher.matchesStreamedStep(step, controller, item, vars, childPos)) {
+                        consumer.accept(item, null, -1, itemDepth);
+                    }
                 }
+            } else if (ev == XMLStreamConstants.END_ELEMENT && (rootDepth == 0 ? c.depth() == 0 : c.depth() < rootDepth)) {
+                sCtx.updateCurrentNode();
+                break;
             }
         }
     }
@@ -288,6 +294,11 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
         StepExpr currentStep = steps.get(stepIdx);
         boolean isLastStep = stepIdx == steps.size() - 1;
+
+        if (isLastStep) {
+            navigateSingleStep(controller, sCtx, currentStep, consumer);
+            return;
+        }
 
         if (currentStep.axis() == Axis.DESCENDANT || currentStep.axis() == Axis.DESCENDANT_OR_SELF) {
             navigateCrawling(controller, sCtx, currentStep, consumer, false);
@@ -320,11 +331,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 if (PatternMatcher.matchesNodeTest(currentStep.nodeTest(), child, currentStep.axis())) {
                     childPos++;
                     if (PatternMatcher.matchesStreamedStep(currentStep, controller, child, vars, childPos)) {
-                        if (isLastStep) {
-                            consumer.accept(child, null, -1, chDepth);
-                        } else {
-                            navigatePathSteps(controller, sCtx, steps, stepIdx + 1, consumer);
-                        }
+                        navigatePathSteps(controller, sCtx, steps, stepIdx + 1, consumer);
                     }
                 }
                 if (child.nodeKind() == NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
@@ -338,11 +345,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 if (PatternMatcher.matchesNodeTest(currentStep.nodeTest(), child, currentStep.axis())) {
                     childPos++;
                     if (PatternMatcher.matchesStreamedStep(currentStep, controller, child, vars, childPos)) {
-                        if (isLastStep) {
-                            consumer.accept(child, null, -1, chDepth);
-                        } else {
-                            navigatePathSteps(controller, sCtx, steps, stepIdx + 1, consumer);
-                        }
+                        navigatePathSteps(controller, sCtx, steps, stepIdx + 1, consumer);
                     }
                 }
                 if (child.nodeKind() == NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
@@ -354,7 +357,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
     private void navigateAllChildren(StreamContext sCtx, Controller.StreamNodeConsumer consumer) throws Exception {
         int parentDepth = sCtx.depth();
-        while (sCtx.nextChildElement(parentDepth)) {
+        while (sCtx.nextChildNode(parentDepth)) {
             StreamedNodeItem child = sCtx.currentNode();
             int chDepth = sCtx.depth();
             consumer.accept(child, null, -1, chDepth);
@@ -369,13 +372,49 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
         Map<String, Sequence> vars = controller.currentVariables();
 
         if (step.axis() == Axis.ATTRIBUTE) {
-            StreamedNodeItem current = sCtx.currentNode();
-            if (current != null && current.nodeKind() == NodeKind.ELEMENT) {
-                for (StreamedNodeItem attr : current.attributes()) {
-                    if (PatternMatcher.matchesNodeTest(step.nodeTest(), attr, Axis.ATTRIBUTE)) {
-                        consumer.accept(attr, null, -1, sCtx.depth());
+            StreamedNodeItem currentElem = sCtx.currentNode();
+            if (currentElem != null && currentElem.nodeKind() == NodeKind.ELEMENT) {
+                int attrPos = 0;
+                for (StreamedNodeItem attr : currentElem.attributes()) {
+                    if (PatternMatcher.matchesNodeTest(step.nodeTest(), attr, step.axis())) {
+                        attrPos++;
+                        if (PatternMatcher.matchesStreamedStep(step, controller, attr, vars, attrPos)) {
+                            sCtx.setCurrentNode(attr);
+                            try {
+                                consumer.accept(attr, null, -1, sCtx.depth());
+                            } finally {
+                                sCtx.setCurrentNode(currentElem);
+                            }
+                        }
                     }
                 }
+            }
+        } else if (step.axis() == Axis.ANCESTOR || step.axis() == Axis.ANCESTOR_OR_SELF) {
+            List<StaxStreamCursor.AncestorElement> ancestors = sCtx.cursor().getAncestorElements();
+            int d = 1;
+            int pos = 0;
+            for (StaxStreamCursor.AncestorElement a : ancestors) {
+                StreamedNodeItem aItem = StreamedNodeItem.forAncestor(sCtx, a, d++);
+                if (PatternMatcher.matchesNodeTest(step.nodeTest(), aItem, step.axis())) {
+                    pos++;
+                    if (PatternMatcher.matchesStreamedStep(step, controller, aItem, vars, pos)) {
+                        consumer.accept(aItem, null, -1, d - 1);
+                    }
+                }
+            }
+            if (step.axis() == Axis.ANCESTOR_OR_SELF) {
+                StreamedNodeItem current = sCtx.currentNode();
+                if (PatternMatcher.matchesNodeTest(step.nodeTest(), current, step.axis())) {
+                    pos++;
+                    if (PatternMatcher.matchesStreamedStep(step, controller, current, vars, pos)) {
+                        consumer.accept(current, null, -1, sCtx.depth());
+                    }
+                }
+            }
+        } else if (step.axis() == Axis.SELF) {
+            StreamedNodeItem current = sCtx.currentNode();
+            if (PatternMatcher.matchesStreamedStep(step, controller, current, vars)) {
+                consumer.accept(current, null, -1, sCtx.depth());
             }
         } else if (step.axis() == Axis.CHILD) {
             int parentDepth = sCtx.depth();
@@ -420,11 +459,6 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 }
             }
             navigateCrawling(controller, sCtx, step, consumer, false);
-        } else if (step.axis() == Axis.SELF) {
-            StreamedNodeItem current = sCtx.currentNode();
-            if (PatternMatcher.matchesStreamedStep(step, controller, current, vars)) {
-                consumer.accept(current, null, -1, sCtx.depth());
-            }
         }
     }
 

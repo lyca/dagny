@@ -1195,9 +1195,7 @@ public final class XPathEvaluator {
         if (a == b) return true;
         if (a == null || b == null) return false;
         if (a instanceof NodeItem na && b instanceof NodeItem nb) {
-            if (na.nodeStore() == nb.nodeStore()) {
-                return na.nodeId() == nb.nodeId();
-            }
+            return na.nodeStore() == nb.nodeStore() && na.nodeId() == nb.nodeId();
         }
         if (a.nodeKind() != b.nodeKind()) return false;
         if (!Objects.equals(a.localName(), b.localName())) return false;

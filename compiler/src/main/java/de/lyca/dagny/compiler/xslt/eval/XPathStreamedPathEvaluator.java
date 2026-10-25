@@ -3,6 +3,7 @@ package de.lyca.dagny.compiler.xslt.eval;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.streaming.StaxStreamCursor;
@@ -49,8 +50,8 @@ final class XPathStreamedPathEvaluator {
                 s.axis() == Axis.ANCESTOR || s.axis() == Axis.ANCESTOR_OR_SELF || s.axis() == Axis.PARENT);
         boolean isPureLocalStep = steps.stream().allMatch(s ->
                 s.axis() == Axis.ATTRIBUTE || s.axis() == Axis.SELF);
-        boolean shouldMaterialize = (!isPureLocalStep && sni.nodeKind() == NodeKind.DOCUMENT) || hasUpwardAxis;
-        if (shouldMaterialize && sni.streamContext() != null && (sni.nodeKind() == NodeKind.DOCUMENT || sni.depth() <= 1)) {
+        boolean shouldMaterialize = !isPureLocalStep && sni.nodeKind() == NodeKind.DOCUMENT;
+        if (shouldMaterialize && sni.streamContext() != null) {
             NodeItem doc = sni.streamContext().getOrMaterializeDocument();
             if (doc != null) {
                 List<NodeItem> currentNodes;
@@ -245,6 +246,11 @@ final class XPathStreamedPathEvaluator {
                                     next.add(parentItem);
                                 }
                             }
+                        } else if (currentSni.depth() == 1 && currentSni.nodeKind() != NodeKind.DOCUMENT && currentSni.streamContext() != null) {
+                            StreamedNodeItem docNode = new StreamedNodeItem(currentSni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", null);
+                            if (matchesStreamedNodeTest(step.nodeTest(), docNode) && testStreamedPredicates(step.predicates(), docNode, ctx, 1)) {
+                                next.add(docNode);
+                            }
                         }
                     } else if (step.axis() == Axis.ANCESTOR || step.axis() == Axis.ANCESTOR_OR_SELF) {
                         if (currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
@@ -268,13 +274,19 @@ final class XPathStreamedPathEvaluator {
                                     candidates.add(ancItem);
                                 }
                             }
+                            if (currentSni.nodeKind() != NodeKind.DOCUMENT) {
+                                StreamedNodeItem docNode = new StreamedNodeItem(currentSni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", null);
+                                if (matchesStreamedNodeTest(step.nodeTest(), docNode)) {
+                                    candidates.add(docNode);
+                                }
+                            }
 
                             for (XPathNode pred : step.predicates()) {
                                 List<StreamedNodeItem> nextCandidates = new ArrayList<>();
                                 int count = candidates.size();
                                 for (int i = 0; i < count; i++) {
                                     StreamedNodeItem cand = candidates.get(i);
-                                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), cand, i + 1, count, ctx.vars());
+                                    DynamicContext stepCtx = createPredicateContext(ctx, cand, i + 1, count);
                                     Sequence res = XPathEvaluator.eval(pred, stepCtx);
                                     Item head = res != null ? res.head() : null;
                                     if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
@@ -347,6 +359,30 @@ final class XPathStreamedPathEvaluator {
         return Sequence.of(current.toArray(Item[]::new));
     }
 
+    private static DynamicContext createPredicateContext(DynamicContext ctx, Item cand, int pos, int size) {
+        NodeStore candStore = cand instanceof NodeItem ni ? ni.nodeStore() : null;
+        int candNodeId = cand instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE;
+        return new DynamicContext(
+                ctx.controller(),
+                candStore,
+                candNodeId,
+                pos,
+                size,
+                ctx.vars(),
+                cand,
+                ctx.currentNode(),
+                ctx.currentItem(),
+                true,
+                false,
+                ctx.isDynamicEvaluation(),
+                ctx.baseUri(),
+                ctx.isSchemaAware(),
+                ctx.defaultCollation(),
+                ctx.isStaticContext(),
+                ctx.slots()
+        );
+    }
+
     private static boolean matchesStreamedWildcard(WildcardTest wt, StreamedNodeItem node) {
         if (node.nodeKind() != NodeKind.ELEMENT && node.nodeKind() != NodeKind.ATTRIBUTE) return false;
         if (wt.localName() != null && !"*".equals(wt.localName()) && !Objects.equals(wt.localName(), node.localName())) return false;
@@ -378,7 +414,7 @@ final class XPathStreamedPathEvaluator {
         for (int i = 0; i < predicates.size(); i++) {
             XPathNode pred = predicates.get(i);
             int pos = ++predPositions[i];
-            DynamicContext predCtx = new DynamicContext(ctx.controller(), item, pos, -1, ctx.vars());
+            DynamicContext predCtx = createPredicateContext(ctx, item, pos, -1);
             Sequence res = XPathEvaluator.eval(pred, predCtx);
             Item head = res != null ? res.head() : null;
             if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
@@ -395,7 +431,7 @@ final class XPathStreamedPathEvaluator {
     private static boolean testStreamedPredicates(List<XPathNode> predicates, Item item, DynamicContext ctx, int position) {
         if (predicates == null || predicates.isEmpty()) return true;
         for (XPathNode pred : predicates) {
-            DynamicContext predCtx = new DynamicContext(ctx.controller(), item, position, -1, ctx.vars());
+            DynamicContext predCtx = createPredicateContext(ctx, item, position, -1);
             Sequence res = XPathEvaluator.eval(pred, predCtx);
             Item head = res != null ? res.head() : null;
             if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {

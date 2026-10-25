@@ -157,9 +157,6 @@ public final class StreamingTemplateDispatcher {
                         sCtx.setCurrentNode(prevNode);
                         TransformRuntime.popIteration();
                     }
-                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
-                        sCtx.cursor().skipSubtree(depth);
-                    }
                 });
             } else {
                 int parentDepth = sCtx.depth();
@@ -230,9 +227,6 @@ public final class StreamingTemplateDispatcher {
                         return;
                     }
                     IterateRuntime.advanceIterateParams(controller);
-                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
-                        sCtx.cursor().skipSubtree(depth);
-                    }
                 });
                 if (!broken[0] && hasOnCompletion) {
                     stylesheet.invokeIterateOnCompletion(iterIdx, controller, null, -1, serializer);
