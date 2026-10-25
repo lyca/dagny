@@ -266,7 +266,7 @@ public final class MapItem implements FunctionItem {
             if (item instanceof FunctionItem) {
                 throw new XsltTypeError("XPTY0004", "Function items cannot be used as map keys");
             }
-            if (item instanceof NodeItem ni) {
+            if (item instanceof XdmNode ni) {
                 this.item = UntypedAtomic.of(ni.stringValue());
             } else {
                 this.item = item;

@@ -457,19 +457,44 @@ public class StaxStreamCursor implements AutoCloseable {
      * Materializes a snapshot of a non-element streamed node (attribute, text, comment, PI, or document).
      */
     public NodeItem materializeSnapshotNode(StreamedNodeItem sni) throws XMLStreamException {
-        if (sni.nodeKind() == NodeKind.ELEMENT) {
-            return materializeSnapshotSubtree();
-        }
         if (sni.nodeKind() == NodeKind.DOCUMENT) {
             return materializeDocument();
+        }
+        if (sni.nodeKind() == NodeKind.ELEMENT) {
+            if (reader.getEventType() == XMLStreamConstants.START_ELEMENT && depth == sni.depth()) {
+                return materializeSnapshotSubtree();
+            }
+            FlatNodeStoreBuilder builder = createBuilder();
+            builder.startDocument();
+            List<AncestorElement> ancestors = ancestorStack;
+            int targetIdx = Math.min(sni.depth() - 1, ancestors.size() - 1);
+            int targetNodeId = -1;
+            for (int i = 0; i <= targetIdx && i < ancestors.size(); i++) {
+                AncestorElement a = ancestors.get(i);
+                int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
+                if (i == targetIdx) {
+                    targetNodeId = aid;
+                }
+                for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
+                    builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
+                }
+                for (AncestorElement.AttributeData ad : a.attributes()) {
+                    builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
+                }
+            }
+            for (int i = 0; i <= targetIdx && i < ancestors.size(); i++) {
+                builder.endElement();
+            }
+            builder.endDocument();
+            FlatNodeStore store = builder.build();
+            return NodeItem.of(store, targetNodeId != -1 ? targetNodeId : store.getDocumentNode());
         }
         FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
 
-        List<AncestorElement> ancestors = new ArrayList<>(getAncestorElements());
-        if (!ancestorStack.isEmpty()) {
-            ancestors.add(ancestorStack.get(ancestorStack.size() - 1));
-        }
+        int targetDepth = sni.depth() > 0 ? sni.depth() : ancestorStack.size();
+        int count = Math.min(targetDepth, ancestorStack.size());
+        List<AncestorElement> ancestors = count > 0 ? new ArrayList<>(ancestorStack.subList(0, count)) : Collections.emptyList();
 
         for (AncestorElement a : ancestors) {
             int aid = builder.startElement(a.prefix(), a.uri(), a.localName());

@@ -38,35 +38,42 @@ public final class StreamingTemplateDispatcher {
         Controller.StreamingNavigatorBridge bridge = controller.streamingNavigatorBridge();
 
         try {
+            int[] pos = new int[] { 0 };
             if (bridge != null) {
                 bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
-                    if (store != null || contextNode >= 0) {
-                        stylesheet.applyTemplates(controller, store, contextNode, effMode, serializer);
-                    } else {
-                        boolean isStreamable = stylesheet.isModeStreamable(effMode);
-                        if (!isStreamable) {
-                            NodeItem slice = sCtx.cursor().materializeSubtree();
-                            stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    try {
+                        if (store != null || contextNode >= 0) {
+                            stylesheet.applyTemplates(controller, store, contextNode, effMode, serializer);
                         } else {
-                            StreamedNodeItem prevNode = sCtx.currentNode();
-                            if (item != null) sCtx.setCurrentNode(item);
-                            int cNode = contextNode;
-                            boolean synthRegistered = false;
-                            if (cNode < 0 && item != null) {
-                                cNode = controller.registerSyntheticItem(item);
-                                synthRegistered = true;
-                            }
-                            try {
-                                stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
-                            } finally {
-                                if (synthRegistered) {
-                                    controller.removeSyntheticItem(cNode);
+                            boolean isStreamable = stylesheet.isModeStreamable(effMode);
+                            if (!isStreamable) {
+                                NodeItem slice = sCtx.cursor().materializeSubtree();
+                                stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
+                            } else {
+                                StreamedNodeItem prevNode = sCtx.currentNode();
+                                if (item != null) sCtx.setCurrentNode(item);
+                                int cNode = contextNode;
+                                boolean synthRegistered = false;
+                                if (cNode < 0 && item != null) {
+                                    cNode = controller.registerSyntheticItem(item);
+                                    synthRegistered = true;
                                 }
-                                sCtx.setCurrentNode(prevNode);
+                                try {
+                                    stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
+                                } finally {
+                                    if (synthRegistered) {
+                                        controller.removeSyntheticItem(cNode);
+                                    }
+                                    sCtx.setCurrentNode(prevNode);
+                                }
                             }
                         }
+                    } finally {
+                        TransformRuntime.popIteration();
                     }
-                    if ((item == null || item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT) && sCtx.depth() >= depth) {
+                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
                         sCtx.cursor().skipSubtree(depth);
                     }
                 });
@@ -74,18 +81,24 @@ public final class StreamingTemplateDispatcher {
                 int parentDepth = sCtx.depth();
                 while (sCtx.nextChildElement(parentDepth)) {
                     int chDepth = sCtx.depth();
-                    boolean isStreamable = stylesheet.isModeStreamable(effMode);
-                    if (!isStreamable) {
-                        NodeItem slice = sCtx.cursor().materializeSubtree();
-                        stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
-                    } else {
-                        StreamedNodeItem item = sCtx.currentNode();
-                        int cNode = controller.registerSyntheticItem(item);
-                        try {
-                            stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
-                        } finally {
-                            controller.removeSyntheticItem(cNode);
+                    pos[0]++;
+                    TransformRuntime.pushIteration(pos[0], -1);
+                    try {
+                        boolean isStreamable = stylesheet.isModeStreamable(effMode);
+                        if (!isStreamable) {
+                            NodeItem slice = sCtx.cursor().materializeSubtree();
+                            stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
+                        } else {
+                            StreamedNodeItem item = sCtx.currentNode();
+                            int cNode = controller.registerSyntheticItem(item);
+                            try {
+                                stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
+                            } finally {
+                                controller.removeSyntheticItem(cNode);
+                            }
                         }
+                    } finally {
+                        TransformRuntime.popIteration();
                     }
                     if (sCtx.depth() >= chDepth) {
                         sCtx.cursor().skipSubtree(chDepth);

@@ -25,7 +25,12 @@ public final class XmlToJsonConverter {
             return EmptySequence.INSTANCE;
         }
         Item head = nodeSeq.head();
-        if (!(head instanceof NodeItem nodeItem)) {
+        NodeItem nodeItem;
+        if (head instanceof NodeItem ni) {
+            nodeItem = ni;
+        } else if (head instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            nodeItem = sni.materializeSubtree();
+        } else {
             throw new XsltTypeError("XPTY0004", "Context item for xml-to-json must be a node, found: " + head);
         }
 

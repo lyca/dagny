@@ -818,282 +818,11 @@ public final class XPathEvaluator {
     }
 
 
-    private static List<StepExpr> normalizeStreamedSteps(List<StepExpr> steps) {
-        if (steps.size() < 2) return steps;
-        List<StepExpr> result = new ArrayList<>(steps.size());
-        for (int i = 0; i < steps.size(); i++) {
-            StepExpr s = steps.get(i);
-            if (s.axis() == Axis.DESCENDANT_OR_SELF
-                    && s.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.ANY
-                    && (s.predicates() == null || s.predicates().isEmpty())
-                    && i + 1 < steps.size() && steps.get(i + 1).axis() == Axis.CHILD) {
-                StepExpr next = steps.get(i + 1);
-                result.add(new StepExpr(Axis.DESCENDANT, next.nodeTest(), next.predicates(), next.location()));
-                i++;
-            } else {
-                result.add(s);
-            }
-        }
-        return result;
+    static Sequence evalStreamedPath(de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, List<StepExpr> steps, DynamicContext ctx) {
+        return XPathStreamedPathEvaluator.evalStreamedPath(sni, steps, ctx);
     }
 
-    private static Sequence evalStreamedPath(de.lyca.dagny.runtime.streaming.StreamedNodeItem sni, List<StepExpr> steps, DynamicContext ctx) {
-        if (steps.isEmpty()) {
-            return sni;
-        }
-        steps = normalizeStreamedSteps(steps);
-        List<Item> current = List.of(sni);
-        for (StepExpr step : steps) {
-            List<Item> next = new ArrayList<>();
-            List<NodeItem> grounded = new ArrayList<>();
-            for (Item itm : current) {
-                if (itm instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem currentSni) {
-                    if (step.axis() == Axis.ATTRIBUTE) {
-                        if (step.nodeTest() instanceof NameTest nt) {
-                            de.lyca.dagny.runtime.streaming.StreamedNodeItem attr = currentSni.getAttribute(nt.localName(), nt.uri());
-                            if (attr != null && testStreamedPredicates(step.predicates(), attr, ctx, 1)) {
-                                next.add(attr);
-                            }
-                        } else if (step.nodeTest() instanceof WildcardTest wt) {
-                            int attrPos = 0;
-                            for (de.lyca.dagny.runtime.streaming.StreamedNodeItem attr : currentSni.attributes()) {
-                                if (matchesStreamedWildcard(wt, attr)) {
-                                    attrPos++;
-                                    if (testStreamedPredicates(step.predicates(), attr, ctx, attrPos)) {
-                                        next.add(attr);
-                                    }
-                                }
-                            }
-                        }
-                    } else if (step.axis() == Axis.SELF) {
-                        if (matchesStreamedNodeTest(step.nodeTest(), currentSni) && testStreamedPredicates(step.predicates(), currentSni, ctx, ctx.position())) {
-                            next.add(currentSni);
-                        }
-                    } else if (step.axis() == Axis.CHILD && currentSni.nodeKind() == NodeKind.DOCUMENT) {
-                        try {
-                            de.lyca.dagny.runtime.streaming.StaxStreamCursor c = currentSni.streamContext().cursor();
-                            if (c.getEventType() == javax.xml.stream.XMLStreamConstants.START_DOCUMENT || c.depth() == 0) {
-                                while (c.hasNext()) {
-                                    int ev = c.next();
-                                    if (ev == javax.xml.stream.XMLStreamConstants.START_ELEMENT) {
-                                        currentSni.streamContext().updateCurrentNode();
-                                        de.lyca.dagny.runtime.streaming.StreamedNodeItem rootElem = currentSni.streamContext().currentNode();
-                                        if (matchesStreamedNodeTest(step.nodeTest(), rootElem) && testStreamedPredicates(step.predicates(), rootElem, ctx, 1)) {
-                                            next.add(rootElem);
-                                        }
-                                        break;
-                                    }
-                                }
-                            } else if (c.depth() == 1) {
-                                de.lyca.dagny.runtime.streaming.StreamedNodeItem rootElem = currentSni.streamContext().currentNode();
-                                if (matchesStreamedNodeTest(step.nodeTest(), rootElem) && testStreamedPredicates(step.predicates(), rootElem, ctx, 1)) {
-                                    next.add(rootElem);
-                                }
-                            }
-                        } catch (javax.xml.stream.XMLStreamException e) {
-                            throw new RuntimeException("Failed to advance stream cursor to root element", e);
-                        }
-                    } else if (step.axis() == Axis.CHILD && currentSni.nodeKind() == NodeKind.ELEMENT) {
-                        try {
-                            de.lyca.dagny.runtime.streaming.StreamContext sCtx = currentSni.streamContext();
-                            int parentDepth = currentSni.depth();
-                            int childPos = 0;
-                            boolean onlyElements = step.nodeTest() instanceof NameTest
-                                    || step.nodeTest() instanceof WildcardTest
-                                    || (step.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.ELEMENT);
-                            if (onlyElements) {
-                                while (sCtx.nextChildElement(parentDepth)) {
-                                    de.lyca.dagny.runtime.streaming.StreamedNodeItem childItem = sCtx.currentNode();
-                                    int chDepth = sCtx.depth();
-                                    if (matchesStreamedNodeTest(step.nodeTest(), childItem)) {
-                                        childPos++;
-                                        if (testStreamedPredicates(step.predicates(), childItem, ctx, childPos)) {
-                                            NodeItem materialized = sCtx.cursor().materializeSnapshotSubtree();
-                                            next.add(materialized);
-                                        }
-                                    }
-                                    if (childItem.nodeKind() == NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
-                                        sCtx.cursor().skipSubtree(chDepth);
-                                    }
-                                }
-                            } else {
-                                while (sCtx.nextChildNode(parentDepth)) {
-                                    de.lyca.dagny.runtime.streaming.StreamedNodeItem childItem = sCtx.currentNode();
-                                    int chDepth = sCtx.depth();
-                                    if (matchesStreamedNodeTest(step.nodeTest(), childItem)) {
-                                        childPos++;
-                                        if (testStreamedPredicates(step.predicates(), childItem, ctx, childPos)) {
-                                            if (childItem.nodeKind() == NodeKind.ELEMENT) {
-                                                NodeItem materialized = sCtx.cursor().materializeSnapshotSubtree();
-                                                next.add(materialized);
-                                            } else {
-                                                next.add(childItem);
-                                            }
-                                        }
-                                    }
-                                    if (childItem.nodeKind() == NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
-                                        sCtx.cursor().skipSubtree(chDepth);
-                                    }
-                                }
-                            }
-                        } catch (javax.xml.stream.XMLStreamException e) {
-                            throw new RuntimeException("Failed while streaming child elements", e);
-                        }
-                    } else if (step.axis() == Axis.DESCENDANT) {
-                        try {
-                            de.lyca.dagny.runtime.streaming.StreamContext sCtx = currentSni.streamContext();
-                            de.lyca.dagny.runtime.streaming.StaxStreamCursor cursor = sCtx.cursor();
-                            int startDepth = currentSni.depth();
-                            int descPos = 0;
-                            while (cursor.hasNext()) {
-                                int ev = cursor.next();
-                                if (ev == javax.xml.stream.XMLStreamConstants.START_ELEMENT) {
-                                    sCtx.updateCurrentNode();
-                                    de.lyca.dagny.runtime.streaming.StreamedNodeItem descItem = sCtx.currentNode();
-                                    if (matchesStreamedNodeTest(step.nodeTest(), descItem)) {
-                                        descPos++;
-                                        if (testStreamedPredicates(step.predicates(), descItem, ctx, descPos)) {
-                                            NodeItem materialized = cursor.materializeSnapshotSubtree();
-                                            next.add(materialized);
-                                            List<NodeItem> nestedDescendants = evalStep(
-                                                    List.of(materialized),
-                                                    new StepExpr(Axis.DESCENDANT, step.nodeTest(), step.predicates(), step.location()),
-                                                    ctx
-                                            );
-                                            if (nestedDescendants != null && !nestedDescendants.isEmpty()) {
-                                                next.addAll(nestedDescendants);
-                                            }
-                                        }
-                                    }
-                                } else if (ev == javax.xml.stream.XMLStreamConstants.CHARACTERS || ev == javax.xml.stream.XMLStreamConstants.CDATA
-                                        || ev == javax.xml.stream.XMLStreamConstants.COMMENT || ev == javax.xml.stream.XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                                    sCtx.updateCurrentNode();
-                                    de.lyca.dagny.runtime.streaming.StreamedNodeItem descItem = sCtx.currentNode();
-                                    if (matchesStreamedNodeTest(step.nodeTest(), descItem)) {
-                                        descPos++;
-                                        if (testStreamedPredicates(step.predicates(), descItem, ctx, descPos)) {
-                                            next.add(descItem);
-                                        }
-                                    }
-                                } else if (ev == javax.xml.stream.XMLStreamConstants.END_ELEMENT) {
-                                    if (startDepth == 0 ? cursor.depth() == 0 : cursor.depth() < startDepth) {
-                                        sCtx.updateCurrentNode();
-                                        break;
-                                    }
-                                }
-                            }
-                        } catch (javax.xml.stream.XMLStreamException e) {
-                            throw new RuntimeException("Failed while streaming descendant elements", e);
-                        }
-                    } else if (step.axis() == Axis.PARENT) {
-                        if (currentSni.depth() > 1 && currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
-                            List<de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement> allAncestors =
-                                    currentSni.streamContext().cursor().getAncestorStack();
-                            int parentIdx = currentSni.depth() - 2;
-                            if (parentIdx >= 0 && parentIdx < allAncestors.size()) {
-                                de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement p = allAncestors.get(parentIdx);
-                                de.lyca.dagny.runtime.streaming.StreamedNodeItem parentItem = new de.lyca.dagny.runtime.streaming.StreamedNodeItem(
-                                        currentSni.streamContext(), NodeKind.ELEMENT, currentSni.depth() - 1, p.prefix(), p.localName(), p.uri(), null);
-                                if (matchesStreamedNodeTest(step.nodeTest(), parentItem) && testStreamedPredicates(step.predicates(), parentItem, ctx, 1)) {
-                                    next.add(parentItem);
-                                }
-                            }
-                        } else if (currentSni.depth() == 1) {
-                            de.lyca.dagny.runtime.streaming.StreamedNodeItem docItem = new de.lyca.dagny.runtime.streaming.StreamedNodeItem(
-                                    currentSni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
-                            if (matchesStreamedNodeTest(step.nodeTest(), docItem) && testStreamedPredicates(step.predicates(), docItem, ctx, 1)) {
-                                next.add(docItem);
-                            }
-                        }
-                    } else if (step.axis() == Axis.ANCESTOR || step.axis() == Axis.ANCESTOR_OR_SELF) {
-                        if (currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
-                            de.lyca.dagny.runtime.streaming.StreamedNodeItem docItem = new de.lyca.dagny.runtime.streaming.StreamedNodeItem(
-                                    currentSni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
-                            if (matchesStreamedNodeTest(step.nodeTest(), docItem) && testStreamedPredicates(step.predicates(), docItem, ctx, next.size() + 1)) {
-                                next.add(docItem);
-                            }
-                            List<de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement> allAncestors =
-                                    currentSni.streamContext().cursor().getAncestorStack();
-                            int ancLimit = Math.min(Math.max(0, currentSni.depth() - 1), allAncestors.size());
-
-                            for (int a = 0; a < ancLimit; a++) {
-                                de.lyca.dagny.runtime.streaming.StaxStreamCursor.AncestorElement p = allAncestors.get(a);
-                                de.lyca.dagny.runtime.streaming.StreamedNodeItem ancItem = new de.lyca.dagny.runtime.streaming.StreamedNodeItem(
-                                        currentSni.streamContext(), NodeKind.ELEMENT, a + 1, p.prefix(), p.localName(), p.uri(), null);
-                                if (matchesStreamedNodeTest(step.nodeTest(), ancItem) && testStreamedPredicates(step.predicates(), ancItem, ctx, next.size() + 1)) {
-                                    next.add(ancItem);
-                                }
-                            }
-                            if (step.axis() == Axis.ANCESTOR_OR_SELF && currentSni.nodeKind() == NodeKind.ELEMENT) {
-                                if (matchesStreamedNodeTest(step.nodeTest(), currentSni) && testStreamedPredicates(step.predicates(), currentSni, ctx, next.size() + 1)) {
-                                    next.add(currentSni);
-                                }
-                            }
-                        }
-                    }
-                } else if (itm instanceof NodeItem ni) {
-                    grounded.add(ni);
-                } else {
-                    next.add(itm);
-                }
-            }
-            if (!grounded.isEmpty()) {
-                next.addAll(evalStep(grounded, step, ctx));
-            }
-            current = next;
-            if (current.isEmpty()) {
-                return Sequence.empty();
-            }
-        }
-        if (current.isEmpty()) return Sequence.empty();
-        if (current.size() == 1) return current.get(0);
-        return Sequence.of(current.toArray(Item[]::new));
-    }
-
-    private static boolean matchesStreamedWildcard(WildcardTest wt, de.lyca.dagny.runtime.streaming.StreamedNodeItem node) {
-        if (node.nodeKind() != NodeKind.ELEMENT && node.nodeKind() != NodeKind.ATTRIBUTE) return false;
-        if (wt.localName() != null && !"*".equals(wt.localName()) && !Objects.equals(wt.localName(), node.localName())) return false;
-        if (wt.uri() != null && !"*".equals(wt.uri()) && !Objects.equals(wt.uri(), node.uri())) return false;
-        if (wt.prefix() != null && !"*".equals(wt.prefix()) && !Objects.equals(wt.prefix(), node.prefix())) return false;
-        return true;
-    }
-
-    private static boolean matchesStreamedNodeTest(NodeTest test, de.lyca.dagny.runtime.streaming.StreamedNodeItem node) {
-        if (test instanceof NameTest nt) {
-            if (node.nodeKind() != NodeKind.ELEMENT && node.nodeKind() != NodeKind.ATTRIBUTE) return false;
-            if (!Objects.equals(nt.localName(), node.localName())) return false;
-            if (nt.uri() != null) return Objects.equals(nt.uri(), node.uri());
-            return node.uri() == null || node.uri().isEmpty();
-        } else if (test instanceof WildcardTest wt) {
-            return matchesStreamedWildcard(wt, node);
-        } else if (test instanceof KindTest kt) {
-            return kt.kind() == NodeKind.ANY || kt.kind() == node.nodeKind();
-        }
-        return false;
-    }
-
-    private static boolean testStreamedPredicates(List<XPathNode> predicates, Item item, DynamicContext ctx) {
-        return testStreamedPredicates(predicates, item, ctx, 1);
-    }
-
-    private static boolean testStreamedPredicates(List<XPathNode> predicates, Item item, DynamicContext ctx, int position) {
-        if (predicates == null || predicates.isEmpty()) return true;
-        for (XPathNode pred : predicates) {
-            DynamicContext predCtx = new DynamicContext(ctx.controller(), item, position, -1, ctx.vars());
-            Sequence res = eval(pred, predCtx);
-            Item head = res != null ? res.head() : null;
-            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                if (Math.round(ai.asDouble()) != position) {
-                    return false;
-                }
-            } else if (!XdmCoercion.effectiveBooleanValue(res)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
+    static List<NodeItem> evalStep(List<NodeItem> contextNodes, StepExpr step, DynamicContext ctx) {
         AxisKind axis = toRuntimeAxis(step.axis());
         NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
 
@@ -1208,38 +937,38 @@ public final class XPathEvaluator {
             }
             case UNION -> {
                 Sequence right = eval(rightNode, ctx);
-                List<NodeItem> leftNodes = toNodeItemList(left);
-                List<NodeItem> rightNodes = toNodeItemList(right);
-                List<NodeItem> combined = new ArrayList<>(leftNodes.size() + rightNodes.size());
+                List<XdmNode> leftNodes = toNodeList(left);
+                List<XdmNode> rightNodes = toNodeList(right);
+                List<XdmNode> combined = new ArrayList<>(leftNodes.size() + rightNodes.size());
                 combined.addAll(leftNodes);
                 combined.addAll(rightNodes);
-                yield toDocumentOrderedNodeSequence(combined);
+                yield toDocumentOrderedSequence(combined);
             }
             case INTERSECT -> {
                 Sequence right = eval(rightNode, ctx);
-                List<NodeItem> leftNodes = toNodeItemList(left);
-                List<NodeItem> rightNodes = toNodeItemList(right);
-                Set<NodeItem> rightSet = new HashSet<>(rightNodes);
-                List<NodeItem> common = new ArrayList<>();
-                for (NodeItem ni : leftNodes) {
+                List<XdmNode> leftNodes = toNodeList(left);
+                List<XdmNode> rightNodes = toNodeList(right);
+                Set<XdmNode> rightSet = new HashSet<>(rightNodes);
+                List<XdmNode> common = new ArrayList<>();
+                for (XdmNode ni : leftNodes) {
                     if (rightSet.contains(ni)) {
                         common.add(ni);
                     }
                 }
-                yield toDocumentOrderedNodeSequence(common);
+                yield toDocumentOrderedSequence(common);
             }
             case EXCEPT -> {
                 Sequence right = eval(rightNode, ctx);
-                List<NodeItem> leftNodes = toNodeItemList(left);
-                List<NodeItem> rightNodes = toNodeItemList(right);
-                Set<NodeItem> rightSet = new HashSet<>(rightNodes);
-                List<NodeItem> diff = new ArrayList<>();
-                for (NodeItem ni : leftNodes) {
+                List<XdmNode> leftNodes = toNodeList(left);
+                List<XdmNode> rightNodes = toNodeList(right);
+                Set<XdmNode> rightSet = new HashSet<>(rightNodes);
+                List<XdmNode> diff = new ArrayList<>();
+                for (XdmNode ni : leftNodes) {
                     if (!rightSet.contains(ni)) {
                         diff.add(ni);
                     }
                 }
-                yield toDocumentOrderedNodeSequence(diff);
+                yield toDocumentOrderedSequence(diff);
             }
             case IS -> {
                 Sequence right = eval(rightNode, ctx);
@@ -1249,10 +978,13 @@ public final class XPathEvaluator {
                 }
                 Item li = left.head();
                 Item ri = right.head();
-                if (!(li instanceof NodeItem ln) || !(ri instanceof NodeItem rn)) {
+                if (!(li instanceof de.lyca.dagny.runtime.xdm.XdmNode ln) || !(ri instanceof de.lyca.dagny.runtime.xdm.XdmNode rn)) {
                     throw new XsltDynamicError("XPTY0004", "Operands to 'is' must be nodes");
                 }
-                yield BooleanValue.of(ln.nodeStore() == rn.nodeStore() && ln.nodeId() == rn.nodeId());
+                if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
+                    yield BooleanValue.of(lni.nodeStore() == rni.nodeStore() && lni.nodeId() == rni.nodeId());
+                }
+                yield BooleanValue.of(ln.equals(rn));
             }
             case NODE_BEFORE -> {
                 Sequence right = eval(rightNode, ctx);
@@ -1262,13 +994,19 @@ public final class XPathEvaluator {
                 }
                 Item li = left.head();
                 Item ri = right.head();
-                if (!(li instanceof NodeItem ln) || !(ri instanceof NodeItem rn)) {
+                if (!(li instanceof de.lyca.dagny.runtime.xdm.XdmNode ln) || !(ri instanceof de.lyca.dagny.runtime.xdm.XdmNode rn)) {
                     throw new XsltDynamicError("XPTY0004", "Operands to '<<' must be nodes");
                 }
-                if (ln.nodeStore() != rn.nodeStore()) {
-                    yield BooleanValue.of(ln.nodeStore().documentId() < rn.nodeStore().documentId());
+                if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
+                    if (lni.nodeStore() != rni.nodeStore()) {
+                        yield BooleanValue.of(lni.nodeStore().documentId() < rni.nodeStore().documentId());
+                    }
+                    yield BooleanValue.of(lni.nodeStore().compareDocumentOrder(lni.nodeId(), rni.nodeId()) < 0);
                 }
-                yield BooleanValue.of(ln.nodeStore().compareDocumentOrder(ln.nodeId(), rn.nodeId()) < 0);
+                if (ln instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem lsn && rn instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem rsn) {
+                    yield BooleanValue.of(lsn.depth() < rsn.depth());
+                }
+                yield BooleanValue.FALSE;
             }
             case NODE_AFTER -> {
                 Sequence right = eval(rightNode, ctx);
@@ -1278,13 +1016,19 @@ public final class XPathEvaluator {
                 }
                 Item li = left.head();
                 Item ri = right.head();
-                if (!(li instanceof NodeItem ln) || !(ri instanceof NodeItem rn)) {
+                if (!(li instanceof de.lyca.dagny.runtime.xdm.XdmNode ln) || !(ri instanceof de.lyca.dagny.runtime.xdm.XdmNode rn)) {
                     throw new XsltDynamicError("XPTY0004", "Operands to '>>' must be nodes");
                 }
-                if (ln.nodeStore() != rn.nodeStore()) {
-                    yield BooleanValue.of(ln.nodeStore().documentId() > rn.nodeStore().documentId());
+                if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
+                    if (lni.nodeStore() != rni.nodeStore()) {
+                        yield BooleanValue.of(lni.nodeStore().documentId() > rni.nodeStore().documentId());
+                    }
+                    yield BooleanValue.of(lni.nodeStore().compareDocumentOrder(lni.nodeId(), rni.nodeId()) > 0);
                 }
-                yield BooleanValue.of(ln.nodeStore().compareDocumentOrder(ln.nodeId(), rn.nodeId()) > 0);
+                if (ln instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem lsn && rn instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem rsn) {
+                    yield BooleanValue.of(lsn.depth() > rsn.depth());
+                }
+                yield BooleanValue.FALSE;
             }
             default -> Sequence.empty();
         };
@@ -1342,8 +1086,36 @@ public final class XPathEvaluator {
         return Sequence.of(distinct.toArray(Item[]::new));
     }
 
-    private static List<NodeItem> toNodeItemList(Sequence seq) {
-        List<NodeItem> list = new ArrayList<>();
+    public static Sequence toDocumentOrderedSequence(List<XdmNode> nodes) {
+        if (nodes.isEmpty()) {
+            return Sequence.empty();
+        }
+        boolean allNodeItems = true;
+        for (XdmNode n : nodes) {
+            if (!(n instanceof NodeItem)) {
+                allNodeItems = false;
+                break;
+            }
+        }
+        if (allNodeItems) {
+            List<NodeItem> niList = new ArrayList<>(nodes.size());
+            for (XdmNode n : nodes) {
+                niList.add((NodeItem) n);
+            }
+            return toDocumentOrderedNodeSequence(niList);
+        }
+        List<Item> distinct = new ArrayList<>();
+        Set<XdmNode> seen = new HashSet<>();
+        for (XdmNode xn : nodes) {
+            if (seen.add(xn)) {
+                distinct.add(xn);
+            }
+        }
+        return Sequence.of(distinct.toArray(Item[]::new));
+    }
+
+    private static List<XdmNode> toNodeList(Sequence seq) {
+        List<XdmNode> list = new ArrayList<>();
         if (seq instanceof NodeSequence ns) {
             int sz = ns.size();
             for (int i = 0; i < sz; i++) {
@@ -1353,8 +1125,8 @@ public final class XPathEvaluator {
             SequenceIterator it = seq.iterate();
             while (it.hasNext()) {
                 Item item = it.next();
-                if (item instanceof NodeItem ni) {
-                    list.add(ni);
+                if (item instanceof XdmNode xn) {
+                    list.add(xn);
                 } else {
                     throw new XsltDynamicError("XPTY0004", "Sequence operand of set operation contains non-node item: " + item);
                 }

@@ -160,7 +160,10 @@ public final class StreamedNodeItem implements XdmNode {
                 if (nodeKind == NodeKind.DOCUMENT) {
                     return streamContext.cursor().materializeDocument();
                 }
-                return streamContext.cursor().materializeSubtree();
+                if (nodeKind == NodeKind.ELEMENT && streamContext.cursor().getEventType() == XMLStreamConstants.START_ELEMENT && streamContext.cursor().depth() == depth) {
+                    return streamContext.cursor().materializeSubtree();
+                }
+                return de.lyca.dagny.runtime.fn.NodePathFunctions.copyStreamedNode(this);
             } catch (XMLStreamException e) {
                 throw new RuntimeException("Failed to materialize subtree for streaming node", e);
             }
@@ -175,7 +178,9 @@ public final class StreamedNodeItem implements XdmNode {
     public NodeItem snapshot() {
         if (streamContext != null && streamContext.cursor() != null) {
             try {
-                if (nodeKind == NodeKind.ELEMENT || nodeKind == NodeKind.DOCUMENT) {
+                if (nodeKind == NodeKind.DOCUMENT) {
+                    return streamContext.cursor().materializeDocument();
+                } else if (nodeKind == NodeKind.ELEMENT && streamContext.cursor().getEventType() == XMLStreamConstants.START_ELEMENT && streamContext.cursor().depth() == depth) {
                     return streamContext.cursor().materializeSnapshotSubtree();
                 } else {
                     return streamContext.cursor().materializeSnapshotNode(this);

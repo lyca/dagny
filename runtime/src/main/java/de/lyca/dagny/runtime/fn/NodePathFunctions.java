@@ -236,8 +236,23 @@ public final class NodePathFunctions {
     }
 
     public static NodeItem copyStreamedNode(StreamedNodeItem sni) {
-        if (sni.nodeKind() == NodeKind.ELEMENT || sni.nodeKind() == NodeKind.DOCUMENT) {
+        if (sni.nodeKind() == NodeKind.DOCUMENT) {
             return sni.materializeSubtree();
+        }
+        if (sni.nodeKind() == NodeKind.ELEMENT) {
+            if (sni.streamContext() != null && sni.streamContext().cursor() != null
+                    && sni.streamContext().cursor().getEventType() == javax.xml.stream.XMLStreamConstants.START_ELEMENT
+                    && sni.streamContext().cursor().depth() == sni.depth()) {
+                return sni.materializeSubtree();
+            }
+            FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
+            int rootId = builder.startRootElement(sni.prefix(), sni.uri(), sni.localName());
+            for (StreamedNodeItem attr : sni.attributes()) {
+                builder.addAttribute(attr.prefix(), attr.uri(), attr.localName(), attr.stringValue());
+            }
+            builder.endElement();
+            FlatNodeStore store = builder.build();
+            return NodeItem.of(store, rootId);
         }
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
         int rootId;
@@ -655,14 +670,37 @@ public final class NodePathFunctions {
     public static Sequence hasChildren(Sequence seq) {
         if (seq == null || seq.isEmpty()) return BooleanValue.FALSE;
         Item head = seq.head();
-        if (!(head instanceof NodeItem ni)) {
-            throw new XsltDynamicError("XPTY0004", "Argument to fn:has-children must be a node");
+        if (head instanceof NodeItem ni) {
+            byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
+            if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
+                return BooleanValue.of(ni.nodeStore().getFirstChild(ni.nodeId()) != -1);
+            }
+            return BooleanValue.FALSE;
+        } else if (head instanceof StreamedNodeItem sni) {
+            if (sni.nodeKind() == NodeKind.DOCUMENT) {
+                return BooleanValue.TRUE;
+            }
+            if (sni.nodeKind() == NodeKind.ELEMENT) {
+                if (sni.streamContext() != null && sni.streamContext().cursor() != null) {
+                    var cursor = sni.streamContext().cursor();
+                    if (sni.depth() < cursor.depth()) {
+                        return BooleanValue.TRUE;
+                    }
+                    var r2 = cursor.getReader2();
+                    if (r2 != null) {
+                        try {
+                            return BooleanValue.of(!r2.isEmptyElement());
+                        } catch (Exception ignored) {}
+                    }
+                    return BooleanValue.TRUE;
+                }
+                return BooleanValue.TRUE;
+            }
+            return BooleanValue.FALSE;
+        } else if (head instanceof de.lyca.dagny.runtime.xdm.XdmNode) {
+            return BooleanValue.FALSE;
         }
-        byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
-        if (kind == NodeKind.DOCUMENT || kind == NodeKind.ELEMENT) {
-            return BooleanValue.of(ni.nodeStore().getFirstChild(ni.nodeId()) != -1);
-        }
-        return BooleanValue.FALSE;
+        throw new XsltDynamicError("XPTY0004", "Argument to fn:has-children must be a node");
     }
 
     public static Sequence path(Sequence seq) {

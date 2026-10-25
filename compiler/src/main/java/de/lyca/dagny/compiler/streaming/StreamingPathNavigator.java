@@ -146,7 +146,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 if (store != null) {
                     consumer.accept(null, store, contextNode, depth);
                 } else if (item != null) {
-                    NodeItem slice = sCtx.cursor().materializeSnapshotSubtree();
+                    NodeItem slice = item.snapshot();
                     consumer.accept(null, slice.nodeStore(), slice.nodeId(), depth);
                 }
             });
@@ -159,7 +159,9 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 if (store != null) {
                     consumer.accept(null, store, contextNode, depth);
                 } else if (item != null) {
-                    NodeItem slice = sCtx.cursor().materializeSubtree();
+                    NodeItem slice = (item.nodeKind() == NodeKind.ELEMENT || item.nodeKind() == NodeKind.DOCUMENT)
+                            ? item.materializeSubtree()
+                            : de.lyca.dagny.runtime.fn.NodePathFunctions.copyStreamedNode(item);
                     consumer.accept(null, slice.nodeStore(), slice.nodeId(), depth);
                 }
             });
@@ -309,14 +311,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
             int d = 1;
             int pos = 0;
             for (StaxStreamCursor.AncestorElement a : ancestors) {
-                StreamedNodeItem aItem = new StreamedNodeItem(sCtx, NodeKind.ELEMENT, d++, a.prefix(), a.localName(), a.uri(), null);
-                if (a.attributes() != null) {
-                    List<StreamedNodeItem> attrs = new ArrayList<>();
-                    for (StaxStreamCursor.AncestorElement.AttributeData ad : a.attributes()) {
-                        attrs.add(new StreamedNodeItem(sCtx, NodeKind.ATTRIBUTE, d, ad.prefix(), ad.localName(), ad.uri(), ad.value()));
-                    }
-                    aItem.setAttributes(attrs);
-                }
+                StreamedNodeItem aItem = StreamedNodeItem.forAncestor(sCtx, a, d++);
                 if (PatternMatcher.matchesNodeTest(step.nodeTest(), aItem, step.axis())) {
                     pos++;
                     if (PatternMatcher.matchesStreamedStep(step, controller, aItem, vars, pos)) {

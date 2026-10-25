@@ -215,7 +215,7 @@ public final class TypeValidator {
             boolean allText = true;
             while (it.hasNext()) {
                 Item item = it.next();
-                if (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                if (item instanceof XdmNode ni && ni.nodeKind() == NodeKind.TEXT) {
                     textItems.add(item);
                 } else if (item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic) {
                     FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
@@ -268,7 +268,7 @@ public final class TypeValidator {
             boolean allText = true;
             while (it.hasNext()) {
                 Item item = it.next();
-                if (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                if (item instanceof XdmNode ni && ni.nodeKind() == NodeKind.TEXT) {
                     textItems.add(item);
                 } else if (item instanceof StringValue || item instanceof DoeStringValue || item instanceof UntypedAtomic) {
                     FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
@@ -365,7 +365,7 @@ public final class TypeValidator {
                 || baseType.startsWith("document-node") || baseType.startsWith("attribute") || baseType.startsWith("text") || baseType.startsWith("comment")) {
             return item;
         }
-        if (item instanceof NodeItem ni) {
+        if (item instanceof XdmNode ni) {
             return NodeSequence.castStringToTargetType(ni.stringValue(), baseType);
         }
         if (item instanceof UntypedAtomic ua) {
