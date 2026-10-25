@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.stream.XMLStreamConstants;
@@ -86,6 +87,7 @@ public final class StreamContext implements AutoCloseable {
 
     private final StaxStreamCursor cursor;
     private StreamedNodeItem currentNode;
+    private NodeItem cachedDocumentNode;
 
     // Active synchronized stream accumulators
     private final List<StreamAccumulatorInstance> activeAccumulators = new ArrayList<>();
@@ -131,6 +133,31 @@ public final class StreamContext implements AutoCloseable {
 
     public boolean hasNext() throws XMLStreamException {
         return cursor.hasNext();
+    }
+
+    /**
+     * Lazily materializes the streaming document into a shared memory-backed FlatNodeStore
+     * so that upward axes (ancestor, ancestor-or-self, parent) and multi-operand expressions
+     * share stable node identities and canonical document order.
+     */
+    public NodeItem getOrMaterializeDocument() {
+        if (cachedDocumentNode != null) {
+            return cachedDocumentNode;
+        }
+        try {
+            if (cursor.depth() > 0 || cursor.getEventType() != XMLStreamConstants.START_DOCUMENT) {
+                try {
+                    cursor.reset();
+                } catch (Exception ignored) {}
+            }
+            cachedDocumentNode = cursor.materializeDocument();
+            try {
+                cursor.reset();
+            } catch (Exception ignored) {}
+            return cachedDocumentNode;
+        } catch (XMLStreamException e) {
+            throw new RuntimeException("Failed to materialize streamed document", e);
+        }
     }
 
     /**

@@ -860,7 +860,7 @@ public final class XPathEvaluator {
             result.addAll(currentCandidates);
         }
 
-        return result;
+        return sortAndDeduplicateNodeItems(result);
     }
 
     private static boolean testPredicates(List<XPathNode> predicates, DynamicContext ctx) {
@@ -1035,9 +1035,9 @@ public final class XPathEvaluator {
     }
 
 
-    public static Sequence toDocumentOrderedNodeSequence(List<NodeItem> nodes) {
-        if (nodes.isEmpty()) {
-            return Sequence.empty();
+    public static List<NodeItem> sortAndDeduplicateNodeItems(List<NodeItem> nodes) {
+        if (nodes.size() <= 1) {
+            return nodes;
         }
         NodeStore firstStore = nodes.get(0).nodeStore();
         boolean allSameStore = true;
@@ -1068,7 +1068,11 @@ public final class XPathEvaluator {
                     nodeIds[i] = boxed[i];
                 }
             }
-            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+            List<NodeItem> result = new ArrayList<>(nodeIds.length);
+            for (int id : nodeIds) {
+                result.add(NodeItem.of(firstStore, id));
+            }
+            return result;
         }
         List<NodeItem> distinct = new ArrayList<>();
         Set<NodeItem> seen = new HashSet<>();
@@ -1083,7 +1087,30 @@ public final class XPathEvaluator {
             }
             return Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId());
         });
-        return Sequence.of(distinct.toArray(Item[]::new));
+        return distinct;
+    }
+
+    public static Sequence toDocumentOrderedNodeSequence(List<NodeItem> nodes) {
+        if (nodes.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<NodeItem> sorted = sortAndDeduplicateNodeItems(nodes);
+        if (sorted.isEmpty()) {
+            return Sequence.empty();
+        }
+        NodeStore firstStore = sorted.get(0).nodeStore();
+        boolean allSameStore = true;
+        for (NodeItem ni : sorted) {
+            if (ni.nodeStore() != firstStore) {
+                allSameStore = false;
+                break;
+            }
+        }
+        if (allSameStore) {
+            int[] nodeIds = sorted.stream().mapToInt(NodeItem::nodeId).toArray();
+            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+        }
+        return Sequence.of(sorted.toArray(Item[]::new));
     }
 
     public static Sequence toDocumentOrderedSequence(List<XdmNode> nodes) {

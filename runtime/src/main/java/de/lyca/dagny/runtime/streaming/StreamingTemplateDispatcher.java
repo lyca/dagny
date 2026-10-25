@@ -20,6 +20,7 @@ public final class StreamingTemplateDispatcher {
      * Determines whether execution is currently active on an unbuffered streaming cursor.
      */
     public static boolean isStreaming(Controller controller, NodeStore store, int contextNode) {
+        if (contextNode >= 1_000_000_000) return false;
         return (store == null || contextNode < 0) && controller != null && controller.hasStreamContext();
     }
 

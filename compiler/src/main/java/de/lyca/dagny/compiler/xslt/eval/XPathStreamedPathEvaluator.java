@@ -12,7 +12,10 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 final class XPathStreamedPathEvaluator {
     private XPathStreamedPathEvaluator() {}
@@ -41,6 +44,26 @@ final class XPathStreamedPathEvaluator {
             return sni;
         }
         steps = normalizeStreamedSteps(steps);
+
+        boolean hasUpwardAxis = steps.stream().anyMatch(s ->
+                s.axis() == Axis.ANCESTOR || s.axis() == Axis.ANCESTOR_OR_SELF || s.axis() == Axis.PARENT);
+        if (hasUpwardAxis && sni.streamContext() != null && (sni.nodeKind() == NodeKind.DOCUMENT || sni.depth() <= 1)) {
+            NodeItem doc = sni.streamContext().getOrMaterializeDocument();
+            if (doc != null) {
+                List<NodeItem> currentNodes;
+                if (sni.nodeKind() == NodeKind.DOCUMENT) {
+                    currentNodes = List.of(doc);
+                } else {
+                    int rootElemId = doc.nodeStore().getFirstChild(doc.nodeId());
+                    currentNodes = rootElemId >= 0 ? List.of(NodeItem.of(doc.nodeStore(), rootElemId)) : List.of(doc);
+                }
+                for (StepExpr step : steps) {
+                    currentNodes = XPathEvaluator.evalStep(currentNodes, step, ctx);
+                }
+                return XPathEvaluator.toDocumentOrderedNodeSequence(currentNodes);
+            }
+        }
+
         List<Item> current = List.of(sni);
         for (StepExpr step : steps) {
             List<Item> next = new ArrayList<>();
@@ -224,21 +247,47 @@ final class XPathStreamedPathEvaluator {
                         if (currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
                             List<StaxStreamCursor.AncestorElement> allAncestors =
                                     currentSni.streamContext().cursor().getAncestorStack();
-                            int ancLimit = Math.min(currentSni.depth() - 1, allAncestors.size());
+                            int ancLimit = currentSni.nodeKind() == NodeKind.ATTRIBUTE
+                                    ? Math.min(currentSni.depth(), allAncestors.size())
+                                    : Math.min(currentSni.depth() - 1, allAncestors.size());
 
-                            for (int a = 0; a < ancLimit; a++) {
+                            List<StreamedNodeItem> candidates = new ArrayList<>();
+                            if (step.axis() == Axis.ANCESTOR_OR_SELF) {
+                                if (matchesStreamedNodeTest(step.nodeTest(), currentSni)) {
+                                    candidates.add(currentSni);
+                                }
+                            }
+                            for (int a = ancLimit - 1; a >= 0; a--) {
                                 StaxStreamCursor.AncestorElement p = allAncestors.get(a);
                                 StreamedNodeItem ancItem = StreamedNodeItem.forAncestor(
                                         currentSni.streamContext(), p, a + 1);
-                                if (matchesStreamedNodeTest(step.nodeTest(), ancItem) && testStreamedPredicates(step.predicates(), ancItem, ctx, next.size() + 1)) {
-                                    next.add(ancItem);
+                                if (matchesStreamedNodeTest(step.nodeTest(), ancItem)) {
+                                    candidates.add(ancItem);
                                 }
                             }
-                            if (step.axis() == Axis.ANCESTOR_OR_SELF) {
-                                if (matchesStreamedNodeTest(step.nodeTest(), currentSni) && testStreamedPredicates(step.predicates(), currentSni, ctx, next.size() + 1)) {
-                                    next.add(currentSni);
+
+                            for (XPathNode pred : step.predicates()) {
+                                List<StreamedNodeItem> nextCandidates = new ArrayList<>();
+                                int count = candidates.size();
+                                for (int i = 0; i < count; i++) {
+                                    StreamedNodeItem cand = candidates.get(i);
+                                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), cand, i + 1, count, ctx.vars());
+                                    Sequence res = XPathEvaluator.eval(pred, stepCtx);
+                                    Item head = res != null ? res.head() : null;
+                                    if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                                        long pos = Math.round(ai.asDouble());
+                                        if (pos == i + 1) {
+                                            nextCandidates.add(cand);
+                                        }
+                                    } else if (XdmCoercion.effectiveBooleanValue(res)) {
+                                        nextCandidates.add(cand);
+                                    }
                                 }
+                                candidates = nextCandidates;
                             }
+
+                            Collections.reverse(candidates);
+                            next.addAll(candidates);
                         }
                     }
                 } else if (itm instanceof NodeItem ni) {
@@ -248,12 +297,49 @@ final class XPathStreamedPathEvaluator {
             if (!grounded.isEmpty()) {
                 next.addAll(XPathEvaluator.evalStep(grounded, step, ctx));
             }
+            boolean allNodeItems = true;
+            for (Item itm : next) {
+                if (!(itm instanceof NodeItem)) {
+                    allNodeItems = false;
+                    break;
+                }
+            }
+            if (allNodeItems && !next.isEmpty()) {
+                List<NodeItem> niList = new ArrayList<>(next.size());
+                for (Item itm : next) {
+                    niList.add((NodeItem) itm);
+                }
+                next = new ArrayList<>(XPathEvaluator.sortAndDeduplicateNodeItems(niList));
+            } else if (!next.isEmpty()) {
+                List<Item> distinct = new ArrayList<>(next.size());
+                Set<Item> seen = new HashSet<>();
+                for (Item itm : next) {
+                    if (seen.add(itm)) {
+                        distinct.add(itm);
+                    }
+                }
+                next = distinct;
+            }
             current = next;
             if (current.isEmpty()) {
                 return Sequence.empty();
             }
         }
         if (current.isEmpty()) return Sequence.empty();
+        boolean allNodeItems = true;
+        for (Item itm : current) {
+            if (!(itm instanceof NodeItem)) {
+                allNodeItems = false;
+                break;
+            }
+        }
+        if (allNodeItems) {
+            List<NodeItem> niList = new ArrayList<>(current.size());
+            for (Item itm : current) {
+                niList.add((NodeItem) itm);
+            }
+            return XPathEvaluator.toDocumentOrderedNodeSequence(niList);
+        }
         if (current.size() == 1) return current.get(0);
         return Sequence.of(current.toArray(Item[]::new));
     }
