@@ -650,6 +650,7 @@ public final class XPathEvaluator {
     }
 
     private static Sequence evalMapConstructor(List<MapEntry> entries, DynamicContext ctx) {
+        ctx = groundContextIfStreaming(ctx);
         MapItem.Builder builder = MapItem.builder();
         for (MapEntry entry : entries) {
             Sequence keySeq = eval(entry.key(), ctx);
@@ -892,7 +893,63 @@ public final class XPathEvaluator {
         return evalBinary(bin.op(), bin.left(), bin.right(), ctx);
     }
 
+    static DynamicContext groundContextIfStreaming(DynamicContext ctx) {
+        Item cItem = ctx.contextItem();
+        if (cItem == null && ctx.contextNode() >= 1_000_000_000 && ctx.controller() != null) {
+            cItem = ctx.controller().getSyntheticItem(ctx.contextNode());
+        }
+        if (cItem == null && ctx.controller() != null && ctx.controller().hasStreamContext()) {
+            cItem = ctx.controller().currentStreamedNode();
+        }
+        if (cItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            NodeItem grounded = (sni.nodeKind() == NodeKind.DOCUMENT && sni.streamContext() != null)
+                    ? sni.streamContext().getOrMaterializeDocument()
+                    : sni.snapshot();
+            if (grounded != null) {
+                return new DynamicContext(ctx.controller(), grounded, ctx.position(), ctx.size(), ctx.vars());
+            }
+        }
+        return ctx;
+    }
+
+    private static boolean hasChildOrDescendantAxis(XPathNode node) {
+        if (node == null) return false;
+        if (node instanceof StepExpr step) {
+            return step.axis() != Axis.ATTRIBUTE && step.axis() != Axis.SELF;
+        }
+        if (node instanceof PathExpr path) {
+            for (StepExpr step : path.steps()) {
+                if (step.axis() != Axis.ATTRIBUTE && step.axis() != Axis.SELF) {
+                    return true;
+                }
+            }
+            return hasChildOrDescendantAxis(path.initialExpr());
+        }
+        if (node instanceof BinaryExpr bin) {
+            return hasChildOrDescendantAxis(bin.left()) || hasChildOrDescendantAxis(bin.right());
+        }
+        if (node instanceof FunctionCallExpr fn) {
+            for (XPathNode arg : fn.arguments()) {
+                if (hasChildOrDescendantAxis(arg)) return true;
+            }
+        }
+        if (node instanceof FilterExpr filter) {
+            if (hasChildOrDescendantAxis(filter.expr())) return true;
+            for (XPathNode pred : filter.predicates()) {
+                if (hasChildOrDescendantAxis(pred)) return true;
+            }
+        }
+        return false;
+    }
+
     private static Sequence evalBinary(BinaryOp op, XPathNode leftNode, XPathNode rightNode, DynamicContext ctx) {
+        if (op == BinaryOp.UNION || op == BinaryOp.INTERSECT || op == BinaryOp.EXCEPT ||
+            op == BinaryOp.PLUS || op == BinaryOp.MINUS || op == BinaryOp.MULTIPLY ||
+            op == BinaryOp.DIV || op == BinaryOp.IDIV || op == BinaryOp.MOD) {
+            if (hasChildOrDescendantAxis(leftNode) || hasChildOrDescendantAxis(rightNode)) {
+                ctx = groundContextIfStreaming(ctx);
+            }
+        }
         Sequence left = eval(leftNode, ctx);
 
         return switch (op) {
@@ -948,11 +1005,13 @@ public final class XPathEvaluator {
                 Sequence right = eval(rightNode, ctx);
                 List<XdmNode> leftNodes = toNodeList(left);
                 List<XdmNode> rightNodes = toNodeList(right);
-                Set<XdmNode> rightSet = new HashSet<>(rightNodes);
                 List<XdmNode> common = new ArrayList<>();
-                for (XdmNode ni : leftNodes) {
-                    if (rightSet.contains(ni)) {
-                        common.add(ni);
+                for (XdmNode li : leftNodes) {
+                    for (XdmNode ri : rightNodes) {
+                        if (areSameNode(li, ri)) {
+                            common.add(li);
+                            break;
+                        }
                     }
                 }
                 yield toDocumentOrderedSequence(common);
@@ -961,11 +1020,17 @@ public final class XPathEvaluator {
                 Sequence right = eval(rightNode, ctx);
                 List<XdmNode> leftNodes = toNodeList(left);
                 List<XdmNode> rightNodes = toNodeList(right);
-                Set<XdmNode> rightSet = new HashSet<>(rightNodes);
                 List<XdmNode> diff = new ArrayList<>();
-                for (XdmNode ni : leftNodes) {
-                    if (!rightSet.contains(ni)) {
-                        diff.add(ni);
+                for (XdmNode li : leftNodes) {
+                    boolean found = false;
+                    for (XdmNode ri : rightNodes) {
+                        if (areSameNode(li, ri)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        diff.add(li);
                     }
                 }
                 yield toDocumentOrderedSequence(diff);
@@ -1113,6 +1178,59 @@ public final class XPathEvaluator {
         return Sequence.of(sorted.toArray(Item[]::new));
     }
 
+    private static int getNodeDepth(XdmNode node) {
+        if (node instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
+            return sni.depth();
+        } else if (node instanceof NodeItem ni) {
+            int d = 0;
+            for (int p = ni.nodeStore().getParent(ni.nodeId()); p != -1; p = ni.nodeStore().getParent(p)) {
+                d++;
+            }
+            return d;
+        }
+        return 0;
+    }
+
+    private static boolean areSameNode(XdmNode a, XdmNode b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a instanceof NodeItem na && b instanceof NodeItem nb) {
+            if (na.nodeStore() == nb.nodeStore()) {
+                return na.nodeId() == nb.nodeId();
+            }
+        }
+        if (a.nodeKind() != b.nodeKind()) return false;
+        if (!Objects.equals(a.localName(), b.localName())) return false;
+        if (!Objects.equals(a.uri(), b.uri())) return false;
+        int depthA = getNodeDepth(a);
+        int depthB = getNodeDepth(b);
+        if (depthA != depthB) return false;
+        if (a.nodeKind() == NodeKind.ATTRIBUTE) {
+            return Objects.equals(a.stringValue(), b.stringValue());
+        }
+        return true;
+    }
+
+    private static int compareXdmNodes(XdmNode a, XdmNode b) {
+        if (a == b) return 0;
+        if (a instanceof NodeItem na && b instanceof NodeItem nb) {
+            if (na.nodeStore() == nb.nodeStore()) {
+                return na.nodeStore().compareDocumentOrder(na.nodeId(), nb.nodeId());
+            }
+            return Long.compare(na.nodeStore().documentId(), nb.nodeStore().documentId());
+        }
+        int depthA = getNodeDepth(a);
+        int depthB = getNodeDepth(b);
+        if (depthA != depthB) {
+            return Integer.compare(depthA, depthB);
+        }
+        if (a.nodeKind() != b.nodeKind()) {
+            if (a.nodeKind() == NodeKind.ELEMENT) return -1;
+            if (b.nodeKind() == NodeKind.ELEMENT) return 1;
+        }
+        return 0;
+    }
+
     public static Sequence toDocumentOrderedSequence(List<XdmNode> nodes) {
         if (nodes.isEmpty()) {
             return Sequence.empty();
@@ -1131,13 +1249,20 @@ public final class XPathEvaluator {
             }
             return toDocumentOrderedNodeSequence(niList);
         }
-        List<Item> distinct = new ArrayList<>();
-        Set<XdmNode> seen = new HashSet<>();
+        List<XdmNode> distinct = new ArrayList<>(nodes.size());
         for (XdmNode xn : nodes) {
-            if (seen.add(xn)) {
+            boolean found = false;
+            for (XdmNode existing : distinct) {
+                if (areSameNode(xn, existing)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
                 distinct.add(xn);
             }
         }
+        distinct.sort(XPathEvaluator::compareXdmNodes);
         return Sequence.of(distinct.toArray(Item[]::new));
     }
 

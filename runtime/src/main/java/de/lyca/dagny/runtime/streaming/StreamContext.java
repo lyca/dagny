@@ -258,21 +258,25 @@ public final class StreamContext implements AutoCloseable {
         if (activeAccumulators.isEmpty()) return;
 
         cursor.addPreDescentHook((event, depth, reader) -> {
-            StreamedNodeItem node = StreamedNodeItem.forCurrentEvent(this);
+            updateCurrentNode();
+            StreamedNodeItem node = currentNode();
             for (StreamAccumulatorInstance inst : activeAccumulators) {
                 inst.onStartElement(node, controller);
             }
         });
 
         cursor.addLeafHook((event, depth, reader) -> {
-            StreamedNodeItem node = StreamedNodeItem.forCurrentEvent(this);
+            updateCurrentNode();
+            StreamedNodeItem node = currentNode();
             for (StreamAccumulatorInstance inst : activeAccumulators) {
                 inst.onLeaf(node, controller);
             }
         });
 
         cursor.addPostDescentHook((event, depth, reader) -> {
-            StreamedNodeItem node = StreamedNodeItem.forCurrentEvent(this);
+            StaxStreamCursor.AncestorElement curElem = cursor.getCurrentAncestorElement();
+            StreamedNodeItem node = StreamedNodeItem.forEndElement(this, curElem, depth);
+            setCurrentNode(node);
             for (StreamAccumulatorInstance inst : activeAccumulators) {
                 inst.onEndElement(node, controller);
             }

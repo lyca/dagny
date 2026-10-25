@@ -47,14 +47,17 @@ final class XPathStreamedPathEvaluator {
 
         boolean hasUpwardAxis = steps.stream().anyMatch(s ->
                 s.axis() == Axis.ANCESTOR || s.axis() == Axis.ANCESTOR_OR_SELF || s.axis() == Axis.PARENT);
-        if (hasUpwardAxis && sni.streamContext() != null && (sni.nodeKind() == NodeKind.DOCUMENT || sni.depth() <= 1)) {
+        boolean isPureLocalStep = steps.stream().allMatch(s ->
+                s.axis() == Axis.ATTRIBUTE || s.axis() == Axis.SELF);
+        boolean shouldMaterialize = (!isPureLocalStep && sni.nodeKind() == NodeKind.DOCUMENT) || hasUpwardAxis;
+        if (shouldMaterialize && sni.streamContext() != null && (sni.nodeKind() == NodeKind.DOCUMENT || sni.depth() <= 1)) {
             NodeItem doc = sni.streamContext().getOrMaterializeDocument();
             if (doc != null) {
                 List<NodeItem> currentNodes;
                 if (sni.nodeKind() == NodeKind.DOCUMENT) {
                     currentNodes = List.of(doc);
                 } else {
-                    int rootElemId = doc.nodeStore().getFirstChild(doc.nodeId());
+                    int rootElemId = doc.nodeStore().getDocumentElement();
                     currentNodes = rootElemId >= 0 ? List.of(NodeItem.of(doc.nodeStore(), rootElemId)) : List.of(doc);
                 }
                 for (StepExpr step : steps) {
@@ -216,7 +219,7 @@ final class XPathStreamedPathEvaluator {
                             throw new RuntimeException("Failed while streaming descendant elements", e);
                         }
                     } else if (step.axis() == Axis.PARENT) {
-                        if (currentSni.nodeKind() == NodeKind.ATTRIBUTE) {
+                        if (currentSni.nodeKind() == NodeKind.ATTRIBUTE || currentSni.nodeKind() == NodeKind.TEXT) {
                             if (currentSni.depth() >= 1 && currentSni.streamContext() != null && currentSni.streamContext().cursor() != null) {
                                 List<StaxStreamCursor.AncestorElement> allAncestors =
                                         currentSni.streamContext().cursor().getAncestorStack();

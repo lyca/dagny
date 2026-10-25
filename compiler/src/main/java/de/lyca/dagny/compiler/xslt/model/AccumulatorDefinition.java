@@ -205,6 +205,10 @@ public record AccumulatorDefinition(
             } else if (rule.body() != null && !rule.body().isEmpty()) {
                 List<Item> items = new ArrayList<>();
                 if (ctrl != null) {
+                    StreamedNodeItem prev = ctrl.hasStreamContext() ? ctrl.streamContext().currentNode() : null;
+                    if (ctrl.hasStreamContext() && node != null) {
+                        ctrl.streamContext().setCurrentNode(node);
+                    }
                     ctrl.pushFrame();
                     ctrl.bindVariable("value", currentVal);
                     try {
@@ -212,6 +216,9 @@ public record AccumulatorDefinition(
                         res = Sequence.of(items.toArray(new Item[0]));
                     } finally {
                         ctrl.popFrame();
+                        if (ctrl.hasStreamContext()) {
+                            ctrl.streamContext().setCurrentNode(prev);
+                        }
                     }
                 } else {
                     res = Sequence.empty();

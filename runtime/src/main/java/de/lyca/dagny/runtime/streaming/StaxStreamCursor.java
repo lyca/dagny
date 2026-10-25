@@ -51,13 +51,35 @@ public class StaxStreamCursor implements AutoCloseable {
     /**
      * Snapshot metadata of an ancestor element in the stream spine.
      */
-    public record AncestorElement(
-            String prefix,
-            String uri,
-            String localName,
-            List<AttributeData> attributes,
-            Map<String, String> namespaces
-    ) {
+    public static class AncestorElement {
+        private final String prefix;
+        private final String uri;
+        private final String localName;
+        private final List<AttributeData> attributes;
+        private final Map<String, String> namespaces;
+        private final StringBuilder textBuffer;
+
+        public AncestorElement(String prefix, String uri, String localName, List<AttributeData> attributes, Map<String, String> namespaces) {
+            this(prefix, uri, localName, attributes, namespaces, new StringBuilder());
+        }
+
+        public AncestorElement(String prefix, String uri, String localName, List<AttributeData> attributes, Map<String, String> namespaces, StringBuilder textBuffer) {
+            this.prefix = prefix;
+            this.uri = uri;
+            this.localName = localName;
+            this.attributes = attributes;
+            this.namespaces = namespaces;
+            this.textBuffer = textBuffer != null ? textBuffer : new StringBuilder();
+        }
+
+        public String prefix() { return prefix; }
+        public String uri() { return uri; }
+        public String localName() { return localName; }
+        public List<AttributeData> attributes() { return attributes; }
+        public Map<String, String> namespaces() { return namespaces; }
+        public StringBuilder textBuffer() { return textBuffer; }
+        public String textContent() { return textBuffer.toString(); }
+
         public record AttributeData(String prefix, String uri, String localName, String value) {}
     }
 
@@ -258,12 +280,18 @@ public class StaxStreamCursor implements AutoCloseable {
                 if (shouldStrip && isAllWhitespace(reader.getTextCharacters(), reader.getTextStart(), reader.getTextLength())) {
                     continue;
                 }
+                if (!ancestorStack.isEmpty()) {
+                    ancestorStack.get(ancestorStack.size() - 1).textBuffer().append(reader.getText());
+                }
                 for (AccumulatorHook hook : leafHooks) {
                     hook.onEvent(event, depth, reader);
                 }
                 return event;
             } else if (event == XMLStreamConstants.CDATA ||
                        event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                if (event == XMLStreamConstants.CDATA && !ancestorStack.isEmpty()) {
+                    ancestorStack.get(ancestorStack.size() - 1).textBuffer().append(reader.getText());
+                }
                 for (AccumulatorHook hook : leafHooks) {
                     hook.onEvent(event, depth, reader);
                 }

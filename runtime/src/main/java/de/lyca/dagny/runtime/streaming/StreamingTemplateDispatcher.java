@@ -6,11 +6,12 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.IterateRuntime;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
 /**
- * Runtime coordinator for streamable template dispatch (xsl:apply-templates)
- * and forward streaming loops (xsl:for-each, xsl:iterate).
+ * Dispatcher helper that executes apply-templates, for-each, and iterate instructions
+ * over an active unbuffered {@link StreamContext}.
  */
 public final class StreamingTemplateDispatcher {
 
@@ -20,7 +21,13 @@ public final class StreamingTemplateDispatcher {
      * Determines whether execution is currently active on an unbuffered streaming cursor.
      */
     public static boolean isStreaming(Controller controller, NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000) return false;
+        if (contextNode >= 1_000_000_000) {
+            if (controller != null && controller.hasStreamContext()) {
+                Item item = controller.getSyntheticItem(contextNode);
+                return item instanceof StreamedNodeItem;
+            }
+            return false;
+        }
         return (store == null || contextNode < 0) && controller != null && controller.hasStreamContext();
     }
 
@@ -40,10 +47,11 @@ public final class StreamingTemplateDispatcher {
 
         try {
             int[] pos = new int[] { 0 };
-            if (bridge != null) {
+            if (selectAst != null) {
                 bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
                     pos[0]++;
                     TransformRuntime.pushIteration(pos[0], -1);
+                    boolean sliceMaterialized = false;
                     try {
                         if (store != null || contextNode >= 0) {
                             stylesheet.applyTemplates(controller, store, contextNode, effMode, serializer);
@@ -51,6 +59,7 @@ public final class StreamingTemplateDispatcher {
                             boolean isStreamable = stylesheet.isModeStreamable(effMode);
                             if (!isStreamable) {
                                 NodeItem slice = sCtx.cursor().materializeSubtree();
+                                sliceMaterialized = true;
                                 stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
                             } else {
                                 StreamedNodeItem prevNode = sCtx.currentNode();
@@ -74,23 +83,25 @@ public final class StreamingTemplateDispatcher {
                     } finally {
                         TransformRuntime.popIteration();
                     }
-                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
+                    if (!sliceMaterialized && item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
                         sCtx.cursor().skipSubtree(depth);
                     }
                 });
             } else {
                 int parentDepth = sCtx.depth();
-                while (sCtx.nextChildElement(parentDepth)) {
+                while (sCtx.nextChildNode(parentDepth)) {
                     int chDepth = sCtx.depth();
+                    StreamedNodeItem item = sCtx.currentNode();
                     pos[0]++;
                     TransformRuntime.pushIteration(pos[0], -1);
+                    boolean sliceMaterialized = false;
                     try {
                         boolean isStreamable = stylesheet.isModeStreamable(effMode);
                         if (!isStreamable) {
                             NodeItem slice = sCtx.cursor().materializeSubtree();
+                            sliceMaterialized = true;
                             stylesheet.applyTemplates(controller, slice.nodeStore(), slice.nodeId(), effMode, serializer);
                         } else {
-                            StreamedNodeItem item = sCtx.currentNode();
                             int cNode = controller.registerSyntheticItem(item);
                             try {
                                 stylesheet.applyTemplates(controller, null, cNode, effMode, serializer);
@@ -101,7 +112,7 @@ public final class StreamingTemplateDispatcher {
                     } finally {
                         TransformRuntime.popIteration();
                     }
-                    if (sCtx.depth() >= chDepth) {
+                    if (!sliceMaterialized && item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
                         sCtx.cursor().skipSubtree(chDepth);
                     }
                 }
@@ -145,6 +156,9 @@ public final class StreamingTemplateDispatcher {
                         }
                         sCtx.setCurrentNode(prevNode);
                         TransformRuntime.popIteration();
+                    }
+                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
+                        sCtx.cursor().skipSubtree(depth);
                     }
                 });
             } else {
@@ -216,6 +230,9 @@ public final class StreamingTemplateDispatcher {
                         return;
                     }
                     IterateRuntime.advanceIterateParams(controller);
+                    if (item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
+                        sCtx.cursor().skipSubtree(depth);
+                    }
                 });
                 if (!broken[0] && hasOnCompletion) {
                     stylesheet.invokeIterateOnCompletion(iterIdx, controller, null, -1, serializer);

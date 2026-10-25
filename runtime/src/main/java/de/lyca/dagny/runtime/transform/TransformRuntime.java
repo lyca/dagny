@@ -1040,6 +1040,7 @@ public final class TransformRuntime {
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
+            if (store == null) return EMPTY_INT_ARRAY;
             int[] buf = new int[16];
             int count = 0;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {

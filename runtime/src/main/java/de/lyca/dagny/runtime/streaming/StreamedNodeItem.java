@@ -114,6 +114,27 @@ public final class StreamedNodeItem implements XdmNode {
         return elem;
     }
 
+    /**
+     * Creates a {@link StreamedNodeItem} representing an element at END_ELEMENT,
+     * populated with accumulated text content and attributes.
+     */
+    public static StreamedNodeItem forEndElement(StreamContext context, StaxStreamCursor.AncestorElement a, int depth) {
+        if (a == null) {
+            return new StreamedNodeItem(context, NodeKind.ELEMENT, depth, "", "", "", "");
+        }
+        StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), a.textContent());
+        if (a.attributes() != null && !a.attributes().isEmpty()) {
+            List<StreamedNodeItem> attrs = new ArrayList<>(a.attributes().size());
+            for (StaxStreamCursor.AncestorElement.AttributeData ad : a.attributes()) {
+                attrs.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, ad.prefix(), ad.localName(), ad.uri(), ad.value()));
+            }
+            elem.setAttributes(attrs);
+        } else {
+            elem.setAttributes(Collections.emptyList());
+        }
+        return elem;
+    }
+
     @Override
     public byte nodeKind() {
         return nodeKind;
