@@ -457,10 +457,11 @@ public final class StaticChecker {
     }
 
     public static void validatePatternStaticWhole(String match, boolean isXslt30) {
-        if (containsUnquotedBrace(match)) {
+        String uncommented = XPathParser.stripComments(match);
+        if (containsUnquotedBrace(uncommented)) {
             throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
-        String trimmed = match.trim();
+        String trimmed = uncommented.trim();
         if (trimmed.startsWith("/[") || trimmed.matches("^/\\s*\\[.*")) {
             throw new XsltStaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
         }
@@ -470,7 +471,8 @@ public final class StaticChecker {
                 || trimmed.startsWith("/element-with-id(") || trimmed.matches("^/\\s*element-with-id\\s*\\(.*")) {
             throw new XsltStaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
         }
-        if (trimmed.equals("/..") || trimmed.startsWith("/../") || trimmed.contains("/..") || trimmed.contains("..")) {
+        String outsidePreds = stripPredicates(trimmed);
+        if (outsidePreds.equals("/..") || outsidePreds.startsWith("/../") || outsidePreds.contains("/..") || outsidePreds.contains("..") || outsidePreds.contains("parent::")) {
             throw new XsltStaticError("XTSE0340", "Parent axis '..' is not allowed in match patterns: " + match);
         }
         if (trimmed.matches("^\\(\\s*\\.\\[.*\\)\\s*$")) {
@@ -491,7 +493,7 @@ public final class StaticChecker {
             if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
                 throw new XsltStaticError("XTSE0340", "Parenthesized expressions at top level are not allowed in XSLT 2.0 match patterns: " + match);
             }
-            String outsidePreds = stripPredicates(trimmed);
+            // outsidePreds already computed above
             if (outsidePreds.contains("$")) {
                 throw new XsltStaticError("XTSE0340", "Variable references outside predicates are not allowed in XSLT 2.0 patterns: " + match);
             }
@@ -507,14 +509,26 @@ public final class StaticChecker {
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;
         for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
-            else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
-            else if (!inSingleQuote && !inDoubleQuote) {
-                if (c == '[') { depth++; continue; }
-                else if (c == ']') { depth--; continue; }
+            char ch = s.charAt(i);
+            if (ch == '\'' && !inDoubleQuote) {
+                inSingleQuote = !inSingleQuote;
+                if (depth == 0) sb.append('\'');
+                continue;
+            } else if (ch == '"' && !inSingleQuote) {
+                inDoubleQuote = !inDoubleQuote;
+                if (depth == 0) sb.append('"');
+                continue;
+            } else if (!inSingleQuote && !inDoubleQuote) {
+                if (ch == '[') { depth++; continue; }
+                else if (ch == ']') { depth--; continue; }
             }
-            if (depth == 0) sb.append(c);
+            if (depth == 0) {
+                if (inSingleQuote || inDoubleQuote) {
+                    sb.append(' ');
+                } else {
+                    sb.append(ch);
+                }
+            }
         }
         return sb.toString();
     }
@@ -524,6 +538,10 @@ public final class StaticChecker {
     }
 
     public static void validateMatchPatternAst(XPathNode patternAst) {
+        validateMatchPatternAst(patternAst, true);
+    }
+
+    public static void validateMatchPatternAst(XPathNode patternAst, boolean isXslt30) {
         FunctionCallExpr fnCall = null;
         if (patternAst instanceof FunctionCallExpr fn) {
             fnCall = fn;
@@ -535,7 +553,7 @@ public final class StaticChecker {
             if (!Set.of("doc", "id", "element-with-id", "key", "root").contains(name)) {
                 throw new XsltStaticError("XTSE0340", "Function " + name + "() is not permitted at the start of a pattern");
             }
-            if ("key".equals(name) && fnCall.arguments().size() >= 2) {
+            if (!isXslt30 && "key".equals(name) && fnCall.arguments().size() >= 2) {
                 XPathNode arg2 = fnCall.arguments().get(1);
                 if (!(arg2 instanceof LiteralExpr)) {
                     throw new XsltStaticError("XTSE0340", "Second argument of key() in match pattern must be a literal: " + patternAst);

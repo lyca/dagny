@@ -116,6 +116,12 @@ public final class PatternMatcher {
             }
         }
 
+        if (current != null && !(current instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+            if (!isPredicatePattern(patternAst)) {
+                return false;
+            }
+        }
+
         if (patternAst instanceof VariableRefExpr varRef) {
             if (current == null && nodeId != NodeStore.NULL_NODE) {
                 current = NodeItem.of(store, nodeId);
@@ -186,6 +192,23 @@ public final class PatternMatcher {
         }
 
         if (patternAst instanceof SimpleMapExpr sme) {
+            if (sme.isSlash()) {
+                if (store == null && current instanceof NodeItem ni) {
+                    store = ni.nodeStore();
+                    nodeId = ni.nodeId();
+                }
+                if (store == null || nodeId == NodeStore.NULL_NODE) {
+                    return false;
+                }
+                if (!matches(sme.right(), controller, store, nodeId, vars, current)) {
+                    return false;
+                }
+                int parent = store.getParent(nodeId);
+                if (parent == NodeStore.NULL_NODE) {
+                    return false;
+                }
+                return matches(sme.left(), controller, store, parent, vars, NodeItem.of(store, parent));
+            }
             if (current == null && nodeId != NodeStore.NULL_NODE) {
                 current = NodeItem.of(store, nodeId);
             }
@@ -207,10 +230,6 @@ public final class PatternMatcher {
                 }
                 ancestor = store.getParent(ancestor);
             }
-            return false;
-        }
-
-        if (current != null && !(current instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
             return false;
         }
 
@@ -769,5 +788,18 @@ public final class PatternMatcher {
     private static boolean isNumeric(AtomicType type) {
         return type == AtomicType.INTEGER || type == AtomicType.DECIMAL ||
                type == AtomicType.DOUBLE || type == AtomicType.FLOAT;
+    }
+
+    private static boolean isPredicatePattern(XPathNode ast) {
+        if (ast instanceof ContextItemExpr) {
+            return true;
+        }
+        if (ast instanceof FilterExpr filter) {
+            return isPredicatePattern(filter.expr());
+        }
+        if (ast instanceof BinaryExpr bin) {
+            return isPredicatePattern(bin.left()) && isPredicatePattern(bin.right());
+        }
+        return false;
     }
 }

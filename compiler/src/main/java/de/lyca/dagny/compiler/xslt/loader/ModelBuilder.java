@@ -48,10 +48,17 @@ public class ModelBuilder {
             activeBaseUri = FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
         }
 
+        Boolean currentExpand = context.expandText();
+        String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
+        if (expVal != null) {
+            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+        }
+
         ParseContext childContext = context
                 .withXpathDefaultNamespace(activeNs)
                 .withVersion(activeVer)
                 .withExtensionNamespaces(activeExtPrefixes)
+                .withExpandText(currentExpand)
                 .withBaseUri(activeBaseUri);
 
         return parseTemplateInternal(store, elemId, defaultMode, importPrecedence, minImportPrecedence, childContext);
@@ -72,9 +79,15 @@ public class ModelBuilder {
                 throw new XsltStaticError("XTSE0020", "Invalid visibility value on xsl:template: " + visibility);
             }
         }
+        boolean isXslt30 = true;
+        if (context.version() != null) {
+            try {
+                isXslt30 = Double.parseDouble(context.version()) >= 3.0;
+            } catch (Exception ignored) {}
+        }
         String match = context.hasAttribute(store, elemId, "match") ? context.getAttribute(store, elemId, "match").trim() : null;
         if (match != null) {
-            StaticChecker.validatePatternStaticWhole(match, Double.parseDouble(context.version()) >= 3.0);
+            StaticChecker.validatePatternStaticWhole(match, isXslt30);
         }
         String name = context.hasAttribute(store, elemId, "name") ? LoaderUtils.resolveQName(store, elemId, context.getAttribute(store, elemId, "name")) : null;
         if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}") && !name.equals("Q{" + LoaderUtils.XSLT_NS + "}initial-template")) {
@@ -230,7 +243,7 @@ public class ModelBuilder {
             } catch (Exception e) {
                 throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
             }
-            StaticChecker.validateMatchPatternAst(parsedAst);
+            StaticChecker.validateMatchPatternAst(parsedAst, isXslt30);
             for (XPathNode patternAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
                 double priority;
                 if (hasExplicitPriority) {

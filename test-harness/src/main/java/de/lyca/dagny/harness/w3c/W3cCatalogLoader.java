@@ -168,7 +168,29 @@ public final class W3cCatalogLoader {
                     }
                 }
             }
-            if (hasSchema) continue;
+            if (hasSchema) {
+                boolean targetsNonSchemaAware = false;
+                for (int f = 0; f < featNodes.getLength(); f++) {
+                    Element fe = (Element) featNodes.item(f);
+                    if ("schema_aware".equals(fe.getAttribute("value").trim()) && "false".equals(fe.getAttribute("satisfied"))) {
+                        targetsNonSchemaAware = true;
+                        break;
+                    }
+                }
+                if (!targetsNonSchemaAware) {
+                    NodeList errorNodes = tcElem.getElementsByTagName("error");
+                    for (int err = 0; err < errorNodes.getLength(); err++) {
+                        String code = ((Element) errorNodes.item(err)).getAttribute("code");
+                        if ("XTSE1650".equals(code) || "XTSE1660".equals(code)) {
+                            targetsNonSchemaAware = true;
+                            break;
+                        }
+                    }
+                }
+                if (!targetsNonSchemaAware) {
+                    continue;
+                }
+            }
 
             if (tcElem.getElementsByTagName("combinations_for_numbering").getLength() > 0) {
                 continue;

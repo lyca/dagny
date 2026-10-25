@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-25T10:05:12.169751059Z
-# Total passing test cases: 9673
+# Generated: 2026-10-25T12:34:50.754589530Z
+# Total passing test cases: 9698
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -230,6 +230,7 @@ analyze-string-081
 analyze-string-082
 analyze-string-083
 analyze-string-084
+analyze-string-090b
 analyze-string-092
 analyze-string-093
 analyze-string-094
@@ -2007,6 +2008,7 @@ error-1660d
 error-1665a
 error-2200a
 error-2210a
+error-2220a
 error-2230a
 error-3000a
 error-3010a
@@ -2560,6 +2562,7 @@ function-1014
 function-1015
 function-1016
 function-1017
+function-1018
 function-1019
 function-1020
 function-1021
@@ -2762,6 +2765,7 @@ import-2103
 import-2201
 import-2402
 import-2404
+import-schema-191
 include-0104
 include-0105
 include-0201
@@ -2973,6 +2977,7 @@ key-086
 key-088
 key-091
 key-092
+key-093
 key-094
 key-095
 key-096
@@ -3201,6 +3206,7 @@ match-241
 match-242
 match-245
 match-246a
+match-246b
 match-247
 match-248
 match-249
@@ -3216,6 +3222,9 @@ match-259
 match-260
 match-261
 match-264
+match-265
+match-270
+match-271
 match-272
 match-277
 match-279
@@ -3410,6 +3419,11 @@ merge-046a
 merge-046b
 merge-047
 merge-048
+merge-049
+merge-050
+merge-052
+merge-053
+merge-054
 merge-055
 merge-056
 merge-057
@@ -4551,8 +4565,11 @@ param-0105
 param-0106
 param-0108
 param-0109
+param-0110
 param-0111
 param-0113
+param-0114
+param-0115
 param-0116
 param-0117
 param-0118
@@ -6286,7 +6303,11 @@ seqtor-005
 seqtor-006
 seqtor-007
 seqtor-018
+seqtor-019
+seqtor-020
 seqtor-027
+seqtor-028
+seqtor-029
 seqtor-036a
 seqtor-036b
 seqtor-036c
@@ -6493,6 +6514,8 @@ sf-current-003
 sf-current-004
 sf-current-005
 sf-current-006
+sf-current-902
+sf-current-903
 sf-deep-equal-003
 sf-deep-equal-003a
 sf-deep-equal-003b
@@ -7986,6 +8009,7 @@ streamable-106
 streamable-111
 streamable-112
 streamable-113
+streamable-115
 streamable-130
 streamable-134
 streamable-135
@@ -9647,6 +9671,7 @@ xpath-default-namespace-0105
 xpath-default-namespace-0106
 xpath-default-namespace-0301
 xpath-default-namespace-0401
+xpath-default-namespace-0801
 xpath-default-namespace-0901
 xpath-default-namespace-1001
 xpath-default-namespace-1101

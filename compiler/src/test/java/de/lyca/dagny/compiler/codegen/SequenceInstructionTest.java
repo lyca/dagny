@@ -132,7 +132,7 @@ class SequenceInstructionTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+                .matches(e -> e.getMessage().contains("XTSE0020") || e.getMessage().contains("XTSE0090"));
     }
 
     private static String transformCompiled(String xml, String xslt) throws Exception {
