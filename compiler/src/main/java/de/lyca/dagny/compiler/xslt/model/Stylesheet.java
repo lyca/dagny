@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import java.util.LinkedHashMap;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -344,6 +345,8 @@ public record Stylesheet(
         String includeContentType = null;
         String htmlVersion = null;
         String allowDuplicateNames = null;
+        String undeclarePrefixes = null;
+        String normalizationForm = null;
 
         for (OutputDefinition def : matching) {
             if (def.cdataSectionElements() != null) {
@@ -366,6 +369,8 @@ public record Stylesheet(
             if (includeContentType == null && def.includeContentType() != null) includeContentType = def.includeContentType();
             if (htmlVersion == null && def.htmlVersion() != null) htmlVersion = def.htmlVersion();
             if (allowDuplicateNames == null && def.allowDuplicateNames() != null) allowDuplicateNames = def.allowDuplicateNames();
+            if (undeclarePrefixes == null && def.undeclarePrefixes() != null) undeclarePrefixes = def.undeclarePrefixes();
+            if (normalizationForm == null && def.normalizationForm() != null) normalizationForm = def.normalizationForm();
         }
 
         Map<String, String> resolvedCharMap = resolveCharacterMaps(useCharMaps);
@@ -394,6 +399,14 @@ public record Stylesheet(
             }
         }
 
+        boolean undecl = false;
+        if (undeclarePrefixes != null) {
+            String val = undeclarePrefixes.trim();
+            if ("yes".equalsIgnoreCase(val) || "true".equalsIgnoreCase(val) || "1".equals(val)) {
+                undecl = true;
+            }
+        }
+
         boolean omitXml;
         if (omitXmlDeclaration != null) {
             omitXml = "yes".equalsIgnoreCase(omitXmlDeclaration);
@@ -418,16 +431,18 @@ public record Stylesheet(
                 method != null,
                 incContentType,
                 htmlVersion,
-                allowDup
+                allowDup,
+                undecl,
+                normalizationForm
         );
     }
 
     public Map<String, String> resolveCharacterMaps(List<String> mapNames) {
-        if (mapNames == null || mapNames.isEmpty() || characterMaps == null || characterMaps.isEmpty()) {
+        if (mapNames == null || mapNames.isEmpty()) {
             return Map.of();
         }
 
-        Map<String, String> result = new HashMap<>();
+        Map<String, String> result = new LinkedHashMap<>();
         Set<String> visiting = new LinkedHashSet<>();
         for (String mapName : mapNames) {
             collectCharacterMaps(mapName.trim(), result, visiting);
@@ -435,25 +450,39 @@ public record Stylesheet(
         return result;
     }
 
+    private CharacterMapDefinition findCharacterMap(String mapName) {
+        if (characterMaps == null) return null;
+        CharacterMapDefinition best = null;
+        for (CharacterMapDefinition cmd : characterMaps) {
+            if (mapName.equals(cmd.name()) ||
+                (cmd.name().contains("}") && mapName.equals(cmd.name().substring(cmd.name().indexOf('}') + 1))) ||
+                (cmd.name().contains(":") && mapName.equals(cmd.name().substring(cmd.name().indexOf(':') + 1)))) {
+                if (best == null || cmd.importPrecedence() > best.importPrecedence()) {
+                    best = cmd;
+                }
+            }
+        }
+        return best;
+    }
+
     private void collectCharacterMaps(String mapName, Map<String, String> acc, Set<String> visiting) {
         if (mapName.isEmpty()) return;
         if (!visiting.add(mapName)) {
-            throw new IllegalArgumentException("XTSE1590: Circular character-map reference detected: " + mapName);
+            throw new de.lyca.dagny.runtime.error.XsltStaticError("XTSE1600", "Circular character-map reference detected: " + mapName);
         }
 
-        for (CharacterMapDefinition cmd : characterMaps) {
-            if (mapName.equals(cmd.name())) {
-                if (cmd.useCharacterMaps() != null) {
-                    for (String ref : cmd.useCharacterMaps()) {
-                        collectCharacterMaps(ref.trim(), acc, visiting);
-                    }
-                }
-                if (cmd.mappings() != null) {
-                    for (var entry : cmd.mappings().entrySet()) {
-                        acc.put(String.valueOf(entry.getKey()), entry.getValue());
-                    }
-                }
+        CharacterMapDefinition cmd = findCharacterMap(mapName);
+        if (cmd == null) {
+            throw new de.lyca.dagny.runtime.error.XsltStaticError("XTSE1590", "Character map not found: " + mapName);
+        }
+
+        if (cmd.useCharacterMaps() != null) {
+            for (String ref : cmd.useCharacterMaps()) {
+                collectCharacterMaps(ref.trim(), acc, visiting);
             }
+        }
+        if (cmd.mappings() != null) {
+            acc.putAll(cmd.mappings());
         }
 
         visiting.remove(mapName);

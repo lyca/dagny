@@ -449,7 +449,69 @@ public final class DocumentRuntime {
     ) {
         return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
                 omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
-                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt, allowDuplicateNamesAvt);
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt, allowDuplicateNamesAvt, null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt
+    ) {
+        return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt,
+            String escapeUriAttributesAvt,
+            String includeContentTypeAvt
+    ) {
+        return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt);
     }
 
     public static XmlSerializer pushResultDocument(
@@ -474,6 +536,69 @@ public final class DocumentRuntime {
             String inScopeNsStr,
             String htmlVersionAvt,
             String allowDuplicateNamesAvt
+    ) {
+        return pushResultDocument(ctrl, currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt, allowDuplicateNamesAvt, null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            Controller ctrl,
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt
+    ) {
+        return pushResultDocument(ctrl, currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            Controller ctrl,
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            String hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt,
+            String escapeUriAttributesAvt,
+            String includeContentTypeAvt
     ) {
         if (ctrl == null) {
             ctrl = Controller.current();
@@ -564,8 +689,57 @@ public final class DocumentRuntime {
             allowDup = baseProps.allowDuplicateNames();
         }
 
+        String undeclarePrefixes = evalAvtOpt(ctrl, store, contextNode, undeclarePrefixesAvt);
+        boolean undecl;
+        if (undeclarePrefixes != null) {
+            if (!isValidBoolean(undeclarePrefixes)) {
+                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for undeclare-prefixes: " + undeclarePrefixes);
+            }
+            undecl = isTruthy(undeclarePrefixes);
+        } else {
+            undecl = baseProps.undeclarePrefixes();
+        }
+
+        String normalizationForm = evalAvtOpt(ctrl, store, contextNode, normalizationFormAvt);
+        if (normalizationForm != null) {
+            normalizationForm = normalizationForm.trim();
+            if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm) && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm) && !"none".equalsIgnoreCase(normalizationForm)) {
+                throw new XsltDynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
+            }
+        } else {
+            normalizationForm = baseProps.normalizationForm();
+        }
+
+        String escapeUri = evalAvtOpt(ctrl, store, contextNode, escapeUriAttributesAvt);
+        boolean effEscapeUri;
+        if (escapeUri != null) {
+            if (!isValidBoolean(escapeUri)) {
+                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for escape-uri-attributes: " + escapeUri);
+            }
+            effEscapeUri = isTruthy(escapeUri);
+        } else {
+            effEscapeUri = baseProps.escapeUriAttributes();
+        }
+
+        String includeContentType = evalAvtOpt(ctrl, store, contextNode, includeContentTypeAvt);
+        boolean effIncludeContentType;
+        if (includeContentType != null) {
+            if (!isValidBoolean(includeContentType)) {
+                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for include-content-type: " + includeContentType);
+            }
+            effIncludeContentType = isTruthy(includeContentType);
+        } else {
+            effIncludeContentType = baseProps.includeContentType();
+        }
+
+        String effMethod = method != null && !method.isBlank() ? method.trim() : baseProps.method();
+        String effVersion = outputVersion != null ? outputVersion.trim() : baseProps.version();
+        if (undecl && "1.0".equals(effVersion) && "xml".equalsIgnoreCase(effMethod)) {
+            throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+        }
+
         OutputProperties effectiveProps = new OutputProperties(
-                method != null && !method.isBlank() ? method.trim() : baseProps.method(),
+                effMethod,
                 byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
                 cdataElements,
                 doctypePublic != null ? doctypePublic : baseProps.doctypePublic(),
@@ -575,13 +749,15 @@ public final class DocumentRuntime {
                 mediaType != null ? mediaType.trim() : baseProps.mediaType(),
                 omitXmlDecl != null ? isTruthy(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
                 standalone != null ? normalizeStandalone(standalone.trim()) : baseProps.standalone(),
-                outputVersion != null ? outputVersion.trim() : baseProps.version(),
+                effVersion,
                 baseProps.characterMaps(),
-                baseProps.escapeUriAttributes(),
+                effEscapeUri,
                 method != null || baseProps.isMethodExplicit(),
-                baseProps.includeContentType(),
+                effIncludeContentType,
                 htmlVersion,
-                allowDup
+                allowDup,
+                undecl,
+                normalizationForm
         );
 
         if (ctrl != null) {
@@ -661,6 +837,7 @@ public final class DocumentRuntime {
         } else {
             if (currentSerializer != null) {
                 currentSerializer.ensureDocumentEnded();
+                currentSerializer.setClosed(true);
             }
         }
         return (ctrl != null && !ctrl.serializerStack().isEmpty()) ? ctrl.serializerStack().pop() : currentSerializer;

@@ -24,8 +24,33 @@ public record OutputProperties(
         boolean isMethodExplicit,
         boolean includeContentType,
         String htmlVersion,
-        boolean allowDuplicateNames
+        boolean allowDuplicateNames,
+        boolean undeclarePrefixes,
+        String normalizationForm
 ) {
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes,
+            boolean isMethodExplicit,
+            boolean includeContentType,
+            String htmlVersion,
+            boolean allowDuplicateNames
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, htmlVersion, allowDuplicateNames, false, null);
+    }
+
     public OutputProperties(
             String method,
             boolean byteOrderMark,
@@ -44,7 +69,7 @@ public record OutputProperties(
             boolean includeContentType
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, null, false);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, null, false, false, null);
     }
 
     public OutputProperties(
@@ -64,7 +89,7 @@ public record OutputProperties(
             boolean isMethodExplicit
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true, null, false);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true, null, false, false, null);
     }
 
     public OutputProperties(
@@ -83,7 +108,7 @@ public record OutputProperties(
             boolean escapeUriAttributes
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true, null, false);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true, null, false, false, null);
     }
 
     public OutputProperties(
@@ -101,7 +126,7 @@ public record OutputProperties(
             Map<String, String> characterMaps
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true, null, false);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true, null, false, false, null);
     }
 
     public OutputProperties withCharacterMaps(Map<String, String> characterMaps) {
@@ -109,7 +134,7 @@ public record OutputProperties(
                 method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
-                htmlVersion, allowDuplicateNames
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm
         );
     }
 
@@ -130,7 +155,9 @@ public record OutputProperties(
             false,
             true,
             null,
-            false
+            false,
+            false,
+            null
     );
 
     public OutputProperties {

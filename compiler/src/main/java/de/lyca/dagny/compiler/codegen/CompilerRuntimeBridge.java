@@ -57,11 +57,14 @@ public final class CompilerRuntimeBridge {
         });
 
         Controller.setDefaultOutputPropertiesResolver((ctrl, format, inScopeNs, useCharacterMaps) -> {
-            Stylesheet stylesheet = AstInstructionEvaluator.getCurrentStylesheet();
+            Stylesheet stylesheet = ctrl != null ? ctrl.getAttachment("stylesheet") : null;
+            if (stylesheet == null) {
+                stylesheet = AstInstructionEvaluator.getCurrentStylesheet();
+            }
             if (format != null && !format.isEmpty() && stylesheet != null) {
                 String resolvedFormat = stylesheet.resolveNamedOutputFormat(format, inScopeNs);
                 if (resolvedFormat == null) {
-                    throw new XsltDynamicError("XTSE1460", "Unknown output format: " + format);
+                    throw new XsltDynamicError("XTDE1460", "Unknown output format: " + format);
                 }
                 format = resolvedFormat;
             }

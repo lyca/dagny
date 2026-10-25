@@ -34,6 +34,15 @@ public class XmlSerializer {
     private boolean documentStarted = false;
     private boolean doctypeWritten = false;
     private boolean hasWrittenContent = false;
+    private boolean isClosed = false;
+
+    public boolean isClosed() {
+        return isClosed;
+    }
+
+    public void setClosed(boolean isClosed) {
+        this.isClosed = isClosed;
+    }
     private int contentMutationCount = 0;
 
     public int contentMutationCount() {
@@ -168,15 +177,26 @@ public class XmlSerializer {
 
     private void validateProperties(OutputProperties props) {
         if (props == null) return;
+        if (props.undeclarePrefixes() && "1.0".equals(props.version()) && "xml".equalsIgnoreCase(props.method())) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+        }
+        if (props.normalizationForm() != null && !props.normalizationForm().isEmpty()) {
+            String nf = props.normalizationForm().trim();
+            if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
+            }
+        }
         if (props.doctypePublic() != null && !isValidPubid(props.doctypePublic())) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0016", "Invalid doctype-public: " + props.doctypePublic());
         }
-        if (props.omitXmlDeclaration()) {
-            if (props.standalone() != null && !"omit".equalsIgnoreCase(props.standalone())) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + props.standalone() + "'");
-            }
-            if (props.version() != null && !"1.0".equals(props.version()) && props.doctypeSystem() != null && !props.doctypeSystem().isEmpty()) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with version!=1.0 and doctype-system");
+        if ("xml".equalsIgnoreCase(props.method()) || "xhtml".equalsIgnoreCase(props.method())) {
+            if (props.omitXmlDeclaration()) {
+                if (props.standalone() != null && !"omit".equalsIgnoreCase(props.standalone())) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + props.standalone() + "'");
+                }
+                if (props.version() != null && !"1.0".equals(props.version()) && props.doctypeSystem() != null && !props.doctypeSystem().isEmpty()) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with version!=1.0 and doctype-system");
+                }
             }
         }
         if (props.encoding() != null && !props.encoding().isEmpty()) {
@@ -427,6 +447,9 @@ public class XmlSerializer {
     }
 
     public void startElement(String prefix, String localName, String uri) {
+        if (isClosed) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         hasWrittenContent = true;
         contentMutationCount++;
         try {
@@ -503,6 +526,9 @@ public class XmlSerializer {
     }
 
     public void attribute(String name, String value) {
+        if (isClosed) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -520,6 +546,9 @@ public class XmlSerializer {
     }
 
     public void namespace(String prefix, String uri) {
+        if (isClosed) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
@@ -532,6 +561,10 @@ public class XmlSerializer {
         }
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
+
+        if (!p.isEmpty() && u.isEmpty() && !properties.undeclarePrefixes()) {
+            return;
+        }
 
         if (p.isEmpty() && u.isEmpty()) {
             boolean parentHasDefaultNs = false;
@@ -656,6 +689,9 @@ public class XmlSerializer {
         if (text == null || text.length() == 0) {
             return;
         }
+        if (isClosed && !text.toString().isBlank()) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         if (!text.toString().isBlank()) {
             hasWrittenContent = true;
             contentMutationCount++;
@@ -670,7 +706,7 @@ public class XmlSerializer {
             closeStartTagIfNeeded();
 
             if ("text".equalsIgnoreCase(properties.method())) {
-                out.append(text);
+                writeTextMethod(text);
                 lastWasText = true;
                 return;
             }
@@ -704,6 +740,9 @@ public class XmlSerializer {
     }
 
     public void comment(CharSequence text) {
+        if (isClosed) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         hasWrittenContent = true;
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
@@ -736,6 +775,9 @@ public class XmlSerializer {
     }
 
     public void processingInstruction(String target, CharSequence data) {
+        if (isClosed) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         hasWrittenContent = true;
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
@@ -915,6 +957,9 @@ public class XmlSerializer {
     }
 
     public void atomicValue(String val) {
+        if (isClosed && val != null && !val.isBlank()) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
         if (val != null && !val.isBlank()) {
             hasWrittenContent = true;
             contentMutationCount++;
@@ -1080,6 +1125,7 @@ public class XmlSerializer {
                 pendingAttributes.clear();
                 return;
             }
+            ensureElementNamespaceDeclared();
             emitStartTagHeader();
             if (headDepth > 0) {
                 checkMetaContentType();
@@ -1192,66 +1238,239 @@ public class XmlSerializer {
         }
     }
 
-    private void writeEscapedText(CharSequence text) throws IOException {
+    private void appendCodePoint(int cp) throws IOException {
+        if (Character.isBmpCodePoint(cp)) {
+            out.append((char) cp);
+        } else {
+            out.append(Character.highSurrogate(cp)).append(Character.lowSurrogate(cp));
+        }
+    }
+
+    private java.text.Normalizer.Form getNormalizerForm() {
+        String nf = properties.normalizationForm();
+        if (nf == null || nf.isEmpty() || "none".equalsIgnoreCase(nf)) {
+            return null;
+        }
+        return switch (nf.toUpperCase()) {
+            case "NFC" -> java.text.Normalizer.Form.NFC;
+            case "NFD" -> java.text.Normalizer.Form.NFD;
+            case "NFKC" -> java.text.Normalizer.Form.NFKC;
+            case "NFKD" -> java.text.Normalizer.Form.NFKD;
+            default -> null;
+        };
+    }
+
+    private void writeTextMethod(CharSequence text) throws IOException {
+        if (text == null || text.length() == 0) return;
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+        java.text.Normalizer.Form nForm = getNormalizerForm();
+
+        StringBuilder unmappedBuf = new StringBuilder();
         int len = text.length();
-        if ("html".equalsIgnoreCase(properties.method())) {
-            boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version()) || isHtml5();
-            for (int i = 0; i < len; i++) {
-                char ch = text.charAt(i);
-                if (ch >= 0x7F && ch <= 0x9F) {
+        int i = 0;
+        while (i < len) {
+            int cp = Character.codePointAt(text, i);
+            int charCount = Character.charCount(cp);
+            String matchKey = text.subSequence(i, i + charCount).toString();
+            String repl = hasCharMaps ? charMaps.get(matchKey) : null;
+            if (repl != null) {
+                if (unmappedBuf.length() > 0) {
+                    flushTextUnmapped(unmappedBuf, nForm);
+                    unmappedBuf.setLength(0);
+                }
+                for (int ri = 0; ri < repl.length(); ) {
+                    int rcp = Character.codePointAt(repl, ri);
+                    if (!canEncode(rcp)) {
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0008",
+                                "Character in character-map replacement cannot be encoded: 0x" + Integer.toHexString(rcp));
+                    }
+                    ri += Character.charCount(rcp);
+                }
+                out.append(repl);
+            } else {
+                unmappedBuf.append(matchKey);
+            }
+            i += charCount;
+        }
+        if (unmappedBuf.length() > 0) {
+            flushTextUnmapped(unmappedBuf, nForm);
+        }
+    }
+
+    private void flushTextUnmapped(CharSequence buf, java.text.Normalizer.Form form) throws IOException {
+        String s = (form != null) ? java.text.Normalizer.normalize(buf, form) : buf.toString();
+        for (int i = 0; i < s.length(); ) {
+            int cp = Character.codePointAt(s, i);
+            if (!canEncode(cp)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0008",
+                        "Character cannot be encoded in text output method: 0x" + Integer.toHexString(cp));
+            }
+            i += Character.charCount(cp);
+        }
+        out.append(s);
+    }
+
+    private void writeCharMapReplacement(String repl) throws IOException {
+        for (int i = 0; i < repl.length(); ) {
+            int cp = Character.codePointAt(repl, i);
+            if (!canEncode(cp)) {
+                out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+            } else {
+                appendCodePoint(cp);
+            }
+            i += Character.charCount(cp);
+        }
+    }
+
+    private void writeEscapedText(CharSequence text) throws IOException {
+        if (text == null || text.length() == 0) return;
+        Map<String, String> charMaps = properties.characterMaps();
+        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+        java.text.Normalizer.Form nForm = getNormalizerForm();
+
+        StringBuilder unmappedBuf = new StringBuilder();
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            int cp = Character.codePointAt(text, i);
+            int charCount = Character.charCount(cp);
+            String matchKey = text.subSequence(i, i + charCount).toString();
+            String repl = hasCharMaps ? charMaps.get(matchKey) : null;
+            if (repl != null) {
+                if (unmappedBuf.length() > 0) {
+                    flushEscapedTextUnmapped(unmappedBuf, nForm);
+                    unmappedBuf.setLength(0);
+                }
+                writeCharMapReplacement(repl);
+            } else {
+                unmappedBuf.append(matchKey);
+            }
+            i += charCount;
+        }
+        if (unmappedBuf.length() > 0) {
+            flushEscapedTextUnmapped(unmappedBuf, nForm);
+        }
+    }
+
+    private void flushEscapedTextUnmapped(CharSequence buf, java.text.Normalizer.Form form) throws IOException {
+        String s = (form != null) ? java.text.Normalizer.normalize(buf, form) : buf.toString();
+        boolean isXml11 = "1.1".equals(properties.version());
+        boolean isXml = "xml".equalsIgnoreCase(properties.method());
+        boolean isHtml = "html".equalsIgnoreCase(properties.method());
+
+        int len = s.length();
+        int i = 0;
+        while (i < len) {
+            int cp = Character.codePointAt(s, i);
+            int charCount = Character.charCount(cp);
+
+            if (isHtml) {
+                if (cp >= 0x7F && cp <= 0x9F) {
+                    boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version()) || isHtml5();
                     if (!isHtml5) {
-                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(ch));
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0014",
+                                "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(cp));
+                    }
+                    out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                    i += charCount;
+                    continue;
+                }
+            } else if (isXml) {
+                if (!isXml11) {
+                    if (cp < 0x20 && cp != 9 && cp != 10 && cp != 13) {
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0006",
+                                "Character 0x" + Integer.toHexString(cp) + " is not allowed in XML 1.0");
+                    }
+                } else {
+                    if ((cp >= 1 && cp <= 0x1F && cp != 9 && cp != 10 && cp != 13)
+                            || (cp >= 0x7F && cp <= 0x84) || cp == 0x85
+                            || (cp >= 0x86 && cp <= 0x9F) || cp == 0x2028) {
+                        out.append("&#").append(Integer.toString(cp)).append(';');
+                        i += charCount;
+                        continue;
                     }
                 }
             }
-        }
-        Map<String, String> charMaps = properties.characterMaps();
-        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
 
-        for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            if ("html".equalsIgnoreCase(properties.method()) && c >= 0x7F && c <= 0x9F) {
-                out.append("&#x").append(Integer.toHexString(c).toUpperCase()).append(';');
-                continue;
-            }
-            if (hasCharMaps) {
-                String repl = charMaps.get(String.valueOf(c));
-                if (repl != null) {
-                    out.append(repl);
-                    continue;
-                }
-            }
-            switch (c) {
+            switch (cp) {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
                 case 13 -> out.append("&#xd;");
                 default -> {
-                    if (c < 0x20 && c != 9 && c != 10) {
-                        out.append("&#").append(Integer.toString((int) c)).append(';');
+                    if (!canEncode(cp)) {
+                        out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                    } else if (cp < 0x20 && cp != 9 && cp != 10) {
+                        out.append("&#").append(Integer.toString(cp)).append(';');
                     } else {
-                        out.append(c);
+                        appendCodePoint(cp);
                     }
                 }
             }
+            i += charCount;
         }
     }
 
     private void writeEscapedAttribute(CharSequence text) throws IOException {
-        int len = text.length();
+        if (text == null || text.length() == 0) return;
         Map<String, String> charMaps = properties.characterMaps();
         boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+        java.text.Normalizer.Form nForm = getNormalizerForm();
 
-        for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            if (hasCharMaps) {
-                String repl = charMaps.get(String.valueOf(c));
-                if (repl != null) {
-                    out.append(repl);
-                    continue;
+        StringBuilder unmappedBuf = new StringBuilder();
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            int cp = Character.codePointAt(text, i);
+            int charCount = Character.charCount(cp);
+            String matchKey = text.subSequence(i, i + charCount).toString();
+            String repl = hasCharMaps ? charMaps.get(matchKey) : null;
+            if (repl != null) {
+                if (unmappedBuf.length() > 0) {
+                    flushAttributeUnmapped(unmappedBuf, nForm);
+                    unmappedBuf.setLength(0);
+                }
+                writeCharMapReplacement(repl);
+            } else {
+                unmappedBuf.append(matchKey);
+            }
+            i += charCount;
+        }
+        if (unmappedBuf.length() > 0) {
+            flushAttributeUnmapped(unmappedBuf, nForm);
+        }
+    }
+
+    private void flushAttributeUnmapped(CharSequence buf, java.text.Normalizer.Form form) throws IOException {
+        String s = (form != null) ? java.text.Normalizer.normalize(buf, form) : buf.toString();
+        boolean isXml11 = "1.1".equals(properties.version());
+        boolean isXml = "xml".equalsIgnoreCase(properties.method());
+
+        int len = s.length();
+        int i = 0;
+        while (i < len) {
+            int cp = Character.codePointAt(s, i);
+            int charCount = Character.charCount(cp);
+
+            if (isXml) {
+                if (!isXml11) {
+                    if (cp < 0x20 && cp != 9 && cp != 10 && cp != 13) {
+                        throw new de.lyca.dagny.runtime.error.XsltDynamicError("SERE0006",
+                                "Character 0x" + Integer.toHexString(cp) + " is not allowed in XML 1.0");
+                    }
+                } else {
+                    if ((cp >= 1 && cp <= 0x1F && cp != 9 && cp != 10 && cp != 13)
+                            || (cp >= 0x7F && cp <= 0x84) || cp == 0x85
+                            || (cp >= 0x86 && cp <= 0x9F) || cp == 0x2028) {
+                        out.append("&#").append(Integer.toString(cp)).append(';');
+                        i += charCount;
+                        continue;
+                    }
                 }
             }
-            switch (c) {
+
+            switch (cp) {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
@@ -1266,13 +1485,16 @@ public class XmlSerializer {
                 case 10 -> out.append("&#xa;");
                 case 9 -> out.append("&#x9;");
                 default -> {
-                    if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
-                        out.append("&#").append(Integer.toString((int) c)).append(';');
+                    if (!canEncode(cp)) {
+                        out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                    } else if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) {
+                        out.append("&#").append(Integer.toString(cp)).append(';');
                     } else {
-                        out.append(c);
+                        appendCodePoint(cp);
                     }
                 }
             }
+            i += charCount;
         }
     }
 

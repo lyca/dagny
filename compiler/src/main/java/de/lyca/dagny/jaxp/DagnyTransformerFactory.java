@@ -6,6 +6,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import org.xml.sax.InputSource;
 
 import javax.xml.transform.*;
 import javax.xml.transform.stream.StreamSource;
@@ -84,10 +85,13 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public Templates newTemplates(Source source) throws TransformerConfigurationException {
         try {
-            Reader reader = getSourceReader(source);
+            InputSource inputSource = toInputSource(source);
             String systemId = source != null ? source.getSystemId() : null;
+            if (inputSource.getSystemId() == null && systemId != null) {
+                inputSource.setSystemId(systemId);
+            }
             xsltLoader.setStaticParameters(staticParameters);
-            Stylesheet stylesheet = xsltLoader.load(reader, systemId);
+            Stylesheet stylesheet = xsltLoader.load(inputSource, systemId);
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
@@ -98,25 +102,27 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     errorListener.fatalError(new TransformerException(e));
                 } catch (TransformerException ignored) {}
             }
-            e.printStackTrace(); throw new TransformerConfigurationException("Failed to compile stylesheet: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getName()), e);
+            throw new TransformerConfigurationException("Failed to compile stylesheet: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getName()), e);
         }
     }
 
-    private Reader getSourceReader(Source source) throws Exception {
+    private InputSource toInputSource(Source source) throws Exception {
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
-                return stripBom(streamSource.getReader());
+                return new InputSource(stripBom(streamSource.getReader()));
             }
             if (streamSource.getInputStream() != null) {
-                return stripBom(new InputStreamReader(streamSource.getInputStream(), StandardCharsets.UTF_8));
+                InputSource is = new InputSource(streamSource.getInputStream());
+                if (streamSource.getSystemId() != null) {
+                    is.setSystemId(streamSource.getSystemId());
+                }
+                return is;
             }
             if (streamSource.getSystemId() != null) {
-                String sysId = streamSource.getSystemId();
-                if (sysId.startsWith("file:")) {
-                    return stripBom(new InputStreamReader(new FileInputStream(new File(new URI(sysId))), StandardCharsets.UTF_8));
-                }
-                return stripBom(new InputStreamReader(new FileInputStream(new File(sysId)), StandardCharsets.UTF_8));
+                return new InputSource(streamSource.getSystemId());
             }
+        } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource) {
+            return saxSource.getInputSource();
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }
@@ -186,6 +192,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     public ErrorListener getErrorListener() {
         return errorListener;
     }
+
     private Properties toProperties(de.lyca.dagny.runtime.serializer.OutputProperties props) {
         Properties p = new Properties();
         if (props == null) return p;
@@ -201,6 +208,10 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         if (props.cdataSectionElements() != null && !props.cdataSectionElements().isEmpty()) {
             p.setProperty(OutputKeys.CDATA_SECTION_ELEMENTS, String.join(" ", props.cdataSectionElements()));
         }
+        if (props.normalizationForm() != null) p.setProperty("normalization-form", props.normalizationForm());
+        if (props.undeclarePrefixes()) p.setProperty("undeclare-prefixes", "yes");
+        if (props.htmlVersion() != null) p.setProperty("html-version", props.htmlVersion());
+        if (props.allowDuplicateNames()) p.setProperty("allow-duplicate-names", "yes");
         return p;
     }
 }

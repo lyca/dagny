@@ -500,7 +500,11 @@ public final class PrecedenceResolver {
 
         staticChecker.validateNoCircularAttributeSets(attributeSets);
         staticChecker.validateAttributeSetReferences(attributeSets, templates, functions, globalVariables);
-        staticChecker.validateNoCircularCharacterMaps(characterMaps);
+        if (!isImported) {
+            staticChecker.validateNoCircularCharacterMaps(characterMaps);
+            staticChecker.validateDuplicateCharacterMaps(characterMaps);
+            staticChecker.validateCharacterMapReferences(characterMaps, outputs);
+        }
         staticChecker.validateCallTemplates(templates, functions, loaded.isPackage());
         staticChecker.validateWhitespaceRules(whitespaceRules);
 
@@ -912,6 +916,7 @@ public final class PrecedenceResolver {
 
         staticChecker.validateNoCircularAttributeSets(attributeSets);
         staticChecker.validateNoCircularCharacterMaps(characterMaps);
+        staticChecker.validateDuplicateCharacterMaps(characterMaps);
         staticChecker.validateCallTemplates(templates, functions, false);
         staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, declaredFunctions);
 

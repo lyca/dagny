@@ -6,6 +6,6 @@ import java.util.Map;
 public record CharacterMapDefinition(
         String name,
         List<String> useCharacterMaps,
-        Map<Character, String> mappings,
+        Map<String, String> mappings,
         int importPrecedence
 ) {}

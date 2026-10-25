@@ -94,7 +94,7 @@ public final class StaticChecker {
         Set<String> recStack = new HashSet<>();
         for (String name : adj.keySet()) {
             if (hasCircularCharMap(name, adj, visited, recStack)) {
-                throw new IllegalArgumentException("XTSE1590: Circular character-map reference detected involving " + name);
+                throw new XsltStaticError("XTSE1600", "Circular character-map reference detected involving " + name);
             }
         }
     }
@@ -114,7 +114,63 @@ public final class StaticChecker {
         return false;
     }
 
+    public void validateDuplicateCharacterMaps(List<CharacterMapDefinition> maps) {
+        if (maps == null || maps.size() <= 1) return;
+        Map<String, List<CharacterMapDefinition>> byName = new HashMap<>();
+        for (CharacterMapDefinition cmd : maps) {
+            byName.computeIfAbsent(cmd.name(), k -> new ArrayList<>()).add(cmd);
+        }
+        for (List<CharacterMapDefinition> group : byName.values()) {
+            if (group.size() > 1) {
+                int maxPrec = group.stream().mapToInt(CharacterMapDefinition::importPrecedence).max().orElse(0);
+                long countAtMax = group.stream().filter(m -> m.importPrecedence() == maxPrec).count();
+                if (countAtMax > 1) {
+                    throw new XsltStaticError("XTSE1580", "Duplicate xsl:character-map declaration with same import precedence: " + group.get(0).name());
+                }
+            }
+        }
+    }
 
+    public void validateCharacterMapReferences(List<CharacterMapDefinition> maps, List<OutputDefinition> outputs) {
+        if ((maps == null || maps.isEmpty()) && (outputs == null || outputs.isEmpty())) return;
+        Set<String> declared = new HashSet<>();
+        if (maps != null) {
+            for (CharacterMapDefinition cmd : maps) {
+                declared.add(cmd.name());
+                if (cmd.name().contains("}")) {
+                    declared.add(cmd.name().substring(cmd.name().indexOf('}') + 1));
+                } else if (cmd.name().contains(":")) {
+                    declared.add(cmd.name().substring(cmd.name().indexOf(':') + 1));
+                }
+            }
+            for (CharacterMapDefinition cmd : maps) {
+                if (cmd.useCharacterMaps() != null) {
+                    for (String use : cmd.useCharacterMaps()) {
+                        if (!isCharMapDeclared(use, declared)) {
+                            throw new XsltStaticError("XTSE1590", "Unresolved character-map reference in xsl:character-map: " + use);
+                        }
+                    }
+                }
+            }
+        }
+        if (outputs != null) {
+            for (OutputDefinition outDef : outputs) {
+                if (outDef.useCharacterMaps() != null) {
+                    for (String use : outDef.useCharacterMaps()) {
+                        if (!isCharMapDeclared(use, declared)) {
+                            throw new XsltStaticError("XTSE1590", "Unresolved character-map reference in xsl:output: " + use);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isCharMapDeclared(String use, Set<String> declared) {
+        if (declared.contains(use)) return true;
+        String local = use.contains("}") ? use.substring(use.indexOf('}') + 1) : (use.contains(":") ? use.substring(use.indexOf(':') + 1) : use);
+        return declared.contains(local);
+    }
 
     public void validateWhitespaceRules(List<WhitespaceRule> rules) {
         for (int i = 0; i < rules.size(); i++) {

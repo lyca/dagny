@@ -352,6 +352,13 @@ public final class DagnyTransformer extends Transformer {
         boolean isEscapeUri = escapeUri != null ? (!"no".equalsIgnoreCase(escapeUri.trim()) && !"false".equalsIgnoreCase(escapeUri.trim()) && !"0".equals(escapeUri.trim())) : base.escapeUriAttributes();
         String incContentTypeStr = p.getProperty("include-content-type", p.getProperty("{http://saxon.sf.net/}include-content-type"));
         boolean isIncContentType = incContentTypeStr != null ? (!"no".equalsIgnoreCase(incContentTypeStr.trim()) && !"false".equalsIgnoreCase(incContentTypeStr.trim()) && !"0".equals(incContentTypeStr.trim())) : base.includeContentType();
+        String undeclStr = p.getProperty("undeclare-prefixes");
+        boolean isUndecl = undeclStr != null ? ("yes".equalsIgnoreCase(undeclStr.trim()) || "true".equalsIgnoreCase(undeclStr.trim()) || "1".equals(undeclStr.trim())) : base.undeclarePrefixes();
+        String normForm = p.getProperty("normalization-form", base.normalizationForm());
+        String htmlVer = p.getProperty("html-version", base.htmlVersion());
+        String allowDupStr = p.getProperty("allow-duplicate-names");
+        boolean isAllowDup = allowDupStr != null ? ("yes".equalsIgnoreCase(allowDupStr.trim()) || "true".equalsIgnoreCase(allowDupStr.trim()) || "1".equals(allowDupStr.trim())) : base.allowDuplicateNames();
+
         return new de.lyca.dagny.runtime.serializer.OutputProperties(
                 method,
                 base.byteOrderMark(),
@@ -367,7 +374,11 @@ public final class DagnyTransformer extends Transformer {
                 base.characterMaps(),
                 isEscapeUri,
                 base.isMethodExplicit() || p.getProperty(OutputKeys.METHOD) != null,
-                base.includeContentType()
+                isIncContentType,
+                htmlVer,
+                isAllowDup,
+                isUndecl,
+                normForm
         );
     }
 }

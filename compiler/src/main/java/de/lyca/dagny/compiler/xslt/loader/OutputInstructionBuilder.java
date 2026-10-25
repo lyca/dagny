@@ -221,6 +221,28 @@ public class OutputInstructionBuilder {
         if (outputVersion != null) outputVersion = outputVersion.trim();
         String useCharacterMaps = context.getAttribute(store, elemId, "use-character-maps");
         if (useCharacterMaps != null) useCharacterMaps = useCharacterMaps.trim();
+        if (useCharacterMaps != null && !useCharacterMaps.contains("{")) {
+            StringBuilder sb = new StringBuilder();
+            for (String s : useCharacterMaps.split("\\s+")) {
+                if (!s.isEmpty()) {
+                    if (sb.length() > 0) sb.append(' ');
+                    sb.append(LoaderUtils.resolveQName(store, elemId, s));
+                }
+            }
+            useCharacterMaps = sb.toString();
+        }
+        String undeclarePrefixes = context.getAttribute(store, elemId, "undeclare-prefixes");
+        if (undeclarePrefixes != null) undeclarePrefixes = undeclarePrefixes.trim();
+        if (undeclarePrefixes != null && !undeclarePrefixes.contains("{")) {
+            LoaderUtils.normalizeOutputBoolean(undeclarePrefixes, "undeclare-prefixes");
+        }
+        String normalizationForm = context.getAttribute(store, elemId, "normalization-form");
+        if (normalizationForm != null) normalizationForm = normalizationForm.trim();
+        if (normalizationForm != null && !normalizationForm.contains("{")) {
+            if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm) && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm) && !"none".equalsIgnoreCase(normalizationForm)) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
+            }
+        }
         String htmlVersion = context.getAttribute(store, elemId, "html-version");
         if (htmlVersion != null) htmlVersion = htmlVersion.trim();
         if (htmlVersion != null && !htmlVersion.contains("{")) {
@@ -244,16 +266,18 @@ public class OutputInstructionBuilder {
         if (byteOrderMark != null && !byteOrderMark.contains("{")) {
             LoaderUtils.normalizeOutputBoolean(byteOrderMark, "byte-order-mark");
         }
+        String escapeUri = null;
         if (context.hasAttribute(store, elemId, "escape-uri-attributes")) {
-            String eua = context.getAttribute(store, elemId, "escape-uri-attributes").trim();
-            if (!eua.contains("{")) {
-                LoaderUtils.normalizeOutputBoolean(eua, "escape-uri-attributes");
+            escapeUri = context.getAttribute(store, elemId, "escape-uri-attributes").trim();
+            if (!escapeUri.contains("{")) {
+                LoaderUtils.normalizeOutputBoolean(escapeUri, "escape-uri-attributes");
             }
         }
+        String includeContentType = null;
         if (context.hasAttribute(store, elemId, "include-content-type")) {
-            String ict = context.getAttribute(store, elemId, "include-content-type").trim();
-            if (!ict.contains("{")) {
-                LoaderUtils.normalizeOutputBoolean(ict, "include-content-type");
+            includeContentType = context.getAttribute(store, elemId, "include-content-type").trim();
+            if (!includeContentType.contains("{")) {
+                LoaderUtils.normalizeOutputBoolean(includeContentType, "include-content-type");
             }
         }
         if (doctypePublic != null && !doctypePublic.contains("{")) {
@@ -270,7 +294,7 @@ public class OutputInstructionBuilder {
         }
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, children);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children);
     }
 
     public SequenceInstruction parseSequence(FlatNodeStore store, int elemId, ParseContext context) {

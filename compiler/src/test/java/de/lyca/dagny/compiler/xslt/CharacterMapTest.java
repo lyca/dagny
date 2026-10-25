@@ -91,7 +91,7 @@ public class CharacterMapTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("XTSE1590");
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .hasMessageContaining("XTSE1600");
     }
 }

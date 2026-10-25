@@ -686,7 +686,7 @@ public class ModelBuilder {
         List<String> charMaps = new ArrayList<>();
         if (context.hasAttribute(store, elemId, "use-character-maps")) {
             for (String s : context.getAttribute(store, elemId, "use-character-maps").trim().split("\\s+")) {
-                if (!s.isEmpty()) charMaps.add(s);
+                if (!s.isEmpty()) charMaps.add(LoaderUtils.resolveQName(store, elemId, s));
             }
         }
         String escapeUri = context.hasAttribute(store, elemId, "escape-uri-attributes") ? context.getAttribute(store, elemId, "escape-uri-attributes").trim() : null;
@@ -713,14 +713,16 @@ public class ModelBuilder {
             throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:output: " + doctypePublic);
         }
 
+        String undecl = null;
         if (context.hasAttribute(store, elemId, "undeclare-prefixes")) {
-            String undecl = LoaderUtils.normalizeOutputBoolean(context.getAttribute(store, elemId, "undeclare-prefixes"), "undeclare-prefixes");
+            undecl = LoaderUtils.normalizeOutputBoolean(context.getAttribute(store, elemId, "undeclare-prefixes"), "undeclare-prefixes");
             if ("yes".equals(undecl) && "1.0".equals(ver)) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
             }
         }
+        String nf = null;
         if (context.hasAttribute(store, elemId, "normalization-form")) {
-            String nf = context.getAttribute(store, elemId, "normalization-form").trim();
+            nf = context.getAttribute(store, elemId, "normalization-form").trim();
             if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
@@ -729,33 +731,53 @@ public class ModelBuilder {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
         }
 
-        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames);
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames, undecl, nf);
     }
 
     public CharacterMapDefinition parseCharacterMap(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
-        String name = context.getAttribute(store, elemId, "name");
-        name = name != null ? name.trim() : "";
-        if (name.isEmpty()) {
+        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "use-character-maps"), context.version(), context.attributeOverrides());
+        String rawName = context.getAttribute(store, elemId, "name");
+        rawName = rawName != null ? rawName.trim() : "";
+        if (rawName.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:character-map");
+        }
+        String name = LoaderUtils.resolveQName(store, elemId, rawName);
+        if (name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
+            throw new XsltStaticError("XTSE0080", "xsl:character-map name cannot be in XSLT namespace: " + rawName);
         }
         List<String> useCharMaps = new ArrayList<>();
         if (context.hasAttribute(store, elemId, "use-character-maps")) {
             for (String s : context.getAttribute(store, elemId, "use-character-maps").trim().split("\\s+")) {
-                if (!s.isEmpty()) useCharMaps.add(s);
+                if (!s.isEmpty()) useCharMaps.add(LoaderUtils.resolveQName(store, elemId, s));
             }
         }
-        Map<Character, String> mappings = new HashMap<>();
+        Map<String, String> mappings = new LinkedHashMap<>();
         for (int child = store.getFirstChild(elemId); child != NodeStore.NULL_NODE; child = store.getNextSibling(child)) {
             if (context.isExcluded(child)) continue;
-            if (store.getNodeKind(child) == NodeKind.ELEMENT && LoaderUtils.XSLT_NS.equals(store.getUri(child))) {
-                if ("output-character".equals(store.getLocalName(child))) {
-                    String character = context.getAttribute(store, child, "character");
-                    String string = context.getAttribute(store, child, "string");
-                    if (character == null || character.isEmpty()) {
-                        throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character cannot be empty");
-                    }
-                    mappings.put(character.charAt(0), string != null ? string : "");
+            if (store.getNodeKind(child) == NodeKind.TEXT) {
+                String text = context.getText(store, child);
+                if (text != null && !text.isBlank()) {
+                    throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child), "Non-whitespace text not allowed inside xsl:character-map");
                 }
+                continue;
+            }
+            if (store.getNodeKind(child) == NodeKind.ELEMENT) {
+                if (!LoaderUtils.XSLT_NS.equals(store.getUri(child)) || !"output-character".equals(store.getLocalName(child))) {
+                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, child), "Element <" + store.getQName(child) + "> not allowed inside xsl:character-map");
+                }
+                LoaderUtils.validateAllowedAttributes(store, child, Set.of("character", "string"), context.version(), context.attributeOverrides());
+                String character = context.getAttribute(store, child, "character");
+                String string = context.getAttribute(store, child, "string");
+                if (character == null) {
+                    throw new XsltStaticError("XTSE0020", "Missing character attribute on xsl:output-character");
+                }
+                if (string == null) {
+                    throw new XsltStaticError("XTSE0020", "Missing string attribute on xsl:output-character");
+                }
+                if (character.isEmpty() || character.codePointCount(0, character.length()) != 1) {
+                    throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character must be exactly one character");
+                }
+                mappings.put(character, string);
             }
         }
         return new CharacterMapDefinition(name, useCharMaps, mappings, precedence);

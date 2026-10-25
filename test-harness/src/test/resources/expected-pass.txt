@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-25T20:32:16.386248823Z
-# Total passing test cases: 9818
+# Generated: 2026-10-25T23:22:48.461916Z
+# Total passing test cases: 9868
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -975,14 +975,29 @@ character-map-003
 character-map-004
 character-map-005
 character-map-006
+character-map-007
 character-map-008
 character-map-009
 character-map-010
 character-map-011
+character-map-012
+character-map-013
+character-map-014
+character-map-015
+character-map-016
 character-map-017
+character-map-018
+character-map-019
+character-map-020
+character-map-021
+character-map-022
 character-map-023
+character-map-024
+character-map-025
 character-map-026
 character-map-027
+character-map-028
+character-map-901
 choose-0101
 choose-0102
 choose-0104
@@ -4353,6 +4368,7 @@ output-0142
 output-0143
 output-0144
 output-0145
+output-0146
 output-0147
 output-0151
 output-0153
@@ -4370,7 +4386,9 @@ output-0163
 output-0164
 output-0165
 output-0166
+output-0167
 output-0168
+output-0169
 output-0170
 output-0171
 output-0172
@@ -4402,6 +4420,7 @@ output-0201
 output-0202
 output-0203
 output-0204
+output-0205
 output-0206
 output-0207
 output-0208
@@ -4422,14 +4441,19 @@ output-0228
 output-0230
 output-0231
 output-0232
+output-0233
 output-0234
 output-0280a
 output-0281a
 output-0282a
 output-0283a
 output-0284
+output-0285
 output-0301
 output-0302
+output-0303
+output-0304
+output-0305
 output-0306
 output-0307
 output-0308
@@ -4444,6 +4468,7 @@ output-0603c
 output-0604
 output-0701
 output-0702
+output-0704
 output-0705
 output-0708
 output-0714
@@ -6127,6 +6152,7 @@ result-document-0235
 result-document-0236
 result-document-0237
 result-document-0238
+result-document-0239
 result-document-0240
 result-document-0241
 result-document-0242
@@ -6151,12 +6177,18 @@ result-document-0260
 result-document-0261
 result-document-0262
 result-document-0263
+result-document-0264
 result-document-0265
+result-document-0266
 result-document-0267
+result-document-0268
 result-document-0269
 result-document-0270
+result-document-0271
 result-document-0272
+result-document-0273
 result-document-0274
+result-document-0275
 result-document-0276
 result-document-0277
 result-document-0278
@@ -6181,6 +6213,7 @@ result-document-0703
 result-document-0801
 result-document-0901
 result-document-1001
+result-document-1002
 result-document-1003
 result-document-1004
 result-document-1005
@@ -6188,6 +6221,10 @@ result-document-1006
 result-document-1131
 result-document-1132
 result-document-1133
+result-document-1134
+result-document-1135
+result-document-1136
+result-document-1138
 result-document-1140
 result-document-1201
 result-document-1202
@@ -9737,7 +9774,11 @@ xml-to-json-D508
 xml-to-json-D509
 xml-to-json-D510
 xml-to-json-D511
+xml-version-001
+xml-version-002
 xml-version-003
+xml-version-004
+xml-version-005
 xml-version-006
 xml-version-007
 xml-version-008
@@ -9751,10 +9792,18 @@ xml-version-015
 xml-version-016
 xml-version-017
 xml-version-018
+xml-version-019
+xml-version-020
+xml-version-021
 xml-version-022
+xml-version-023
 xml-version-024
 xml-version-025
 xml-version-026
+xml-version-027
+xml-version-028
+xml-version-029
+xml-version-030
 xml-version-031
 xml-version-032
 xml-version-033
@@ -9765,6 +9814,7 @@ xml-version-037
 xml-version-038
 xml-version-039
 xml-version-040
+xml-version-041
 xml-version-042
 xpath-compat-0102
 xpath-compat-0109
