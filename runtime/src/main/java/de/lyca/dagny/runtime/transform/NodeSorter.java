@@ -59,7 +59,19 @@ final class NodeSorter {
                 collationUri = TransformRuntime.evaluateAvt(store, contextNode, collationUri);
             }
 
-            collators[k] = CollationRegistry.createSortCollation(collationUri, lang, caseOrder, defaultCollation);
+            if (lang != null && !lang.isBlank()) {
+                if (!lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
+                    throw new XsltDynamicError("XTDE0030", "Invalid lang attribute: " + lang);
+                }
+            }
+            try {
+                collators[k] = CollationRegistry.createSortCollation(collationUri, lang, caseOrder, defaultCollation);
+            } catch (XsltDynamicError e) {
+                if ("FOCH0002".equals(e.getErrorCode())) {
+                    throw new XsltDynamicError("XTDE1035", "Unrecognized collation: " + collationUri);
+                }
+                throw e;
+            }
         }
 
         Object[][] keys = new Object[n][numKeys];
@@ -106,6 +118,14 @@ final class NodeSorter {
                 Object v1 = keys[i1][k];
                 Object v2 = keys[i2][k];
                 int cmp = 0;
+                boolean v1Date = v1 instanceof DateTimeValue || v1 instanceof DateValue || v1 instanceof TimeValue || v1 instanceof DurationValue;
+                boolean v2Date = v2 instanceof DateTimeValue || v2 instanceof DateValue || v2 instanceof TimeValue || v2 instanceof DurationValue;
+                if ((v1 instanceof Double && v2Date) || (v2 instanceof Double && v1Date)) {
+                    throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: number vs date/time");
+                }
+                if (v1Date && v2Date && v1.getClass() != v2.getClass()) {
+                    throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
+                }
                 if (v1 instanceof Double d1 && v2 instanceof Double d2) {
                     if (Double.isNaN(d1) && Double.isNaN(d2)) {
                         cmp = 0;

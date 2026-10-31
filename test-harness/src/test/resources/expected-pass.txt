@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-31T16:57:10.984417897Z
-# Total passing test cases: 9976
+# Generated: 2026-10-31T19:44:12.537479Z
+# Total passing test cases: 10030
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -461,6 +461,7 @@ avt-0901
 avt-1101
 avt-1201
 avt-1202
+avt-1203
 avt-1204
 avt-1205
 avt-1206
@@ -675,6 +676,7 @@ axes-199
 axes-200
 axes-201
 backwards-009
+backwards-010
 backwards-014
 backwards-015
 backwards-016
@@ -889,6 +891,7 @@ bug-2401
 bug-2501
 bug-2502
 bug-2601
+bug-2701
 bug-2702
 bug-2703
 bug-2801
@@ -925,6 +928,7 @@ bug-5802
 bug-5901
 bug-6001
 bug-6101
+bug-6301
 bug-6401
 built-in-templates-0101
 built-in-templates-0102
@@ -1124,6 +1128,11 @@ collations-1003
 collations-1004
 collations-1005
 collations-1006
+collection-001
+collection-002
+collection-003
+collection-005
+collection-006
 conflict-resolution-0101
 conflict-resolution-0102c
 conflict-resolution-0104c
@@ -1692,6 +1701,7 @@ document-0306
 document-0307
 document-0308
 document-0309
+document-0401
 document-0501
 document-0601
 document-0701
@@ -1704,6 +1714,7 @@ document-1002
 document-1003
 document-1004
 document-1101
+document-1102
 document-1201
 document-1202
 document-1301
@@ -2000,6 +2011,7 @@ error-0990a
 error-1000a
 error-1001a
 error-1017a
+error-1035a
 error-1060a
 error-1061a
 error-1070a
@@ -2078,6 +2090,8 @@ error-3051b
 error-3058a
 error-3060a
 error-3085a
+error-3125a
+error-3125b
 error-3160a
 error-3170a
 error-3175a
@@ -2539,6 +2553,7 @@ format-number-043
 format-number-045
 format-number-046
 format-number-049
+format-number-051
 format-number-052
 format-number-056
 format-number-057n
@@ -2880,7 +2895,11 @@ iterate-001
 iterate-002
 iterate-003
 iterate-004
+iterate-007
 iterate-008
+iterate-009
+iterate-012
+iterate-013
 iterate-014
 iterate-015
 iterate-016
@@ -2893,7 +2912,9 @@ iterate-025
 iterate-026
 iterate-027
 iterate-028
+iterate-029
 iterate-030
+iterate-031
 iterate-032
 iterate-033
 iterate-034
@@ -3299,6 +3320,7 @@ match-283
 math-0101
 math-0102
 math-0103
+math-0104
 math-0105
 math-0107
 math-0201
@@ -3327,6 +3349,8 @@ math-1505
 math-1506
 math-1507
 math-1508
+math-1509
+math-1510
 math-1511
 math-1512
 math-1513
@@ -3336,6 +3360,7 @@ math-1516
 math-1517
 math-1518
 math-1519
+math-1601
 math-1901
 math-1902
 math-1903
@@ -3364,6 +3389,8 @@ math-2008
 math-2009
 math-2010
 math-2011
+math-2012
+math-2013
 math-2101
 math-2102
 math-2201
@@ -3399,6 +3426,9 @@ math-2606
 math-2607
 math-2608
 math-2609
+math-2610
+math-2611
+math-2612
 math-2701
 math-2801
 math-2901
@@ -3415,6 +3445,8 @@ math-3304
 math-3304a
 math-3305
 math-3305a
+math-3306
+math-3306a
 math-3307
 math-3307a
 math-3308
@@ -3434,6 +3466,10 @@ math-3319
 math-3401
 math-3402
 math-3501
+math-3601
+math-3801
+math-3901
+merge-001
 merge-002
 merge-003
 merge-004
@@ -3473,6 +3509,7 @@ merge-035
 merge-036
 merge-037
 merge-038
+merge-039
 merge-040
 merge-041
 merge-042
@@ -3516,6 +3553,7 @@ merge-081
 merge-082
 merge-083
 merge-084
+merge-085
 merge-086
 merge-087
 merge-088
@@ -6163,6 +6201,9 @@ resolve-uri-005
 resolve-uri-006
 resolve-uri-007
 resolve-uri-008
+resolve-uri-009
+resolve-uri-010
+resolve-uri-011
 resolve-uri-012
 resolve-uri-013
 resolve-uri-014
@@ -6816,6 +6857,7 @@ sf-fold-left-010
 sf-fold-left-011
 sf-fold-left-012
 sf-fold-left-013
+sf-fold-left-016
 sf-fold-left-017
 sf-fold-left-018
 sf-fold-left-019
@@ -6955,8 +6997,10 @@ sf-min-012
 sf-min-013
 sf-min-016
 sf-min-017
+sf-min-018
 sf-min-019
 sf-min-020
+sf-min-021
 sf-min-022
 sf-min-023
 sf-min-030
@@ -7164,6 +7208,7 @@ sf-sum-010
 sf-sum-011
 sf-sum-012
 sf-sum-013
+sf-sum-016
 sf-sum-017
 sf-sum-018
 sf-sum-019
@@ -8023,6 +8068,7 @@ sort-023
 sort-024
 sort-025
 sort-026
+sort-029
 sort-030
 sort-031
 sort-032
@@ -8039,6 +8085,7 @@ sort-042
 sort-043
 sort-044
 sort-045
+sort-046
 sort-047
 sort-048
 sort-049
@@ -8223,6 +8270,7 @@ streamable-048
 streamable-049
 streamable-050
 streamable-051
+streamable-052
 streamable-053
 streamable-060
 streamable-061
@@ -9278,6 +9326,11 @@ template-003
 template-004
 template-005
 template-006
+transform-001
+transform-002
+transform-005
+transform-006
+transform-007
 try-001
 try-002
 try-003
@@ -9971,6 +10024,7 @@ xsl-document-0801
 xslt-compat-002
 xslt-compat-003
 xslt-compat-004
+xslt-compat-005
 xslt-compat-006
 xslt-compat-007
 xslt-compat-008

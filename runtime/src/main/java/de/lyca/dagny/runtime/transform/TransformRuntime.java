@@ -1439,6 +1439,10 @@ public final class TransformRuntime {
         if (result.size() == 1) {
             emitText(serializer, result.head().stringValue(), doe);
         } else {
+            if (getController().isBackwardsCompatible() && separator == null) {
+                emitText(serializer, result.head().stringValue(), doe);
+                return;
+            }
             String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
             StringBuilder sb = new StringBuilder();
             SequenceIterator iter = result.iterate();
@@ -1841,6 +1845,10 @@ public final class TransformRuntime {
 
     public static Sequence unparsedTextAvailable(String href, String encoding) {
         return DocumentRuntime.unparsedTextAvailable(getController(), href, encoding);
+    }
+
+    public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore, String explicitBaseUri) {
+        return DocumentRuntime.doc(ctrl, uri, currentStore, explicitBaseUri);
     }
 
     public static Sequence doc(String uri, NodeStore currentStore) {

@@ -229,13 +229,17 @@ public final class DocumentRuntime {
     }
 
     public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore) {
+        return doc(ctrl, uri, currentStore, null);
+    }
+
+    public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore, String explicitBaseUri) {
         if (uri == null) return Sequence.empty();
         if (ctrl == null) {
             ctrl = Controller.current();
         }
         try {
             URI baseUri = null;
-            String curBase = currentBaseUri(ctrl);
+            String curBase = (explicitBaseUri != null && !explicitBaseUri.isEmpty()) ? explicitBaseUri : currentBaseUri(ctrl);
             if (curBase != null && !curBase.isEmpty()) {
                 baseUri = new URI(curBase);
             }

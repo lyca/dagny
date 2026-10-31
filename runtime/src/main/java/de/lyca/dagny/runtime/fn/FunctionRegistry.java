@@ -170,6 +170,9 @@ public final class FunctionRegistry {
                 case "root", "parse-xml" -> SequenceType.NODE_OPTIONAL;
                 case "outermost", "innermost" -> SequenceType.NODE_STAR;
                 case "json-to-xml" -> SequenceType.ELEMENT_STAR;
+                case "collection" -> SequenceType.NODE_STAR;
+                case "uri-collection" -> new SequenceType(AtomicItemType.ANY_URI, Occurrence.ZERO_OR_MORE);
+                case "transform" -> SequenceType.MAP;
                 case "data", "distinct-values" -> SequenceType.ANY_ATOMIC_TYPE_STAR;
                 case "error" -> SequenceType.EMPTY;
                 default -> SequenceType.ANY;
@@ -595,6 +598,11 @@ public final class FunctionRegistry {
         register(FN_URI, "available-environment-variables", 0, args -> BuiltInFunctions.availableEnvironmentVariables());
         register(FN_URI, "load-xquery-module", 1, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
         register(FN_URI, "load-xquery-module", 2, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
+        register(FN_URI, "collection", 0, args -> BuiltInFunctions.collection());
+        register(FN_URI, "collection", 1, args -> BuiltInFunctions.collection(args[0]));
+        register(FN_URI, "uri-collection", 0, args -> BuiltInFunctions.uriCollection());
+        register(FN_URI, "uri-collection", 1, args -> BuiltInFunctions.uriCollection(args[0]));
+        register(FN_URI, "transform", 1, args -> BuiltInFunctions.transform(args[0]));
 
         // Introspection / Static context functions
         // Sequence cardinality functions
@@ -768,14 +776,24 @@ public final class FunctionRegistry {
 
         // XML Schema atomic constructor functions
         register(XS_URI, "integer", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            String s = args[0].head().stringValue().trim();
-            return IntegerValue.of(Long.parseLong(s));
+            IntegerValue iv = toIntegerValue(args[0]);
+            return iv != null ? iv : Sequence.empty();
         });
         register(XS_URI, "int", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            String s = args[0].head().stringValue().trim();
-            return IntegerValue.of(Long.parseLong(s));
+            IntegerValue iv = toIntegerValue(args[0]);
+            return iv != null ? iv : Sequence.empty();
+        });
+        register(XS_URI, "long", 1, args -> {
+            IntegerValue iv = toIntegerValue(args[0]);
+            return iv != null ? iv : Sequence.empty();
+        });
+        register(XS_URI, "short", 1, args -> {
+            IntegerValue iv = toIntegerValue(args[0]);
+            return iv != null ? iv : Sequence.empty();
+        });
+        register(XS_URI, "byte", 1, args -> {
+            IntegerValue iv = toIntegerValue(args[0]);
+            return iv != null ? iv : Sequence.empty();
         });
         register(XS_URI, "string", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
@@ -952,6 +970,39 @@ public final class FunctionRegistry {
     private record FunctionKey(String uri, String localName, int arity) {
         FunctionKey {
             uri = (uri == null || uri.isEmpty() || "fn".equals(uri)) ? FN_URI : uri;
+        }
+    }
+
+    private static IntegerValue toIntegerValue(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return null;
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:integer");
+        }
+        Item item = seq.head();
+        if (item instanceof IntegerValue iv) {
+            return iv;
+        } else if (item instanceof DoubleValue dv) {
+            double d = dv.value();
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:integer");
+            }
+            return IntegerValue.of((long) d);
+        } else if (item instanceof FloatValue fv) {
+            float f = fv.value();
+            if (Float.isNaN(f) || Float.isInfinite(f)) {
+                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:integer");
+            }
+            return IntegerValue.of((long) f);
+        } else if (item instanceof DecimalValue dec) {
+            return IntegerValue.of(dec.value().toBigInteger().longValue());
+        } else if (item instanceof BooleanValue bv) {
+            return IntegerValue.of(bv.asBoolean() ? 1 : 0);
+        }
+        String s = item.stringValue().trim();
+        try {
+            return IntegerValue.of(Long.parseLong(s));
+        } catch (NumberFormatException e) {
+            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:integer");
         }
     }
 }

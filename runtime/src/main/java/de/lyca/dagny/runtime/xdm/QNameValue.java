@@ -46,6 +46,10 @@ public record QNameValue(String prefix, String namespaceUri, String localName) i
         return AtomicType.QNAME;
     }
 
+    public String toEQName() {
+        return namespaceUri.isEmpty() ? localName : "Q{" + namespaceUri + "}" + localName;
+    }
+
     @Override
     public String stringValue() {
         return prefix.isEmpty() ? localName : prefix + ":" + localName;

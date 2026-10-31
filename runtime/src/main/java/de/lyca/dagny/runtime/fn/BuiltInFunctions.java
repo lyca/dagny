@@ -38,6 +38,12 @@ import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import de.lyca.dagny.runtime.collation.*;
 import java.util.Arrays;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.PathMatcher;
+import java.net.URI;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 
 /**
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
@@ -1355,8 +1361,13 @@ public final class BuiltInFunctions {
         if (item instanceof FloatValue fv) return fv.value();
         if (item instanceof IntegerItem iv) return iv.asDouble();
         if (item instanceof DecimalValue dv) return dv.asDouble();
+        if (item instanceof BooleanValue bv) return bv.asBoolean() ? 1.0 : 0.0;
+        String s = item.stringValue().trim();
+        if ("INF".equals(s) || "+INF".equals(s)) return Double.POSITIVE_INFINITY;
+        if ("-INF".equals(s)) return Double.NEGATIVE_INFINITY;
+        if ("NaN".equals(s)) return Double.NaN;
         try {
-            return Double.parseDouble(item.stringValue().trim());
+            return Double.parseDouble(s);
         } catch (Exception e) {
             return Double.NaN;
         }
@@ -1618,16 +1629,19 @@ public final class BuiltInFunctions {
     }
 
     private static final java.util.Set<String> KNOWN_XSLT_ELEMENTS = java.util.Set.of(
-            "apply-imports", "apply-templates", "attribute", "attribute-set", "break",
-            "call-template", "catch", "character-map", "choose", "comment", "copy",
-            "copy-of", "element", "evaluate", "fallback", "for-each", "for-each-group",
-            "fork", "function", "if", "import", "include", "iterate", "key", "matching-substring",
-            "message", "mode", "namespace", "namespace-alias", "next-iteration", "next-match",
-            "non-matching-substring", "number", "on-completion", "otherwise", "output",
-            "output-character", "package", "param", "perform-sort", "preserve-space",
-            "processing-instruction", "result-document", "sequence", "sort", "strip-space",
-            "stylesheet", "template", "text", "transform", "try", "use-package", "value-of",
-            "variable", "when", "with-param"
+            "accept", "accumulator", "accumulator-rule", "analyze-string", "apply-imports", "apply-templates",
+            "assert", "attribute", "attribute-set", "break", "call-template", "catch",
+            "character-map", "choose", "comment", "context-item", "copy", "copy-of",
+            "decimal-format", "document", "element", "evaluate", "expose", "fallback", "for-each",
+            "for-each-group", "fork", "function", "global-context-item", "if", "import",
+            "import-schema", "include", "iterate", "key", "map", "map-entry", "matching-substring",
+            "merge", "merge-action", "merge-key", "merge-source", "message", "mode", "namespace",
+            "namespace-alias", "next-iteration", "next-match", "non-matching-substring", "number",
+            "on-completion", "on-empty", "on-non-empty", "otherwise", "output", "output-character",
+            "override", "package", "param", "perform-sort", "preserve-space", "processing-instruction",
+            "result-document", "sequence", "sort", "source-document", "strip-space", "stylesheet",
+            "template", "text", "transform", "try", "use-package", "value-of", "variable",
+            "when", "where-populated", "with-param"
     );
 
     public static Sequence elementAvailable(Sequence nameSeq) {
@@ -1945,5 +1959,99 @@ public final class BuiltInFunctions {
     }
     public static Sequence trace(Sequence value, Sequence label) {
         return NodePathFunctions.trace(value, label);
+    }
+
+    public static Sequence collection() {
+        return collection(StringValue.of(""));
+    }
+
+    public static Sequence collection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        Sequence uris = uriCollection(uriSeq);
+        if (uris == null || uris.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<Item> docs = new ArrayList<>();
+        SequenceIterator it = uris.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            String u = item.stringValue();
+            Sequence doc = DocumentRuntime.doc(ctrl, u, null);
+            if (doc != null && !doc.isEmpty()) {
+                docs.add(doc.head());
+            }
+        }
+        return Sequence.of(docs.toArray(new Item[0]));
+    }
+
+    public static Sequence uriCollection() {
+        return uriCollection(StringValue.of(""));
+    }
+
+    public static Sequence uriCollection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        String uri = (uriSeq != null && !uriSeq.isEmpty()) ? uriSeq.head().stringValue() : "";
+        List<String> list = ctrl != null ? ctrl.getCollectionUris(uri) : null;
+        if (list != null) {
+            List<Item> res = new ArrayList<>(list.size());
+            for (String u : list) {
+                res.add(AnyUriValue.of(u));
+            }
+            return Sequence.of(res.toArray(new Item[0]));
+        }
+        if (uri.contains("?select=")) {
+            int qIdx = uri.indexOf("?select=");
+            String basePart = uri.substring(0, qIdx);
+            String selectPart = uri.substring(qIdx + 8);
+            int ampIdx = selectPart.indexOf("&");
+            if (ampIdx >= 0) {
+                selectPart = selectPart.substring(0, ampIdx);
+            }
+            try {
+                Path dirPath;
+                if (basePart.isEmpty() || ".".equals(basePart)) {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr)).getParent();
+                    } else {
+                        dirPath = Paths.get(".");
+                    }
+                } else if (basePart.startsWith("file:")) {
+                    dirPath = Paths.get(new URI(basePart));
+                } else {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr).resolve(basePart));
+                    } else {
+                        dirPath = Paths.get(basePart);
+                    }
+                }
+                if (Files.isDirectory(dirPath)) {
+                    List<Item> res = new ArrayList<>();
+                    PathMatcher matcher = dirPath.getFileSystem().getPathMatcher("glob:" + selectPart);
+                    try (var stream = Files.list(dirPath)) {
+                        List<Path> matching = stream.filter(p -> matcher.matches(p.getFileName())).sorted().toList();
+                        for (Path p : matching) {
+                            res.add(AnyUriValue.of(p.toUri().toString()));
+                        }
+                    }
+                    return Sequence.of(res.toArray(new Item[0]));
+                }
+            } catch (Exception ignored) {}
+        }
+        return Sequence.empty();
+    }
+
+    public static Sequence transform(Sequence optionsSeq) {
+        if (optionsSeq == null || optionsSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+        }
+        Item opt = optionsSeq.head();
+        Controller ctrl = Controller.current();
+        Controller.TransformBridge bridge = Controller.getDefaultTransformBridge();
+        if (bridge == null) {
+            throw new XsltDynamicError("FOXT0001", "Transform bridge not configured");
+        }
+        return bridge.transform(ctrl, opt);
     }
 }

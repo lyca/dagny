@@ -647,7 +647,11 @@ public class ModelBuilder {
         String pS = patSep != null ? patSep : ";";
         String expS = expSep != null ? expSep : "e";
 
-        String[] chars = {dS, gS, pctS, pmS, zdS, digS, pS, expS};
+        boolean is30 = true;
+        try {
+            is30 = Double.parseDouble(context.version()) >= 3.0;
+        } catch (Exception ignored) {}
+        String[] chars = is30 ? new String[]{dS, gS, pctS, pmS, zdS, digS, pS, expS} : new String[]{dS, gS, pctS, pmS, zdS, digS, pS};
         for (int i = 0; i < chars.length; i++) {
             for (int j = i + 1; j < chars.length; j++) {
                 if (chars[i].equals(chars[j])) {
@@ -664,7 +668,7 @@ public class ModelBuilder {
     public static String getSingleCharAttr(FlatNodeStore store, int elemId, String attrName, ParseContext context) {
         if (!context.hasAttribute(store, elemId, attrName)) return null;
         String val = context.getAttribute(store, elemId, attrName);
-        if (val.length() != 1) {
+        if (val.codePointCount(0, val.length()) != 1) {
             throw new XsltStaticError("XTSE0020", "Attribute '" + attrName + "' on xsl:decimal-format must be a single character");
         }
         return val;

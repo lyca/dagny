@@ -1627,12 +1627,18 @@ public final class AstInstructionEvaluator {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 res = XdmCoercion.atomize(res);
-                var it = res.iterate();
-                boolean first = true;
-                while (it.hasNext()) {
-                    if (!first) sb.append(' ');
-                    sb.append(it.next().stringValue());
-                    first = false;
+                if (ctrl != null && ctrl.isBackwardsCompatible()) {
+                    if (!res.isEmpty()) {
+                        sb.append(res.head().stringValue());
+                    }
+                } else {
+                    var it = res.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
                 }
             }
         }
@@ -1683,12 +1689,18 @@ public final class AstInstructionEvaluator {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 res = XdmCoercion.atomize(res);
-                var it = res.iterate();
-                boolean first = true;
-                while (it.hasNext()) {
-                    if (!first) sb.append(' ');
-                    sb.append(it.next().stringValue());
-                    first = false;
+                if (ctrl != null && ctrl.isBackwardsCompatible()) {
+                    if (!res.isEmpty()) {
+                        sb.append(res.head().stringValue());
+                    }
+                } else {
+                    var it = res.iterate();
+                    boolean first = true;
+                    while (it.hasNext()) {
+                        if (!first) sb.append(' ');
+                        sb.append(it.next().stringValue());
+                        first = false;
+                    }
                 }
             }
         }

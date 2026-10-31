@@ -65,7 +65,7 @@ public final class FormatRuntime {
                 ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, ordinalAvt) : ordinalAvt) : null;
         String format = (formatAvt != null && !formatAvt.isBlank())
                 ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, formatAvt) : formatAvt) : "1";
-        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isBlank())
+        String groupingSep = (groupingSeparatorAvt != null && !groupingSeparatorAvt.isEmpty())
                 ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSeparatorAvt) : groupingSeparatorAvt) : null;
         String groupingSize = (groupingSizeAvt != null && !groupingSizeAvt.isBlank())
                 ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSizeAvt) : groupingSizeAvt) : null;

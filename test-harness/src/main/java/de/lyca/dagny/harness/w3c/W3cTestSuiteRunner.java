@@ -205,6 +205,12 @@ public final class W3cTestSuiteRunner {
                 TransformRuntime.setBaseOutputUri(tc.baseOutputUri());
             }
 
+            if (tc.collections() != null && transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null) {
+                for (var entry : tc.collections().entrySet()) {
+                    dt.controller().registerCollection(entry.getKey(), entry.getValue());
+                }
+            }
+
             if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
                 try {
                     FlatNodeStore docStore = null;

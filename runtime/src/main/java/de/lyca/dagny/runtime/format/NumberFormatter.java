@@ -137,7 +137,19 @@ public final class NumberFormatter {
             return formatWords(val, tok, lang, ordinal);
         }
         char c = tok.charAt(0);
-        if (c == 'a') {
+        if (c == '\u2460') {
+            int n = val.intValue();
+            if (n >= 1 && n <= 20) return String.valueOf((char) ('\u2460' + n - 1));
+            return val.toString();
+        } else if (c == '\u2474') {
+            int n = val.intValue();
+            if (n >= 1 && n <= 20) return String.valueOf((char) ('\u2474' + n - 1));
+            return val.toString();
+        } else if (c == '\u2488') {
+            int n = val.intValue();
+            if (n >= 1 && n <= 20) return String.valueOf((char) ('\u2488' + n - 1));
+            return val.toString();
+        } else if (c == 'a') {
             return toAlphabetic(val.longValue(), false);
         } else if (c == 'A') {
             return toAlphabetic(val.longValue(), true);

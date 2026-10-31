@@ -124,6 +124,21 @@ public final class Controller {
         defaultOutputPropertiesResolver = resolver;
     }
 
+    @FunctionalInterface
+    public interface TransformBridge {
+        Sequence transform(Controller ctrl, Item options);
+    }
+
+    private static volatile TransformBridge defaultTransformBridge;
+
+    public static void setDefaultTransformBridge(TransformBridge bridge) {
+        defaultTransformBridge = bridge;
+    }
+
+    public static TransformBridge getDefaultTransformBridge() {
+        return defaultTransformBridge;
+    }
+
     private static final String NULL_MODE = "\0null";
     private static final TemplateRule NULL_RULE = new TemplateRule() {
         @Override public String name() { return null; }
@@ -248,6 +263,19 @@ public final class Controller {
 
     // --- Parameters ---
     private final Map<String, Sequence> suppliedParameters = new HashMap<>();
+    private final Map<String, List<String>> collections = new HashMap<>();
+
+    public void registerCollection(String uri, List<String> docUris) {
+        collections.put(uri != null ? uri : "", new ArrayList<>(docUris));
+    }
+
+    public List<String> getCollectionUris(String uri) {
+        return collections.get(uri != null ? uri : "");
+    }
+
+    public Map<String, List<String>> collections() {
+        return collections;
+    }
 
     // --- Output & Serializers ---
     private ResultDocumentHandler resultDocumentHandler;
@@ -292,7 +320,11 @@ public final class Controller {
                     p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
                     p.htmlVersion(), p.allowDuplicateNames()
             );
-            bufferSer = new XmlSerializer(sw, sanitized);
+            if (current instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
+                bufferSer = new de.lyca.dagny.runtime.serializer.CaptureSerializer(sw, cs.hasAsType(), sanitized);
+            } else {
+                bufferSer = new XmlSerializer(sw, sanitized);
+            }
         }
 
         int mutations = current != null ? current.contentMutationCount() : 0;
@@ -328,10 +360,16 @@ public final class Controller {
         TryScope scope = tryScopeStack.pop();
         popScope();
 
-        if (scope.rollbackOutput() && scope.bufferWriter() != null && scope.origSerializer() != null) {
-            String bufferedText = scope.bufferWriter().toString();
-            if (!bufferedText.isEmpty()) {
-                scope.origSerializer().characters(bufferedText, true);
+        if (scope.rollbackOutput() && scope.bufferSerializer() != null && scope.origSerializer() != null) {
+            if (scope.origSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer origCs && scope.bufferSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer bufCs) {
+                for (de.lyca.dagny.runtime.xdm.Item itm : bufCs.getCapturedItems()) {
+                    origCs.recordItem(itm);
+                }
+            } else if (scope.bufferWriter() != null) {
+                String bufferedText = scope.bufferWriter().toString();
+                if (!bufferedText.isEmpty()) {
+                    scope.origSerializer().characters(bufferedText, true);
+                }
             }
         }
 

@@ -95,6 +95,12 @@ public class InstructionBuilder {
             }
         }
 
+        for (int i = 0; i < instructions.size(); i++) {
+            XsltInstruction inst = instructions.get(i);
+            if ((inst instanceof BreakInstruction || inst instanceof NextIterationInstruction) && i < instructions.size() - 1) {
+                throw new XsltStaticError("XTSE3120", "xsl:break or xsl:next-iteration must be the last instruction in the sequence constructor");
+            }
+        }
         return wrapConditionals(instructions);
     }
 
@@ -1077,52 +1083,76 @@ public class InstructionBuilder {
             throw new XsltStaticError("XTSE0010", "xsl:iterate must have a select attribute");
         }
 
+        ParseContext iterContext = context.withInIterate(true);
         List<ParamInstruction> params = new ArrayList<>();
+        Set<String> paramNames = new HashSet<>();
         List<XsltInstruction> body = new ArrayList<>();
         OnCompletionInstruction onCompletion = null;
 
         boolean inBody = false;
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
-            if (context.isExcluded(c)) continue;
+            if (iterContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "param".equals(store.getLocalName(c))) {
                     if (inBody) {
                         throw new XsltStaticError("XTSE0010", "xsl:param must appear before other instructions in xsl:iterate");
                     }
-                    params.add(parseParam(store, c, context));
+                    ParamInstruction p = parseParam(store, c, iterContext);
+                    if (!paramNames.add(p.name())) {
+                        throw new XsltStaticError("XTSE0580", "Duplicate param name in xsl:iterate: " + p.name());
+                    }
+                    if (p.required()) {
+                        throw new XsltStaticError("XTSE3520", "xsl:param within xsl:iterate cannot specify required='yes'");
+                    }
+                    params.add(p);
                 } else if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "on-completion".equals(store.getLocalName(c))) {
                     if (onCompletion != null) {
                         throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
                     }
-                    onCompletion = parseOnCompletion(store, c, context);
+                    onCompletion = parseOnCompletion(store, c, iterContext);
                     inBody = true;
                 } else {
                     inBody = true;
-                    body.add(parseInstruction(store, c, context));
+                    body.add(parseInstruction(store, c, iterContext));
                 }
             } else if (kind == NodeKind.TEXT) {
-                String text = context.getText(store, c);
+                String text = iterContext.getText(store, c);
                 if (text != null && !text.isBlank()) {
                     inBody = true;
-                    outputBuilder.addTextNode(store, c, body, context);
+                    outputBuilder.addTextNode(store, c, body, iterContext);
                 }
             }
         }
 
+        for (int i = 0; i < body.size(); i++) {
+            XsltInstruction inst = body.get(i);
+            if ((inst instanceof BreakInstruction || inst instanceof NextIterationInstruction) && i < body.size() - 1) {
+                throw new XsltStaticError("XTSE3120", "xsl:break or xsl:next-iteration must be the last instruction in the sequence constructor");
+            }
+        }
+
         body = wrapConditionals(body);
-        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, iterContext.xpathDefaultNamespace(), iterContext.namespaces()) : null;
         return new IterateInstruction(select, selectAst, params, body, onCompletion);
     }
 
     public NextIterationInstruction parseNextIteration(FlatNodeStore store, int elemId, ParseContext context) {
+        if (!context.inIterate()) {
+            throw new XsltStaticError("XTSE3120", "xsl:next-iteration must be inside xsl:iterate");
+        }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         List<WithParamInstruction> withParams = new ArrayList<>();
+        Set<String> wpNames = new HashSet<>();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (context.isExcluded(c)) continue;
             if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "with-param".equals(store.getLocalName(c))) {
-                    withParams.add(parseWithParam(store, c, context));
+                    WithParamInstruction wp = parseWithParam(store, c, context);
+                    if (!wpNames.add(wp.name())) {
+                        throw new XsltStaticError("XTSE0670", "Duplicate with-param name in xsl:next-iteration: " + wp.name());
+                    }
+                    withParams.add(wp);
                 }
             }
         }
@@ -1130,10 +1160,16 @@ public class InstructionBuilder {
     }
 
     public BreakInstruction parseBreak(FlatNodeStore store, int elemId, ParseContext context) {
+        if (!context.inIterate()) {
+            throw new XsltStaticError("XTSE3120", "xsl:break must be inside xsl:iterate");
+        }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> body = parseInstructionList(store, elemId, context);
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE3125", "xsl:break cannot have both a select attribute and non-empty content");
+        }
         return new BreakInstruction(select, selectAst, body);
     }
 
@@ -1142,6 +1178,9 @@ public class InstructionBuilder {
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> body = parseInstructionList(store, elemId, context);
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE3125", "xsl:on-completion cannot have both a select attribute and non-empty content");
+        }
         return new OnCompletionInstruction(select, selectAst, body);
     }
 

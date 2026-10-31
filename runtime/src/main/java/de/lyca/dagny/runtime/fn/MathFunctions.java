@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -50,11 +51,7 @@ public final class MathFunctions {
         if (atom.isEmpty()) {
             return DoubleValue.of(Double.NaN);
         }
-        try {
-            return DoubleValue.of(Double.parseDouble(atom.head().stringValue().trim()));
-        } catch (NumberFormatException e) {
-            return DoubleValue.of(Double.NaN);
-        }
+        return DoubleValue.of(BuiltInFunctions.toDouble(atom));
     }
 
     public static Sequence abs(Sequence seq) {
@@ -99,26 +96,31 @@ public final class MathFunctions {
         if (head instanceof IntegerItem iv) {
             if (prec >= 0) return iv;
             BigDecimal bd = new BigDecimal(iv.asBigInteger());
-            bd = bd.setScale(prec, java.math.RoundingMode.HALF_UP);
+            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
+            bd = bd.setScale(prec, mode);
             return NumericOperations.toIntegerItem(bd.toBigInteger());
         }
         if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_UP));
+            BigDecimal bd = dv.asBigDecimal();
+            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
+            return DecimalValue.of(bd.setScale(prec, mode));
         }
         if (head instanceof FloatValue fv) {
             float f = fv.value();
             if (Float.isNaN(f) || Float.isInfinite(f) || f == 0.0f) {
                 return fv;
             }
-            BigDecimal bd = BigDecimal.valueOf((double) f).setScale(prec, java.math.RoundingMode.HALF_UP);
-            return FloatValue.of(bd.floatValue());
+            BigDecimal bd = BigDecimal.valueOf((double) f);
+            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
+            return FloatValue.of(bd.setScale(prec, mode).floatValue());
         }
         double d = toDouble(seq);
         if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) {
             return DoubleValue.of(d);
         }
-        BigDecimal bd = BigDecimal.valueOf(d).setScale(prec, java.math.RoundingMode.HALF_UP);
-        return DoubleValue.of(bd.doubleValue());
+        BigDecimal bd = BigDecimal.valueOf(d);
+        RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
+        return DoubleValue.of(bd.setScale(prec, mode).doubleValue());
     }
 
     public static Sequence floor(Sequence seq) {

@@ -15,6 +15,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
@@ -320,8 +321,47 @@ final class XPathFunctionEvaluator {
                     }
                     Sequence uriSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                     if (uriSeq == null || uriSeq.isEmpty()) return Sequence.empty();
-                    String uriStr = uriSeq.head().stringValue();
-                    return TransformRuntime.doc(uriStr, ctx.store());
+
+                    String baseUriStr = null;
+                    if (arity == 2) {
+                        Sequence baseSeq = XPathEvaluator.eval(fn.arguments().get(1), ctx);
+                        if (baseSeq == null || baseSeq.isEmpty()) {
+                            throw new XsltTypeError("XPTY0004", "Second argument to document() cannot be empty");
+                        }
+                        if (!(baseSeq.head() instanceof NodeItem ni)) {
+                            throw new XsltTypeError("XPTY0004", "Second argument to document() must be a node");
+                        }
+                        baseUriStr = ni.nodeStore().getBaseUri(ni.nodeId());
+                        if (baseUriStr == null || baseUriStr.isEmpty()) {
+                            baseUriStr = ni.nodeStore().getDocumentUri();
+                        }
+                    }
+
+                    List<NodeItem> docs = new ArrayList<>();
+                    Set<String> seenKeys = new HashSet<>();
+                    var it = uriSeq.iterate();
+                    while (it.hasNext()) {
+                        Item item = it.next();
+                        String itemBaseUri = baseUriStr;
+                        if (itemBaseUri == null && item instanceof NodeItem ni) {
+                            itemBaseUri = ni.nodeStore().getBaseUri(ni.nodeId());
+                            if (itemBaseUri == null || itemBaseUri.isEmpty()) {
+                                itemBaseUri = ni.nodeStore().getDocumentUri();
+                            }
+                        }
+                        String uriStr = item.stringValue();
+                        Sequence docSeq = DocumentRuntime.doc(ctx.controller(), uriStr, ctx.store(), itemBaseUri);
+                        if (docSeq != null && !docSeq.isEmpty() && docSeq.head() instanceof NodeItem docNode) {
+                            String docUri = docNode.nodeStore().getDocumentUri();
+                            String key = docUri != null ? docUri : ("doc@" + System.identityHashCode(docNode.nodeStore()));
+                            if (seenKeys.add(key)) {
+                                docs.add(docNode);
+                            }
+                        }
+                    }
+                    if (docs.isEmpty()) return Sequence.empty();
+                    if (docs.size() == 1) return docs.get(0);
+                    return Sequence.of(docs.toArray(new Item[0]));
                 }
                 break;
             case "current-output-uri":

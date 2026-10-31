@@ -50,6 +50,50 @@ public final class W3cCatalogLoader {
         return builder.parse(is);
     }
 
+    private Map<String, List<String>> extractCollections(Element parent, File baseDir, Map<String, Map<String, List<String>>> envCollections) {
+        Map<String, List<String>> result = new HashMap<>();
+        NodeList envRefs = parent.getElementsByTagName("environment");
+        for (int i = 0; i < envRefs.getLength(); i++) {
+            Element refEl = (Element) envRefs.item(i);
+            String ref = refEl.getAttribute("ref");
+            if (envCollections != null && envCollections.containsKey(ref)) {
+                result.putAll(envCollections.get(ref));
+            }
+        }
+        NodeList collNodes = parent.getElementsByTagName("collection");
+        for (int i = 0; i < collNodes.getLength(); i++) {
+            Element cEl = (Element) collNodes.item(i);
+            String uri = cEl.getAttribute("uri");
+            List<String> docUris = new ArrayList<>();
+            NodeList srcNodes = cEl.getElementsByTagName("source");
+            if (srcNodes.getLength() > 0) {
+                for (int s = 0; s < srcNodes.getLength(); s++) {
+                    Element sEl = (Element) srcNodes.item(s);
+                    String file = sEl.getAttribute("file");
+                    if (!file.isEmpty()) {
+                        docUris.add(new File(baseDir, file).toURI().toString());
+                    }
+                }
+            } else {
+                NodeList parentSrcNodes = parent.getElementsByTagName("source");
+                for (int s = 0; s < parentSrcNodes.getLength(); s++) {
+                    Element sEl = (Element) parentSrcNodes.item(s);
+                    if (sEl.getParentNode() == parent) {
+                        String file = sEl.getAttribute("file");
+                        if (!file.isEmpty()) {
+                            docUris.add(new File(baseDir, file).toURI().toString());
+                        }
+                    }
+                }
+            }
+            result.put(uri, docUris);
+            if (!uri.isEmpty() && !uri.startsWith("file:") && !uri.startsWith("http:") && !uri.startsWith("https:")) {
+                result.put(new File(baseDir, uri).toURI().toString(), docUris);
+            }
+        }
+        return result;
+    }
+
     private record SourceRef(File file, String content, String systemId, String select) {}
     private record StylesheetRef(File file, String content, String systemId) {}
 
@@ -61,6 +105,7 @@ public final class W3cCatalogLoader {
         Map<String, SourceRef> envSources = new HashMap<>();
         Map<String, StylesheetRef> envStylesheets = new HashMap<>();
         Map<String, List<SecondaryPackageRef>> envPackages = new HashMap<>();
+        Map<String, Map<String, List<String>>> envCollections = new HashMap<>();
         Set<String> schemaEnvironments = new HashSet<>();
         NodeList envNodes = doc.getElementsByTagName("environment");
         for (int i = 0; i < envNodes.getLength(); i++) {
@@ -89,6 +134,10 @@ public final class W3cCatalogLoader {
                 List<SecondaryPackageRef> pList = extractSecondaryPackages(envElem, baseDir);
                 if (!pList.isEmpty()) {
                     envPackages.put(name, pList);
+                }
+                Map<String, List<String>> cols = extractCollections(envElem, baseDir, null);
+                if (!cols.isEmpty()) {
+                    envCollections.put(name, cols);
                 }
             }
         }
@@ -435,9 +484,10 @@ public final class W3cCatalogLoader {
 
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
             String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
+            Map<String, List<String>> tcCollections = extractCollections(tcElem, baseDir, envCollections);
             cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                     assertion != null ? assertion.expectedDescription() : "", assertion,
-                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams));
+                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections));
             }
         }
 

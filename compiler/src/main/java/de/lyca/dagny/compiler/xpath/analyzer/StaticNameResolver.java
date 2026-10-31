@@ -34,7 +34,7 @@ public final class StaticNameResolver {
             "base-uri", "static-base-uri", "system-property", "type-available", "function-available",
             "element-available", "available-system-properties", "function-lookup", "load-xquery-module",
             "random-number-generator", "parse-xml", "parse-xml-fragment", "parse-json", "json-to-xml",
-            "xml-to-json", "transform", "lang", "position", "last"
+            "xml-to-json", "transform", "lang", "position", "last", "collection", "uri-collection"
     );
 
     private final StaticContext staticContext;
@@ -376,7 +376,7 @@ public final class StaticNameResolver {
                  "element-with-id", "lang", "serialize" -> arity == 1 || arity == 2;
             case "key" -> arity == 2 || arity == 3;
             case "function-lookup" -> arity == 2;
-            case "current-merge-group" -> arity == 0 || arity == 1;
+            case "current-merge-group", "collection", "uri-collection" -> arity == 0 || arity == 1;
             case "root", "path", "node-name", "nilled", "copy-of", "snapshot", "has-children",
                  "data", "base-uri", "document-uri", "random-number-generator", "generate-id",
                  "string", "number", "name", "local-name", "namespace-uri", "normalize-space",

@@ -55,8 +55,11 @@ public record DoubleValue(double value) implements AtomicItem {
             return (1.0 / value < 0) ? "-0" : "0";
         }
         double abs = Math.abs(value);
-        if (value == (long) value && abs >= 0.000001 && abs < 1_000_000) {
-            return Long.toString((long) value);
+        if (abs >= 0.000001 && abs < 1_000_000) {
+            if (value == (long) value) {
+                return Long.toString((long) value);
+            }
+            return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
         }
         return Double.toString(value);
     }

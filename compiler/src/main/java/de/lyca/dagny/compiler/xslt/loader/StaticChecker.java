@@ -1118,9 +1118,7 @@ public final class StaticChecker {
 
 
     private static boolean hasConflict(String a, String b, String defaultValue) {
-        String valA = a != null ? a : defaultValue;
-        String valB = b != null ? b : defaultValue;
-        return !valA.equals(valB);
+        return a != null && b != null && !a.equals(b);
     }
 
     public void validateDecimalFormats(List<DecimalFormatDefinition> dfs) {

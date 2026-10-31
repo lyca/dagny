@@ -49,10 +49,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     public void registerPackage(String uri, String version, File file) {
         xsltLoader.registerPackage(uri, version, file, file != null ? file.toURI().toASCIIString() : null);
+        de.lyca.dagny.compiler.xslt.loader.PackageRegistry.getDefault().register(uri, version, file, file != null ? file.toURI().toASCIIString() : null);
     }
 
     public void registerPackage(String uri, String version, String xmlContent, String systemId) {
         xsltLoader.registerPackage(uri, version, xmlContent, systemId);
+        de.lyca.dagny.compiler.xslt.loader.PackageRegistry.getDefault().register(uri, version, xmlContent, systemId);
     }
 
     public void setStaticParameters(Map<String, Sequence> params) {

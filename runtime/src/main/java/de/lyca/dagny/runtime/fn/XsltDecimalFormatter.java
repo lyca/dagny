@@ -400,6 +400,9 @@ public final class XsltDecimalFormatter {
         if (sp.integerMaxDigits + sp.fractionMaxDigits == 0) {
             throw new XsltDynamicError("FODF1310", "Picture contains neither digit nor zero-digit: " + pic);
         }
+        if (sp.isExponential && sp.integerMaxDigits == 0) {
+            throw new XsltDynamicError("FODF1310", "Exponent picture must contain at least one integer digit: " + pic);
+        }
 
         return sp;
     }

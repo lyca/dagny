@@ -37,6 +37,9 @@ public final class PackageRegistry {
         public void setStylesheet(Stylesheet s) { this.stylesheet = s; }
     }
 
+    private static final PackageRegistry DEFAULT = new PackageRegistry();
+    public static PackageRegistry getDefault() { return DEFAULT; }
+
     private final Map<String, List<Entry>> packages = new ConcurrentHashMap<>();
 
     public void register(String uri, String versionStr, Object source, String systemId) {
@@ -44,6 +47,13 @@ public final class PackageRegistry {
         PackageVersion pv = PackageVersion.parseOrNull(versionStr != null && !versionStr.isBlank() ? versionStr : "1");
         packages.computeIfAbsent(uri, k -> new ArrayList<>())
                 .add(new Entry(uri, pv, source, systemId));
+    }
+
+    public Entry find(String uri, String versionRangeStr) {
+        VersionRanges ranges = (versionRangeStr != null && !versionRangeStr.isBlank())
+                ? VersionRanges.parse(versionRangeStr)
+                : VersionRanges.parse("*");
+        return find(uri, ranges);
     }
 
     public Entry find(String uri, VersionRanges ranges) {
