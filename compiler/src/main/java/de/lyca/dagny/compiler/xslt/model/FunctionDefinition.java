@@ -38,10 +38,14 @@ public record FunctionDefinition(
         SequenceType asSequenceType,
         String declaredVisibility,
         boolean cached,
-        String newEachTime
+        String newEachTime,
+        Object declaringStylesheet
 ) implements de.lyca.dagny.runtime.transform.FunctionDefinition {
+    public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime) {
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null);
+    }
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached) {
-        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe");
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe", null);
     }
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, false);
@@ -102,6 +106,9 @@ public record FunctionDefinition(
         TransformRuntime.pushMode("#default");
         ctrl.tunnelStack().peek().clear();
         ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+        if (declaringStylesheet != null) {
+            ctrl.pushPackageStylesheet(declaringStylesheet);
+        }
         try {
             for (int i = 0; i < params.size(); i++) {
                 ParamInstruction param = params.get(i);
@@ -147,6 +154,9 @@ public record FunctionDefinition(
             }
             return result;
         } finally {
+            if (declaringStylesheet != null) {
+                ctrl.popPackageStylesheet();
+            }
             ctrl.popMergeContext();
             ctrl.setDynamicEvaluation(prevDynamicEvaluation);
             ctrl.popFrame();

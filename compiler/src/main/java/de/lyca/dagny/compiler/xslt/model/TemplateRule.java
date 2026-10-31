@@ -23,8 +23,12 @@ public record TemplateRule(
         String contextItemAs,
         String defaultCollation,
         String baseUri,
-        boolean backwardsCompatible
+        boolean backwardsCompatible,
+        Object declaringStylesheet
 ) implements de.lyca.dagny.runtime.transform.TemplateRule {
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, null);
+    }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri) {
         this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, false);
     }

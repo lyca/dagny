@@ -57,7 +57,13 @@ public final class CompilerRuntimeBridge {
         });
 
         Controller.setDefaultOutputPropertiesResolver((ctrl, format, inScopeNs, useCharacterMaps) -> {
-            Stylesheet stylesheet = ctrl != null ? ctrl.getAttachment("stylesheet") : null;
+            Stylesheet stylesheet = null;
+            if (ctrl != null && ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs) {
+                stylesheet = pkgSs;
+            }
+            if (stylesheet == null && ctrl != null) {
+                stylesheet = ctrl.getAttachment("stylesheet");
+            }
             if (stylesheet == null) {
                 stylesheet = AstInstructionEvaluator.getCurrentStylesheet();
             }

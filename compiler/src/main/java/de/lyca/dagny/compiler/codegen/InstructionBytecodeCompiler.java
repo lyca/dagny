@@ -1636,7 +1636,7 @@ final class InstructionBytecodeCompiler {
                         cob.astore(4);
 
                         cob.aload(recorderSlot);
-                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        cob.invokevirtual(cdRecorder, "recordedMessageContent", MethodTypeDesc.of(ConstantDescs.CD_String));
                     }
                 } else {
                     cob.aconst_null();

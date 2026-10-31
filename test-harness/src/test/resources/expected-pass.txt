@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-25T23:22:48.461916Z
-# Total passing test cases: 9868
+# Generated: 2026-10-31T11:53:41.149733377Z
+# Total passing test cases: 9935
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -376,6 +376,7 @@ attribute-set-0101
 attribute-set-0102
 attribute-set-0104
 attribute-set-0105
+attribute-set-0106a
 attribute-set-0107
 attribute-set-0108
 attribute-set-0201
@@ -892,6 +893,7 @@ bug-3001
 bug-3101
 bug-3102
 bug-3301
+bug-3401
 bug-3501
 bug-3601
 bug-3701
@@ -1846,6 +1848,7 @@ error-0045b
 error-0045ba
 error-0045bb
 error-0045bc
+error-0050a
 error-0080a
 error-0090a
 error-0090b
@@ -1898,6 +1901,7 @@ error-0280c
 error-0280d
 error-0280e
 error-0280f
+error-0290a
 error-0340c
 error-0350a
 error-0350b
@@ -2038,12 +2042,19 @@ error-1380b
 error-1420a
 error-1450a
 error-1450b
+error-1460a
+error-1460b
+error-1460c
+error-1460d
 error-1480a
 error-1490a
 error-1490b
 error-1490c
 error-1495a
 error-1535b
+error-1580a
+error-1590a
+error-1600a
 error-1650a
 error-1660a
 error-1660d
@@ -2128,6 +2139,7 @@ error-XPST0003k
 error-XPST0003l
 error-XPST0003m
 error-XPST0003n
+error-XPST0003o
 error-XPST0003p
 error-XPST0003q
 error-XPST0003r
@@ -2852,6 +2864,7 @@ initial-function-904
 initial-function-905
 initial-mode-001
 initial-mode-002
+initial-mode-003
 initial-mode-005
 initial-template-080
 initial-template-901
@@ -3716,6 +3729,7 @@ mode-1713
 mode-1714err
 mode-1803
 mode-1901
+mode-1902
 mode-1903
 mode-1904
 mode-1905
@@ -3770,8 +3784,14 @@ namespace-2502
 namespace-2503
 namespace-2601
 namespace-2602
+namespace-2603
+namespace-2604
+namespace-2605
 namespace-2606
+namespace-2607
+namespace-2608
 namespace-2609
+namespace-2610
 namespace-2611
 namespace-2612
 namespace-2614
@@ -3782,10 +3802,14 @@ namespace-2621
 namespace-2622
 namespace-2623
 namespace-2624
+namespace-2625
+namespace-2626
 namespace-2627
 namespace-2628
 namespace-2629
 namespace-2630
+namespace-2631
+namespace-2632
 namespace-2633
 namespace-2701
 namespace-2801
@@ -4039,6 +4063,10 @@ normalize-unicode-006
 normalize-unicode-007
 normalize-unicode-008
 normalize-unicode-009
+normalize-unicode-010
+normalize-unicode-011
+normalize-unicode-012
+normalize-unicode-013
 normalize-unicode-014
 normalize-unicode-015
 normalize-unicode-016
@@ -4254,6 +4282,7 @@ on-empty-109d
 on-empty-110
 on-empty-111
 on-empty-112
+on-empty-114b
 on-empty-115a
 on-empty-115c
 on-empty-115d
@@ -4580,10 +4609,13 @@ package-001e
 package-001f
 package-001g
 package-001h
+package-001i
+package-001j
 package-001j-contra
 package-001k
 package-001l
 package-001m
+package-001n
 package-001o
 package-001p
 package-001q
@@ -4591,9 +4623,34 @@ package-001r
 package-001s
 package-001t
 package-002
+package-003
+package-004
+package-005
+package-006
+package-007
 package-008
+package-009
+package-010
+package-011
+package-012
+package-013
+package-014
+package-015
+package-016
+package-016a
+package-016b
+package-016c
+package-017
+package-018
+package-019
+package-020
+package-021
 package-021err
+package-022
 package-022err
+package-100
+package-101
+package-200
 package-902
 package-903
 package-904
@@ -4659,6 +4716,7 @@ param-0108
 param-0109
 param-0110
 param-0111
+param-0112
 param-0113
 param-0114
 param-0115
@@ -6409,9 +6467,11 @@ seqtor-007
 seqtor-018
 seqtor-019
 seqtor-020
+seqtor-024
 seqtor-027
 seqtor-028
 seqtor-029
+seqtor-031
 seqtor-036a
 seqtor-036b
 seqtor-036c
@@ -6424,6 +6484,7 @@ seqtor-038a
 seqtor-038b
 seqtor-038c
 seqtor-038d
+seqtor-038e
 seqtor-040a
 seqtor-040b
 seqtor-040c
@@ -9330,11 +9391,14 @@ use-package-004
 use-package-005
 use-package-006
 use-package-007
+use-package-101
 use-package-102
 use-package-103
 use-package-104
 use-package-105
+use-package-106
 use-package-107
+use-package-108
 use-package-150
 use-package-151
 use-package-152
@@ -9471,6 +9535,7 @@ variable-0105
 variable-0106
 variable-0109
 variable-0110
+variable-0112
 variable-0113
 variable-0114
 variable-0115
@@ -9844,10 +9909,12 @@ xsl-document-0104
 xsl-document-0105
 xsl-document-0106
 xsl-document-0107
+xsl-document-0201
 xsl-document-0202
 xsl-document-0203
 xsl-document-0301
 xsl-document-0302
+xsl-document-0401
 xsl-document-0402
 xsl-document-0403
 xsl-document-0404

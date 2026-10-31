@@ -15,11 +15,17 @@ public record VariableInstruction(
         String asTypeStr,
         boolean contextItemAbsent,
         String baseUri,
-        boolean backwardsCompatible
+        boolean backwardsCompatible,
+        boolean required,
+        boolean isParam
 ) implements XsltInstruction {
 
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible) {
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, false, false);
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false, false, false);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent) {

@@ -54,6 +54,42 @@ public class RecordingXmlSerializer extends XmlSerializer {
         for (SerializerRecord r : records) {
             if (r.type() == EventType.CHARACTERS && r.text() != null) {
                 sb.append(r.text());
+            } else if (r.type() == EventType.ATTRIBUTE && r.value() != null) {
+                sb.append(r.value());
+            } else if (r.type() == EventType.ATOMIC_VALUE && r.value() != null) {
+                sb.append(r.value());
+            }
+        }
+        return sb.toString();
+    }
+
+    public String recordedMessageContent() {
+        if (records.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (SerializerRecord r : records) {
+            switch (r.type()) {
+                case CHARACTERS -> {
+                    if (r.text() != null) sb.append(r.text());
+                }
+                case COMMENT -> {
+                    if (r.text() != null) sb.append("<!--").append(r.text()).append("-->");
+                }
+                case PROCESSING_INSTRUCTION -> {
+                    sb.append("<?").append(r.name() != null ? r.name() : "").append(" ").append(r.text() != null ? r.text() : "").append("?>");
+                }
+                case ATOMIC_VALUE -> {
+                    if (r.value() != null) sb.append(r.value());
+                }
+                case START_ELEMENT -> {
+                    sb.append("<").append(r.name()).append(">");
+                }
+                case END_ELEMENT -> {
+                    sb.append("</").append(r.name()).append(">");
+                }
+                case ATTRIBUTE -> {
+                    if (r.value() != null) sb.append(r.value());
+                }
+                default -> {}
             }
         }
         return sb.toString();

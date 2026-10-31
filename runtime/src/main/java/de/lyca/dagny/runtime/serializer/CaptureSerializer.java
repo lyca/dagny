@@ -45,6 +45,7 @@ public class CaptureSerializer extends XmlSerializer {
     private final Deque<String> elemPrefixStack = new ArrayDeque<>();
     private final Deque<String> elemLocalStack = new ArrayDeque<>();
     private final Deque<String> elemUriStack = new ArrayDeque<>();
+    private final Deque<Boolean> lastWasAtomicStack = new ArrayDeque<>();
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType) {
         this(sw, hasAsType, resolveDefaultOutputProperties());
@@ -137,9 +138,21 @@ public class CaptureSerializer extends XmlSerializer {
         if (item == null) return;
         if (elementDepth > 0) {
             if (item instanceof NodeItem ni) {
+                if (!lastWasAtomicStack.isEmpty()) {
+                    lastWasAtomicStack.pop();
+                    lastWasAtomicStack.push(false);
+                }
                 CopyRuntime.copyNodeToBuilder(ni.nodeStore(), ni.nodeId(), elemBuilder);
             } else {
+                boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
+                if (lastWasAtomic) {
+                    elemBuilder.addText(" ");
+                }
                 elemBuilder.addText(item.stringValue());
+                if (!lastWasAtomicStack.isEmpty()) {
+                    lastWasAtomicStack.pop();
+                    lastWasAtomicStack.push(true);
+                }
             }
         } else {
             capturedItems.add(item);
@@ -205,6 +218,10 @@ public class CaptureSerializer extends XmlSerializer {
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
         if (elementDepth > 0) {
+            if (!lastWasAtomicStack.isEmpty()) {
+                lastWasAtomicStack.pop();
+                lastWasAtomicStack.push(false);
+            }
             elemBuilder.addText(text);
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
@@ -223,7 +240,15 @@ public class CaptureSerializer extends XmlSerializer {
     public void atomicValue(String val) {
         if (val == null) return;
         if (elementDepth > 0) {
+            boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
+            if (lastWasAtomic) {
+                elemBuilder.addText(" ");
+            }
             elemBuilder.addText(val);
+            if (!lastWasAtomicStack.isEmpty()) {
+                lastWasAtomicStack.pop();
+                lastWasAtomicStack.push(true);
+            }
         } else {
             capturedItems.add(StringValue.of(val));
         }
@@ -252,6 +277,7 @@ public class CaptureSerializer extends XmlSerializer {
         int elemId = isRoot ? elemBuilder.startRootElement(code) : elemBuilder.startElement(code);
         elemIdStack.push(elemId);
         elementDepth++;
+        lastWasAtomicStack.push(false);
         if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty()) && hasActiveDefaultNamespace()) {
             namespace("", "");
         }
@@ -271,6 +297,9 @@ public class CaptureSerializer extends XmlSerializer {
         if (!elemPrefixStack.isEmpty()) elemPrefixStack.pop();
         if (!elemLocalStack.isEmpty()) elemLocalStack.pop();
         if (!elemUriStack.isEmpty()) elemUriStack.pop();
+        if (!lastWasAtomicStack.isEmpty()) {
+            lastWasAtomicStack.pop();
+        }
         if (elementDepth > 0) {
             elemBuilder.endElement();
             elemIdStack.pop();
@@ -287,6 +316,14 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void endElement() {
         endElement("", "");
+    }
+
+    @Override
+    public void resetAtomicState() {
+        if (!lastWasAtomicStack.isEmpty()) {
+            lastWasAtomicStack.pop();
+            lastWasAtomicStack.push(false);
+        }
     }
 
     private String resolveNamespaceUri(String prefix) {

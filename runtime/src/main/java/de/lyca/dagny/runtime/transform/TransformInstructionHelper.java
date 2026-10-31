@@ -19,6 +19,7 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +30,7 @@ import java.util.Comparator;
  * Helper class handling dynamic XSLT instructions (dynamic attributes, comments,
  * processing instructions, assertions) to keep TransformRuntime modular and concise.
  */
-final class TransformInstructionHelper {
+public final class TransformInstructionHelper {
 
     private TransformInstructionHelper() {}
 
@@ -110,7 +111,7 @@ final class TransformInstructionHelper {
             }
         }
 
-        if (TransformRuntime.isTemplateReturningSequence()) {
+        if (TransformRuntime.isTemplateReturningSequence() && !(serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             try {
                 NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
                 FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
@@ -122,7 +123,7 @@ final class TransformInstructionHelper {
             }
         }
 
-        if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             if (uri != null && !uri.isEmpty() && !prefix.isEmpty()) {
                 String existingUri = serializer.getInScopeUri(prefix);
                 if (existingUri != null && !existingUri.equals(uri)) {
@@ -320,7 +321,34 @@ final class TransformInstructionHelper {
                 ? Sequence.empty()
                 : de.lyca.dagny.runtime.xdm.StringValue.of(text != null ? text : "");
     }
-    public static void applyAttributeSets(List<AttributeSetDefinition> allSets, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer, Controller ctrl) {
+    public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) {
+        Controller ctrl = controller != null ? controller : TransformRuntime.getController();
+        if (ctrl != null && !ctrl.templateFrameStack().isEmpty()) {
+            TemplateFrame frame = ctrl.templateFrameStack().peek();
+            if (frame != null && captureSerializer instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
+                Sequence seq = cs.getCapturedSequence();
+                if (seq != null) {
+                    if (frame.outputItems() != null) {
+                        frame.outputItems().clear();
+                        SequenceIterator it = seq.iterate();
+                        while (it.hasNext()) {
+                            frame.outputItems().add(it.next());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public static void validateRequiredGlobalParam(Controller ctrl, String name) {
+        if (ctrl == null) return;
+        Sequence s = ctrl.globalFrame().getVariable(name);
+        if (s == null) {
+            throw new XsltDynamicError("XTDE0050", "No value was supplied for required global parameter: " + name);
+        }
+    }
+
+    public static void applyAttributeSets(List<? extends AttributeSetDefinition> allSets, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer, Controller ctrl) {
         if (setNames == null || setNames.length == 0 || allSets == null || allSets.isEmpty()) return;
         for (String setName : setNames) {
             if (setName != null && !setName.isBlank()) {
@@ -338,7 +366,7 @@ final class TransformInstructionHelper {
         return defLocal.equals(reqLocal);
     }
 
-    private static void applyAttributeSetRecursive(List<AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
+    private static void applyAttributeSetRecursive(List<? extends AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
         List<AttributeSetDefinition> matching = new ArrayList<>();
         for (AttributeSetDefinition def : allSets) {
             if (attributeSetNameMatches(def.name(), setName)) {
@@ -823,4 +851,55 @@ final class TransformInstructionHelper {
         }
     }
 
+    private static final java.util.Map<String, java.util.Map<Integer, Object>> STYLESHEET_TEMPLATE_PACKAGES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, java.util.Map<Integer, Object>> STYLESHEET_FUNCTION_PACKAGES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void registerTemplatePackages(String className, java.util.Map<Integer, Object> templatePackages) {
+        if (templatePackages != null && !templatePackages.isEmpty()) {
+            STYLESHEET_TEMPLATE_PACKAGES.put(className, templatePackages);
+        }
+    }
+
+    public static void registerFunctionPackages(String className, java.util.Map<Integer, Object> functionPackages) {
+        if (functionPackages != null && !functionPackages.isEmpty()) {
+            STYLESHEET_FUNCTION_PACKAGES.put(className, functionPackages);
+        }
+    }
+
+    public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) {
+        Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
+        java.util.Map<Integer, Object> map = STYLESHEET_TEMPLATE_PACKAGES.get(className);
+        if (map != null && c != null) {
+            Object pkg = map.get(templateIndex);
+            if (pkg != null) {
+                c.pushPackageStylesheet(pkg);
+                return;
+            }
+        }
+        if (c != null) {
+            c.pushPackageStylesheet(null);
+        }
+    }
+
+    public static void pushFunctionPackage(String className, int functionIndex, Controller ctrl) {
+        Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
+        java.util.Map<Integer, Object> map = STYLESHEET_FUNCTION_PACKAGES.get(className);
+        if (map != null && c != null) {
+            Object pkg = map.get(functionIndex);
+            if (pkg != null) {
+                c.pushPackageStylesheet(pkg);
+                return;
+            }
+        }
+        if (c != null) {
+            c.pushPackageStylesheet(null);
+        }
+    }
+
+    public static void popTemplatePackage(Controller ctrl) {
+        Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
+        if (c != null) {
+            c.popPackageStylesheet();
+        }
+    }
 }

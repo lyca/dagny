@@ -149,7 +149,7 @@ public final class W3cCatalogLoader {
                 } else {
                     if ("dynamic_evaluation".equals(featVal)) {
                         dynamicEvaluationEnabled = false;
-                    } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal)) {
+                    } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal) ) {
                         featSupported = false;
                         break;
                     }
@@ -195,6 +195,24 @@ public final class W3cCatalogLoader {
             if (tcElem.getElementsByTagName("combinations_for_numbering").getLength() > 0) {
                 continue;
             }
+
+            NodeList pvrNodes = tcElem.getElementsByTagName("package_version_resolution");
+            boolean pvrSupported = true;
+            for (int p = 0; p < pvrNodes.getLength(); p++) {
+                Element pe = (Element) pvrNodes.item(p);
+                String val = pe.getAttribute("value");
+                String sat = pe.getAttribute("satisfied");
+                boolean satisfied = !"false".equals(sat);
+                if (satisfied && val != null && !val.isEmpty() && !"highest_version".equals(val) && !"unspecified".equals(val)) {
+                    pvrSupported = false;
+                    break;
+                }
+                if (!satisfied && "highest_version".equals(val)) {
+                    pvrSupported = false;
+                    break;
+                }
+            }
+            if (!pvrSupported) continue;
 
             NodeList ycvNodes = tcElem.getElementsByTagName("year_component_values");
             boolean ycvSupported = true;
@@ -363,26 +381,42 @@ public final class W3cCatalogLoader {
             }
             Map<String, String> staticParams = new HashMap<>();
             Map<String, String> dynamicParams = new HashMap<>();
+            List<W3cTestCase.InitialCallParam> initialTemplateParams = new ArrayList<>();
+            List<W3cTestCase.InitialCallParam> initialModeParams = new ArrayList<>();
             NodeList paramNodes = tcElem.getElementsByTagName("param");
             for (int p = 0; p < paramNodes.getLength(); p++) {
                 Element pElem = (Element) paramNodes.item(p);
                 Node parentNode = pElem.getParentNode();
-                if (parentNode != null) {
-                    String parentTag = parentNode.getLocalName() != null ? parentNode.getLocalName() : parentNode.getNodeName();
-                    if (parentTag != null && parentTag.endsWith("initial-function")) {
-                        continue;
-                    }
+                String parentTag = parentNode != null ? (parentNode.getLocalName() != null ? parentNode.getLocalName() : parentNode.getNodeName()) : "";
+                if (parentTag != null && parentTag.endsWith("initial-function")) {
+                    continue;
                 }
                 String pName = pElem.getAttribute("name");
                 if (pName == null || pName.isEmpty()) {
                     continue;
                 }
+                if (pName.contains(":")) {
+                    int colon = pName.indexOf(':');
+                    String prefix = pName.substring(0, colon);
+                    String local = pName.substring(colon + 1);
+                    String uri = pElem.lookupNamespaceURI(prefix);
+                    if (uri != null && !uri.isEmpty()) {
+                        pName = "Q{" + uri + "}" + local;
+                    }
+                }
                 String pSelect = pElem.getAttribute("select");
-                String pStatic = pElem.getAttribute("static");
-                if ("yes".equals(pStatic) || "true".equals(pStatic) || "1".equals(pStatic)) {
-                    staticParams.put(pName, pSelect);
+                boolean tunnel = "yes".equals(pElem.getAttribute("tunnel")) || "true".equals(pElem.getAttribute("tunnel")) || "1".equals(pElem.getAttribute("tunnel"));
+                if (parentTag != null && parentTag.endsWith("initial-template")) {
+                    initialTemplateParams.add(new W3cTestCase.InitialCallParam(pName, pSelect, tunnel));
+                } else if (parentTag != null && parentTag.endsWith("initial-mode")) {
+                    initialModeParams.add(new W3cTestCase.InitialCallParam(pName, pSelect, tunnel));
                 } else {
-                    dynamicParams.put(pName, pSelect);
+                    String pStatic = pElem.getAttribute("static");
+                    if ("yes".equals(pStatic) || "true".equals(pStatic) || "1".equals(pStatic)) {
+                        staticParams.put(pName, pSelect);
+                    } else {
+                        dynamicParams.put(pName, pSelect);
+                    }
                 }
             }
 
@@ -403,7 +437,7 @@ public final class W3cCatalogLoader {
             String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
             cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                     assertion != null ? assertion.expectedDescription() : "", assertion,
-                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled));
+                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams));
             }
         }
 
@@ -618,7 +652,12 @@ public final class W3cCatalogLoader {
                         children.add(new ErrorAssertion(code.isEmpty() ? "*" : code));
                     }
                     case "assert-string-value" -> {
-                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                        boolean norm = true;
+                        if (elem.hasAttribute("normalize-space")) {
+                            String ns = elem.getAttribute("normalize-space").trim();
+                            norm = "true".equals(ns) || "1".equals(ns);
+                        }
+                        children.add(new StringValueAssertion(elem.getTextContent(), norm));
                     }
                     case "assert-serialization" -> {
                         String fileAttr = elem.getAttribute("file");

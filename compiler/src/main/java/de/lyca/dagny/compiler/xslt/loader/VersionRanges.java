@@ -33,16 +33,20 @@ public final class VersionRanges {
         if (expr == null || expr.isBlank()) {
             return new VersionRanges(List.of(new AnyRange()));
         }
-        String[] parts = expr.split(",");
-        List<Range> list = new ArrayList<>(parts.length);
-        for (String part : parts) {
-            String p = part.trim();
-            if (p.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "Empty version range component: " + expr);
+        try {
+            String[] parts = expr.split(",");
+            List<Range> list = new ArrayList<>(parts.length);
+            for (String part : parts) {
+                String p = part.trim();
+                if (p.isEmpty()) {
+                    throw new XsltStaticError("XTSE3000", "Empty version range component: " + expr);
+                }
+                list.add(parseSingleRange(p));
             }
-            list.add(parseSingleRange(p));
+            return new VersionRanges(list);
+        } catch (XsltStaticError e) {
+            throw new XsltStaticError("XTSE3000", e.getMessage());
         }
-        return new VersionRanges(list);
     }
 
     private static Range parseSingleRange(String str) {
@@ -54,7 +58,7 @@ public final class VersionRanges {
             String prefixStr = str.substring(0, str.length() - 2);
             PackageVersion pv = PackageVersion.parse(prefixStr);
             if (pv.namePart() != null) {
-                throw new XsltStaticError("XTSE0020", "Prefix range cannot have name part: " + str);
+                throw new XsltStaticError("XTSE3000", "Prefix range cannot have name part: " + str);
             }
             return new PrefixRange(pv.numbers());
         }
@@ -70,7 +74,7 @@ public final class VersionRanges {
             PackageVersion v1 = v1Str.isEmpty() ? null : PackageVersion.parse(v1Str);
             PackageVersion v2 = v2Str.isEmpty() ? null : PackageVersion.parse(v2Str);
             if (v1 == null && v2 == null) {
-                throw new XsltStaticError("XTSE0020", "Invalid interval: " + str);
+                throw new XsltStaticError("XTSE3000", "Invalid interval: " + str);
             }
             return new IntervalRange(v1, v2);
         }

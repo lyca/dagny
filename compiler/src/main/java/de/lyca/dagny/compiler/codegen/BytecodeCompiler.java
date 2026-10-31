@@ -90,7 +90,10 @@ public final class BytecodeCompiler {
                 ctrl.setStylesheetStore(stylesheet.stylesheetStore());
             }
             ctrl.setDecimalFormatResolver(name -> {
-                var df = stylesheet.findDecimalFormat(name, stylesheet.namespaces());
+                Stylesheet currentSs = (ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs)
+                        ? pkgSs
+                        : stylesheet;
+                var df = currentSs.findDecimalFormat(name, currentSs.namespaces());
                 return df != null ? df.toSymbolsDefinition() : null;
             });
         });
@@ -342,8 +345,20 @@ public final class BytecodeCompiler {
                 cob.return_();
             });
 
+            Map<Integer, Object> templatePackages = new HashMap<>();
+            for (int i = 0; i < stylesheet.templates().size(); i++) {
+                TemplateRule tr = stylesheet.templates().get(i);
+                if (tr.declaringStylesheet() != null) {
+                    templatePackages.put(i, tr.declaringStylesheet());
+                }
+            }
+            if (!templatePackages.isEmpty()) {
+                TransformRuntime.registerTemplatePackages(className, templatePackages);
+            }
+
             // Synthesize dedicated bytecode methods for each template rule: template_0, template_1, ...
             for (int i = 0; i < stylesheet.templates().size(); i++) {
+                final int tmplIdx = i;
                 TemplateRule rule = stylesheet.templates().get(i);
                 int ruleRank = originalIndexToRank.getOrDefault(i, -1);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
@@ -385,6 +400,12 @@ public final class BytecodeCompiler {
                         cob.loadConstant(rule.defaultCollation());
                         cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
+                    if (rule.declaringStylesheet() != null) {
+                        cob.loadConstant(className);
+                        cob.loadConstant(tmplIdx);
+                        cob.aload(1);
+                        cob.invokestatic(cdHelper, "pushTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
+                    }
                     if (rule.baseUri() != null) {
                         cob.loadConstant(rule.baseUri());
                         cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -406,8 +427,23 @@ public final class BytecodeCompiler {
                     if (rule.backwardsCompatible()) {
                         cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                    if (rule.declaringStylesheet() != null) {
+                        cob.aload(1);
+                        cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    }
                     cob.return_();
                 });
+            }
+
+            Map<Integer, Object> functionPackages = new HashMap<>();
+            for (int i = 0; i < stylesheet.functions().size(); i++) {
+                FunctionDefinition fn = stylesheet.functions().get(i);
+                if (fn.declaringStylesheet() != null) {
+                    functionPackages.put(i, fn.declaringStylesheet());
+                }
+            }
+            if (!functionPackages.isEmpty()) {
+                TransformRuntime.registerFunctionPackages(className, functionPackages);
             }
 
             // Synthesize dedicated bytecode methods for each stylesheet function: function_0, function_1, ...
@@ -421,9 +457,19 @@ public final class BytecodeCompiler {
                         cob.return_();
                         return;
                     }
+                    if (fn.declaringStylesheet() != null) {
+                        cob.loadConstant(className);
+                        cob.loadConstant(fnIdx);
+                        cob.aload(1);
+                        cob.invokestatic(cdHelper, "pushFunctionPackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
+                    }
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    if (fn.declaringStylesheet() != null) {
+                        cob.aload(1);
+                        cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    }
                     cob.return_();
                 });
             }

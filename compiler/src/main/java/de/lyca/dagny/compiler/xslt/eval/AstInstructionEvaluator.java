@@ -1146,6 +1146,17 @@ public final class AstInstructionEvaluator {
                 TransformRuntime.pushBackwardsCompatible(lre.backwardsCompatible());
             }
             try {
+                Stylesheet ssLre = getCurrentStylesheet();
+                if (lre.useAttributeSets() != null && !lre.useAttributeSets().isEmpty() && ssLre != null) {
+                    TransformInstructionHelper.applyAttributeSets(
+                            ssLre.attributeSets(),
+                            store,
+                            contextNode,
+                            lre.useAttributeSets().toArray(String[]::new),
+                            s,
+                            Controller.current()
+                    );
+                }
                 if (lre.attributes() != null) {
                     for (Map.Entry<String, AttributeValueTemplate> attr : lre.attributes().entrySet()) {
                         String val = TransformRuntime.evaluateAvt(store, contextNode, attr.getValue().toPattern());
@@ -1186,6 +1197,17 @@ public final class AstInstructionEvaluator {
                         s.namespace(nse.getKey(), nse.getValue());
                     }
                 }
+            }
+            Stylesheet ssElem = getCurrentStylesheet();
+            if (elem.useAttributeSets() != null && !elem.useAttributeSets().isEmpty() && ssElem != null) {
+                TransformInstructionHelper.applyAttributeSets(
+                        ssElem.attributeSets(),
+                        store,
+                        contextNode,
+                        elem.useAttributeSets().toArray(String[]::new),
+                        s,
+                        Controller.current()
+                );
             }
             if (elem.children() != null) {
                 for (XsltInstruction child : elem.children()) {

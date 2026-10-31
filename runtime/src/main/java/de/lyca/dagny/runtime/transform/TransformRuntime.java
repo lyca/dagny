@@ -634,6 +634,14 @@ public final class TransformRuntime {
         }
     }
 
+    public static void validateRequiredGlobalParam(Controller ctrl, String name) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name); }
+    public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) { TransformInstructionHelper.captureTemplateSequence(controller, captureSerializer); }
+    public static void registerTemplatePackages(String className, Map<Integer, Object> templatePackages) { TransformInstructionHelper.registerTemplatePackages(className, templatePackages); }
+    public static void registerFunctionPackages(String className, Map<Integer, Object> functionPackages) { TransformInstructionHelper.registerFunctionPackages(className, functionPackages); }
+    public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) { TransformInstructionHelper.pushTemplatePackage(className, templateIndex, ctrl); }
+    public static void pushFunctionPackage(String className, int functionIndex, Controller ctrl) { TransformInstructionHelper.pushFunctionPackage(className, functionIndex, ctrl); }
+    public static void popTemplatePackage(Controller ctrl) { TransformInstructionHelper.popTemplatePackage(ctrl); }
+
     public static void exitTemplate(XmlSerializer serializer) {
         exitTemplate(getController(), serializer);
     }
@@ -950,7 +958,9 @@ public final class TransformRuntime {
     }
 
     public static boolean isTunnelParamBound(String name) {
-        return getController().tunnelStack().peek().containsKey(name);
+        Controller ctrl = getController();
+        if (ctrl.tunnelStack().peek().containsKey(name)) return true;
+        return ctrl.currentFrame() != null && ctrl.currentFrame().getTunnelParam(name) != null;
     }
 
     public static void checkRequiredParam(String name) {
@@ -1311,6 +1321,10 @@ public final class TransformRuntime {
         prefix = prefix != null ? prefix.trim() : "";
         String uri = selectAst != null ? evaluateString(store, contextNode, selectAst) : (defaultText != null ? defaultText : "");
         uri = uri != null ? uri.trim() : "";
+
+        if ("xml".equals(prefix) && "http://www.w3.org/XML/1998/namespace".equals(uri)) {
+            return;
+        }
 
         if (!prefix.isEmpty() && (!isValidNCName(prefix) || "xmlns".equals(prefix))) {
             throw new XsltDynamicError("XTDE0920", "The evaluated prefix of xsl:namespace is not a valid NCName or is 'xmlns': '" + prefix + "'");

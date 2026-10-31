@@ -82,10 +82,10 @@ public final class Frame {
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
                 String local = name.substring(name.indexOf('}') + 1);
-                namedVariables.putIfAbsent(local, value);
+                namedVariables.putIfAbsent("*:" + local, value);
             } else if (name.contains(":")) {
                 String local = name.substring(name.indexOf(':') + 1);
-                namedVariables.putIfAbsent(local, value);
+                namedVariables.putIfAbsent("*:" + local, value);
             }
         }
     }
@@ -107,7 +107,13 @@ public final class Frame {
                     // explicitly qualified EQName: do not fallback to unqualified local name
                 } else if (name.contains(":")) {
                     String local = name.substring(name.indexOf(':') + 1);
-                    val = curr.namedVariables.get(local);
+                    val = curr.namedVariables.get("*:" + local);
+                    if (val == null) {
+                        val = curr.namedVariables.get(local);
+                    }
+                    if (val == null) {
+                        val = curr.parameters.get("*:" + local);
+                    }
                     if (val == null) {
                         val = curr.parameters.get(local);
                     }
@@ -206,10 +212,10 @@ public final class Frame {
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
                 String local = name.substring(name.indexOf('}') + 1);
-                tunnelParameters.putIfAbsent(local, value);
+                tunnelParameters.putIfAbsent("*:" + local, value);
             } else if (name.contains(":")) {
                 String local = name.substring(name.indexOf(':') + 1);
-                tunnelParameters.putIfAbsent(local, value);
+                tunnelParameters.putIfAbsent("*:" + local, value);
             }
         }
     }
@@ -218,7 +224,12 @@ public final class Frame {
      * Gets a tunnel parameter.
      */
     public Sequence getTunnelParam(String name) {
-        return tunnelParameters.get(name);
+        Sequence val = tunnelParameters.get(name);
+        if (val == null && name != null && name.contains(":")) {
+            String local = name.substring(name.indexOf(':') + 1);
+            val = tunnelParameters.get("*:" + local);
+        }
+        return val;
     }
 
     /**

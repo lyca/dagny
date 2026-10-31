@@ -1119,6 +1119,24 @@ public final class Controller {
         return false;
     }
 
+    private final Deque<Object> packageStylesheetStack = new ArrayDeque<>();
+
+    public void pushPackageStylesheet(Object stylesheet) {
+        if (stylesheet != null) {
+            packageStylesheetStack.push(stylesheet);
+        }
+    }
+
+    public void popPackageStylesheet() {
+        if (!packageStylesheetStack.isEmpty()) {
+            packageStylesheetStack.pop();
+        }
+    }
+
+    public Object currentPackageStylesheet() {
+        return packageStylesheetStack.peek();
+    }
+
     public Deque<Object> iterateStack() {
         return iterateStack;
     }

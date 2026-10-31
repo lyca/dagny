@@ -289,6 +289,12 @@ final class TransformMethodCompiler {
             ClassDesc cdXPathNode,
             MethodTypeDesc templateType
     ) {
+        if (gv.isParam() && gv.required()) {
+            cob.aload(1);
+            cob.loadConstant(gv.name());
+            cob.invokestatic(cdHelper, "validateRequiredGlobalParam",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
+        }
         if ("abstract".equals(gv.visibility())) {
             cob.loadConstant(gv.name());
             cob.invokestatic(cdHelper, "bindAbstractVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -412,7 +418,7 @@ final class TransformMethodCompiler {
             }
             if ("#default".equals(normM)) continue;
             if (seenModes.add(normM)) {
-                boolean isPrivate = stylesheet.declaredModesRequired() && "private".equals(m.visibility());
+                boolean isPrivate = !m.eligibleInitialMode();
                 modeChecks.add(new ModeCheck(normM, isPrivate));
             }
         }
@@ -420,7 +426,8 @@ final class TransformMethodCompiler {
         for (TemplateRule tr : stylesheet.templates()) {
             if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode())) {
                 if (seenModes.add(tr.mode())) {
-                    modeChecks.add(new ModeCheck(tr.mode(), false));
+                    boolean isPrivate = false;
+                    modeChecks.add(new ModeCheck(tr.mode(), isPrivate));
                 }
             }
         }

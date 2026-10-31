@@ -1003,7 +1003,12 @@ public class InstructionBuilder {
                 backwardsCompatible = Double.parseDouble(varContext.version()) < 2.0;
             } catch (Exception ignored) {}
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible);
+        boolean required = false;
+        if (varContext.hasAttribute(store, elemId, "required")) {
+            String req = varContext.getAttribute(store, elemId, "required").trim();
+            required = "yes".equals(req) || "true".equals(req) || "1".equals(req);
+        }
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible, required, isParam);
     }
 
     public MessageInstruction parseMessage(FlatNodeStore store, int elemId, ParseContext context) {

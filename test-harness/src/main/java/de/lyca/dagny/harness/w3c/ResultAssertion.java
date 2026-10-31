@@ -234,6 +234,12 @@ record StringValueAssertion(String expected, boolean normalizeSpace) implements 
         if (actualOutput == null) return false;
                 String a = actualOutput.replaceAll("\\r\\n", "\n");
         String e = expected.replaceAll("\\r\\n", "\n");
+        if (a.startsWith("<?xml") && !e.startsWith("<?xml")) {
+            int idx = a.indexOf("?>");
+            if (idx != -1) {
+                a = a.substring(idx + 2);
+            }
+        }
         if (normalizeSpace) {
             a = a.replaceAll("\\s+", " ").trim();
             e = e.replaceAll("\\s+", " ").trim();
@@ -501,6 +507,23 @@ record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) impleme
 }
 
 record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
+    @Override
+    public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
+        if (rawResult != null && (xpathExpr.contains("$result") || xpathExpr.contains("$res"))) {
+            try {
+                var ast = XPathParser.parse(xpathExpr);
+                Map<String, Sequence> vars = Map.of("result", rawResult, "res", rawResult);
+                FlatNodeStore dummyStore = FlatNodeStore.builder().build();
+                Sequence res = XPathEvaluator.eval(ast, dummyStore, -1, vars);
+                if (XdmCoercion.effectiveBooleanValue(res)) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return matchesSuccess(actualOutput);
+    }
+
     @Override
     public boolean requiresXml() {
         return xpathExpr.startsWith("/") || xpathExpr.startsWith("//") || xpathExpr.contains("/out") || xpathExpr.contains("/*");

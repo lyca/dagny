@@ -151,6 +151,51 @@ public final class DagnyTransformer extends Transformer {
             controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
         }
 
+        Object itp = parameters.get("xsl:initial-template-params");
+        if (itp == null) itp = parameters.get("initial-template-params");
+        if (itp instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                Sequence s = toSequence(entry.getValue());
+                controller.passParam(String.valueOf(entry.getKey()), s);
+                if (!controller.pendingParamsStack().isEmpty()) {
+                    controller.pendingParamsStack().peek().put(String.valueOf(entry.getKey()), s);
+                }
+            }
+        }
+        Object ittp = parameters.get("xsl:initial-template-tunnel-params");
+        if (ittp == null) ittp = parameters.get("initial-template-tunnel-params");
+        if (ittp instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                Sequence s = toSequence(entry.getValue());
+                controller.passTunnelParam(String.valueOf(entry.getKey()), s);
+                if (!controller.tunnelStack().isEmpty()) {
+                    controller.tunnelStack().peek().put(String.valueOf(entry.getKey()), s);
+                }
+            }
+        }
+        Object imp = parameters.get("xsl:initial-mode-params");
+        if (imp == null) imp = parameters.get("initial-mode-params");
+        if (imp instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                Sequence s = toSequence(entry.getValue());
+                controller.passParam(String.valueOf(entry.getKey()), s);
+                if (!controller.pendingParamsStack().isEmpty()) {
+                    controller.pendingParamsStack().peek().put(String.valueOf(entry.getKey()), s);
+                }
+            }
+        }
+        Object imtp = parameters.get("xsl:initial-mode-tunnel-params");
+        if (imtp == null) imtp = parameters.get("initial-mode-tunnel-params");
+        if (imtp instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                Sequence s = toSequence(entry.getValue());
+                controller.passTunnelParam(String.valueOf(entry.getKey()), s);
+                if (!controller.tunnelStack().isEmpty()) {
+                    controller.tunnelStack().peek().put(String.valueOf(entry.getKey()), s);
+                }
+            }
+        }
+
         String initialTemplate = (String) parameters.get("xsl:initial-template");
         if (initialTemplate == null) {
             initialTemplate = (String) parameters.get("initial-template");
@@ -226,6 +271,7 @@ public final class DagnyTransformer extends Transformer {
         compiledStylesheet.transform(controller, store, initialMode, initialTemplate, serializer);
         serializer.ensureDocumentEnded();
         writer.flush();
+        this.lastRawResult = controller.rawResultSequence();
     }
 
     private Sequence toSequence(Object val) {

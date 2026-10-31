@@ -551,7 +551,7 @@ public final class PrecedenceResolver {
             for (TemplateRule tr : templates) {
                 if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode()) && !"#all".equals(tr.mode())) {
                     if (existingModes.add(tr.mode())) {
-                        modes.add(new ModeDeclaration(tr.mode(), null, null, false, false, false, null));
+                        modes.add(new ModeDeclaration(tr.mode(), null, null, false, false, false, null, "unspecified", Set.of(), true, true));
                     }
                 }
             }
