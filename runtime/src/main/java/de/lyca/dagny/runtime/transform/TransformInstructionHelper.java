@@ -111,7 +111,7 @@ public final class TransformInstructionHelper {
             }
         }
 
-        if (TransformRuntime.isTemplateReturningSequence() && !(serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
+        if (TransformRuntime.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer) && !(serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             try {
                 NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
                 FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
@@ -123,7 +123,7 @@ public final class TransformInstructionHelper {
             }
         }
 
-        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             if (uri != null && !uri.isEmpty() && !prefix.isEmpty()) {
                 String existingUri = serializer.getInScopeUri(prefix);
                 if (existingUri != null && !existingUri.equals(uri)) {
@@ -162,7 +162,7 @@ public final class TransformInstructionHelper {
         } catch (Exception ignored) {
         }
 
-        if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.comment(text);
         }
     }
@@ -189,7 +189,7 @@ public final class TransformInstructionHelper {
             data = data.stripLeading();
         }
 
-        if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.processingInstruction(target, data);
         }
     }
@@ -341,10 +341,18 @@ public final class TransformInstructionHelper {
     }
 
     public static void validateRequiredGlobalParam(Controller ctrl, String name) {
+        validateRequiredGlobalParam(ctrl, name, "3.0");
+    }
+
+    public static void validateRequiredGlobalParam(Controller ctrl, String name, String version) {
         if (ctrl == null) return;
         Sequence s = ctrl.globalFrame().getVariable(name);
         if (s == null) {
-            throw new XsltDynamicError("XTDE0050", "No value was supplied for required global parameter: " + name);
+            String errCode = "XTDE0700";
+            if (version != null && ("1.0".equals(version) || "2.0".equals(version))) {
+                errCode = "XTDE0050";
+            }
+            throw new XsltDynamicError(errCode, "No value was supplied for required global parameter: " + name);
         }
     }
 
@@ -517,7 +525,7 @@ public final class TransformInstructionHelper {
             }
         }
 
-        if (serializer != null && !TransformRuntime.isTemplateReturningSequence()) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.startElement(prefix, local, uri);
         }
     }
@@ -635,16 +643,18 @@ public final class TransformInstructionHelper {
         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
     }
 
-    static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
+    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
         Item contextItem = null;
-        if (contextNode >= 1_000_000_000 && ctrl != null) {
+        if (ctrl != null && ctrl.isFocusReset()) {
+            contextItem = null;
+        } else if (contextNode >= 1_000_000_000 && ctrl != null) {
             contextItem = ctrl.getSyntheticItem(contextNode);
         } else if (contextNode >= 0 && store != null) {
             contextItem = NodeItem.of(store, contextNode);
         }
         if (contextItem == null) {
             if ("required".equals(use)) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for template requiring context item");
+                throw new XsltDynamicError("XTTE3090", "Context item is absent for template requiring context item");
             }
             return;
         }
@@ -901,5 +911,31 @@ public final class TransformInstructionHelper {
         if (c != null) {
             c.popPackageStylesheet();
         }
+    }
+
+    public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
+        Controller ctrl = TransformRuntime.getController();
+        Sequence val = ctrl.currentFrame().getParam(name);
+        if (val == null) {
+            val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
+        }
+        if (asTypeStr != null) {
+            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    public static void bindParamLiteral(String name, String text, String asTypeStr) {
+        Controller ctrl = TransformRuntime.getController();
+        Sequence val = ctrl.currentFrame().getParam(name);
+        if (val == null) {
+            Sequence captured = ctrl.lastCapturedSequence();
+            ctrl.setLastCapturedSequence(null);
+            val = captured != null ? captured : createLiteralValue(ctrl, text, asTypeStr);
+        }
+        if (asTypeStr != null) {
+            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        ctrl.currentFrame().setVariable(name, val);
     }
 }

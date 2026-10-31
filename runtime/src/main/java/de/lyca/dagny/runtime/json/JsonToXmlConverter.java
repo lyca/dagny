@@ -64,7 +64,7 @@ public final class JsonToXmlConverter {
                         }
                         validate = bv.asBoolean();
                         if (validate) {
-                            throw new XsltDynamicError("XTDE3245", "Schema validation is not supported");
+                            throw new XsltDynamicError("FOJS0004", "Schema validation is not supported");
                         }
                     }
                     case "escape" -> {

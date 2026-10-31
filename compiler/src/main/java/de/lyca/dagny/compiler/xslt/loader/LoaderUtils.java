@@ -549,7 +549,7 @@ public final class LoaderUtils {
                 uri = lookupNamespaceUri(store, elemId, prefix);
             }
             if (uri == null) {
-                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
+                throw new XsltStaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
                 throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
@@ -583,7 +583,7 @@ public final class LoaderUtils {
                 uri = lookupNamespaceUri(store, elemId, prefix);
             }
             if (uri == null) {
-                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
+                throw new XsltStaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
                 throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
@@ -981,7 +981,7 @@ public final class LoaderUtils {
         if (rawVal == null) return;
         String val = rawVal.trim();
         if ("strict".equals(val)) {
-            throw new XsltStaticError("XTSE1650", "[XTSE1660] Schema-aware validation='" + val + "' on " + elemName + " is not supported");
+            throw new XsltStaticError("XTSE1660", "Schema-aware validation='" + val + "' on " + elemName + " is not supported");
         } else if (!"preserve".equals(val) && !"strip".equals(val) && !"lax".equals(val)) {
             throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": '" + rawVal + "'");
         }
@@ -1084,12 +1084,16 @@ public final class LoaderUtils {
     }
 
     public static void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, boolean isParam) {
+        validateStaticSequenceType(name, asType, select, selectAst, body, isParam ? "XTTE0600" : "XTTE0570");
+    }
+
+    public static void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, String errCode) {
         if (asType == null) {
             return;
         }
 
         if (select == null && (body == null || body.isEmpty())) {
-            if (!isParam && !asType.allowsEmpty()) {
+            if ("XTTE0570".equals(errCode) && !asType.allowsEmpty()) {
                 throw new XsltTypeError("XTTE0570",
                         "Default value () of variable $" + name + " does not match declared type " + asType);
             }
@@ -1103,12 +1107,10 @@ public final class LoaderUtils {
                     if (asType.allowsEmpty()) {
                         return;
                     }
-                    String errCode = isParam ? "XTTE0590" : "XTTE0570";
                     throw new XsltTypeError(errCode,
-                            "Static value () of " + (isParam ? "param $" : "variable $") + name + " does not match declared type " + asType);
+                            "Static value () of $" + name + " does not match declared type " + asType);
                 }
                 if (!asType.matches(staticVal)) {
-                    String errCode = isParam ? "XTTE0590" : "XTTE0570";
                     try {
                         TypeValidator.validateAndCoerce(name, staticVal, asType.toString(), errCode);
                     } catch (Exception e) {

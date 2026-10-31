@@ -64,6 +64,9 @@ public final class NumericOperations {
             try {
                 return Double.parseDouble(ua.stringValue().trim());
             } catch (NumberFormatException e) {
+                if (isBackwardsCompatible()) {
+                    return Double.NaN;
+                }
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }
@@ -86,6 +89,9 @@ public final class NumericOperations {
             try {
                 return Float.parseFloat(ua.stringValue().trim());
             } catch (NumberFormatException e) {
+                if (isBackwardsCompatible()) {
+                    return Float.NaN;
+                }
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to float: " + ua.stringValue());
             }
         }
@@ -305,6 +311,9 @@ public final class NumericOperations {
             try {
                 return DoubleValue.of(-Double.parseDouble(ua.stringValue().trim()));
             } catch (NumberFormatException e) {
+                if (isBackwardsCompatible()) {
+                    return DoubleValue.NaN;
+                }
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }

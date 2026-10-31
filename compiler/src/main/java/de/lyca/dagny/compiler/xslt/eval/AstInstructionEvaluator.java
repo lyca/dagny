@@ -374,6 +374,9 @@ public final class AstInstructionEvaluator {
                     }
 
                     TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
+                    if (target.contextItemAs() != null || "required".equals(target.contextItemUse())) {
+                        TransformInstructionHelper.validateContextItem(TransformRuntime.getController(), store, contextNode, target.contextItemAs(), target.contextItemUse() != null ? target.contextItemUse() : "required");
+                    }
                     try {
                         evaluateFunctionInstructions(store, contextNode, target.body(), resultItems);
                     } finally {
@@ -571,7 +574,11 @@ public final class AstInstructionEvaluator {
             } else if (inst instanceof MapEntryInstruction mapEntry) {
                 resultItems.add(evaluateMapEntryInstruction(store, contextNode, mapEntry));
             } else if (inst instanceof ValueOfInstruction valOf) {
+                if (valOf.backwardsCompatible() != null) {
+                    TransformRuntime.pushBackwardsCompatible(valOf.backwardsCompatible());
+                }
                 String str;
+                try {
                 XPathNode valOfSelectAst = valOf.selectAst();
                 if (valOfSelectAst != null) {
                     Sequence seq = evalSequence(store, contextNode, valOfSelectAst);
@@ -636,6 +643,11 @@ public final class AstInstructionEvaluator {
                     resultItems.add(txt);
                 } else {
                     resultItems.add(StringValue.of(""));
+                }
+                } finally {
+                    if (valOf.backwardsCompatible() != null) {
+                        TransformRuntime.popBackwardsCompatible();
+                    }
                 }
             } else if (inst instanceof AttributeInstruction attr) {
                 String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameAvt());

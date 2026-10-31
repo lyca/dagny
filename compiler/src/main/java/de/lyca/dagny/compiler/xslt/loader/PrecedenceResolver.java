@@ -106,6 +106,10 @@ public final class PrecedenceResolver {
         Set<String> acceptedModeNames = new HashSet<>();
         Set<String> declaredModeNames = new HashSet<>(loaded.declaredModeNames());
         UsedPackagePrivates usedPackagePrivates = new UsedPackagePrivates();
+        Set<String> overriddenTemplates = new HashSet<>();
+        Set<String> overriddenFunctions = new HashSet<>();
+        Set<String> overriddenVariables = new HashSet<>();
+        Set<String> overriddenAttributeSets = new HashSet<>();
 
         if (isImported) {
             for (int elemId : loaded.otherElements()) {
@@ -289,7 +293,8 @@ public final class PrecedenceResolver {
                             templates, globalVariables, functions, attributeSets, modes, canonicalUri, declaredFunctionKeys,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, declaredModeNames,
-                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, context);
+                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, context,
+                            overriddenTemplates, overriddenFunctions, overriddenVariables, overriddenAttributeSets);
                     context = context.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets())
                             .withDeclaredModeNames(declaredModeNames);
                 } else if ("global-context-item".equals(localName)) {
@@ -390,25 +395,22 @@ public final class PrecedenceResolver {
                         throw new XsltStaticError("XTSE0010", "xsl:" + localName + " is not allowed inside xsl:package");
                     }
                 } else if ("template".equals(localName)) {
+                    List<TemplateRule> parsedRules = modelBuilder.parseTemplate(loaded.store(), elemId, loaded.defaultMode(), thisPrecedence, minImportPrecedence, context);
                     if (context.hasAttribute(loaded.store(), elemId, "name")) {
                         String tName = LoaderUtils.resolveQName(loaded.store(), elemId, context.getAttribute(loaded.store(), elemId, "name").trim());
+                        if (overriddenTemplates.contains(tName)) {
+                            throw new XsltStaticError("XTSE3055", "Declared template collides with overridden template in xsl:override: " + tName);
+                        }
                         if (acceptedTemplates.contains(tName)) {
                             throw new XsltStaticError("XTSE3050", "Declared template collides with accepted template from used package: " + tName);
                         }
                         declaredTemplates.add(tName);
                     }
-                    if (context.hasAttribute(loaded.store(), elemId, "mode")) {
-                        String modeAttr = context.getAttribute(loaded.store(), elemId, "mode").trim();
-                        for (String mTok : modeAttr.split("[ \t\r\n]+")) {
-                            if (!mTok.isEmpty()) {
-                                String m = LoaderUtils.resolveModeQName(loaded.store(), elemId, mTok, loaded.defaultMode());
-                                if (acceptedModeNames.contains(m)) {
-                                    throw new XsltStaticError("XTSE3050", "Template rule outside xsl:override cannot specify accepted mode: " + m);
-                                }
-                            }
+                    for (TemplateRule tr : parsedRules) {
+                        if (tr.mode() != null && acceptedModeNames.contains(tr.mode())) {
+                            throw new XsltStaticError("XTSE3050", "Template rule outside xsl:override cannot specify accepted mode: " + tr.mode());
                         }
                     }
-                    List<TemplateRule> parsedRules = modelBuilder.parseTemplate(loaded.store(), elemId, loaded.defaultMode(), thisPrecedence, minImportPrecedence, context);
                     templates.addAll(parsedRules);
                     for (TemplateRule tr : parsedRules) {
                         localModuleInstructions.addAll(tr.body());
@@ -439,6 +441,9 @@ public final class PrecedenceResolver {
                         throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:attribute-set must have a 'name' attribute");
                     }
                     String asName = LoaderUtils.resolveQName(loaded.store(), elemId, rawAsName.trim());
+                    if (overriddenAttributeSets.contains(asName)) {
+                        throw new XsltStaticError("XTSE3055", "Declared attribute-set collides with overridden attribute-set in xsl:override: " + asName);
+                    }
                     if (acceptedAttributeSets.contains(asName)) {
                         throw new XsltStaticError("XTSE3050", "Declared attribute-set collides with accepted attribute-set from used package: " + asName);
                     }
@@ -455,6 +460,9 @@ public final class PrecedenceResolver {
                     if ("param".equals(localName)) {
                         declaredParamNames.add(vName);
                     }
+                    if (overriddenVariables.contains(vName)) {
+                        throw new XsltStaticError("XTSE3055", "Declared variable collides with overridden variable in xsl:override: " + vName);
+                    }
                     if (acceptedVariables.contains(vName)) {
                         throw new XsltStaticError("XTSE3050", "Declared variable collides with accepted variable from used package: " + vName);
                     }
@@ -468,6 +476,9 @@ public final class PrecedenceResolver {
                     String fLocal = LoaderUtils.extractLocalName(func.name());
                     String fEq = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal;
                     String fKey = fEq + "#" + func.arity();
+                    if (overriddenFunctions.contains(fKey) || overriddenFunctions.contains(func.name() + "#" + func.arity())) {
+                        throw new XsltStaticError("XTSE3055", "Declared function collides with overridden function in xsl:override: " + fKey);
+                    }
                     if (acceptedFunctions.contains(fKey)) {
                         throw new XsltStaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);
                     }
@@ -511,8 +522,8 @@ public final class PrecedenceResolver {
             staticChecker.validateNoCircularCharacterMaps(characterMaps);
             staticChecker.validateDuplicateCharacterMaps(characterMaps);
             staticChecker.validateCharacterMapReferences(characterMaps, outputs);
+            staticChecker.validateCallTemplates(templates, functions, loaded.isPackage());
         }
-        staticChecker.validateCallTemplates(templates, functions, loaded.isPackage());
         staticChecker.validateWhitespaceRules(whitespaceRules);
 
         Set<String> visibleTemplates = new HashSet<>(declaredTemplates);

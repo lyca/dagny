@@ -104,7 +104,7 @@ public class OutputInstructionBuilder {
                                 }
                             }
                         }
-                        throw new XsltStaticError("XTSE0020", "Unclosed '{' in text value template: " + raw);
+                        throw new XsltStaticError("XTSE0350", "Unclosed '{' in text value template: " + raw);
                     }
 
                     String expr = raw.substring(i + 1, close).trim();
@@ -126,7 +126,7 @@ public class OutputInstructionBuilder {
                     currentText.append('}');
                     i += 2;
                 } else {
-                    throw new XsltStaticError("XTSE0020", "Unmatched '}' in text value template: " + raw);
+                    throw new XsltStaticError("XTSE0370", "Unmatched '}' in text value template: " + raw);
                 }
             } else {
                 currentText.append(c);
@@ -729,7 +729,7 @@ public class OutputInstructionBuilder {
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         if (select != null && !children.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:comment cannot have both a select attribute and non-empty content");
+            throw new XsltStaticError("XTSE0940", "xsl:comment cannot have both a select attribute and non-empty content");
         }
         return new CommentInstruction(select, selectAst, children);
     }
@@ -741,7 +741,7 @@ public class OutputInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "select"), context.version(), context.attributeOverrides());
 
         String rawName = context.getAttribute(store, elemId, "name");
-        String name = rawName.contains("{") ? rawName : LoaderUtils.resolveQName(store, elemId, rawName);
+        String name = rawName != null ? rawName.trim() : "";
         if (!name.contains("{")) {
             if (!LoaderUtils.isValidNCName(name) || "xml".equalsIgnoreCase(name)) {
                 throw new XsltDynamicError("XTDE0890", "Invalid processing instruction name: " + name);
@@ -752,12 +752,18 @@ public class OutputInstructionBuilder {
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         if (select != null && !children.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
+            throw new XsltStaticError("XTSE0880", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
         }
         return new ProcessingInstructionInstruction(name, select, selectAst, children);
     }
 
     public ElementInstruction parseElement(FlatNodeStore store, int elemId, ParseContext context) {
+        if (context.hasAttribute(store, elemId, "type")) {
+            throw new XsltStaticError("XTSE1660", "Schema-aware type attribute is not supported: " + context.getAttribute(store, elemId, "type"));
+        }
+        if (context.hasAttribute(store, elemId, "validation")) {
+            LoaderUtils.validateValidationAttribute(context.getAttribute(store, elemId, "validation"), "xsl:element");
+        }
         if (!context.hasAttribute(store, elemId, "name")) {
             throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:element>");
         }
@@ -771,9 +777,6 @@ public class OutputInstructionBuilder {
         }
 
         String name = context.getAttribute(store, elemId, "name").trim();
-        if (name.contains("#")) {
-            name = name.substring(0, name.indexOf('#'));
-        }
         String ns = context.hasAttribute(store, elemId, "namespace") ? context.getAttribute(store, elemId, "namespace").trim() : null;
 
         Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
@@ -800,6 +803,12 @@ public class OutputInstructionBuilder {
     }
 
     public AttributeInstruction parseAttribute(FlatNodeStore store, int elemId, ParseContext context) {
+        if (context.hasAttribute(store, elemId, "type")) {
+            throw new XsltStaticError("XTSE1660", "Schema-aware type attribute is not supported: " + context.getAttribute(store, elemId, "type"));
+        }
+        if (context.hasAttribute(store, elemId, "validation")) {
+            LoaderUtils.validateValidationAttribute(context.getAttribute(store, elemId, "validation"), "xsl:attribute");
+        }
         if (!context.hasAttribute(store, elemId, "name")) {
             throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:attribute>");
         }
@@ -874,7 +883,14 @@ public class OutputInstructionBuilder {
             }
         }
 
-        return new ValueOfInstruction(select, selectAst, doe, separator, body, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri());
+        Boolean backwardsCompatible = null;
+        if (context.hasAttribute(store, elemId, "version")) {
+            String elemVer = context.getAttribute(store, elemId, "version").trim();
+            try {
+                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+            } catch (Exception ignored) {}
+        }
+        return new ValueOfInstruction(select, selectAst, doe, separator, body, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible);
     }
 
     public LiteralResultElement parseLiteralResultElement(FlatNodeStore store, int elemId, ParseContext context) {

@@ -102,6 +102,14 @@ public final class CopyRuntime {
         int code = store.getNameCode(contextNode);
         String local = store.getNamePool().getLocalName(code);
         String prefix = store.getNamePool().getPrefix(code);
+        String uri = store.getNamePool().getUri(code);
+        if (uri != null && !uri.isEmpty() && prefix != null && !prefix.isEmpty() && !"xml".equals(prefix)) {
+            String existingUri = serializer.getInScopeUri(prefix);
+            if (existingUri != null && !existingUri.equals(uri)) {
+                prefix = serializer.generateInventedPrefix(prefix);
+            }
+            serializer.namespace(prefix, uri);
+        }
         String fullName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + local : local;
         serializer.attribute(fullName, store.getRawValue(contextNode).toString());
     }
@@ -274,6 +282,14 @@ public final class CopyRuntime {
             int aCode = store.getNameCode(contextNode);
             String aPrefix = store.getNamePool().getPrefix(aCode);
             String aLocal = store.getNamePool().getLocalName(aCode);
+            String aUri = store.getNamePool().getUri(aCode);
+            if (aUri != null && !aUri.isEmpty() && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
+                String existingUri = serializer.getInScopeUri(aPrefix);
+                if (existingUri != null && !existingUri.equals(aUri)) {
+                    aPrefix = serializer.generateInventedPrefix(aPrefix);
+                }
+                serializer.namespace(aPrefix, aUri);
+            }
             String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
             serializer.attribute(aName, store.getRawValue(contextNode).toString());
             return false;
@@ -339,7 +355,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence()) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
                 return;
             }
         }
@@ -459,7 +475,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence()) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
                 return;
             }
         }

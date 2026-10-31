@@ -376,7 +376,7 @@ public final class ConstantFolder {
         // 6. fn:string-length(str)
         if (isFnNs && "string-length".equals(local) && arity == 1) {
             if (foldedArgs.get(0) instanceof LiteralExpr lit && lit.value() instanceof StringValue sv) {
-                return new LiteralExpr(IntegerValue.of(sv.stringValue().length()), fn.location(), SequenceType.INTEGER);
+                String s = sv.stringValue(); return new LiteralExpr(IntegerValue.of(s.codePointCount(0, s.length())), fn.location(), SequenceType.INTEGER);
             }
         }
 

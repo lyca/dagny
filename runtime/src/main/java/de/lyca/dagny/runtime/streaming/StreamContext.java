@@ -77,6 +77,9 @@ public final class StreamContext implements AutoCloseable {
                 }
                 return lastEndTagValue != null ? lastEndTagValue : (runningValue != null ? runningValue : Sequence.empty());
             } else {
+                if (!isAfter && finalAfterValue != null) {
+                    throw new XsltDynamicError("XTDE3400", "accumulator-before cannot be called post-descent on a streamed document");
+                }
                 if (contextNode != null && contextNode.nodeKind() != NodeKind.ELEMENT) {
                     return runningValue != null ? runningValue : Sequence.empty();
                 }
@@ -346,7 +349,7 @@ public final class StreamContext implements AutoCloseable {
                 }
             }
             if (declared) {
-                throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' is not applicable to streamed document");
+                throw new XsltDynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to streamed document");
             }
             throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
         }

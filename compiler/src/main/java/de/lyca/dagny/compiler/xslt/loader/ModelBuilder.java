@@ -65,7 +65,16 @@ public class ModelBuilder {
     }
 
     public List<TemplateRule> parseTemplateInternal(FlatNodeStore store, int elemId, String defaultMode, int importPrecedence, int minImportPrecedence, ParseContext context) {
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        if (inScopeNs != null && !inScopeNs.isEmpty()) {
+            Map<String, String> activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            activeNamespaces.putAll(inScopeNs);
+            context = context.withNamespaces(activeNamespaces);
+        }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("match", "name", "priority", "mode", "as", "visibility", "default-mode", "default-validation", "default-collation"), context.version(), context.attributeOverrides());
+        if (context.hasAttribute(store, elemId, "default-validation")) {
+            LoaderUtils.validateValidationAttribute(context.getAttribute(store, elemId, "default-validation"), "xsl:template");
+        }
         if (!context.hasAttribute(store, elemId, "name") && !context.hasAttribute(store, elemId, "match")) {
             throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
         }
@@ -268,7 +277,13 @@ public class ModelBuilder {
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
-        ParseContext childContext = context.withExpandText(currentExpand);
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> activeNamespaces = context.namespaces();
+        if (inScopeNs != null && !inScopeNs.isEmpty()) {
+            activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            activeNamespaces.putAll(inScopeNs);
+        }
+        ParseContext childContext = context.withExpandText(currentExpand).withNamespaces(activeNamespaces);
         return parseFunctionInternal(store, elemId, childContext);
     }
 
@@ -326,7 +341,7 @@ public class ModelBuilder {
                     }
                     String paramName = context.getAttribute(store, child, "name").trim();
                     if (!paramNames.add(paramName)) {
-                        throw new XsltStaticError("XTSE0770", "Duplicate parameter name in xsl:function: " + paramName);
+                        throw new XsltStaticError("XTSE0580", "Duplicate parameter name in xsl:function: " + paramName);
                     }
                     ParamInstruction pi = instructionBuilder.parseParam(store, child, context);
                     if (pi.body() != null && !pi.body().isEmpty()) {
@@ -360,7 +375,7 @@ public class ModelBuilder {
                 throw new XsltStaticError("XTSE0020", "Invalid streamability attribute value on xsl:function: " + streamability);
             }
             if (!"unclassified".equals(streamability) && params.isEmpty()) {
-                throw new XsltStaticError("XTSE3430", "xsl:function with declared streamability cannot have arity zero: " + name);
+                throw new XsltStaticError("XTSE3155", "xsl:function with declared streamability cannot have arity zero: " + name);
             }
         }
 
@@ -389,17 +404,24 @@ public class ModelBuilder {
         String use = context.getAttribute(store, elemId, "use");
         use = use != null ? use.trim() : "";
         List<XsltInstruction> body = new ArrayList<>();
+        boolean hasNonWhitespaceText = false;
         for (int child = store.getFirstChild(elemId); child != NodeStore.NULL_NODE; child = store.getNextSibling(child)) {
             if (context.isExcluded(child)) continue;
             if (store.getNodeKind(child) == NodeKind.ELEMENT) {
                 body.add(instructionBuilder.parseInstruction(store, child, context));
+            } else if (store.getNodeKind(child) == NodeKind.TEXT) {
+                String t = store.getStringValue(child);
+                if (t != null && !t.trim().isEmpty()) {
+                    hasNonWhitespaceText = true;
+                }
             }
         }
-        if (use.isEmpty() && body.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "Missing use attribute or content on xsl:key");
+        boolean hasContent = !body.isEmpty() || hasNonWhitespaceText;
+        if (use.isEmpty() && !hasContent) {
+            throw new XsltStaticError("XTSE1205", "Missing use attribute or content on xsl:key");
         }
-        if (!use.isEmpty() && !body.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "xsl:key cannot have both use attribute and content");
+        if (!use.isEmpty() && hasContent) {
+            throw new XsltStaticError("XTSE1205", "xsl:key cannot have both use attribute and content");
         }
         XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), context.namespaces());
         XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), context.namespaces()) : null;

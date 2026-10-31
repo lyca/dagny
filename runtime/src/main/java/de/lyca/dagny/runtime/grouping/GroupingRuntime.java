@@ -181,7 +181,15 @@ public final class GroupingRuntime {
         if (collationUri != null && collationUri.contains("{") && controller != null) {
             collationUri = controller.evaluateAvt(store, contextNode, collationUri);
         }
-        Collation collation = CollationRegistry.getCollation(collationUri != null ? collationUri : defaultCollation);
+        Collation collation;
+        try {
+            collation = CollationRegistry.getCollation(collationUri != null ? collationUri : defaultCollation);
+        } catch (de.lyca.dagny.runtime.error.XPathException e) {
+            if ("FOCH0002".equals(e.getErrorCode())) {
+                throw new XsltDynamicError("XTDE1110", e.getMessage(), e);
+            }
+            throw e;
+        }
 
         List<GroupRecord> groupList = new ArrayList<>();
 
@@ -427,7 +435,7 @@ public final class GroupingRuntime {
                 pattern = Pattern.compile(translated, patternFlags | Pattern.UNIX_LINES);
             }
         } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regexStr, e);
+            throw new XsltDynamicError("XTDE1140", "Invalid regular expression: " + regexStr, e);
         }
 
         Matcher m = pattern.matcher(inputStr);

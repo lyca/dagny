@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.accumulator;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.AccumulatorValues;
@@ -71,7 +72,7 @@ public final class AccumulatorRuntime {
         if (contextItem instanceof NodeItem ni) {
             return getAccumulatorValue(controller, ni.nodeStore(), ni.nodeId(), accName, isAfter);
         }
-        throw new XsltDynamicError("XPTY0004", "Context item is not a node for accumulator lookup");
+        throw new XsltDynamicError("XTTE3360", "Context item is not a node for accumulator lookup");
     }
 
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
@@ -90,6 +91,10 @@ public final class AccumulatorRuntime {
         }
         if (contextNode < 0) {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+        }
+        byte kind = store.getNodeKind(contextNode);
+        if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
+            throw new XsltDynamicError("XTTE3360", "Context item must not be an attribute or namespace node for accumulator lookup");
         }
 
         List<AccumulatorDefinition> accList = controller != null ? controller.currentAccumulators() : List.of();
@@ -151,7 +156,7 @@ public final class AccumulatorRuntime {
             }
 
             if (controller.currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
-                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + accName);
+                throw new XsltDynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
             }
 
             AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());

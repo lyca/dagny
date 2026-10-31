@@ -135,6 +135,13 @@ public final class KeyRuntime {
             } else {
                 throw new XsltDynamicError("XPTY0004", "Third argument to key() must be a node, found: " + topHead);
             }
+            int curr = rootNode;
+            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
+                curr = targetStore.getParent(curr);
+            }
+            if (curr == NodeStore.NULL_NODE || targetStore.getNodeKind(curr) != NodeKind.DOCUMENT) {
+                throw new XsltDynamicError("XTDE1270", "The root of the tree containing the $top node is not a document node");
+            }
         } else {
             if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
                 StreamedNodeItem sni = ctrl.currentStreamedNode();
@@ -142,8 +149,8 @@ public final class KeyRuntime {
                 targetStore = snap.nodeStore();
                 rootNode = snap.nodeId();
             }
-            if (targetStore == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for key() function");
+            if (targetStore == null || contextNode < 0) {
+                throw new XsltDynamicError("XTDE1270", "Context item is absent for key() function");
             }
             int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
             int curr = rawNode;

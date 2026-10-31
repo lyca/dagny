@@ -635,6 +635,7 @@ public final class TransformRuntime {
     }
 
     public static void validateRequiredGlobalParam(Controller ctrl, String name) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name); }
+    public static void validateRequiredGlobalParam(Controller ctrl, String name, String version) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name, version); }
     public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) { TransformInstructionHelper.captureTemplateSequence(controller, captureSerializer); }
     public static void registerTemplatePackages(String className, Map<Integer, Object> templatePackages) { TransformInstructionHelper.registerTemplatePackages(className, templatePackages); }
     public static void registerFunctionPackages(String className, Map<Integer, Object> functionPackages) { TransformInstructionHelper.registerFunctionPackages(className, functionPackages); }
@@ -824,15 +825,7 @@ public final class TransformRuntime {
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
-        Controller ctrl = getController();
-        Sequence val = ctrl.currentFrame().getParam(name);
-        if (val == null) {
-            val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
-        }
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        ctrl.currentFrame().setVariable(name, val);
+        TransformInstructionHelper.bindParam(store, contextNode, name, defaultSelectAst, asTypeStr);
     }
 
     public static void bindParamLiteral(String name, String text) {
@@ -840,17 +833,7 @@ public final class TransformRuntime {
     }
 
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
-        Controller ctrl = getController();
-        Sequence val = ctrl.currentFrame().getParam(name);
-        if (val == null) {
-            Sequence captured = ctrl.lastCapturedSequence();
-            ctrl.setLastCapturedSequence(null);
-            val = captured != null ? captured : TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
-        }
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        ctrl.currentFrame().setVariable(name, val);
+        TransformInstructionHelper.bindParamLiteral(name, text, asTypeStr);
     }
 
     public static void pushTunnelParams() {
@@ -1076,6 +1059,12 @@ public final class TransformRuntime {
         store = resolveStore(store, contextNode);
         contextNode = resolveNodeId(contextNode);
         if (ast == null) {
+            if (ctrl != null && contextNode >= 1_000_000_000) {
+                Item synth = ctrl.getSyntheticItem(contextNode);
+                if (synth != null && !(synth instanceof NodeItem)) {
+                    throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
+                }
+            }
             if (contextNode < 0) {
                 throw new XsltDynamicError("XPDY0002", "Context item is absent");
             }
@@ -1278,7 +1267,7 @@ public final class TransformRuntime {
     public static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
         recordTemplateText(text, disableOutputEscaping);
-        if (isTemplateReturningSequence()) return;
+        if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) return;
         if (serializer != null) {
             serializer.characters(text, disableOutputEscaping);
         }
@@ -1303,13 +1292,13 @@ public final class TransformRuntime {
     public static boolean isTemplateReturningSequence() { return getController().isTemplateReturningSequence(); }
 
     public static void comment(XmlSerializer serializer, String text) {
-        if (serializer != null && !isTemplateReturningSequence()) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.comment(text != null ? text : "");
         }
     }
 
     public static void processingInstruction(XmlSerializer serializer, String target, String text) {
-        if (serializer != null && !isTemplateReturningSequence()) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.processingInstruction(target != null ? target : "", text != null ? text : "");
         }
     }

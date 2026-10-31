@@ -37,10 +37,14 @@ final class StaticContentSerializer {
     }
 
     static void serializeStaticContent(XsltInstruction inst, StringBuilder sb) {
+        serializeStaticContent(inst, sb, false);
+    }
+
+    static void serializeStaticContent(XsltInstruction inst, StringBuilder sb, boolean insideElement) {
         if (inst instanceof LiteralText lt) {
-            sb.append(escapeXmlText(lt.text()));
+            sb.append(insideElement ? escapeXmlText(lt.text()) : lt.text());
         } else if (inst instanceof TextInstruction ti) {
-            sb.append(escapeXmlText(ti.text()));
+            sb.append(insideElement ? escapeXmlText(ti.text()) : ti.text());
         } else if (inst instanceof ElementInstruction el) {
             String name = el.nameAvt();
             if (name == null || name.contains("{")) {
@@ -55,7 +59,7 @@ final class StaticContentSerializer {
             } else {
                 sb.append(">");
                 for (XsltInstruction child : el.children()) {
-                    serializeStaticContent(child, sb);
+                    serializeStaticContent(child, sb, true);
                 }
                 sb.append("</").append(name).append(">");
             }
@@ -71,7 +75,7 @@ final class StaticContentSerializer {
             }
             if (pi.children() != null) {
                 for (XsltInstruction c : pi.children()) {
-                    serializeStaticContent(c, sb);
+                    serializeStaticContent(c, sb, true);
                 }
             }
             sb.append("?>");
@@ -87,7 +91,7 @@ final class StaticContentSerializer {
             }
             if (ci.children() != null) {
                 for (XsltInstruction c : ci.children()) {
-                    serializeStaticContent(c, sb);
+                    serializeStaticContent(c, sb, true);
                 }
             }
             sb.append("-->");
@@ -101,7 +105,7 @@ final class StaticContentSerializer {
         } else if (inst instanceof ForkInstruction fork) {
             if (fork.children() != null) {
                 for (XsltInstruction child : fork.children()) {
-                    serializeStaticContent(child, sb);
+                    serializeStaticContent(child, sb, true);
                 }
             }
         } else if (inst instanceof SequenceInstruction si) {
@@ -179,7 +183,7 @@ final class StaticContentSerializer {
                 sb.append(">");
                 for (XsltInstruction child : lre.children()) {
                     if (child instanceof NamespaceInstruction) continue;
-                    serializeStaticContent(child, sb);
+                    serializeStaticContent(child, sb, true);
                 }
                 sb.append("</");
                 if (lre.prefix() != null && !lre.prefix().isEmpty()) {

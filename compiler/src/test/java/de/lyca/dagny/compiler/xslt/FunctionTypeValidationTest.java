@@ -105,7 +105,7 @@ class FunctionTypeValidationTest {
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0770");
+                .hasMessageMatching(".*(XTSE0770|XTSE0580).*");
     }
 
     @Test

@@ -952,7 +952,12 @@ public class XmlSerializer {
 
     public void item(Item item) {
         if (item != null) {
-            atomicValue(item.stringValue());
+            if (item instanceof de.lyca.dagny.runtime.xdm.AtomicItem) {
+                atomicValue(item.stringValue());
+            } else {
+                characters(item.stringValue(), false);
+                lastWasAtomic = false;
+            }
         }
     }
 

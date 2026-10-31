@@ -255,6 +255,9 @@ public final class ModuleReader {
         } else if (!isSimplified) {
             LoaderUtils.validateAllowedAttributes(store, rootId, Set.of("id", "version", "default-mode", "default-validation", "default-collation", "input-type-annotations", "extension-element-prefixes", "exclude-result-prefixes", "expand-text", "use-when", "xpath-default-namespace", "declared-modes"), version);
         }
+        if (hasEffectiveAttribute(store, rootId, attributeOverrides, "default-validation")) {
+            LoaderUtils.validateValidationAttribute(getEffectiveAttribute(store, rootId, attributeOverrides, "default-validation"), isPackage ? "xsl:package" : "xsl:stylesheet");
+        }
 
         boolean isDeclaredModesRequired = isPackage;
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes")) {
@@ -358,6 +361,9 @@ public final class ModuleReader {
         }
 
         LoaderUtils.validateAllowedAttributes(store, rootId, Set.of("id", "version", "default-mode", "default-validation", "default-collation", "input-type-annotations", "extension-element-prefixes", "exclude-result-prefixes", "expand-text", "use-when", "xpath-default-namespace", "declared-modes"), "3.0");
+        if (store.hasAttribute(rootId, "", "default-validation")) {
+            LoaderUtils.validateValidationAttribute(store.getAttribute(rootId, "", "default-validation"), "xsl:stylesheet");
+        }
 
         String version = store.getAttribute(rootId, "", "version");
         if (version == null || version.isEmpty()) {
@@ -765,7 +771,12 @@ public final class ModuleReader {
                     val = TypeValidator.validateAndCoerce(name, val, asType.toString(), "XTTE0570");
                 }
 
-                if (!isImported || !staticVars.containsKey(name)) {
+                if (staticVars.containsKey(name)) {
+                    Sequence existing = staticVars.get(name);
+                    if (!de.lyca.dagny.runtime.xdm.XdmCoercion.effectiveBooleanValue(de.lyca.dagny.runtime.fn.BuiltInFunctions.deepEqual(existing, val))) {
+                        throw new XsltStaticError("XTSE3450", "Inconsistent static variable values for $" + name + ": " + existing + " vs " + val);
+                    }
+                } else {
                     staticVars.put(name, val);
                     staticVars.put("$" + name, val);
                 }

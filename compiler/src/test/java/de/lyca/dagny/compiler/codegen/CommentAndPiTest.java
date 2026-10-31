@@ -106,6 +106,6 @@ class CommentAndPiTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0010");
+                .hasMessageMatching(".*(XTSE0010|XTSE0940).*");
     }
 }

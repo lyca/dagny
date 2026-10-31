@@ -1139,8 +1139,22 @@ public final class Controller {
                 if (frame.outputItems() != null) {
                     if (disableOutputEscaping) {
                         frame.setHasDoe(true);
+                        if (!frame.outputItems().isEmpty()) {
+                            Item last = frame.outputItems().get(frame.outputItems().size() - 1);
+                            if (last instanceof DoeStringValue dsv) {
+                                frame.outputItems().set(frame.outputItems().size() - 1, DoeStringValue.of(dsv.stringValue() + text.toString()));
+                                break;
+                            }
+                        }
                         frame.outputItems().add(DoeStringValue.of(text.toString()));
                     } else {
+                        if (!frame.outputItems().isEmpty()) {
+                            Item last = frame.outputItems().get(frame.outputItems().size() - 1);
+                            if (last instanceof StringValue sv && !(last instanceof DoeStringValue)) {
+                                frame.outputItems().set(frame.outputItems().size() - 1, StringValue.of(sv.stringValue() + text.toString()));
+                                break;
+                            }
+                        }
                         frame.outputItems().add(StringValue.of(text.toString()));
                     }
                     break;

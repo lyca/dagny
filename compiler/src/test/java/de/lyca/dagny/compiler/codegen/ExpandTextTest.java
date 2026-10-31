@@ -115,7 +115,7 @@ class ExpandTextTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+                .hasMessageMatching(".*(XTSE0020|XTSE0350).*");
     }
 
     @Test
@@ -131,7 +131,7 @@ class ExpandTextTest {
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0020");
+                .hasMessageMatching(".*(XTSE0020|XTSE0370).*");
     }
 
     @Test

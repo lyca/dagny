@@ -61,6 +61,32 @@ public final class PackageLinker {
                                   InstructionBuilder instructionBuilder, ModelBuilder modelBuilder,
                                   UsedPackagePrivates usedPackagePrivates,
                                   ParseContext context) {
+        processUsePackage(store, elemId, defaultMode, thisPrecedence, minImportPrecedence,
+                templates, globalVariables, functions, attributeSets, modes, baseUri, declaredFunctionKeys,
+                acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets,
+                acceptedModeNames, declaredFunctions, declaredTemplates, declaredVariables,
+                declaredAttributeSets, declaredModeNames, isSecondaryPackage, packageLoadingStack,
+                instructionBuilder, modelBuilder, usedPackagePrivates, context,
+                new HashSet<>(), new HashSet<>(), new HashSet<>(), new HashSet<>());
+    }
+
+    public void processUsePackage(FlatNodeStore store, int elemId, String defaultMode, int thisPrecedence, int minImportPrecedence,
+                                  List<TemplateRule> templates, List<VariableInstruction> globalVariables,
+                                  List<FunctionDefinition> functions, List<AttributeSetDefinition> attributeSets,
+                                  List<ModeDeclaration> modes, String baseUri, Set<String> declaredFunctionKeys,
+                                  Set<String> acceptedFunctions, Set<String> acceptedTemplates,
+                                  Set<String> acceptedVariables, Set<String> acceptedAttributeSets,
+                                  Set<String> acceptedModeNames, Set<String> declaredFunctions,
+                                  Set<String> declaredTemplates, Set<String> declaredVariables,
+                                  Set<String> declaredAttributeSets, Set<String> declaredModeNames,
+                                  boolean isSecondaryPackage, Set<String> packageLoadingStack,
+                                  InstructionBuilder instructionBuilder, ModelBuilder modelBuilder,
+                                  UsedPackagePrivates usedPackagePrivates,
+                                  ParseContext context,
+                                  Set<String> overriddenTemplates,
+                                  Set<String> overriddenFuncs,
+                                  Set<String> overriddenVars,
+                                  Set<String> overriddenAttrSets) {
         if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
         }
@@ -270,10 +296,10 @@ public final class PackageLinker {
         context = context.withDeclaredModeNames(declaredModeNames);
 
         // Process overrides
-        Set<String> overriddenFuncs = new HashSet<>();
-        Set<String> overriddenTemplates = new HashSet<>();
-        Set<String> overriddenVars = new HashSet<>();
-        Set<String> overriddenAttrSets = new HashSet<>();
+        if (overriddenFuncs == null) overriddenFuncs = new HashSet<>();
+        if (overriddenTemplates == null) overriddenTemplates = new HashSet<>();
+        if (overriddenVars == null) overriddenVars = new HashSet<>();
+        if (overriddenAttrSets == null) overriddenAttrSets = new HashSet<>();
 
         for (int ovEl : overrideElems) {
             String ovLocal = store.getLocalName(ovEl);
@@ -391,7 +417,7 @@ public final class PackageLinker {
                         templates.add(origCopy);
                     }
 
-                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, ovContext.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence));
+                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, ovContext.withInOverride(true).withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence));
                     if (!ovTemplates.isEmpty()) {
                         TemplateRule ovTmpl = ovTemplates.get(0);
                         if (!java.util.Objects.equals(target.contextItemUse(), ovTmpl.contextItemUse()) ||
@@ -435,8 +461,8 @@ public final class PackageLinker {
                         }
                     } else {
                         for (String mTok : modeAttr.split("\\s+")) {
-                            if ("#unnamed".equals(mTok) || "#default".equals(mTok)) {
-                                throw new XsltStaticError("XTSE3440", "Cannot override unnamed or default mode in xsl:override");
+                            if ("#unnamed".equals(mTok) || "#default".equals(mTok) || "#all".equals(mTok)) {
+                                throw new XsltStaticError("XTSE3440", "Cannot override unnamed, default, or #all mode in xsl:override");
                             }
                             String resM = LoaderUtils.resolveModeQName(store, ovEl, mTok, effMode);
                             ModeDeclaration targetMode = findModeInPackage(usedPkg, resM);
@@ -454,7 +480,7 @@ public final class PackageLinker {
                         }
                     }
                     
-                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, context.withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence).withDeclaredModeNames(declaredModeNames));
+                    List<TemplateRule> ovTemplates = modelBuilder.parseTemplate(store, ovEl, effMode, thisPrecedence, minImportPrecedence, context.withInOverride(true).withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence).withDeclaredModeNames(declaredModeNames));
                     templates.addAll(ovTemplates);
                 }
             } else if ("variable".equals(ovLocal) || "param".equals(ovLocal)) {
@@ -638,9 +664,6 @@ public final class PackageLinker {
                 if (vis == null) continue;
                 String effectiveVis = applyAccepts(accepts, "template", tr.name(), 0, vis);
                 if ("hidden".equals(effectiveVis)) {
-                    if ("abstract".equals(vis)) {
-                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "abstract", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri()));
-                    }
                     continue;
                 }
                 String tEq = tr.name();
@@ -876,7 +899,11 @@ public final class PackageLinker {
 
         String effectiveVis = lastVis != null ? lastVis : ("abstract".equals(origVis) ? "abstract" : "private");
         if (effectiveVis != null && "public".equals(effectiveVis) && "final".equals(origVis)) {
-            throw new XsltStaticError("XTSE3040", "Cannot widen visibility of final " + compType + " to public: " + qname);
+            if (bestPriority < 0.0) {
+                effectiveVis = "final";
+            } else {
+                throw new XsltStaticError("XTSE3040", "Cannot widen visibility of final " + compType + " to public: " + qname);
+            }
         }
         if (effectiveVis == null) {
             effectiveVis = "private";

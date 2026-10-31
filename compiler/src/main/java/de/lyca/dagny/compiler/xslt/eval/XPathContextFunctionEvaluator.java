@@ -159,7 +159,7 @@ final class XPathContextFunctionEvaluator {
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
                 }
-                return IntegerValue.of(ci.stringValue().length());
+                String s = ci.stringValue(); return IntegerValue.of(s.codePointCount(0, s.length()));
             }
             case "normalize-space": {
                 Item ci = getContextItemOrNode(effCtx);
@@ -360,10 +360,10 @@ final class XPathContextFunctionEvaluator {
                         keyStore = ni.nodeStore();
                         keyNode = ni.nodeId();
                     } else {
-                        throw new XsltDynamicError("XPTY0004", "Context item for key() is not a node");
+                        throw new XsltDynamicError("XTDE1270", "Context item for key() is not a node");
                     }
                 } else if (keyNode < 0 || keyStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for key()");
+                    throw new XsltDynamicError("XTDE1270", "Context item is absent for key()");
                 }
                 Sequence keyName = (args != null && args.size() > 0) ? args.get(0) : Sequence.empty();
                 Sequence keyValue = (args != null && args.size() > 1) ? args.get(1) : Sequence.empty();
@@ -386,14 +386,18 @@ final class XPathContextFunctionEvaluator {
                 }
                 NodeStore currStore = effCtx.store();
                 int currNode = effCtx.contextNode();
-                if (effCtx.contextItem() instanceof NodeItem ni) {
-                    currStore = ni.nodeStore();
-                    currNode = ni.nodeId();
+                if (effCtx.contextItem() != null) {
+                    if (effCtx.contextItem() instanceof NodeItem ni) {
+                        currStore = ni.nodeStore();
+                        currNode = ni.nodeId();
+                    } else {
+                        throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
+                    }
                 } else if (effCtx.currentItem() instanceof NodeItem ni) {
                     currStore = ni.nodeStore();
                     currNode = ni.nodeId();
                 } else if (currNode < 0 || currStore == null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + local + "()");
+                    throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
                 }
                 if (isAfter && effCtx.contextNode() >= 0 && effCtx.currentNode() >= 0 && effCtx.contextNode() != effCtx.currentNode()) {
                     throw new XsltDynamicError("XTDE3350", "accumulator-after cannot be called dynamically on parent/ancestor node: " + accName);
@@ -440,6 +444,24 @@ final class XPathContextFunctionEvaluator {
         final String fLocal = local;
         final String fUri = uri;
 
+        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current".equals(local) && arity == 0) {
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    throw new XsltDynamicError("XTDE1360", "A dynamic call on current() is not permitted");
+                }
+
+                @Override
+                public int arity() {
+                    return 0;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current");
+                }
+            };
+        }
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-group".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override

@@ -388,11 +388,15 @@ public final class BytecodeCompiler {
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
-                    if (rule.contextItemAs() != null) {
+                    if (rule.contextItemAs() != null || "required".equals(rule.contextItemUse())) {
                         cob.aload(1); // controller
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
-                        cob.loadConstant(rule.contextItemAs());
+                        if (rule.contextItemAs() != null) {
+                            cob.loadConstant(rule.contextItemAs());
+                        } else {
+                            cob.aconst_null();
+                        }
                         cob.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
                         cob.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
@@ -410,7 +414,25 @@ public final class BytecodeCompiler {
                         cob.loadConstant(rule.baseUri());
                         cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
+                    int oldTmplSer = -1;
+                    if (rule.asType() != null) {
+                        oldTmplSer = cob.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
+                        cob.aload(4);
+                        cob.astore(oldTmplSer);
+                        cob.loadConstant(1);
+                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
+                        cob.astore(4);
+                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
                     emitInstructions(cob, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                    if (rule.asType() != null) {
+                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.aload(1);
+                        cob.aload(4);
+                        cob.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                        cob.aload(oldTmplSer);
+                        cob.astore(4);
+                    }
                     if (rule.baseUri() != null) {
                         cob.loadConstant(rule.baseUri());
                         cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));

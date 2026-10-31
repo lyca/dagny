@@ -503,6 +503,10 @@ public final class XPathEvaluator {
             return val;
         }
 
+        if (slotIndex >= 0 || (AstInstructionEvaluator.getCurrentStylesheet() != null && AstInstructionEvaluator.getCurrentStylesheet().globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName)))) {
+            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
+        }
+
         String eqName = qname.eqName();
         String clark = !qname.prefix().isEmpty() && !qname.uri().isEmpty() ? "Q{" + qname.uri() + "}" + localName : null;
         if (ctx.vars().containsKey(varName) || (eqName != null && ctx.vars().containsKey(eqName))
@@ -522,6 +526,14 @@ public final class XPathEvaluator {
         throw new StaticError(StaticError.XPST0008, loc, "Variable $" + varName + " has not been declared");
     }
 
+    private static boolean isBackwardsCompatible(DynamicContext ctx) {
+        if (ctx != null && ctx.controller() != null) {
+            return ctx.controller().isBackwardsCompatible();
+        }
+        Controller ctrl = Controller.current();
+        return ctrl != null && ctrl.isBackwardsCompatible();
+    }
+
     private static Sequence evalUnary(UnaryOp op, XPathNode operand, DynamicContext ctx) {
         Sequence opSeq = eval(operand, ctx);
         if (opSeq == null || opSeq.isEmpty()) return Sequence.empty();
@@ -533,6 +545,9 @@ public final class XPathEvaluator {
                 try {
                     return DoubleValue.of(Double.parseDouble(ua.stringValue()));
                 } catch (NumberFormatException e) {
+                    if (isBackwardsCompatible(ctx)) {
+                        return DoubleValue.NaN;
+                    }
                     throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
                 }
             }
@@ -751,6 +766,9 @@ public final class XPathEvaluator {
                 if (ctx.isFocusAbsent()) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for absolute path expression");
                 }
+                if (ctx.contextItem() != null && !(ctx.contextItem() instanceof NodeItem) && !(ctx.contextItem() instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem)) {
+                    throw new XsltDynamicError("XPTY0020", "Context item is not a node for path expression");
+                }
                 Item rootItem = null;
                 if (ctx.contextItem() instanceof NodeItem ni) {
                     NodeStore s = ni.nodeStore();
@@ -796,7 +814,7 @@ public final class XPathEvaluator {
                     } else if (ctx.contextItem() instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
                         return evalStreamedPath(sni, steps, ctx);
                     } else {
-                        throw new XsltDynamicError("XPTY0019", "Context item is not a node");
+                        throw new XsltDynamicError("XPTY0020", "Context item is not a node");
                     }
                 } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
                     current = List.of(NodeItem.of(ctx.store(), ctx.contextNode()));
@@ -1528,6 +1546,26 @@ public final class XPathEvaluator {
             throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
         }
 
+        boolean bc = isBackwardsCompatible(ctx);
+
+        if (bc) {
+            if (l instanceof BooleanValue || r instanceof BooleanValue) {
+                boolean b1 = (l instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(l));
+                boolean b2 = (r instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(r));
+                if (numOp.test(0, 0) && !numOp.test(1, 0)) {
+                    return b1 == b2;
+                } else if (!numOp.test(0, 0) && numOp.test(1, 0)) {
+                    return b1 != b2;
+                }
+                throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
+            }
+            if (isNumericItem(l) || isNumericItem(r)) {
+                double d1 = isNumericItem(l) ? ((AtomicItem) l).asDouble() : BuiltInFunctions.toDouble(Sequence.of(l));
+                double d2 = isNumericItem(r) ? ((AtomicItem) r).asDouble() : BuiltInFunctions.toDouble(Sequence.of(r));
+                return numOp.test(d1, d2);
+            }
+        }
+
         if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
             if (numOp.test(0, 0) && !numOp.test(1, 0)) {
                 return b1.asBoolean() == b2.asBoolean();
@@ -1597,6 +1635,17 @@ public final class XPathEvaluator {
                 return numOp.test(Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
             } catch (NumberFormatException e) {
                 return false;
+            }
+        }
+
+        if (!bc) {
+            if ((lIsNum && (r instanceof StringValue || r instanceof AnyUriValue || r instanceof BooleanValue)) ||
+                (rIsNum && (l instanceof StringValue || l instanceof AnyUriValue || l instanceof BooleanValue))) {
+                throw new XsltTypeError("XPTY0004", "Cannot compare numeric value and non-numeric value in XPath 2.0+ mode");
+            }
+            if ((l instanceof BooleanValue && (r instanceof StringValue || r instanceof AnyUriValue)) ||
+                (r instanceof BooleanValue && (l instanceof StringValue || l instanceof AnyUriValue))) {
+                throw new XsltTypeError("XPTY0004", "Cannot compare xs:boolean and xs:string in XPath 2.0+ mode");
             }
         }
 
@@ -1857,12 +1906,15 @@ public final class XPathEvaluator {
     private static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {
         if (test instanceof NameTest nt) {
             if (axis == Axis.NAMESPACE) {
+                if (nt.uri() != null && !nt.uri().isEmpty()) {
+                    return (s, id) -> false;
+                }
                 return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(nt.localName(), s.getLocalName(id));
             }
             if (nt.uri() != null) {
                 return NodeFilters.byUriAndLocalName(nt.uri(), nt.localName());
             }
-            return NodeFilters.byLocalName(nt.localName());
+            return (s, id) -> Objects.equals(nt.localName(), s.getLocalName(id)) && (s.getUri(id) == null || s.getUri(id).isEmpty());
         }
         if (test instanceof WildcardTest wt) {
             byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : (axis == Axis.NAMESPACE ? NodeKind.NAMESPACE : NodeKind.ELEMENT);

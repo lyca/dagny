@@ -1,4 +1,10 @@
 package de.lyca.dagny.runtime.fn;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.PathMatcher;
+import java.net.URI;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -1347,4 +1353,98 @@ public final class NodePathFunctions {
         return value != null ? value : Sequence.empty();
     }
 
+
+    public static Sequence collection() {
+        return collection(StringValue.of(""));
+    }
+
+    public static Sequence collection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        Sequence uris = uriCollection(uriSeq);
+        if (uris == null || uris.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<Item> docs = new ArrayList<>();
+        SequenceIterator it = uris.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            String u = item.stringValue();
+            Sequence doc = DocumentRuntime.doc(ctrl, u, null);
+            if (doc != null && !doc.isEmpty()) {
+                docs.add(doc.head());
+            }
+        }
+        return Sequence.of(docs.toArray(new Item[0]));
+    }
+
+    public static Sequence uriCollection() {
+        return uriCollection(StringValue.of(""));
+    }
+
+    public static Sequence uriCollection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        String uri = (uriSeq != null && !uriSeq.isEmpty()) ? uriSeq.head().stringValue() : "";
+        List<String> list = ctrl != null ? ctrl.getCollectionUris(uri) : null;
+        if (list != null) {
+            List<Item> res = new ArrayList<>(list.size());
+            for (String u : list) {
+                res.add(AnyUriValue.of(u));
+            }
+            return Sequence.of(res.toArray(new Item[0]));
+        }
+        if (uri.contains("?select=")) {
+            int qIdx = uri.indexOf("?select=");
+            String basePart = uri.substring(0, qIdx);
+            String selectPart = uri.substring(qIdx + 8);
+            int ampIdx = selectPart.indexOf("&");
+            if (ampIdx >= 0) {
+                selectPart = selectPart.substring(0, ampIdx);
+            }
+            try {
+                Path dirPath;
+                if (basePart.isEmpty() || ".".equals(basePart)) {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr)).getParent();
+                    } else {
+                        dirPath = Paths.get(".");
+                    }
+                } else if (basePart.startsWith("file:")) {
+                    dirPath = Paths.get(new URI(basePart));
+                } else {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr).resolve(basePart));
+                    } else {
+                        dirPath = Paths.get(basePart);
+                    }
+                }
+                if (Files.isDirectory(dirPath)) {
+                    List<Item> res = new ArrayList<>();
+                    PathMatcher matcher = dirPath.getFileSystem().getPathMatcher("glob:" + selectPart);
+                    try (var stream = Files.list(dirPath)) {
+                        List<Path> matching = stream.filter(p -> matcher.matches(p.getFileName())).sorted().toList();
+                        for (Path p : matching) {
+                            res.add(AnyUriValue.of(p.toUri().toString()));
+                        }
+                    }
+                    return Sequence.of(res.toArray(new Item[0]));
+                }
+            } catch (Exception ignored) {}
+        }
+        return Sequence.empty();
+    }
+
+    public static Sequence transform(Sequence optionsSeq) {
+        if (optionsSeq == null || optionsSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+        }
+        Item opt = optionsSeq.head();
+        Controller ctrl = Controller.current();
+        Controller.TransformBridge bridge = Controller.getDefaultTransformBridge();
+        if (bridge == null) {
+            throw new XsltDynamicError("FOXT0001", "Transform bridge not configured");
+        }
+        return bridge.transform(ctrl, opt);
+    }
 }

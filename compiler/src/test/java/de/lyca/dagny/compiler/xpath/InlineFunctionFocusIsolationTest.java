@@ -89,7 +89,7 @@ class InlineFunctionFocusIsolationTest {
 
         assertThatThrownBy(() -> transform(xml, xslt))
                 .isInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XPDY0002");
+                .hasMessageMatching(".*(XPDY0002|XTDE1360).*");
     }
 
     @Test

@@ -346,9 +346,50 @@ public final class FlatNodeStoreBuilder {
         if (lastChildStack[stackTop] != NodeStore.NULL_NODE) {
             throw new IllegalStateException("Attributes must be added before child nodes");
         }
+        int elemId = parentStack[stackTop];
+        String prefix = namePool.getPrefix(attrNameCode);
+        String uri = namePool.getUri(attrNameCode);
+        String local = namePool.getLocalName(attrNameCode);
+
+        if (prefix != null && !prefix.isEmpty() && uri != null && !uri.isEmpty() && !"xml".equals(prefix)) {
+            boolean conflict = false;
+            int firstAttr = firstAttribute[elemId];
+            if (firstAttr != NodeStore.NULL_NODE) {
+                for (int a = firstAttr; a < nodeCount; a++) {
+                    if (parent[a] == elemId && nodeKind[a] == NodeKind.ATTRIBUTE) {
+                        String exPrefix = namePool.getPrefix(nameCode[a]);
+                        String exUri = namePool.getUri(nameCode[a]);
+                        if (prefix.equals(exPrefix) && !uri.equals(exUri)) {
+                            conflict = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (conflict) {
+                int count = 1;
+                String newPrefix;
+                while (true) {
+                    newPrefix = prefix + "_" + count;
+                    boolean used = false;
+                    for (int a = firstAttr; a < nodeCount; a++) {
+                        if (parent[a] == elemId && nodeKind[a] == NodeKind.ATTRIBUTE) {
+                            if (newPrefix.equals(namePool.getPrefix(nameCode[a]))) {
+                                used = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!used) break;
+                    count++;
+                }
+                attrNameCode = namePool.allocate(newPrefix, uri, local);
+                addNamespaceDeclaration(elemId, newPrefix, uri);
+            }
+        }
+
         ensureCapacity();
         int attrId = nodeCount++;
-        int elemId = parentStack[stackTop];
 
         nodeKind[attrId] = NodeKind.ATTRIBUTE;
         nameCode[attrId] = attrNameCode;

@@ -258,7 +258,7 @@ public final class StreamabilityChecker {
             return;
         }
         if (func.params().isEmpty()) {
-            throw new XsltStaticError("XTSE3430", "Function with declared streamability cannot have arity zero: " + func.name());
+            throw new XsltStaticError("XTSE3155", "Function with declared streamability cannot have arity zero: " + func.name());
         }
         String streamedParamName = func.params().get(0).name();
         StreamabilityType bodyType = analyzeFunctionBody(func.body(), streamedParamName);
@@ -657,7 +657,7 @@ public final class StreamabilityChecker {
                 case CopyOfInstruction copyOf -> {
                     if (copyOf.selectAst() != null) {
                         StreamabilityType copyType = analyze(copyOf.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                        if (copyType.isConsuming()) {
+                        if (copyType.isConsuming() || (inStreamableContext && !copyType.isGrounded())) {
                             consumingCount++;
                             postDescent = true;
                         }
@@ -1054,10 +1054,10 @@ public final class StreamabilityChecker {
                 return StreamabilityType.GROUNDED_MOTIONLESS;
             }
             if ("accumulator-after".equals(name)) {
-                if (inStreamableMode && (contextType.isRoaming() || contextType.isClimbing())) {
+                if ((inStreamableMode || inStreamableContext) && (contextType.isRoaming() || contextType.isClimbing())) {
                     throw new XsltStaticError("XTSE3430", "accumulator-after cannot be used on roaming/climbing node in streamed mode");
                 }
-                if (inStreamableMode && (contextType.isStriding() || contextType.isCrawling())) {
+                if ((inStreamableMode || inStreamableContext) && (contextType.isStriding() || contextType.isCrawling())) {
                     return postDescent ? StreamabilityType.GROUNDED_MOTIONLESS : StreamabilityType.GROUNDED_CONSUMING;
                 }
                 return StreamabilityType.GROUNDED_MOTIONLESS;

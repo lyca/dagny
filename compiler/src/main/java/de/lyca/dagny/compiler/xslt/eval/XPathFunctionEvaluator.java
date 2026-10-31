@@ -436,7 +436,7 @@ final class XPathFunctionEvaluator {
                         throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
                     }
                     if (ctx.isFocusAbsent()) {
-                        throw new XsltDynamicError("XPDY0002", "Context item is absent for " + name + "()");
+                        throw new XsltDynamicError("XTTE3360", "Context item is absent for " + name + "()");
                     }
                     Sequence nameSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
                     if (nameSeq == null || nameSeq.isEmpty()) {
@@ -459,7 +459,13 @@ final class XPathFunctionEvaluator {
                         currStore = ni.nodeStore();
                         currNode = ni.nodeId();
                     } else if (currNode < 0 || currStore == null) {
-                        throw new XsltDynamicError("XPTY0004", "Context item is not a node for " + name + "()");
+                        throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + name + "()");
+                    }
+                    if (currStore != null && currNode >= 0) {
+                        byte kind = currStore.getNodeKind(currNode);
+                        if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
+                            throw new XsltDynamicError("XTTE3360", "Context item must not be an attribute or namespace node for " + name + "()");
+                        }
                     }
                     return TransformRuntime.getAccumulatorValue(currStore, currNode, accName, isAfter);
                 }
@@ -640,14 +646,14 @@ final class XPathFunctionEvaluator {
                     }
                     if (arity == 1) {
                         if (ctx.isFocusAbsent()) {
-                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                            throw new XsltDynamicError("XTDE1370", "Context item is absent for fn:unparsed-entity-uri()");
                         }
                         Item node = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
                         if (node == null && ctx.currentItem() != null) {
                             node = ctx.currentItem();
                         }
                         if (node == null) {
-                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri()");
+                            throw new XsltDynamicError("XTDE1370", "Context item is absent for fn:unparsed-entity-uri()");
                         }
                         if (!(node instanceof NodeItem) && !(node instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem)) {
                             throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-uri() must be a node");
@@ -667,14 +673,14 @@ final class XPathFunctionEvaluator {
                     }
                     if (arity == 1) {
                         if (ctx.isFocusAbsent()) {
-                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                            throw new XsltDynamicError("XTDE1380", "Context item is absent for fn:unparsed-entity-public-id()");
                         }
                         Item node = ctx.contextItem() != null ? ctx.contextItem() : (ctx.store() != null && ctx.contextNode() >= 0 ? NodeItem.of(ctx.store(), ctx.contextNode()) : null);
                         if (node == null && ctx.currentItem() != null) {
                             node = ctx.currentItem();
                         }
                         if (node == null) {
-                            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id()");
+                            throw new XsltDynamicError("XTDE1380", "Context item is absent for fn:unparsed-entity-public-id()");
                         }
                         if (!(node instanceof NodeItem) && !(node instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem)) {
                             throw new XsltDynamicError("XPTY0004", "Context item for fn:unparsed-entity-public-id() must be a node");
@@ -745,7 +751,7 @@ final class XPathFunctionEvaluator {
                         throw new XsltDynamicError("XTDE3160", "fn:current() is not allowed in dynamic XPath evaluation");
                     }
                     if (ctx.isFocusAbsent()) {
-                        throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
+                        throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
                     }
                     if (arity != 0) {
                         throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
@@ -756,7 +762,7 @@ final class XPathFunctionEvaluator {
                     if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
                         return NodeItem.of(ctx.store(), ctx.currentNode());
                     }
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:current()");
+                    throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
                 }
                 break;
             case "function-lookup":
@@ -902,7 +908,7 @@ final class XPathFunctionEvaluator {
                     top = XPathEvaluator.eval(fn.arguments().get(2), ctx);
                 } else {
                     if (ctx.isFocusAbsent()) {
-                        throw new XsltDynamicError("XPDY0002", "Context item is absent for key()");
+                        throw new XsltDynamicError("XTDE1270", "Context item is absent for key()");
                     }
                     if (ctx.contextItem() != null) {
                         if (ctx.contextItem() instanceof NodeItem ni) {
@@ -912,7 +918,7 @@ final class XPathFunctionEvaluator {
                             throw new XsltDynamicError("XPTY0004", "Context item for key() is not a node");
                         }
                     } else if (keyNode < 0 || keyStore == null) {
-                        throw new XsltDynamicError("XPDY0002", "Context item is absent for key()");
+                        throw new XsltDynamicError("XTDE1270", "Context item is absent for key()");
                     }
                     top = null;
                 }
@@ -1155,7 +1161,7 @@ final class XPathFunctionEvaluator {
                     if (ci == null) {
                         throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
                     }
-                    return IntegerValue.of(ci.stringValue().length());
+                    String s = ci.stringValue(); return IntegerValue.of(s.codePointCount(0, s.length()));
                 }
                 break;
             case "normalize-space":
@@ -1234,6 +1240,16 @@ final class XPathFunctionEvaluator {
         }
         if (AstInstructionEvaluator.hasFunction(fn.localName(), argValues.size())) {
             return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
+        }
+
+        boolean bc = false;
+        if (ctx.controller() != null && !ctx.controller().backwardsCompatibleStack().isEmpty()) {
+            bc = ctx.controller().backwardsCompatibleStack().peek();
+        } else {
+            bc = TransformRuntime.isCurrentBackwardsCompatible();
+        }
+        if (bc && uri != null && !uri.isEmpty()) {
+            throw new XsltDynamicError("XTDE1425", "Extension function not available in backwards-compatible mode: " + fullFuncName);
         }
 
         throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());

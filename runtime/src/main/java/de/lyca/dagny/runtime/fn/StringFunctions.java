@@ -90,20 +90,60 @@ public final class StringFunctions {
         return substring(strSeq, startSeq, null);
     }
 
-    public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lenSeq) {
-        String str = BuiltInFunctions.toString(strSeq);
-        int start = (int) Math.round(toDouble(startSeq)) - 1; // 1-based XPath indexing
-        if (start < 0) start = 0;
-        if (start >= str.length()) return StringValue.EMPTY;
+    private static double xpathRound(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return v;
+        return Math.floor(v + 0.5);
+    }
 
-        if (lenSeq == null) {
-            return StringValue.of(str.substring(start));
+    public static Sequence substring(Sequence strSeq, Sequence startSeq, Sequence lenSeq) {
+        if (strSeq == null || strSeq.isEmpty() || startSeq == null || startSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        if (lenSeq != null && lenSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String str = BuiltInFunctions.toString(strSeq);
+        int totalCodePoints = str.codePointCount(0, str.length());
+        if (totalCodePoints == 0) {
+            return StringValue.EMPTY;
         }
 
-        int len = (int) Math.round(toDouble(lenSeq));
-        if (len <= 0) return StringValue.EMPTY;
-        int end = Math.min(start + len, str.length());
-        return StringValue.of(str.substring(start, end));
+        double startVal = BuiltInFunctions.toDouble(startSeq);
+        if (Double.isNaN(startVal)) {
+            return StringValue.EMPTY;
+        }
+        double s = xpathRound(startVal);
+        if (Double.isNaN(s)) {
+            return StringValue.EMPTY;
+        }
+
+        double endVal;
+        if (lenSeq == null) {
+            endVal = Double.POSITIVE_INFINITY;
+        } else {
+            double lenVal = BuiltInFunctions.toDouble(lenSeq);
+            if (Double.isNaN(lenVal)) {
+                return StringValue.EMPTY;
+            }
+            double l = xpathRound(lenVal);
+            if (Double.isNaN(l)) {
+                return StringValue.EMPTY;
+            }
+            endVal = s + l;
+            if (Double.isNaN(endVal)) {
+                return StringValue.EMPTY;
+            }
+        }
+
+        int pStart = (s <= 1.0) ? 1 : (s > totalCodePoints ? totalCodePoints + 1 : (int) s);
+        int pEnd = (endVal > totalCodePoints) ? totalCodePoints : (endVal <= 1.0 ? 0 : (int) endVal - 1);
+        if (pStart > pEnd) {
+            return StringValue.EMPTY;
+        }
+
+        int startOffset = str.offsetByCodePoints(0, pStart - 1);
+        int endOffset = str.offsetByCodePoints(startOffset, pEnd - pStart + 1);
+        return StringValue.of(str.substring(startOffset, endOffset));
     }
 
     public static Collation resolveCollation(Sequence collationSeq) {
@@ -242,7 +282,7 @@ public final class StringFunctions {
 
     public static Sequence stringLength(Sequence seq) {
         String str = BuiltInFunctions.toString(seq);
-        return IntegerValue.of(str.length());
+        return IntegerValue.of(str.codePointCount(0, str.length()));
     }
 
     public static Sequence normalizeSpace(Sequence seq) {

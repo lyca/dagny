@@ -289,11 +289,12 @@ final class TransformMethodCompiler {
             ClassDesc cdXPathNode,
             MethodTypeDesc templateType
     ) {
-        if (gv.isParam() && gv.required()) {
+        if (gv.isParam() && (gv.required() || (gv.asType() != null && !gv.asType().allowsEmpty() && gv.select() == null && gv.selectAst() == null && (gv.body() == null || gv.body().isEmpty())))) {
             cob.aload(1);
             cob.loadConstant(gv.name());
+            cob.loadConstant(gv.required() ? (stylesheet.version() != null ? stylesheet.version() : "3.0") : "3.0");
             cob.invokestatic(cdHelper, "validateRequiredGlobalParam",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, ConstantDescs.CD_String));
         }
         if ("abstract".equals(gv.visibility())) {
             cob.loadConstant(gv.name());

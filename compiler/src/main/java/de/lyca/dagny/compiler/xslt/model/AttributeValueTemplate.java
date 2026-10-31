@@ -140,7 +140,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                     currentText.append('}');
                     i += 2;
                 } else {
-                    throw new XsltStaticError("XTSE0350", "Unmatched '}' in attribute value template: " + raw);
+                    throw new XsltStaticError("XTSE0370", "Unmatched '}' in attribute value template: " + raw);
                 }
             } else {
                 currentText.append(c);

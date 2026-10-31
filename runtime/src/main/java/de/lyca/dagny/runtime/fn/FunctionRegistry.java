@@ -627,13 +627,19 @@ public final class FunctionRegistry {
         register(FN_URI, "nilled", 1, args -> BuiltInFunctions.nilled(args[0]));
 
         // Introspection / Static context functions
+        register("", "current", 0, args -> {
+            throw new XsltDynamicError("XTDE1360", "Context item is absent for current()");
+        });
+        register(FN_URI, "current", 0, args -> {
+            throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+        });
         register(FN_URI, "available-system-properties", 0, args -> BuiltInFunctions.availableSystemProperties());
         register(FN_URI, "unparsed-entity-uri", 1, args -> {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-uri#1");
+            throw new XsltDynamicError("XTDE1370", "Context item is absent for fn:unparsed-entity-uri#1");
         });
         register(FN_URI, "unparsed-entity-uri", 2, args -> BuiltInFunctions.unparsedEntityUri(args[0], args[1]));
         register(FN_URI, "unparsed-entity-public-id", 1, args -> {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:unparsed-entity-public-id#1");
+            throw new XsltDynamicError("XTDE1380", "Context item is absent for fn:unparsed-entity-public-id#1");
         });
         register(FN_URI, "unparsed-entity-public-id", 2, args -> BuiltInFunctions.unparsedEntityPublicId(args[0], args[1]));
         register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));
@@ -964,7 +970,7 @@ public final class FunctionRegistry {
         if (head instanceof QNameValue qv) {
             return StructuredQName.fromQName(qv);
         }
-        return StructuredQName.fromErrorCode(head.stringValue());
+        throw new XsltTypeError("XPTY0004", "First argument to fn:error must be an xs:QName, found: " + head);
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

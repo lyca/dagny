@@ -317,6 +317,9 @@ public final class StaticChecker {
         Map<String, TemplateRule> namedTemplates = new HashMap<>();
         for (TemplateRule tr : templates) {
             if (tr.name() != null) {
+                if ("hidden".equals(tr.visibility())) {
+                    continue;
+                }
                 TemplateRule prev = namedTemplates.get(tr.name());
                 if (prev != null && prev.importPrecedence() == tr.importPrecedence()) {
                     if ("private".equals(prev.visibility()) && !"private".equals(tr.visibility())) {
@@ -355,6 +358,9 @@ public final class StaticChecker {
                 TemplateRule target = namedTemplates.get(call.name());
                 if (target == null) {
                     throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
+                }
+                if ("abstract".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3080", "Cannot call abstract template: " + call.name());
                 }
                 Map<String, ParamInstruction> declaredNonTunnelParams = new HashMap<>();
                 for (XsltInstruction child : target.body()) {

@@ -96,7 +96,7 @@ public final class XPathParser {
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
-        return parse(xpathExpr, defaultElementNamespace, java.util.Map.of());
+        return parse(xpathExpr, defaultElementNamespace, null);
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
@@ -129,6 +129,24 @@ public final class XPathParser {
         private final String defaultElementNamespace;
         private final java.util.Map<String, String> namespaces;
 
+        private String resolvePrefix(String prefix) {
+            if (prefix == null) return null;
+            if (namespaces == null) return null;
+            if (namespaces.containsKey(prefix)) {
+                return namespaces.get(prefix);
+            }
+            return switch (prefix) {
+                case "xml" -> "http://www.w3.org/XML/1998/namespace";
+                case "xs", "xsd" -> "http://www.w3.org/2001/XMLSchema";
+                case "fn" -> "http://www.w3.org/2005/xpath-functions";
+                case "math" -> "http://www.w3.org/2005/xpath-functions/math";
+                case "map" -> "http://www.w3.org/2005/xpath-functions/map";
+                case "array" -> "http://www.w3.org/2005/xpath-functions/array";
+                case "xsl" -> "http://www.w3.org/1999/XSL/Transform";
+                default -> throw new XsltStaticError("XPST0081", "Prefix " + prefix + " has not been declared");
+            };
+        }
+
         XPathAstVisitor() {
             this(null, java.util.Map.of());
         }
@@ -139,7 +157,7 @@ public final class XPathParser {
 
         XPathAstVisitor(String defaultElementNamespace, java.util.Map<String, String> namespaces) {
             this.defaultElementNamespace = defaultElementNamespace;
-            this.namespaces = namespaces != null ? namespaces : java.util.Map.of();
+            this.namespaces = namespaces;
         }
 
         private SourceLocation loc(ParserRuleContext ctx) {
@@ -645,8 +663,8 @@ public final class XPathParser {
                         if (axis != Axis.ATTRIBUTE && defaultElementNamespace != null && !defaultElementNamespace.isEmpty()) {
                             uri = defaultElementNamespace;
                         }
-                    } else if (namespaces.containsKey(parts[0])) {
-                        uri = namespaces.get(parts[0]);
+                    } else {
+                        uri = resolvePrefix(parts[0]);
                     }
                     return new NameTest(parts[0], parts[1], uri);
                 }
@@ -662,7 +680,7 @@ public final class XPathParser {
                 }
                 if (wildText.endsWith(":*")) {
                     String prefix = wildText.substring(0, wildText.length() - 2);
-                    String uri = namespaces != null ? namespaces.get(prefix) : null;
+                    String uri = resolvePrefix(prefix);
                     return new WildcardTest(prefix, null, uri);
                 }
                 return new WildcardTest(null, null, null);
@@ -942,7 +960,7 @@ public final class XPathParser {
             if (colon > 0) {
                 String prefix = qName.substring(0, colon);
                 String local = qName.substring(colon + 1);
-                String uri = namespaces != null ? namespaces.get(prefix) : null;
+                String uri = resolvePrefix(prefix);
                 return new FunctionCallExpr(prefix, local, args, uri, location);
             }
             return new FunctionCallExpr(null, qName, args, null, location);

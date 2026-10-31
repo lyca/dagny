@@ -910,6 +910,10 @@ final class InstructionBytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_boolean, ConstantDescs.CD_boolean, cdXmlSerializer));
 
             } else if (inst instanceof ValueOfInstruction val) {
+                if (val.backwardsCompatible() != null) {
+                    cob.loadConstant(val.backwardsCompatible() ? 1 : 0);
+                    cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                }
                 if (val.baseUri() != null) {
                     cob.loadConstant(val.baseUri());
                     cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -987,6 +991,9 @@ final class InstructionBytecodeCompiler {
                 if (val.baseUri() != null) {
                     cob.loadConstant(val.baseUri());
                     cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                if (val.backwardsCompatible() != null) {
+                    cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
