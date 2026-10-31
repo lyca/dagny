@@ -639,15 +639,22 @@ public final class AstInstructionEvaluator {
                 }
             } else if (inst instanceof AttributeInstruction attr) {
                 String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameAvt());
+                String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separator()) : " ";
                 String aval = "";
                 XPathNode attrSelectAst = attr.selectAst();
                 if (attrSelectAst != null) {
-                    aval = TransformRuntime.evaluateString(store, contextNode, attrSelectAst);
+                    aval = TransformRuntime.evaluateString(store, contextNode, attrSelectAst, sep);
                 } else if (attr.children() != null) {
                     StringBuilder sb = new StringBuilder();
                     List<Item> temp = new ArrayList<>();
                     evaluateFunctionInstructions(store, contextNode, attr.children(), temp);
+                    boolean first = true;
                     for (Item itm : temp) {
+                        if (itm instanceof de.lyca.dagny.runtime.xdm.FunctionItem) {
+                            throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "Cannot atomize a function item in attribute: " + itm);
+                        }
+                        if (!first && sep != null) sb.append(sep);
+                        first = false;
                         sb.append(itm.stringValue());
                     }
                     aval = sb.toString();
@@ -1217,14 +1224,21 @@ public final class AstInstructionEvaluator {
             s.endElement(prefix, local);
         } else if (inst instanceof AttributeInstruction attr) {
             String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameAvt());
+            String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separator()) : " ";
             String aval = "";
             if (attr.selectAst() != null) {
-                aval = TransformRuntime.evaluateString(store, contextNode, attr.selectAst());
+                aval = TransformRuntime.evaluateString(store, contextNode, attr.selectAst(), sep);
             } else if (attr.children() != null) {
                 StringBuilder sb = new StringBuilder();
                 List<Item> temp = new ArrayList<>();
                 evaluateFunctionInstructions(store, contextNode, attr.children(), temp);
+                boolean first = true;
                 for (Item itm : temp) {
+                    if (itm instanceof de.lyca.dagny.runtime.xdm.FunctionItem) {
+                        throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "Cannot atomize a function item in attribute: " + itm);
+                    }
+                    if (!first && sep != null) sb.append(sep);
+                    first = false;
                     sb.append(itm.stringValue());
                 }
                 aval = sb.toString();

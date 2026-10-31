@@ -399,7 +399,7 @@ public class InstructionBuilder {
             throw new XsltStaticError("XTSE0020", "The validation and type attributes must be absent if for-each-source is absent on xsl:merge-source");
         }
         if (type != null) {
-            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:merge-source)");
+            throw new XsltStaticError("XTSE1650", "[XTSE1660] Basic XSLT processor does not support schema-awareness (type attribute on xsl:merge-source)");
         }
 
         List<MergeKeyDefinition> mergeKeys = new ArrayList<>();

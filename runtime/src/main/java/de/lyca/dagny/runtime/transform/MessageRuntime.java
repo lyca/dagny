@@ -12,13 +12,17 @@ public final class MessageRuntime {
     private MessageRuntime() {}
 
     public static String formatSequence(Sequence seq) {
+        return formatSequence(seq, " ");
+    }
+
+    public static String formatSequence(Sequence seq, String separator) {
         if (seq == null || seq.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         boolean first = true;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item itm = it.next();
-            if (!first) sb.append(" ");
+            if (!first && separator != null) sb.append(separator);
             first = false;
             if (itm != null) {
                 try {

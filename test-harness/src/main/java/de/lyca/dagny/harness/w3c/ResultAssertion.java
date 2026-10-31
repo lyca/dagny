@@ -78,7 +78,7 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
             docExpected.normalizeDocument();
 
             boolean eq = nodesEqual(docActual.getDocumentElement(), docExpected.getDocumentElement());
-            if (!eq) System.out.println("DEBUG nodesEqual was false for: ACT=" + actualOutput + " EXP=" + expectedXml);
+            // if (!eq) debug
             return eq;
         } catch (Exception e) {
             try {
@@ -94,7 +94,7 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
                         )
                 );
             } catch (Exception ex) {
-                System.out.println("DEBUG fallback failed for: ACT=" + actualOutput + " EXP=" + expectedXml + " ex=" + ex);
+                // debug
                 return false;
             }
         }

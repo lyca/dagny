@@ -15,6 +15,12 @@ public record StreamabilityType(StreamingPosture posture, StreamingSweep sweep) 
             new StreamabilityType(StreamingPosture.STRIDING, StreamingSweep.MOTIONLESS);
     public static final StreamabilityType CRAWLING =
             new StreamabilityType(StreamingPosture.CRAWLING, StreamingSweep.FREE_RANGING);
+    public static final StreamabilityType CLIMBING_MOTIONLESS =
+            new StreamabilityType(StreamingPosture.CLIMBING, StreamingSweep.MOTIONLESS);
+    public static final StreamabilityType CLIMBING_CONSUMING =
+            new StreamabilityType(StreamingPosture.CLIMBING, StreamingSweep.CONSUMING);
+    public static final StreamabilityType CLIMBING_FREE_RANGING =
+            new StreamabilityType(StreamingPosture.CLIMBING, StreamingSweep.FREE_RANGING);
     public static final StreamabilityType ROAMING =
             new StreamabilityType(StreamingPosture.ROAMING, StreamingSweep.FREE_RANGING);
 
@@ -28,6 +34,10 @@ public record StreamabilityType(StreamingPosture posture, StreamingSweep sweep) 
 
     public boolean isCrawling() {
         return posture instanceof StreamingPosture.Crawling;
+    }
+
+    public boolean isClimbing() {
+        return posture instanceof StreamingPosture.Climbing;
     }
 
     public boolean isRoaming() {

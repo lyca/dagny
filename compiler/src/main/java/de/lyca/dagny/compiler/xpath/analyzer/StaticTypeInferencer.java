@@ -401,10 +401,6 @@ public final class StaticTypeInferencer {
             SequenceType stepCtx = left.staticType().withOccurrence(Occurrence.EXACTLY_ONE);
             StaticTypeInferencer stepInferencer = new StaticTypeInferencer(functionRegistry, stepCtx);
             XPathNode right = stepInferencer.infer(sme.right(), scope);
-            if (isStaticallyNonNode(right.staticType())) {
-                throw new TypeError(TypeError.XPTY0019, right.location(),
-                        "Right operand of '/' must be a node sequence, got " + right.staticType());
-            }
             return new SimpleMapExpr(left, right, true, sme.location(), right.staticType());
         } else {
             SequenceType itemCtx = left.staticType().withOccurrence(Occurrence.EXACTLY_ONE);

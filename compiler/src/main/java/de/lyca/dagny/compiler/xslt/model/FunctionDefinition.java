@@ -39,10 +39,17 @@ public record FunctionDefinition(
         String declaredVisibility,
         boolean cached,
         String newEachTime,
-        Object declaringStylesheet
+        Object declaringStylesheet,
+        String streamability
 ) implements de.lyca.dagny.runtime.transform.FunctionDefinition {
+    public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime, Object declaringStylesheet) {
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, declaringStylesheet, "unclassified");
+    }
+    public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime, String streamability) {
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null, streamability);
+    }
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime) {
-        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null);
+        this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null, "unclassified");
     }
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe", null);

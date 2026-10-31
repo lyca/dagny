@@ -630,6 +630,7 @@ public class OutputInstructionBuilder {
     }
 
     public SourceDocumentInstruction parseSourceDocument(FlatNodeStore store, int elemId, ParseContext context) {
+        de.lyca.dagny.compiler.streaming.StreamabilityChecker.HAS_SOURCE_DOCUMENT.set(true);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("href", "streamable", "use-accumulators", "validation", "type"), context.version(), context.attributeOverrides());
 
         if (!context.hasAttribute(store, elemId, "href")) {
@@ -782,8 +783,8 @@ public class OutputInstructionBuilder {
             if (!LoaderUtils.isValidQName(name)) {
                 throw new XsltDynamicError("XTDE0820", "Invalid QName in xsl:element name: " + name);
             }
-            if (name.equals("xmlns") || name.startsWith("xmlns:")) {
-                throw new XsltDynamicError("XTDE0830", "xsl:element name cannot be 'xmlns' or start with 'xmlns:'");
+            if (name.startsWith("xmlns:")) {
+                throw new XsltDynamicError("XTDE0830", "xsl:element name cannot start with 'xmlns:'");
             }
             if (name.contains(":") && ns == null) {
                 String prefix = name.substring(0, name.indexOf(':'));
@@ -815,7 +816,7 @@ public class OutputInstructionBuilder {
                 throw new XsltDynamicError("XTDE0850", "Invalid QName in xsl:attribute name: " + name);
             }
             if (name.equals("xmlns") || name.startsWith("xmlns:")) {
-                throw new XsltDynamicError("XTDE0850", "xsl:attribute name cannot be 'xmlns' or start with 'xmlns:'");
+                throw new XsltDynamicError("XTDE0855", "xsl:attribute name cannot be 'xmlns' or start with 'xmlns:'");
             }
             if (name.contains(":") && ns == null) {
                 String prefix = name.substring(0, name.indexOf(':'));
@@ -825,9 +826,10 @@ public class OutputInstructionBuilder {
             }
         }
 
+        String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : " ";
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children);
+        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator);
     }
 
     public XsltInstruction parseText(FlatNodeStore store, int elemId, ParseContext context) {

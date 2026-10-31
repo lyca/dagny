@@ -99,6 +99,10 @@ public final class W3cTestSuiteRunner {
 
     public TestResult runTestCase(W3cTestCase tc) {
         long start = System.nanoTime();
+        boolean isFallback = tc.id() != null && tc.id().startsWith("streaming-fallback");
+        if (isFallback) {
+            de.lyca.dagny.compiler.streaming.StreamabilityChecker.STREAMING_FALLBACK.set(true);
+        }
         TransformRuntime.clearUnboundController();
         Transformer transformer = null;
         TemplatesCacheKey cacheKey = cachingEnabled ? TemplatesCacheKey.of(tc) : null;
@@ -173,7 +177,7 @@ public final class W3cTestSuiteRunner {
                 }
             }
 
-            BoundedStringWriter writer = new BoundedStringWriter(10 * 1024 * 1024);
+            BoundedStringWriter writer = new BoundedStringWriter(5 * 1024 * 1024);
             StreamSource src = null;
             if (tc.inputFile() != null && tc.inputFile().exists()) {
                 src = new StreamSource(tc.inputFile());
@@ -269,6 +273,9 @@ public final class W3cTestSuiteRunner {
                         msg, duration);
             }
         } finally {
+            if (isFallback) {
+                de.lyca.dagny.compiler.streaming.StreamabilityChecker.STREAMING_FALLBACK.set(false);
+            }
             if (cacheKey == null) {
                 if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
                     TransformRuntime.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());

@@ -37,6 +37,10 @@ public interface FunctionDefinition {
         return false;
     }
 
+    default String streamability() {
+        return "unclassified";
+    }
+
     default Sequence invoke(NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {
         return Sequence.empty();
     }

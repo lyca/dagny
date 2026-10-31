@@ -353,8 +353,18 @@ public class ModelBuilder {
             }
         }
         String newEachTime = context.hasAttribute(store, elemId, "new-each-time") ? context.getAttribute(store, elemId, "new-each-time").trim() : "maybe";
+        String streamability = "unclassified";
+        if (context.hasAttribute(store, elemId, "streamability")) {
+            streamability = context.getAttribute(store, elemId, "streamability").trim();
+            if (!java.util.Set.of("unclassified", "absorbing", "inspection", "filter", "shallow-descent", "deep-descent", "ascent").contains(streamability)) {
+                throw new XsltStaticError("XTSE0020", "Invalid streamability attribute value on xsl:function: " + streamability);
+            }
+            if (!"unclassified".equals(streamability) && params.isEmpty()) {
+                throw new XsltStaticError("XTSE3430", "xsl:function with declared streamability cannot have arity zero: " + name);
+            }
+        }
 
-        return new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime);
+        return new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime, streamability);
     }
 
     public KeyDefinition parseKey(FlatNodeStore store, int elemId, ParseContext context) {
@@ -581,7 +591,18 @@ public class ModelBuilder {
                 }
             }
         }
-        return new AttributeSetDefinition(name, useAttributeSets, attributes, importPrecedence, visibility);
+        boolean streamable = false;
+        if (context.hasAttribute(store, elemId, "streamable")) {
+            String s = context.getAttribute(store, elemId, "streamable").trim();
+            if ("yes".equals(s) || "true".equals(s) || "1".equals(s)) {
+                streamable = true;
+            } else if ("no".equals(s) || "false".equals(s) || "0".equals(s)) {
+                streamable = false;
+            } else {
+                throw new XsltStaticError("XTSE0020", "Invalid streamable attribute on xsl:attribute-set: " + s);
+            }
+        }
+        return new AttributeSetDefinition(name, useAttributeSets, attributes, importPrecedence, visibility, streamable);
     }
 
     public DecimalFormatDefinition parseDecimalFormat(FlatNodeStore store, int elemId, int precedence, ParseContext context) {

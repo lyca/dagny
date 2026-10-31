@@ -778,7 +778,15 @@ final class InstructionBytecodeCompiler {
                     }
 
                     // Load recordedText as value
-                    cob.loadConstant(" ");
+                    String sepVal1 = attr.separator() != null ? attr.separator() : " ";
+                    if (sepVal1.contains("{")) {
+                        cob.aload(2);
+                        cob.iload(3);
+                        cob.loadConstant(sepVal1);
+                        cob.invokestatic(cdHelper, "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    } else {
+                        cob.loadConstant(sepVal1);
+                    }
                     cob.aload(recorderSlot);
                     cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
                     cob.invokestatic(cdHelper, "popValueOfCapture", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
@@ -804,8 +812,17 @@ final class InstructionBytecodeCompiler {
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(attr.selectAst(), selectVal, stylesheet), cdXPathNode);
+                        String sepVal2 = attr.separator() != null ? attr.separator() : " ";
+                        if (sepVal2.contains("{")) {
+                            cob.aload(2);
+                            cob.iload(3);
+                            cob.loadConstant(sepVal2);
+                            cob.invokestatic(cdHelper, "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                        } else {
+                            cob.loadConstant(sepVal2);
+                        }
                         cob.invokestatic(cdHelper, "evaluateString",
-                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String));
                     } else {
                         cob.loadConstant("");
                     }

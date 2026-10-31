@@ -34,7 +34,30 @@ class StreamabilityCheckerTest {
                 });
     }
 
+    @Test
+    void testAbsorbingFunctionNotGroundedThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                  xmlns:f="http://www.w3.org/xslt30tests/functions" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                  <xsl:function name="f:get-inherited-attribute-value-004" streamability="absorbing">
+                    <xsl:param name="element" as="node()?"/>
+                    <xsl:param name="attribute-name" as="xs:string"/>
+                    <xsl:sequence select="
+                      if (empty($element)) then ()
+                      else if (exists($element/@*[local-name() = $attribute-name])) 
+                      then string($element/@*[local-name() = $attribute-name])
+                      else $element"/>
+                  </xsl:function>
+                </xsl:stylesheet>
+                """;
 
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> {
+                    XsltStaticError se = (XsltStaticError) e;
+                    assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
+                });
+    }
 
     @Test
     void testValidSingleStageStreamingSucceeds() throws Exception {

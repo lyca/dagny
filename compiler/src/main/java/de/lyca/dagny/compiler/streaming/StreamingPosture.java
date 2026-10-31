@@ -7,15 +7,18 @@ public sealed interface StreamingPosture permits
         StreamingPosture.Grounded,
         StreamingPosture.Striding,
         StreamingPosture.Crawling,
+        StreamingPosture.Climbing,
         StreamingPosture.Roaming {
 
     record Grounded() implements StreamingPosture {}
     record Striding() implements StreamingPosture {}
     record Crawling() implements StreamingPosture {}
+    record Climbing() implements StreamingPosture {}
     record Roaming() implements StreamingPosture {}
 
     StreamingPosture GROUNDED = new Grounded();
     StreamingPosture STRIDING = new Striding();
     StreamingPosture CRAWLING = new Crawling();
+    StreamingPosture CLIMBING = new Climbing();
     StreamingPosture ROAMING = new Roaming();
 }

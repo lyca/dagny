@@ -18,6 +18,10 @@ public interface AttributeSetDefinition {
 
     String visibility();
 
+    default boolean streamable() {
+        return false;
+    }
+
     default void apply(NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
     }
 }

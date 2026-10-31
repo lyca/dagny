@@ -540,7 +540,7 @@ public class XmlSerializer {
             }
         }
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0850", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
         pendingAttributes.put(name, value != null ? value : "");
     }

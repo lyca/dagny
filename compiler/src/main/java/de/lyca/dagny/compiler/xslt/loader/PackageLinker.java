@@ -333,7 +333,7 @@ public final class PackageLinker {
                     ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
-                    FunctionDefinition origCopy = new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(), target.params(), target.body(), target.asSequenceType(), target.declaredVisibility(), target.cached(), target.newEachTime());
+                    FunctionDefinition origCopy = new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(), target.params(), target.body(), target.asSequenceType(), target.declaredVisibility(), target.cached(), target.newEachTime(), target.declaringStylesheet(), target.streamability());
                     functions.add(origCopy);
                 }
                 FunctionDefinition ovFunc = modelBuilder.parseFunction(store, ovEl, ovContext);
@@ -552,7 +552,7 @@ public final class PackageLinker {
                             }
                         }
                     }
-                    AttributeSetDefinition origCopy = new AttributeSetDefinition(origName, targetUses, target.attributes(), thisPrecedence, target.visibility());
+                    AttributeSetDefinition origCopy = new AttributeSetDefinition(origName, targetUses, target.attributes(), thisPrecedence, target.visibility(), target.streamable());
                     attributeSets.add(origCopy);
                 }
                 AttributeSetDefinition ovAs = modelBuilder.parseAttributeSet(store, ovEl, thisPrecedence, ovContext.withPrecedence(thisPrecedence, minImportPrecedence));
@@ -569,7 +569,7 @@ public final class PackageLinker {
             if (overriddenFuncs.contains(key) || overriddenFuncs.contains(eqKey)) continue;
             String vis = fd.visibility();
             if ("private".equals(vis)) {
-                functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), fd.visibility(), fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(), fd.newEachTime(), usedPkg));
+                functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), fd.visibility(), fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(), fd.newEachTime(), usedPkg, fd.streamability()));
                 if (usedPackagePrivates != null) {
                     String local = LoaderUtils.extractLocalName(fd.name());
                     if (fd.namespaceUri() != null && !fd.namespaceUri().isEmpty()) {
@@ -588,7 +588,7 @@ public final class PackageLinker {
             String effectiveVis = applyAccepts(accepts, "function", funcQName, arity, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), "abstract", fd.params(), fd.body(), fd.asSequenceType(), "abstract", fd.cached(), fd.newEachTime()));
+                    functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), "abstract", fd.params(), fd.body(), fd.asSequenceType(), "abstract", fd.cached(), fd.newEachTime(), fd.declaringStylesheet(), fd.streamability()));
                 }
                 continue;
             }
@@ -599,7 +599,7 @@ public final class PackageLinker {
             if (!acceptedFunctions.add(fKey)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted function from used package: " + fKey);
             }
-            functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis, fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(), fd.newEachTime(), usedPkg));
+            functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis, fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(), fd.newEachTime(), usedPkg, fd.streamability()));
         }
 
         // Templates:
@@ -734,7 +734,7 @@ public final class PackageLinker {
                 }
             }
             if ("private".equals(vis)) {
-                attributeSets.add(new AttributeSetDefinition(pkgScopePrefix + asd.name(), rewrittenUses, asd.attributes(), asd.importPrecedence(), asd.visibility()));
+                attributeSets.add(new AttributeSetDefinition(pkgScopePrefix + asd.name(), rewrittenUses, asd.attributes(), asd.importPrecedence(), asd.visibility(), asd.streamable()));
                 if (usedPackagePrivates != null) {
                     String asName = asd.name();
                     if (asName.startsWith("Q{") && asName.contains("}")) {
@@ -764,7 +764,7 @@ public final class PackageLinker {
             String effectiveVis = applyAccepts(accepts, "attribute-set", asd.name(), 0, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    attributeSets.add(new AttributeSetDefinition(asd.name(), rewrittenUses, asd.attributes(), thisPrecedence - 1, "abstract"));
+                    attributeSets.add(new AttributeSetDefinition(asd.name(), rewrittenUses, asd.attributes(), thisPrecedence - 1, "abstract", asd.streamable()));
                 }
                 continue;
             }
@@ -778,7 +778,7 @@ public final class PackageLinker {
                 }
                 thisPkgAcceptedAttributeSets.add(asEq);
             }
-            attributeSets.add(new AttributeSetDefinition(asd.name(), rewrittenUses, asd.attributes(), thisPrecedence - 1, effectiveVis));
+            attributeSets.add(new AttributeSetDefinition(asd.name(), rewrittenUses, asd.attributes(), thisPrecedence - 1, effectiveVis, asd.streamable()));
         }
 
 
@@ -1247,7 +1247,7 @@ public final class PackageLinker {
             String effVis = resolveEffectiveVisibility("function", func.name(), func.arity(), func.declaredVisibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(func.visibility())) {
                 functions.set(i, new FunctionDefinition(
-                        func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility(), func.cached(), func.newEachTime()
+                        func.name(), func.namespaceUri(), func.asType(), effVis, func.params(), func.body(), func.asSequenceType(), func.declaredVisibility(), func.cached(), func.newEachTime(), func.declaringStylesheet(), func.streamability()
                 ));
             }
         }
@@ -1273,7 +1273,7 @@ public final class PackageLinker {
             String effVis = resolveEffectiveVisibility("attribute-set", as.name(), 0, as.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(as.visibility())) {
                 attributeSets.set(i, new AttributeSetDefinition(
-                        as.name(), as.useAttributeSets(), as.attributes(), as.importPrecedence(), effVis
+                        as.name(), as.useAttributeSets(), as.attributes(), as.importPrecedence(), effVis, as.streamable()
                 ));
             }
         }

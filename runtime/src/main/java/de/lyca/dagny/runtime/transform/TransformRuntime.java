@@ -1300,9 +1300,7 @@ public final class TransformRuntime {
         getController().recordTemplateItems(seq);
     }
 
-    public static boolean isTemplateReturningSequence() {
-        return getController().isTemplateReturningSequence();
-    }
+    public static boolean isTemplateReturningSequence() { return getController().isTemplateReturningSequence(); }
 
     public static void comment(XmlSerializer serializer, String text) {
         if (serializer != null && !isTemplateReturningSequence()) {
@@ -1352,8 +1350,8 @@ public final class TransformRuntime {
         if (!isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
         }
-        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot be 'xmlns' or start with 'xmlns:'");
+        if (name.startsWith("xmlns:")) {
+            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
         }
 
         String prefix = "";
@@ -1596,19 +1594,19 @@ public final class TransformRuntime {
     }
 
     public static String evaluateMessage(NodeStore store, int contextNode, Object ast) {
-        if (ast == null) return "";
-        Sequence seq = getController().evalSequence(store, contextNode, ast);
-        return formatSequence(seq);
+        return evaluateString(store, contextNode, ast);
     }
-
     public static String evaluateString(NodeStore store, int contextNode, Object ast) {
-        if (ast == null) return "";
-        Sequence seq = getController().evalSequence(store, contextNode, ast);
-        return formatSequence(seq);
+        return evaluateString(store, contextNode, ast, " ");
     }
-
+    public static String evaluateString(NodeStore store, int contextNode, Object ast, String separator) {
+        return ast == null ? "" : MessageRuntime.formatSequence(getController().evalSequence(store, contextNode, ast), separator);
+    }
     public static String formatSequence(Sequence seq) {
-        return MessageRuntime.formatSequence(seq);
+        return MessageRuntime.formatSequence(seq, " ");
+    }
+    public static String formatSequence(Sequence seq, String separator) {
+        return MessageRuntime.formatSequence(seq, separator);
     }
 
     public static String combineMessage(String selectMsg, String bodyMsg) {

@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-31T11:53:41.149733377Z
-# Total passing test cases: 9935
+# Generated: 2026-10-31T16:57:10.984417897Z
+# Total passing test cases: 9976
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -112,6 +112,7 @@ accumulator-005
 accumulator-005s
 accumulator-007
 accumulator-007s
+accumulator-008s
 accumulator-009s
 accumulator-010
 accumulator-010s
@@ -168,6 +169,7 @@ accumulator-057
 accumulator-057s
 accumulator-058
 accumulator-059
+accumulator-060
 accumulator-061
 accumulator-063
 accumulator-064
@@ -176,6 +178,7 @@ accumulator-066
 accumulator-067
 accumulator-068
 accumulator-069
+accumulator-069s
 accumulator-071
 accumulator-072
 accumulator-076
@@ -446,6 +449,7 @@ available-system-properties-028
 avt-0101
 avt-0201
 avt-0202
+avt-0301
 avt-0302
 avt-0303
 avt-0401
@@ -1973,6 +1977,7 @@ error-0830a
 error-0830b
 error-0835a
 error-0850a
+error-0855a
 error-0860a
 error-0865a
 error-0870a
@@ -6681,8 +6686,11 @@ sf-current-003
 sf-current-004
 sf-current-005
 sf-current-006
+sf-current-100
 sf-current-902
 sf-current-903
+sf-current-904
+sf-current-905
 sf-deep-equal-003
 sf-deep-equal-003a
 sf-deep-equal-003b
@@ -7320,15 +7328,21 @@ si-attribute-040
 si-attribute-041
 si-attribute-042
 si-attribute-043
+si-attribute-044
 si-attribute-045
 si-attribute-047
 si-attribute-048
 si-attribute-059
 si-attribute-060
+si-attribute-061
+si-attribute-062
 si-attribute-063
 si-attribute-064
 si-attribute-065
 si-attribute-066
+si-attribute-070
+si-attribute-071
+si-attribute-072
 si-call-template-001
 si-call-template-002
 si-choose-001
@@ -7399,6 +7413,8 @@ si-copy-050
 si-copy-051
 si-copy-052
 si-copy-200
+si-copy-901
+si-copy-902
 si-copy-of-001
 si-copy-of-002
 si-copy-of-003
@@ -7496,10 +7512,13 @@ si-element-257
 si-element-258
 si-element-259
 si-element-260
+si-element-261
 si-element-263
 si-element-264
 si-element-265
 si-element-266
+si-element-901
+si-element-902
 si-for-each-001
 si-for-each-002
 si-for-each-003
@@ -7519,6 +7538,10 @@ si-for-each-807
 si-for-each-904
 si-for-each-905
 si-for-each-907
+si-fork-001
+si-fork-002
+si-fork-003
+si-fork-004
 si-fork-101
 si-fork-102
 si-fork-103
@@ -7549,6 +7572,7 @@ si-fork-812ns
 si-fork-813
 si-fork-815
 si-fork-816
+si-fork-902
 si-group-001
 si-group-002
 si-group-003
@@ -7753,8 +7777,13 @@ si-lre-255
 si-lre-257
 si-lre-258
 si-lre-259
+si-lre-901
+si-lre-902
 si-lre-904
 si-lre-905
+si-lre-906
+si-map-901
+si-map-903
 si-merge-001
 si-merge-002
 si-merge-003
@@ -8157,6 +8186,7 @@ stream-014
 stream-200
 stream-201
 stream-202
+stream-204
 stream-205
 stream-206
 stream-207
@@ -8223,6 +8253,7 @@ streamable-139
 streamable-140
 streamable-142
 streamable-146
+streaming-fallback-001
 streaming-fallback-002
 streaming-fallback-003
 streaming-fallback-004
@@ -8407,28 +8438,38 @@ su-absorbing-202
 su-absorbing-203
 su-absorbing-204
 su-absorbing-301
+su-absorbing-901
 su-absorbing-902
+su-absorbing-903
 su-absorbing-907
 su-absorbing-909
 su-absorbing-910
 su-absorbing-911
 su-ascent-005
 su-ascent-006
+su-ascent-901
 su-filter-001
 su-filter-002
 su-filter-003
 su-filter-004
 su-filter-101
 su-filter-102
+su-filter-903
+su-filter-904
 su-inspection-001
 su-inspection-002
 su-inspection-003
 su-inspection-004
+su-inspection-901
+su-inspection-903
 su-shallow-descent-001
 su-shallow-descent-002
 su-shallow-descent-003
 su-shallow-descent-004
 su-shallow-descent-101
+su-shallow-descent-902
+su-shallow-descent-904
+su-shallow-descent-907
 su-unclassified-001
 su-unclassified-002
 su-unclassified-003

@@ -148,7 +148,7 @@ tasks.register<Test>("w3cTest") {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
     maxHeapSize = "8g"
-    jvmArgs("-XX:+UseG1GC", "-Xss8m")
+    jvmArgs("-XX:+UseParallelGC", "-Xss8m")
 }
 
 tasks.register<Test>("qt3Test") {
@@ -175,7 +175,7 @@ tasks.register<Test>("qt3Test") {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
     maxHeapSize = "8g"
-    jvmArgs("-XX:+UseG1GC", "-Xss8m")
+    jvmArgs("-XX:+UseParallelGC", "-Xss8m")
 }
 
 val skipW3cInCheck = providers.gradleProperty("skipW3c").map { it.toBoolean() }.getOrElse(false)

@@ -42,7 +42,7 @@ public final class TransformInstructionHelper {
             throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
         }
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0850", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
+            throw new XsltDynamicError("XTDE0855", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
         }
 
         String prefix = "";
@@ -473,8 +473,8 @@ public final class TransformInstructionHelper {
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
         }
-        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot be 'xmlns' or start with 'xmlns:'");
+        if (name.startsWith("xmlns:")) {
+            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
         }
 
         String prefix = "";
