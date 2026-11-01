@@ -559,7 +559,18 @@ public final class TransformInstructionHelper {
 
     static int getFingerprint(NodeStore store, int contextNode) {
         if (store != null && contextNode >= 0) {
-            return store.getFingerprint(contextNode);
+            Controller ctrl = TransformRuntime.getController();
+            NamePool targetPool = ctrl != null ? ctrl.namePool() : null;
+            if (targetPool == null || targetPool == store.getNamePool()) {
+                return store.getFingerprint(contextNode);
+            }
+            int code = store.getNameCode(contextNode);
+            if (code == NamePool.NULL_NAME) {
+                return -1;
+            }
+            String local = store.getLocalName(contextNode);
+            String uri = store.getUri(contextNode);
+            return targetPool.getFingerprint(uri, local);
         }
         Controller ctrl = TransformRuntime.getController();
         if (ctrl != null && ctrl.hasStreamContext()) {

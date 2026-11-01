@@ -57,7 +57,7 @@ public final class DagnyTransformer extends Transformer {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
-        this.namePool = namePool != null ? namePool : NamePool.getDefault();
+        this.namePool = namePool != null ? namePool : NamePool.getDefault().createChildPool();
         this.controller = controller != null ? controller : new Controller();
         this.controller.setNamePool(this.namePool);
         this.xmlLoader = new XmlTreeLoader(this.namePool);
@@ -67,15 +67,15 @@ public final class DagnyTransformer extends Transformer {
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller) {
-        this(compiledStylesheet, stylesheet, outputProperties, controller, NamePool.getDefault());
+        this(compiledStylesheet, stylesheet, outputProperties, controller, null);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
-        this(compiledStylesheet, stylesheet, outputProperties, new Controller(), NamePool.getDefault());
+        this(compiledStylesheet, stylesheet, outputProperties, new Controller(), null);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, new Controller(), NamePool.getDefault());
+        this(compiledStylesheet, null, outputProperties, new Controller(), null);
     }
 
     public CompiledStylesheet compiledStylesheet() {

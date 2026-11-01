@@ -34,7 +34,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private ErrorListener errorListener;
 
     public DagnyTransformerFactory() {
-        this(new NamePool());
+        this(NamePool.getDefault().createChildPool());
     }
 
     public DagnyTransformerFactory(NamePool namePool) {

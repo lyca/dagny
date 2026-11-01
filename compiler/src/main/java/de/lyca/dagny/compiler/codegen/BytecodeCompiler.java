@@ -67,11 +67,11 @@ public final class BytecodeCompiler {
     private final NamePool namePool;
 
     public BytecodeCompiler() {
-        this(NamePool.getDefault());
+        this(NamePool.getDefault().createChildPool());
     }
 
     public BytecodeCompiler(NamePool namePool) {
-        this.namePool = namePool != null ? namePool : NamePool.getDefault();
+        this.namePool = namePool != null ? namePool : NamePool.getDefault().createChildPool();
     }
 
     public NamePool getNamePool() {
@@ -86,7 +86,7 @@ public final class BytecodeCompiler {
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
         TextNodeCompiler.stripWhitespace(stylesheet);
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        Executable executable = buildExecutable(stylesheet);
+        Executable executable = buildExecutable(stylesheet, this.namePool);
         int execIdx = constantPool.registerObject(executable);
         try {
             byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx);
@@ -133,7 +133,7 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool) {
-        Executable exec = buildExecutable(stylesheet);
+        Executable exec = buildExecutable(stylesheet, this.namePool);
         int execIdx = constantPool.registerObject(exec);
         return generateClassBytes(stylesheet, className, constantPool, exec, execIdx);
     }
@@ -1787,6 +1787,10 @@ public final class BytecodeCompiler {
 
 
     public static Executable buildExecutable(Stylesheet stylesheet) {
+        return buildExecutable(stylesheet, null);
+    }
+
+    public static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
         StaticContext staticContext = new StaticContext(
                 stylesheet.baseUri(),
                 stylesheet.defaultCollation(),
@@ -1850,7 +1854,8 @@ public final class BytecodeCompiler {
                 modeConfig,
                 stylesheet,
                 functionIndices,
-                decimalFormatResolver
+                decimalFormatResolver,
+                namePool
         );
     }
 

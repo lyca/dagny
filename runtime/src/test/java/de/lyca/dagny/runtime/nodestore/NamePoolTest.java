@@ -219,4 +219,66 @@ class NamePoolTest {
             executor.shutdown();
         }
     }
+
+    @Test
+    void testChildPoolInheritsPredefinedNamesAndPrefixes() {
+        NamePool child = NamePool.getDefault().createChildPool();
+        assertThat(child.getParent()).isSameAs(NamePool.getDefault());
+
+        assertThat(child.getLocalName(NamePool.HTML_DIV)).isEqualTo("div");
+        assertThat(child.getUri(NamePool.HTML_DIV)).isEqualTo(NamePool.NS_NONE);
+
+        assertThat(child.getLocalName(NamePool.XSL_TEMPLATE)).isEqualTo("template");
+        assertThat(child.getUri(NamePool.XSL_TEMPLATE)).isEqualTo(NamePool.NS_XSLT);
+        assertThat(child.getPrefix(NamePool.XSL_TEMPLATE)).isEqualTo("xsl");
+        assertThat(child.getQName(NamePool.XSL_TEMPLATE)).isEqualTo("xsl:template");
+
+        assertThat(child.getLocalName(NamePool.XS_STRING)).isEqualTo("string");
+        assertThat(child.getUri(NamePool.XS_STRING)).isEqualTo(NamePool.NS_XML_SCHEMA);
+        assertThat(child.getPrefixByCode(3)).isEqualTo("xsl");
+        assertThat(child.getUriByCode(NamePool.URI_XSLT)).isEqualTo(NamePool.NS_XSLT);
+    }
+
+    @Test
+    void testChildPoolDynamicAllocationIsolation() {
+        NamePool parent = new NamePool();
+        NamePool child = parent.createChildPool();
+
+        int code = child.allocate("foo", "http://example.com/foo", "bar");
+        assertThat(code).isGreaterThanOrEqualTo(NamePool.DYNAMIC_BASE);
+
+        assertThat(child.getLocalName(code)).isEqualTo("bar");
+        assertThat(child.getUri(code)).isEqualTo("http://example.com/foo");
+        assertThat(child.getPrefix(code)).isEqualTo("foo");
+        assertThat(child.getQName(code)).isEqualTo("foo:bar");
+
+        // Isolation: parent pool must NOT contain child-allocated dynamic entries
+        assertThat(parent.getEntry(code)).isNull();
+        int uCode = child.getUriCode(code);
+        assertThat(parent.getUriByCode(uCode)).isNull();
+    }
+
+    @Test
+    void testChildPoolReusesParentDynamicEntries() {
+        NamePool parent = new NamePool();
+        int parentCode = parent.allocate("p1", "http://example.com/p1", "elem1");
+
+        NamePool child = parent.createChildPool();
+        int childCode = child.allocate("p1", "http://example.com/p1", "elem1");
+
+        assertThat(childCode).isEqualTo(parentCode);
+        assertThat(child.getLocalName(childCode)).isEqualTo("elem1");
+        assertThat(child.getUri(childCode)).isEqualTo("http://example.com/p1");
+    }
+
+    @Test
+    void testTwoTierFingerprints() {
+        NamePool parent = new NamePool();
+        NamePool child = parent.createChildPool();
+
+        int parentFp = parent.getFingerprint(NamePool.NS_XSLT, "template");
+        int childFp = child.getFingerprint(NamePool.NS_XSLT, "template");
+        assertThat(childFp).isEqualTo(parentFp);
+        assertThat(child.getFingerprint(NamePool.XSL_TEMPLATE)).isEqualTo(parent.getFingerprint(NamePool.XSL_TEMPLATE));
+    }
 }

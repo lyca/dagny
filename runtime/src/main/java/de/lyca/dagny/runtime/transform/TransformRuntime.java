@@ -91,6 +91,7 @@ public final class TransformRuntime {
     // --- Ambient / Fallback Controller for unmanaged threads ---
 
     private static final ThreadLocal<Controller> UNMANAGED_CONTROLLER = new ThreadLocal<>();
+    private static final ThreadLocal<FlatNodeStore> CURRENT_STYLESHEET_STORE = new ThreadLocal<>();
 
     private static final Controller.VariableBinder VARIABLE_BINDER = new Controller.VariableBinder() {
         @Override
@@ -1744,11 +1745,15 @@ public final class TransformRuntime {
         if (ctrl != null) {
             ctrl.setStylesheetStore(store);
         }
+        CURRENT_STYLESHEET_STORE.set(store);
     }
 
     public static FlatNodeStore getCurrentStylesheetStore() {
         Controller ctrl = Controller.current();
-        return ctrl != null ? (FlatNodeStore) ctrl.stylesheetStore() : null;
+        if (ctrl != null && ctrl.stylesheetStore() != null) {
+            return (FlatNodeStore) ctrl.stylesheetStore();
+        }
+        return CURRENT_STYLESHEET_STORE.get();
     }
 
     public static void setCurrentStylesheet(Object stylesheet) {

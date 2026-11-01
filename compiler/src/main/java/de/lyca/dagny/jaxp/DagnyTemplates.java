@@ -41,27 +41,27 @@ public final class DagnyTemplates implements Templates {
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
-        this.namePool = namePool != null ? namePool : NamePool.getDefault();
-        this.executable = buildExecutable(stylesheet);
+        this.namePool = namePool != null ? namePool : NamePool.getDefault().createChildPool();
+        this.executable = buildExecutable(stylesheet, this.namePool);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, NamePool.getDefault());
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, null);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, null, outputProperties, staticParameters, NamePool.getDefault());
+        this(compiledStylesheet, null, outputProperties, staticParameters, null);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, Map.of(), NamePool.getDefault());
+        this(compiledStylesheet, null, outputProperties, Map.of(), null);
     }
 
-    private static Executable buildExecutable(Stylesheet stylesheet) {
+    private static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
         if (stylesheet == null) {
             return Executable.empty();
         }
-        return de.lyca.dagny.compiler.codegen.BytecodeCompiler.buildExecutable(stylesheet);
+        return de.lyca.dagny.compiler.codegen.BytecodeCompiler.buildExecutable(stylesheet, namePool);
     }
 
     @Override

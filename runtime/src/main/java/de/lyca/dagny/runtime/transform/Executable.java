@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -26,6 +27,7 @@ import java.util.Map;
  * @param stylesheet           Compiled stylesheet AST object for evaluation.
  * @param functionIndices      Pre-indexed map for fast function arity resolution.
  * @param decimalFormatResolver Statically bound decimal format resolver.
+ * @param namePool             NamePool associated with this compiled stylesheet.
  */
 public record Executable(
         StaticContext staticContext,
@@ -40,7 +42,8 @@ public record Executable(
         TransformRuntime.ModeConfig modeConfig,
         Object stylesheet,
         Map<String, Integer> functionIndices,
-        DecimalFormatResolver decimalFormatResolver
+        DecimalFormatResolver decimalFormatResolver,
+        NamePool namePool
 ) {
     public Executable {
         staticContext = staticContext != null ? staticContext : StaticContext.empty();
@@ -59,9 +62,27 @@ public record Executable(
             List<FunctionDefinition> functions,
             Map<StructuredQName, KeyDefinition> keys,
             Map<StructuredQName, AccumulatorDefinition> accumulators,
+            RuleBook rules,
+            WhitespaceFilter whitespaceFilter,
+            List<AttributeSetDefinition> attributeSets,
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts,
+            TransformRuntime.ModeConfig modeConfig,
+            Object stylesheet,
+            Map<String, Integer> functionIndices,
+            DecimalFormatResolver decimalFormatResolver
+    ) {
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts, attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, null);
+    }
+
+    public Executable(
+            StaticContext staticContext,
+            List<FunctionDefinition> functions,
+            Map<StructuredQName, KeyDefinition> keys,
+            Map<StructuredQName, AccumulatorDefinition> accumulators,
             RuleBook rules
     ) {
-        this(staticContext, functions, keys, accumulators, rules, null, List.of(), Map.of(), Map.of(), null, null, null, null);
+        this(staticContext, functions, keys, accumulators, rules, null, List.of(), Map.of(), Map.of(), null, null, null, null, null);
     }
 
     private static final Executable EMPTY = new Executable(StaticContext.empty(), List.of(), Map.of(), Map.of(), RuleBook.empty());

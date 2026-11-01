@@ -495,7 +495,13 @@ public final class Controller {
     }
 
     public NamePool namePool() {
-        return namePool != null ? namePool : NamePool.getDefault();
+        if (namePool != null) {
+            return namePool;
+        }
+        if (exec != null && exec.namePool() != null) {
+            return exec.namePool();
+        }
+        return NamePool.getDefault();
     }
 
     public void setNamePool(NamePool namePool) {
@@ -733,6 +739,9 @@ public final class Controller {
     }
 
     private void bindExecutableInternal(Executable executable) {
+        if (this.namePool == null && executable.namePool() != null) {
+            this.namePool = executable.namePool();
+        }
         if (executable.staticContext() != null && executable.staticContext().defaultCollation() != null) {
             this.defaultCollation = executable.staticContext().defaultCollation();
         }

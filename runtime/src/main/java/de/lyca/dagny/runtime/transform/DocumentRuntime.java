@@ -254,6 +254,10 @@ public final class DocumentRuntime {
                             return NodeItem.of(fns, fns.getDocumentNode());
                         }
                     }
+                    FlatNodeStore fallbackStore = TransformRuntime.getCurrentStylesheetStore();
+                    if (fallbackStore != null) {
+                        return NodeItem.of(fallbackStore, fallbackStore.getDocumentNode());
+                    }
                     if (currentStore instanceof FlatNodeStore fns) {
                         return NodeItem.of(fns, fns.getDocumentNode());
                     }
