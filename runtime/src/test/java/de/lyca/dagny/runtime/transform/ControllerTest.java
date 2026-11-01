@@ -456,4 +456,32 @@ class ControllerTest {
         c.rollbackTryScope(new RuntimeException("Outer error"));
         assertThat(handler.getResults()).doesNotContainKey(docUri);
     }
+
+    @Test
+    @DisplayName("Verify static per-stylesheet registries have been completely removed from runtime classes")
+    void testNoStaticPerStylesheetRegistries() {
+        List<String> forbiddenTransformRuntimeFields = List.of(
+                "STYLESHEET_FUNCTIONS",
+                "STYLESHEET_FUNCTION_INDICES",
+                "STYLESHEET_KEYS",
+                "STYLESHEET_ACCUMULATORS",
+                "STYLESHEET_ATTRIBUTE_SETS",
+                "STYLESHEET_WHITESPACE_FILTERS",
+                "STYLESHEET_MODES",
+                "ELEMENT_CONTEXTS",
+                "ATTRIBUTE_CONTEXTS",
+                "STYLESHEET_INITIALIZERS"
+        );
+        for (java.lang.reflect.Field field : TransformRuntime.class.getDeclaredFields()) {
+            assertThat(forbiddenTransformRuntimeFields).doesNotContain(field.getName());
+        }
+
+        for (java.lang.reflect.Field field : de.lyca.dagny.runtime.key.KeyRuntime.class.getDeclaredFields()) {
+            assertThat(field.getName()).isNotEqualTo("STYLESHEET_KEYS");
+        }
+
+        for (java.lang.reflect.Field field : de.lyca.dagny.runtime.accumulator.AccumulatorRuntime.class.getDeclaredFields()) {
+            assertThat(field.getName()).isNotEqualTo("STYLESHEET_ACCUMULATORS");
+        }
+    }
 }

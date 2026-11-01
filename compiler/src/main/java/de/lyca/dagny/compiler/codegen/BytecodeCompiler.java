@@ -1,5 +1,14 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
+import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import java.util.Set;
+import java.util.HashSet;
+
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -77,33 +86,10 @@ public final class BytecodeCompiler {
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
         TextNodeCompiler.stripWhitespace(stylesheet);
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        TransformRuntime.registerStylesheetFunctions(className, stylesheet.functions());
-        TransformRuntime.registerStylesheetInitializer(className, ctrl -> {
-            ctrl.setAttachment("stylesheet", stylesheet);
-            if (stylesheet.namespaces() != null) {
-                ctrl.setStylesheetNamespaces(stylesheet.namespaces());
-            }
-            if (stylesheet.baseUri() != null) {
-                ctrl.pushBaseUri(stylesheet.baseUri());
-            }
-            if (stylesheet.stylesheetStore() != null) {
-                ctrl.setStylesheetStore(stylesheet.stylesheetStore());
-            }
-            ctrl.setDecimalFormatResolver(name -> {
-                Stylesheet currentSs = (ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs)
-                        ? pkgSs
-                        : stylesheet;
-                var df = currentSs.findDecimalFormat(name, currentSs.namespaces());
-                return df != null ? df.toSymbolsDefinition() : null;
-            });
-        });
-        TransformRuntime.registerStylesheetAttributeSets(className, stylesheet.attributeSets());
-        TransformRuntime.registerStylesheetKeys(className, stylesheet.keys());
-        TransformRuntime.registerStylesheetAccumulators(className, stylesheet.accumulators());
-        TransformRuntime.registerWhitespaceFilter(className, stylesheet.createWhitespaceFilter());
-        DynamicContextRegistrar.registerDynamicContexts(className, stylesheet);
+        Executable executable = buildExecutable(stylesheet);
+        int execIdx = constantPool.registerObject(executable);
         try {
-            byte[] bytes = generateClassBytes(stylesheet, className, constantPool);
+            byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx);
             List<Object> constants = constantPool.build();
             MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(CompiledStylesheet.class, MethodHandles.lookup())
                     .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
@@ -111,7 +97,6 @@ public final class BytecodeCompiler {
             Constructor<?> constructor = clazz.getDeclaredConstructor();
             return (CompiledStylesheet) constructor.newInstance();
         } catch (Throwable e) {
-            TransformRuntime.unregisterStylesheet(className);
             if (e instanceof RuntimeException re) throw re;
             throw new IllegalStateException("Failed to instantiate compiled stylesheet: " + className, e);
         }
@@ -148,6 +133,12 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool) {
+        Executable exec = buildExecutable(stylesheet);
+        int execIdx = constantPool.registerObject(exec);
+        return generateClassBytes(stylesheet, className, constantPool, exec, execIdx);
+    }
+
+    public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool, Executable executable, int execIdx) {
         TextNodeCompiler.stripWhitespace(stylesheet);
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
@@ -1268,6 +1259,7 @@ public final class BytecodeCompiler {
                     cdXPathNode,
                     compiledStylesheetInterface,
                     constantPool,
+                    execIdx,
                     namedTemplateMethodMap,
                     namedTemplateVisibilityMap,
                     templateType,
@@ -1467,9 +1459,14 @@ public final class BytecodeCompiler {
 
             // Entry point: getWhitespaceFilter()Lde/lyca/dagny/runtime/loader/WhitespaceFilter;
             ClassDesc cdWhitespaceFilter = ClassDesc.of("de.lyca.dagny.runtime.loader.WhitespaceFilter");
+            ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
             clb.withMethodBody("getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter), ClassFile.ACC_PUBLIC, cob -> {
-                cob.loadConstant(className);
-                cob.invokestatic(cdHelper, "getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter, ConstantDescs.CD_String));
+                emitLoadConstant(cob, execIdx, cdExecutable);
+                cob.invokevirtual(cdExecutable, "whitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter));
+                cob.areturn();
+            });
+            clb.withMethodBody("getExecutable", MethodTypeDesc.of(cdExecutable), ClassFile.ACC_PUBLIC, cob -> {
+                emitLoadConstant(cob, execIdx, cdExecutable);
                 cob.areturn();
             });
             while (chunkManager.hasPendingChunks()) {
@@ -1788,4 +1785,114 @@ public final class BytecodeCompiler {
 
 
 
+
+    public static Executable buildExecutable(Stylesheet stylesheet) {
+        StaticContext staticContext = new StaticContext(
+                stylesheet.baseUri(),
+                stylesheet.defaultCollation(),
+                null,
+                null,
+                stylesheet.namespaces(),
+                stylesheet.isBackwardsCompatible()
+        );
+        List<de.lyca.dagny.runtime.transform.FunctionDefinition> functions =
+                stylesheet.functions() != null ? new ArrayList<>(stylesheet.functions()) : List.of();
+        Map<StructuredQName, de.lyca.dagny.runtime.transform.KeyDefinition> keys = new LinkedHashMap<>();
+        if (stylesheet.keys() != null) {
+            int keyIdx = 0;
+            for (var k : stylesheet.keys()) {
+                keys.put(new StructuredQName("", String.valueOf(keyIdx++), k.name()), k);
+            }
+        }
+        Map<StructuredQName, de.lyca.dagny.runtime.transform.AccumulatorDefinition> accumulators = new LinkedHashMap<>();
+        if (stylesheet.accumulators() != null) {
+            int accIdx = 0;
+            for (var a : stylesheet.accumulators()) {
+                accumulators.put(new StructuredQName(a.qnameKey() != null ? a.qnameKey() : "", String.valueOf(accIdx++), a.name()), a);
+            }
+        }
+        de.lyca.dagny.runtime.transform.RuleBook rules = mode -> {
+            if (stylesheet.templates() == null) return List.of();
+            List<de.lyca.dagny.runtime.transform.TemplateRule> list = new ArrayList<>();
+            for (var t : stylesheet.templates()) {
+                if (java.util.Objects.equals(t.mode(), mode) || ("#default".equals(mode) && t.mode() == null)) {
+                    list.add(t);
+                }
+            }
+            return list;
+        };
+        WhitespaceFilter whitespaceFilter = stylesheet.createWhitespaceFilter();
+        List<de.lyca.dagny.runtime.transform.AttributeSetDefinition> attributeSets =
+                stylesheet.attributeSets() != null ? new ArrayList<>(stylesheet.attributeSets()) : List.of();
+        DynamicContextRegistrar.DynamicContexts dynamicContexts = DynamicContextRegistrar.collectDynamicContexts(stylesheet);
+        TransformRuntime.ModeConfig modeConfig = buildModeConfig(stylesheet);
+        Map<String, Integer> functionIndices = Executable.buildFunctionIndices(functions);
+
+        DecimalFormatResolver decimalFormatResolver = name -> {
+            Controller ctrl = Controller.current();
+            Stylesheet currentSs = (ctrl != null && ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs)
+                    ? pkgSs
+                    : stylesheet;
+            var df = currentSs.findDecimalFormat(name, currentSs.namespaces());
+            return df != null ? df.toSymbolsDefinition() : null;
+        };
+
+        return new Executable(
+                staticContext,
+                functions,
+                keys,
+                accumulators,
+                rules,
+                whitespaceFilter,
+                attributeSets,
+                dynamicContexts.elementContexts(),
+                dynamicContexts.attributeContexts(),
+                modeConfig,
+                stylesheet,
+                functionIndices,
+                decimalFormatResolver
+        );
+    }
+
+    private static TransformRuntime.ModeConfig buildModeConfig(Stylesheet stylesheet) {
+        if (stylesheet.modes() == null) {
+            return new TransformRuntime.ModeConfig(new String[0], new String[0], new String[0], stylesheet.isBackwardsCompatible());
+        }
+        List<String> names = stylesheet.modes().stream().map(ModeDeclaration::name).toList();
+        List<String> onNoMatches = stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList();
+        List<String> onMultipleMatches = stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList();
+        List<String> typeds = stylesheet.modes().stream().map(m -> m.typed() != null ? m.typed() : "unspecified").toList();
+        List<String> useAccumulators = stylesheet.modes().stream().map(m -> m.useAccumulators() != null ? String.join(" ", m.useAccumulators()) : "").toList();
+
+        Map<String, Set<String>> modeAccs = new HashMap<>();
+        Set<String> typedModes = new HashSet<>();
+        for (int i = 0; i < names.size(); i++) {
+            String mName = names.get(i);
+            String norm = (mName == null || mName.isEmpty() || "#unnamed".equals(mName)) ? "#default" : mName;
+            if (i < typeds.size()) {
+                String t = typeds.get(i);
+                if ("yes".equals(t) || "true".equals(t) || "1".equals(t) || "strict".equals(t) || "lax".equals(t)) {
+                    typedModes.add(norm);
+                }
+            }
+            if (i < useAccumulators.size()) {
+                String raw = useAccumulators.get(i);
+                if (raw != null && !raw.trim().isEmpty()) {
+                    Set<String> accNames = new HashSet<>();
+                    for (String token : raw.trim().split("\\s+")) {
+                        if (!token.isEmpty()) accNames.add(token);
+                    }
+                    modeAccs.put(norm, accNames);
+                }
+            }
+        }
+        return new TransformRuntime.ModeConfig(
+                names.toArray(String[]::new),
+                onNoMatches.toArray(String[]::new),
+                onMultipleMatches.toArray(String[]::new),
+                stylesheet.isBackwardsCompatible(),
+                modeAccs,
+                typedModes
+        );
+    }
 }

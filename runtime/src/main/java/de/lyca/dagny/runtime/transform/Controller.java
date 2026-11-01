@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -162,7 +163,7 @@ public final class Controller {
         return null;
     }
 
-    private final Executable exec;
+    private Executable exec;
     private final Frame globalFrame;
     private final Deque<Frame> frames = new ArrayDeque<>();
     private final IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache = new IdentityHashMap<>();
@@ -232,7 +233,7 @@ public final class Controller {
 
     // --- Accumulator & Variable State ---
     private final List<AccumulatorDefinition> currentAccumulators = new ArrayList<>();
-    private final Set<String> currentlyEvaluatingVariables = new HashSet<>();
+    private final LinkedHashSet<String> currentlyEvaluatingVariables = new LinkedHashSet<>();
     private final Set<String> currentlyEvaluatingAccumulators = new HashSet<>();
     private String currentlyEvaluatingPostDescentAccumulator;
     private boolean dynamicEvaluation;
@@ -432,9 +433,9 @@ public final class Controller {
     }
 
     public Controller(Executable exec, DynamicContext dynamicContext) {
-        this.exec = exec != null ? exec : Executable.empty();
+        this.exec = exec;
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
-        if (this.exec.staticContext() != null && this.exec.staticContext().defaultCollation() != null) {
+        if (this.exec != null && this.exec.staticContext() != null && this.exec.staticContext().defaultCollation() != null) {
             this.defaultCollation = this.exec.staticContext().defaultCollation();
         }
         this.variableBinder = defaultVariableBinder;
@@ -444,6 +445,9 @@ public final class Controller {
         this.tunnelStack.push(new HashMap<>());
         pendingParamsStack.push(new HashMap<>());
         this.pendingParamsStack.push(new HashMap<>());
+        if (this.exec != null && !this.exec.isEmpty()) {
+            bindExecutableInternal(this.exec);
+        }
     }
 
     public Controller(Executable exec) {
@@ -692,6 +696,10 @@ public final class Controller {
         focusResetStack.push(true);
     }
 
+    public void enterFocusEstablished() {
+        focusResetStack.push(false);
+    }
+
     public void exitFocusReset() {
         if (!focusResetStack.isEmpty()) {
             focusResetStack.pop();
@@ -709,11 +717,44 @@ public final class Controller {
     // --- Executable & Static/Dynamic State ---
 
     public Executable exec() {
-        return exec;
+        return exec != null ? exec : Executable.empty();
     }
 
     public Executable getExecutable() {
-        return exec;
+        return exec != null ? exec : Executable.empty();
+    }
+
+    public void bindExecutableIfAbsent(Executable executable) {
+        if (executable == null) return;
+        if (this.exec == null || this.exec.isEmpty()) {
+            this.exec = executable;
+            bindExecutableInternal(executable);
+        }
+    }
+
+    private void bindExecutableInternal(Executable executable) {
+        if (executable.staticContext() != null && executable.staticContext().defaultCollation() != null) {
+            this.defaultCollation = executable.staticContext().defaultCollation();
+        }
+        if (executable.stylesheet() != null) {
+            setAttachment("stylesheet", executable.stylesheet());
+        }
+        // Note: stylesheetNamespaces should not be set here to avoid leaking namespace declarations into output serialization
+        if (executable.staticContext() != null && executable.staticContext().baseUri() != null) {
+            pushBaseUri(executable.staticContext().baseUri());
+        }
+        if (executable.decimalFormatResolver() != null) {
+            setDecimalFormatResolver(executable.decimalFormatResolver());
+        }
+        if (!executable.keys().isEmpty()) {
+            setCurrentKeys(new java.util.ArrayList<>(executable.keys().values()));
+        }
+        if (!executable.accumulators().isEmpty()) {
+            setCurrentAccumulators(new java.util.ArrayList<>(executable.accumulators().values()));
+        }
+        if (!executable.functions().isEmpty()) {
+            activeFunctions();
+        }
     }
 
     public DynamicContext dynamicContext() {
@@ -789,11 +830,14 @@ public final class Controller {
     }
 
     public DecimalFormatResolver decimalFormatResolver() {
+        if (decimalFormatResolver == null && exec != null) {
+            return exec.decimalFormatResolver();
+        }
         return decimalFormatResolver;
     }
 
     public DecimalFormatResolver getDecimalFormatResolver() {
-        return decimalFormatResolver;
+        return decimalFormatResolver();
     }
 
     public void setDecimalFormatResolver(DecimalFormatResolver resolver) {
@@ -888,6 +932,9 @@ public final class Controller {
     // --- Accumulator & Variable State ---
 
     public List<AccumulatorDefinition> currentAccumulators() {
+        if (currentAccumulators.isEmpty() && exec != null && !exec.accumulators().isEmpty()) {
+            currentAccumulators.addAll(exec.accumulators().values());
+        }
         return currentAccumulators;
     }
 
@@ -898,7 +945,7 @@ public final class Controller {
         }
     }
 
-    public Set<String> currentlyEvaluatingVariables() {
+    public LinkedHashSet<String> currentlyEvaluatingVariables() {
         return currentlyEvaluatingVariables;
     }
 
@@ -937,6 +984,19 @@ public final class Controller {
     // --- Function & Result State ---
 
     public Map<String, FunctionDefinition> activeFunctions() {
+        if (activeFunctions.isEmpty() && exec != null && !exec.functions().isEmpty()) {
+            for (FunctionDefinition f : exec.functions()) {
+                activeFunctions.put(f.name() + "#" + f.arity(), f);
+                String name = f.name();
+                String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
+                activeFunctions.putIfAbsent(local + "#" + f.arity(), f);
+                if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
+                    activeFunctions.put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), f);
+                } else {
+                    activeFunctions.put("Q{}" + local + "#" + f.arity(), f);
+                }
+            }
+        }
         return activeFunctions;
     }
 
@@ -1215,11 +1275,14 @@ public final class Controller {
     // --- Key Definitions & Evaluation State ---
 
     public List<KeyDefinition> currentKeys() {
+        if (currentKeys.isEmpty() && exec != null && !exec.keys().isEmpty()) {
+            currentKeys.addAll(exec.keys().values());
+        }
         return currentKeys;
     }
 
     public List<KeyDefinition> getCurrentKeys() {
-        return currentKeys;
+        return currentKeys();
     }
 
     public void setCurrentKeys(List<? extends KeyDefinition> keys) {
@@ -1767,6 +1830,9 @@ public final class Controller {
         iterateStack.clear();
         attachments.clear();
         streamCopyElementStack.clear();
+        if (this.exec != null && !this.exec.isEmpty()) {
+            bindExecutableInternal(this.exec);
+        }
     }
 
     // --- Scoped Execution Helpers ---

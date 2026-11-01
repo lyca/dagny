@@ -61,38 +61,7 @@ public final class DagnyTemplates implements Templates {
         if (stylesheet == null) {
             return Executable.empty();
         }
-        StaticContext staticContext = new StaticContext(
-                stylesheet.baseUri(),
-                stylesheet.defaultCollation(),
-                null,
-                null,
-                stylesheet.namespaces(),
-                stylesheet.isBackwardsCompatible()
-        );
-        List<FunctionDefinition> functions = stylesheet.functions() != null ? new ArrayList<>(stylesheet.functions()) : List.of();
-        Map<StructuredQName, KeyDefinition> keys = new HashMap<>();
-        if (stylesheet.keys() != null) {
-            for (var k : stylesheet.keys()) {
-                keys.put(new StructuredQName("", "", k.name()), k);
-            }
-        }
-        Map<StructuredQName, AccumulatorDefinition> accumulators = new HashMap<>();
-        if (stylesheet.accumulators() != null) {
-            for (var a : stylesheet.accumulators()) {
-                accumulators.put(new StructuredQName("", "", a.name()), a);
-            }
-        }
-        RuleBook rules = mode -> {
-            if (stylesheet.templates() == null) return List.of();
-            List<TemplateRule> list = new ArrayList<>();
-            for (var t : stylesheet.templates()) {
-                if (Objects.equals(t.mode(), mode) || ("#default".equals(mode) && t.mode() == null)) {
-                    list.add(t);
-                }
-            }
-            return list;
-        };
-        return new Executable(staticContext, functions, keys, accumulators, rules);
+        return de.lyca.dagny.compiler.codegen.BytecodeCompiler.buildExecutable(stylesheet);
     }
 
     @Override

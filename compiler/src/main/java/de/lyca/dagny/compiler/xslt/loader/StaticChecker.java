@@ -315,8 +315,10 @@ public final class StaticChecker {
 
     public void validateCallTemplates(List<TemplateRule> templates, List<FunctionDefinition> functions, boolean isPackage) {
         Map<String, TemplateRule> namedTemplates = new HashMap<>();
+        Map<String, TemplateRule> allTemplates = new HashMap<>();
         for (TemplateRule tr : templates) {
             if (tr.name() != null) {
+                allTemplates.putIfAbsent(tr.name(), tr);
                 if ("hidden".equals(tr.visibility())) {
                     continue;
                 }
@@ -342,25 +344,30 @@ public final class StaticChecker {
         }
 
         for (TemplateRule tr : templates) {
-            validateCallTemplatesInInstructions(tr.body(), namedTemplates, isPackage);
+            boolean isTopLevelRule = tr.declaringStylesheet() == null;
+            validateCallTemplatesInInstructions(tr.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         }
         if (functions != null) {
             for (FunctionDefinition fn : functions) {
-                validateCallTemplatesInInstructions(fn.body(), namedTemplates, isPackage);
+                boolean isTopLevelFn = fn.declaringStylesheet() == null;
+                validateCallTemplatesInInstructions(fn.body(), namedTemplates, allTemplates, isPackage, isTopLevelFn);
             }
         }
     }
 
-    private void validateCallTemplatesInInstructions(List<XsltInstruction> instructions, Map<String, TemplateRule> namedTemplates, boolean isPackage) {
+    private void validateCallTemplatesInInstructions(List<XsltInstruction> instructions, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
             if (inst instanceof CallTemplateInstruction call) {
                 TemplateRule target = namedTemplates.get(call.name());
                 if (target == null) {
+                    target = allTemplates.get(call.name());
+                }
+                if (target == null) {
                     throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
                 }
-                if ("abstract".equals(target.visibility())) {
-                    throw new XsltStaticError("XTSE3080", "Cannot call abstract template: " + call.name());
+                if (isTopLevelRule && "abstract".equals(target.visibility())) {
+                    throw new XsltStaticError("XTSE3080", "Cannot call abstract template from top-level package: " + call.name());
                 }
                 Map<String, ParamInstruction> declaredNonTunnelParams = new HashMap<>();
                 for (XsltInstruction child : target.body()) {
@@ -435,51 +442,51 @@ public final class StaticChecker {
                     }
                 }
             }
-            recurseCallTemplatesInInstruction(inst, namedTemplates, isPackage);
+            recurseCallTemplatesInInstruction(inst, namedTemplates, allTemplates, isPackage, isTopLevelRule);
         }
     }
 
-    private void recurseCallTemplatesInInstruction(XsltInstruction inst, Map<String, TemplateRule> namedTemplates, boolean isPackage) {
+    private void recurseCallTemplatesInInstruction(XsltInstruction inst, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule) {
         if (inst instanceof SequenceInstruction seq) {
-            validateCallTemplatesInInstructions(seq.children(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(seq.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof IfInstruction ifInst) {
-            validateCallTemplatesInInstructions(ifInst.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(ifInst.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof ChooseInstruction choose) {
             for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
-                validateCallTemplatesInInstructions(wc.body(), namedTemplates, isPackage);
+                validateCallTemplatesInInstructions(wc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             }
             if (choose.otherwise() != null) {
-                validateCallTemplatesInInstructions(choose.otherwise(), namedTemplates, isPackage);
+                validateCallTemplatesInInstructions(choose.otherwise(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             }
         } else if (inst instanceof ForEachInstruction fe) {
-            validateCallTemplatesInInstructions(fe.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(fe.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof ForEachGroupInstruction feg) {
-            validateCallTemplatesInInstructions(feg.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(feg.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof IterateInstruction iter) {
-            validateCallTemplatesInInstructions(iter.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(iter.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             if (iter.onCompletion() != null) {
-                validateCallTemplatesInInstructions(iter.onCompletion().body(), namedTemplates, isPackage);
+                validateCallTemplatesInInstructions(iter.onCompletion().body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             }
         } else if (inst instanceof TryCatchInstruction tc) {
-            validateCallTemplatesInInstructions(tc.tryBody(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(tc.tryBody(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
-                validateCallTemplatesInInstructions(cc.body(), namedTemplates, isPackage);
+                validateCallTemplatesInInstructions(cc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
             }
         } else if (inst instanceof LiteralResultElement lre) {
-            validateCallTemplatesInInstructions(lre.children(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(lre.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof ElementInstruction elem) {
-            validateCallTemplatesInInstructions(elem.children(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(elem.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof VariableInstruction var) {
-            validateCallTemplatesInInstructions(var.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(var.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof ParamInstruction param) {
-            validateCallTemplatesInInstructions(param.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(param.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof WithParamInstruction wp) {
-            validateCallTemplatesInInstructions(wp.body(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(wp.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof FallbackInstruction fb) {
-            validateCallTemplatesInInstructions(fb.instructions(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(fb.instructions(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         } else if (inst instanceof ForkInstruction fork) {
-            validateCallTemplatesInInstructions(fork.children(), namedTemplates, isPackage);
-            validateCallTemplatesInInstructions(fork.fallbacks(), namedTemplates, isPackage);
+            validateCallTemplatesInInstructions(fork.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(fork.fallbacks(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
         }
     }
 
@@ -684,6 +691,14 @@ public final class StaticChecker {
             }
         }
         StaticNameResolver.FunctionChecker fnChecker = StaticNameResolver.fromVisibleFunctions(visibleFunctions);
+        if (globalVariables != null) {
+            for (VariableInstruction vi : globalVariables) {
+                if (vi.selectAst() != null) {
+                    checkVariableSelfReference(vi.selectAst(), vi.name(), Set.of());
+                }
+                checkVariableSelfReferenceInInstructions(vi.body(), vi.name());
+            }
+        }
         Set<String> declaredGlobalNames = new HashSet<>();
         if (globalVariables != null) {
             for (VariableInstruction vi : globalVariables) {
@@ -1166,4 +1181,196 @@ public final class StaticChecker {
     }
 
 
+
+    private static boolean matchesVarName(VariableRefExpr vr, String varName) {
+        if (vr == null || varName == null) return false;
+        if (varName.equals(vr.name())) return true;
+        if (varName.equals(vr.localName()) && (vr.prefix() == null || vr.prefix().isEmpty())) return true;
+        if (vr.eqName() != null && varName.equals(vr.eqName())) return true;
+        return false;
+    }
+
+    private static void checkVariableSelfReferenceInInstructions(List<XsltInstruction> instructions, String varName) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof ValueOfInstruction val) {
+                checkVariableSelfReference(val.selectAst(), varName, Set.of());
+            } else if (inst instanceof SequenceInstruction seq) {
+                checkVariableSelfReference(seq.selectAst(), varName, Set.of());
+                checkVariableSelfReferenceInInstructions(seq.children(), varName);
+            } else if (inst instanceof VariableInstruction var) {
+                checkVariableSelfReference(var.selectAst(), varName, Set.of());
+                checkVariableSelfReferenceInInstructions(var.body(), varName);
+            } else if (inst instanceof IfInstruction ifi) {
+                checkVariableSelfReference(ifi.testAst(), varName, Set.of());
+                checkVariableSelfReferenceInInstructions(ifi.body(), varName);
+            } else if (inst instanceof ChooseInstruction ch) {
+                for (var wc : ch.whenClauses()) {
+                    checkVariableSelfReference(wc.testAst(), varName, Set.of());
+                    checkVariableSelfReferenceInInstructions(wc.body(), varName);
+                }
+                checkVariableSelfReferenceInInstructions(ch.otherwise(), varName);
+            } else if (inst instanceof ForEachInstruction fe) {
+                checkVariableSelfReference(fe.selectAst(), varName, Set.of());
+                checkVariableSelfReferenceInInstructions(fe.body(), varName);
+            }
+        }
+    }
+
+    private static void checkVariableSelfReference(XPathNode node, String varName, Set<String> localScope) {
+        if (node == null) return;
+        if (node instanceof VariableRefExpr vr) {
+            String name = vr.name();
+            String local = vr.localName();
+            if (!localScope.contains(name) && !localScope.contains(local)) {
+                if (matchesVarName(vr, varName)) {
+                    throw new StaticError(StaticError.XPST0008, vr.location(), "Variable $" + name + " is not in scope within its own definition");
+                }
+            }
+            return;
+        }
+        if (node instanceof ForExpr forExpr) {
+            Set<String> currentScope = new HashSet<>(localScope);
+            for (ForExpr.ForBinding b : forExpr.bindings()) {
+                checkVariableSelfReference(b.inExpr(), varName, currentScope);
+                currentScope.add(b.varName());
+                int c = b.varName().indexOf(":");
+                if (c > 0) currentScope.add(b.varName().substring(c + 1));
+            }
+            checkVariableSelfReference(forExpr.returnExpr(), varName, currentScope);
+            return;
+        }
+        if (node instanceof LetExpr letExpr) {
+            Set<String> currentScope = new HashSet<>(localScope);
+            for (LetExpr.LetBinding b : letExpr.bindings()) {
+                checkVariableSelfReference(b.assignExpr(), varName, currentScope);
+                currentScope.add(b.varName());
+                int c = b.varName().indexOf(":");
+                if (c > 0) currentScope.add(b.varName().substring(c + 1));
+            }
+            checkVariableSelfReference(letExpr.returnExpr(), varName, currentScope);
+            return;
+        }
+        if (node instanceof QuantifiedExpr quantExpr) {
+            Set<String> currentScope = new HashSet<>(localScope);
+            for (QuantifiedExpr.QuantBinding b : quantExpr.bindings()) {
+                checkVariableSelfReference(b.inExpr(), varName, currentScope);
+                currentScope.add(b.varName());
+                int c = b.varName().indexOf(":");
+                if (c > 0) currentScope.add(b.varName().substring(c + 1));
+            }
+            checkVariableSelfReference(quantExpr.satisfiesExpr(), varName, currentScope);
+            return;
+        }
+        if (node instanceof InlineFunctionExpr ife) {
+            Set<String> currentScope = new HashSet<>(localScope);
+            for (String p : ife.paramNames()) {
+                currentScope.add(p);
+                int c = p.indexOf(":");
+                if (c > 0) currentScope.add(p.substring(c + 1));
+            }
+            checkVariableSelfReference(ife.body(), varName, currentScope);
+            return;
+        }
+        if (node instanceof BinaryExpr bin) {
+            checkVariableSelfReference(bin.left(), varName, localScope);
+            checkVariableSelfReference(bin.right(), varName, localScope);
+            return;
+        }
+        if (node instanceof UnaryExpr unary) {
+            checkVariableSelfReference(unary.operand(), varName, localScope);
+            return;
+        }
+        if (node instanceof FilterExpr filter) {
+            checkVariableSelfReference(filter.expr(), varName, localScope);
+            for (XPathNode p : filter.predicates()) {
+                checkVariableSelfReference(p, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof StepExpr step) {
+            for (XPathNode p : step.predicates()) {
+                checkVariableSelfReference(p, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof PathExpr path) {
+            if (path.initialExpr() != null) {
+                checkVariableSelfReference(path.initialExpr(), varName, localScope);
+            }
+            for (StepExpr s : path.steps()) {
+                checkVariableSelfReference(s, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof FunctionCallExpr fn) {
+            for (XPathNode arg : fn.arguments()) {
+                checkVariableSelfReference(arg, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof DynamicFunctionCallExpr dfc) {
+            checkVariableSelfReference(dfc.functionExpr(), varName, localScope);
+            for (XPathNode arg : dfc.arguments()) {
+                checkVariableSelfReference(arg, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof IfExpr ifExpr) {
+            checkVariableSelfReference(ifExpr.condition(), varName, localScope);
+            checkVariableSelfReference(ifExpr.thenExpr(), varName, localScope);
+            checkVariableSelfReference(ifExpr.elseExpr(), varName, localScope);
+            return;
+        }
+        if (node instanceof SequenceConstructorExpr seq) {
+            for (XPathNode itm : seq.items()) {
+                checkVariableSelfReference(itm, varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof CastExpr c) {
+            checkVariableSelfReference(c.expr(), varName, localScope);
+            return;
+        }
+        if (node instanceof CastableExpr c) {
+            checkVariableSelfReference(c.expr(), varName, localScope);
+            return;
+        }
+        if (node instanceof TreatExpr t) {
+            checkVariableSelfReference(t.expr(), varName, localScope);
+            return;
+        }
+        if (node instanceof InstanceOfExpr inst) {
+            checkVariableSelfReference(inst.expr(), varName, localScope);
+            return;
+        }
+        if (node instanceof ArrowExpr arrow) {
+            checkVariableSelfReference(arrow.target(), varName, localScope);
+            checkVariableSelfReference(arrow.functionCall(), varName, localScope);
+            return;
+        }
+        if (node instanceof SimpleMapExpr sm) {
+            checkVariableSelfReference(sm.left(), varName, localScope);
+            checkVariableSelfReference(sm.right(), varName, localScope);
+            return;
+        }
+        if (node instanceof LookupExpr lk) {
+            checkVariableSelfReference(lk.target(), varName, localScope);
+            checkVariableSelfReference(lk.keySpecifier(), varName, localScope);
+            return;
+        }
+        if (node instanceof MapConstructorExpr map) {
+            for (MapEntry entry : map.entries()) {
+                checkVariableSelfReference(entry.key(), varName, localScope);
+                checkVariableSelfReference(entry.value(), varName, localScope);
+            }
+            return;
+        }
+        if (node instanceof ArrayConstructorExpr arr) {
+            for (XPathNode item : arr.items()) {
+                checkVariableSelfReference(item, varName, localScope);
+            }
+            return;
+        }
+    }
 }

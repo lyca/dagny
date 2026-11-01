@@ -133,7 +133,9 @@ public record FunctionDefinition(
                 compiled = TransformRuntime.getActiveStylesheet();
             }
             Integer fnIdx = null;
-            if (compiled != null) {
+            if (ctrl != null && ctrl.getExecutable() != null) {
+                fnIdx = ctrl.getExecutable().getFunctionIndex(name, arity());
+            } else if (compiled != null) {
                 fnIdx = TransformRuntime.getFunctionIndex(compiled.getClass().getName(), name, arity());
             }
 

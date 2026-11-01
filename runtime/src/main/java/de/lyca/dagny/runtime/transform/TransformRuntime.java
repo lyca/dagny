@@ -86,17 +86,6 @@ public final class TransformRuntime {
 
     // --- Registries ---
 
-    private static final Map<String, List<FunctionDefinition>> STYLESHEET_FUNCTIONS = new ConcurrentHashMap<>();
-    private static final Map<String, Map<String, Integer>> STYLESHEET_FUNCTION_INDICES = new ConcurrentHashMap<>();
-    private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
-    private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
-    private static final Map<String, List<AttributeSetDefinition>> STYLESHEET_ATTRIBUTE_SETS = new ConcurrentHashMap<>();
-    private static final Map<String, WhitespaceFilter> STYLESHEET_WHITESPACE_FILTERS = new ConcurrentHashMap<>();
-    static final Map<String, ModeConfig> STYLESHEET_MODES = new ConcurrentHashMap<>();
-    static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
-    static final Map<String, Map<Integer, Map<String, String>>> ATTRIBUTE_CONTEXTS = new ConcurrentHashMap<>();
-    private static final Map<Integer, InstructionExecutor> DOCUMENT_EXECUTORS = new ConcurrentHashMap<>();
-    private static final Map<String, StylesheetInitializer> STYLESHEET_INITIALIZERS = new ConcurrentHashMap<>();
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
     // --- Ambient / Fallback Controller for unmanaged threads ---
@@ -274,6 +263,9 @@ public final class TransformRuntime {
     public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) {
         Controller ctrl = getController();
         ctrl.setActiveCompiledStylesheet(stylesheet);
+        if (stylesheet != null) {
+            ctrl.bindExecutableIfAbsent(stylesheet.getExecutable());
+        }
         if (Controller.CURRENT.isBound()) {
             stylesheet.transform(ctrl, store, mode, template, serializer);
         } else {
@@ -292,132 +284,77 @@ public final class TransformRuntime {
     public static void registerStylesheet(String className, Object stylesheet) {}
 
     public static void unregisterStylesheet(String className) {
-        STYLESHEET_FUNCTIONS.remove(className);
-        STYLESHEET_KEYS.remove(className);
-        STYLESHEET_ACCUMULATORS.remove(className);
-        STYLESHEET_ATTRIBUTE_SETS.remove(className);
-        STYLESHEET_WHITESPACE_FILTERS.remove(className);
-        STYLESHEET_MODES.remove(className);
-        ELEMENT_CONTEXTS.remove(className);
-        ATTRIBUTE_CONTEXTS.remove(className);
-        STYLESHEET_INITIALIZERS.remove(className);
-        STYLESHEET_FUNCTION_INDICES.remove(className);
+        // No-op: per-stylesheet metadata is garbage collected with Executable/HiddenClass
     }
 
     public static void clearAllStylesheetRegistrations() {
-        STYLESHEET_FUNCTIONS.clear();
-        STYLESHEET_KEYS.clear();
-        STYLESHEET_ACCUMULATORS.clear();
-        STYLESHEET_ATTRIBUTE_SETS.clear();
-        STYLESHEET_WHITESPACE_FILTERS.clear();
-        STYLESHEET_MODES.clear();
-        ELEMENT_CONTEXTS.clear();
-        ATTRIBUTE_CONTEXTS.clear();
-        DOCUMENT_EXECUTORS.clear();
-        STYLESHEET_INITIALIZERS.clear();
+        // No-op
     }
 
     public static void registerStylesheetFunctions(String className, List<? extends FunctionDefinition> functions) {
-        if (functions != null) {
-            STYLESHEET_FUNCTIONS.put(className, new ArrayList<>(functions));
-            Map<String, Integer> indexMap = new HashMap<>();
-            for (int i = 0; i < functions.size(); i++) {
-                FunctionDefinition f = functions.get(i);
-                indexMap.put(f.name() + "#" + f.arity(), i);
-                String name = f.name();
-                String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
-                indexMap.putIfAbsent(local + "#" + f.arity(), i);
-                if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
-                    indexMap.put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), i);
-                } else {
-                    indexMap.put("Q{}" + local + "#" + f.arity(), i);
-                }
-            }
-            STYLESHEET_FUNCTION_INDICES.put(className, indexMap);
-        }
+        // No-op: functions are encapsulated in Executable
     }
 
     public static Integer getFunctionIndex(String className, String name, int arity) {
-        if (className == null || name == null) return null;
-        Map<String, Integer> indexMap = STYLESHEET_FUNCTION_INDICES.get(className);
-        if (indexMap == null) return null;
-        Integer idx = indexMap.get(name + "#" + arity);
-        if (idx == null && name.contains(":")) {
-            idx = indexMap.get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+        Controller ctrl = getController();
+        if (ctrl != null && ctrl.getExecutable() != null) {
+            return ctrl.getExecutable().getFunctionIndex(name, arity);
         }
-        return idx;
+        return null;
     }
 
     public static void initStylesheetFunctions(String className) {
-        List<FunctionDefinition> funcs = STYLESHEET_FUNCTIONS.get(className);
-        if (funcs != null) {
-            Controller ctrl = getController();
-            for (FunctionDefinition f : funcs) {
-                ctrl.activeFunctions().put(f.name() + "#" + f.arity(), f);
-                String name = f.name();
-                String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
-                ctrl.activeFunctions().putIfAbsent(local + "#" + f.arity(), f);
-                if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
-                    ctrl.activeFunctions().put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), f);
-                } else {
-                    ctrl.activeFunctions().put("Q{}" + local + "#" + f.arity(), f);
-                }
-            }
+        Controller ctrl = getController();
+        if (ctrl != null) {
+            ctrl.activeFunctions();
         }
     }
 
     public static void registerStylesheetKeys(String className, List<? extends KeyDefinition> keys) {
-        if (keys != null) {
-            STYLESHEET_KEYS.put(className, new ArrayList<>(keys));
-        }
+        // No-op: keys are encapsulated in Executable
     }
 
     public static void initStylesheetKeys(String className) {
-        List<KeyDefinition> keys = STYLESHEET_KEYS.get(className);
-        if (keys != null) {
-            getController().setCurrentKeys(keys);
+        Controller ctrl = getController();
+        if (ctrl != null && ctrl.getExecutable() != null && !ctrl.getExecutable().keys().isEmpty()) {
+            ctrl.setCurrentKeys(new ArrayList<>(ctrl.getExecutable().keys().values()));
         }
     }
 
     public static void registerStylesheetAccumulators(String className, List<? extends AccumulatorDefinition> accumulators) {
-        if (accumulators != null) {
-            STYLESHEET_ACCUMULATORS.put(className, new ArrayList<>(accumulators));
-        }
+        // No-op: accumulators are encapsulated in Executable
     }
 
     public static void initStylesheetAccumulators(String className) {
-        List<AccumulatorDefinition> accs = STYLESHEET_ACCUMULATORS.get(className);
-        if (accs != null) {
-            getController().setCurrentAccumulators(accs);
+        Controller ctrl = getController();
+        if (ctrl != null && ctrl.getExecutable() != null && !ctrl.getExecutable().accumulators().isEmpty()) {
+            ctrl.setCurrentAccumulators(new ArrayList<>(ctrl.getExecutable().accumulators().values()));
         }
     }
 
     public static void registerStylesheetAttributeSets(String className, List<? extends AttributeSetDefinition> attrSets) {
-        if (attrSets != null) {
-            STYLESHEET_ATTRIBUTE_SETS.put(className, new ArrayList<>(attrSets));
-        }
+        // No-op: attribute sets are encapsulated in Executable
     }
 
     public static void registerWhitespaceFilter(String className, WhitespaceFilter filter) {
-        if (filter != null) {
-            STYLESHEET_WHITESPACE_FILTERS.put(className, filter);
-        }
+        // No-op: whitespace filter is encapsulated in Executable
     }
 
     public static WhitespaceFilter getWhitespaceFilter(String className) {
-        return STYLESHEET_WHITESPACE_FILTERS.get(className);
+        Controller ctrl = getController();
+        return (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().whitespaceFilter() : null;
     }
 
     public static void registerStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-        STYLESHEET_MODES.put(className, new ModeConfig(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible));
+        // No-op: modes are encapsulated in Executable
     }
 
     public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
-        TransformInstructionHelper.initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, typeds, useAccumulators);
+        // No-op
     }
 
     public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-        TransformInstructionHelper.initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible);
+        // No-op
     }
 
     public static void checkModeTyped(String className, String mode) { TransformInstructionHelper.checkModeTyped(className, mode); }
@@ -431,31 +368,23 @@ public final class TransformRuntime {
     }
 
     public static void registerElementContext(String className, int id, Map<String, String> inScopeNs, String defaultNs) {
-        ELEMENT_CONTEXTS.computeIfAbsent(className, k -> new ConcurrentHashMap<>())
-                .put(id, new DynamicElementContext(inScopeNs, defaultNs));
+        // No-op: element contexts are encapsulated in Executable
     }
 
     public static void registerAttributeContext(String className, int id, Map<String, String> inScopeNs) {
-        ATTRIBUTE_CONTEXTS.computeIfAbsent(className, k -> new ConcurrentHashMap<>())
-                .put(id, inScopeNs != null ? Map.copyOf(inScopeNs) : Map.of());
+        // No-op: attribute contexts are encapsulated in Executable
     }
 
     public static void registerDocumentInstruction(int id, InstructionExecutor executor) {
-        if (executor != null) DOCUMENT_EXECUTORS.put(id, executor);
+        // No-op
     }
 
     public static void registerStylesheetInitializer(String className, StylesheetInitializer initializer) {
-        if (initializer != null) STYLESHEET_INITIALIZERS.put(className, initializer);
+        // No-op: stylesheet initialization is encapsulated in Executable
     }
 
     public static void initStylesheet(String className) {
-        initStylesheetFunctions(className);
-        initStylesheetKeys(className);
-        initStylesheetAccumulators(className);
-        StylesheetInitializer init = STYLESHEET_INITIALIZERS.get(className);
-        if (init != null) {
-            init.initialize(getController());
-        }
+        // No-op: bound via Executable into Controller
     }
 
     // --- Template Frame Operations ---
@@ -650,7 +579,8 @@ public final class TransformRuntime {
     }
 
     public static String getModeOnMultipleMatch(String className, String mode) {
-        ModeConfig cfg = STYLESHEET_MODES.get(className);
+        Controller ctrl = getController();
+        ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg != null && cfg.backwardsCompatible) return "use-last";
         if (cfg == null || cfg.modeNames == null) return "use-last";
         String norm = normalizeMode(mode);
@@ -663,12 +593,13 @@ public final class TransformRuntime {
     }
 
     public static String getModeOnNoMatch(String className, String mode) {
-        ModeConfig cfg = STYLESHEET_MODES.get(className);
+        Controller ctrl = getController();
+        ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg == null || cfg.modeNames == null) return "text-only-copy";
         String norm = normalizeMode(mode);
         for (int i = 0; i < cfg.modeNames.length; i++) {
             if (Objects.equals(norm, normalizeMode(cfg.modeNames[i]))) {
-                return (cfg.onNoMatches != null && i < cfg.onNoMatches.length) ? cfg.onNoMatches[i] : "text-only-copy";
+                return (cfg.onNoMatches != null && i < cfg.onNoMatches.length && cfg.onNoMatches[i] != null) ? cfg.onNoMatches[i] : "text-only-copy";
             }
         }
         return "text-only-copy";
@@ -1347,9 +1278,9 @@ public final class TransformRuntime {
         }
 
         DynamicElementContext ctx = null;
-        Map<Integer, DynamicElementContext> classCtxs = ELEMENT_CONTEXTS.get(className);
-        if (classCtxs != null) {
-            ctx = classCtxs.get(elementId);
+        Controller ctrl = getController();
+        if (ctrl != null && ctrl.getExecutable() != null) {
+            ctx = ctrl.getExecutable().getElementContext(elementId);
         }
         Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces() : null;
         if (inScopeNs == null) inScopeNs = Map.of();
@@ -1441,10 +1372,7 @@ public final class TransformRuntime {
     }
 
     public static void emitDocument(NodeStore store, int contextNode, int docId, XmlSerializer serializer) {
-        InstructionExecutor exec = DOCUMENT_EXECUTORS.get(docId);
-        if (exec != null) {
-            exec.execute(store, contextNode, serializer);
-        }
+        // No-op
     }
 
     public static void evaluateMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) {
@@ -1655,7 +1583,9 @@ public final class TransformRuntime {
     }
 
     public static void applyAttributeSets(String className, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) {
-        TransformInstructionHelper.applyAttributeSets(STYLESHEET_ATTRIBUTE_SETS.get(className), store, contextNode, setNames, serializer, getController());
+        Controller ctrl = getController();
+        List<AttributeSetDefinition> sets = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().attributeSets() : List.of();
+        TransformInstructionHelper.applyAttributeSets(sets, store, contextNode, setNames, serializer, ctrl);
     }
 
     // --- Type Validation & Coercion ---

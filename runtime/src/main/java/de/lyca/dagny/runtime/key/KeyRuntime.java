@@ -32,14 +32,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class KeyRuntime {
 
-    private static final Map<String, List<KeyDefinition>> STYLESHEET_KEYS = new ConcurrentHashMap<>();
-
     private KeyRuntime() {}
 
     public static void registerStylesheetKeys(String className, List<? extends KeyDefinition> keys) {
-        if (className != null && keys != null) {
-            STYLESHEET_KEYS.put(className, List.copyOf(keys));
-        }
+        // No-op: keys are encapsulated in Executable
     }
 
     public static void initStylesheetKeys(String className) {
@@ -48,20 +44,17 @@ public final class KeyRuntime {
 
     public static void initStylesheetKeys(String className, Controller ctrl) {
         if (ctrl == null) return;
-        List<KeyDefinition> keys = STYLESHEET_KEYS.get(className);
-        if (keys != null) {
-            ctrl.setCurrentKeys(keys);
+        if (ctrl.getExecutable() != null && !ctrl.getExecutable().keys().isEmpty()) {
+            ctrl.setCurrentKeys(new ArrayList<>(ctrl.getExecutable().keys().values()));
         }
     }
 
     public static void unregisterStylesheet(String className) {
-        if (className != null) {
-            STYLESHEET_KEYS.remove(className);
-        }
+        // No-op: per-stylesheet metadata is garbage collected with Executable/HiddenClass
     }
 
     public static void clearAll() {
-        STYLESHEET_KEYS.clear();
+        // No-op
     }
 
     public static void setCurrentKeys(List<KeyDefinition> keys) {

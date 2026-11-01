@@ -21,14 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class AccumulatorRuntime {
 
-    private static final Map<String, List<AccumulatorDefinition>> STYLESHEET_ACCUMULATORS = new ConcurrentHashMap<>();
-
     private AccumulatorRuntime() {}
 
     public static void registerStylesheetAccumulators(String className, List<? extends AccumulatorDefinition> accumulators) {
-        if (className != null && accumulators != null) {
-            STYLESHEET_ACCUMULATORS.put(className, List.copyOf(accumulators));
-        }
+        // No-op: accumulators are encapsulated in Executable
     }
 
     public static void initStylesheetAccumulators(String className) {
@@ -37,20 +33,17 @@ public final class AccumulatorRuntime {
 
     public static void initStylesheetAccumulators(String className, Controller ctrl) {
         if (ctrl == null) return;
-        List<AccumulatorDefinition> accs = STYLESHEET_ACCUMULATORS.get(className);
-        if (accs != null) {
-            ctrl.setCurrentAccumulators(accs);
+        if (ctrl.getExecutable() != null && !ctrl.getExecutable().accumulators().isEmpty()) {
+            ctrl.setCurrentAccumulators(new java.util.ArrayList<>(ctrl.getExecutable().accumulators().values()));
         }
     }
 
     public static void unregisterStylesheet(String className) {
-        if (className != null) {
-            STYLESHEET_ACCUMULATORS.remove(className);
-        }
+        // No-op: per-stylesheet metadata is garbage collected with Executable/HiddenClass
     }
 
     public static void clearAll() {
-        STYLESHEET_ACCUMULATORS.clear();
+        // No-op
     }
 
     public static Sequence evaluateAccumulator(NodeStore store, int contextNode, String accName, boolean isAfter) {

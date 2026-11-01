@@ -46,7 +46,20 @@ public final class AstInstructionEvaluator {
     }
 
     public static Stylesheet getCurrentStylesheet() {
-        return TransformRuntime.getController().getAttachment("stylesheet");
+        Controller ctrl = Controller.current();
+        if (ctrl == null) {
+            ctrl = TransformRuntime.getController();
+        }
+        if (ctrl != null) {
+            if (ctrl.getExecutable() != null && ctrl.getExecutable().stylesheet() instanceof Stylesheet ss) {
+                return ss;
+            }
+            Object att = ctrl.getAttachment("stylesheet");
+            if (att instanceof Stylesheet ss) {
+                return ss;
+            }
+        }
+        return null;
     }
 
     public static Map<String, Sequence> currentVariables() {

@@ -355,7 +355,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
+            if (ctrl.isTemplateReturningSequence()) {
                 return;
             }
         }
@@ -475,7 +475,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
+            if (ctrl.isTemplateReturningSequence()) {
                 return;
             }
         }

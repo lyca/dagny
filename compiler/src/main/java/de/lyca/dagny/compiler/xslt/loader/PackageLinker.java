@@ -664,6 +664,26 @@ public final class PackageLinker {
                 if (vis == null) continue;
                 String effectiveVis = applyAccepts(accepts, "template", tr.name(), 0, vis);
                 if ("hidden".equals(effectiveVis)) {
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "hidden", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg));
+                    if (tr.name() != null && usedPackagePrivates != null) {
+                        if (tr.name().startsWith("Q{") && tr.name().contains("}")) {
+                            usedPackagePrivates.templates().add(tr.name());
+                            usedPackagePrivates.templates().add(tr.name().substring(tr.name().indexOf("}") + 1));
+                        } else {
+                            int colon = tr.name().indexOf(":");
+                            if (colon > 0) {
+                                String pfx = tr.name().substring(0, colon);
+                                String local = tr.name().substring(colon + 1);
+                                String uri = LoaderUtils.lookupNamespaceUri(store, elemId, pfx);
+                                if (uri != null && !uri.isEmpty()) {
+                                    usedPackagePrivates.templates().add("Q{" + uri + "}" + local);
+                                }
+                                usedPackagePrivates.templates().add(local);
+                            } else {
+                                usedPackagePrivates.templates().add(tr.name());
+                            }
+                        }
+                    }
                     continue;
                 }
                 String tEq = tr.name();

@@ -186,7 +186,7 @@ public final class ModuleReader {
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
 
-        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, attributeOverrides, excludedElements);
+        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, isImported, attributeOverrides, excludedElements);
 
         if (!isSimplified && LoaderUtils.XSLT_NS.equals(rootUri)) {
             String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
@@ -385,7 +385,7 @@ public final class ModuleReader {
 
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
-        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, attributeOverrides, excludedElements);
+        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, false, attributeOverrides, excludedElements);
 
         if (LoaderUtils.XSLT_NS.equals(rootUri)) {
             String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
@@ -490,13 +490,14 @@ public final class ModuleReader {
             int rootId,
             Map<String, Sequence> staticVars,
             String currentUri,
+            boolean isImported,
             Map<Integer, Map<String, String>> attributeOverrides,
             Set<Integer> excludedElements) {
         Set<String> visited = new HashSet<>();
         if (currentUri != null && !currentUri.isEmpty()) {
             visited.add(currentUri);
         }
-        preprocessNode(store, rootId, rootId, staticVars, false, visited, false, null, currentUri, attributeOverrides, excludedElements);
+        preprocessNode(store, rootId, rootId, staticVars, false, visited, isImported, null, currentUri, attributeOverrides, excludedElements);
     }
 
     private boolean preprocessNode(
@@ -774,7 +775,9 @@ public final class ModuleReader {
                 if (staticVars.containsKey(name)) {
                     Sequence existing = staticVars.get(name);
                     if (!de.lyca.dagny.runtime.xdm.XdmCoercion.effectiveBooleanValue(de.lyca.dagny.runtime.fn.BuiltInFunctions.deepEqual(existing, val))) {
-                        throw new XsltStaticError("XTSE3450", "Inconsistent static variable values for $" + name + ": " + existing + " vs " + val);
+                        if (!isImported) {
+                            throw new XsltStaticError("XTSE3450", "Inconsistent static variable values for $" + name + ": " + existing + " vs " + val);
+                        }
                     }
                 } else {
                     staticVars.put(name, val);

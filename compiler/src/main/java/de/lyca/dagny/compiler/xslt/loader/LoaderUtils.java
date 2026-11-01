@@ -981,7 +981,7 @@ public final class LoaderUtils {
         if (rawVal == null) return;
         String val = rawVal.trim();
         if ("strict".equals(val)) {
-            throw new XsltStaticError("XTSE1660", "Schema-aware validation='" + val + "' on " + elemName + " is not supported");
+            throw new XsltStaticError("XTSE1660", "[XTSE1650] Schema-aware validation='" + val + "' on " + elemName + " is not supported");
         } else if (!"preserve".equals(val) && !"strip".equals(val) && !"lax".equals(val)) {
             throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": '" + rawVal + "'");
         }
@@ -1084,7 +1084,7 @@ public final class LoaderUtils {
     }
 
     public static void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, boolean isParam) {
-        validateStaticSequenceType(name, asType, select, selectAst, body, isParam ? "XTTE0600" : "XTTE0570");
+        validateStaticSequenceType(name, asType, select, selectAst, body, isParam ? "XTTE0590" : "XTTE0570");
     }
 
     public static void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, String errCode) {

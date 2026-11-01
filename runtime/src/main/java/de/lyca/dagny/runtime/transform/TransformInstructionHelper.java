@@ -53,8 +53,11 @@ public final class TransformInstructionHelper {
             local = name.substring(colon + 1);
         }
 
-        Map<Integer, Map<String, String>> classCtxs = TransformRuntime.ATTRIBUTE_CONTEXTS.get(className);
-        Map<String, String> inScopeNs = classCtxs != null ? classCtxs.get(attrId) : null;
+        Map<String, String> inScopeNs = null;
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && ctrl.getExecutable() != null) {
+            inScopeNs = ctrl.getExecutable().getAttributeContext(attrId);
+        }
         if (inScopeNs == null) inScopeNs = Map.of();
 
         String uri = null;
@@ -494,9 +497,9 @@ public final class TransformInstructionHelper {
         }
 
         TransformRuntime.DynamicElementContext ctx = null;
-        Map<Integer, TransformRuntime.DynamicElementContext> classCtxs = TransformRuntime.ELEMENT_CONTEXTS.get(className);
-        if (classCtxs != null) {
-            ctx = classCtxs.get(elementId);
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null && ctrl.getExecutable() != null) {
+            ctx = ctrl.getExecutable().getElementContext(elementId);
         }
         Map<String, String> inScopeNs = ctx != null ? ctx.inScopeNamespaces() : null;
         if (inScopeNs == null) inScopeNs = Map.of();
@@ -819,7 +822,7 @@ public final class TransformInstructionHelper {
                 }
             }
         }
-        TransformRuntime.STYLESHEET_MODES.put(className, new TransformRuntime.ModeConfig(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, modeAccs, typedModes));
+        // No-op: modes are encapsulated in Executable
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
@@ -828,7 +831,8 @@ public final class TransformInstructionHelper {
 
     static void checkModeTyped(String className, String mode) {
         if (mode == null) return;
-        TransformRuntime.ModeConfig cfg = TransformRuntime.STYLESHEET_MODES.get(className);
+        Controller ctrl = TransformRuntime.getController();
+        TransformRuntime.ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg != null && cfg.typedModes() != null && cfg.typedModes().contains(mode)) {
             throw new de.lyca.dagny.runtime.error.XsltTypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
         }
@@ -845,7 +849,7 @@ public final class TransformInstructionHelper {
             ctrl.setApplicableAccumulators(store, all);
             return;
         }
-        TransformRuntime.ModeConfig cfg = TransformRuntime.STYLESHEET_MODES.get(className);
+        TransformRuntime.ModeConfig cfg = (ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg != null && cfg.modeAccumulators() != null) {
             String norm = initialMode != null && !initialMode.isEmpty() ? initialMode : "#default";
             java.util.Set<String> accs = cfg.modeAccumulators().get(norm);

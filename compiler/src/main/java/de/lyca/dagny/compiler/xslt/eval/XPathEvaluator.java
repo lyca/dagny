@@ -192,7 +192,7 @@ public final class XPathEvaluator {
             if (qname != null) {
                 String varName = qname.prefix().isEmpty() ? qname.localName() : qname.prefix() + ":" + qname.localName();
                 String localName = qname.localName();
-                String eqName = qname.eqName();
+        String eqName = qname.eqName();
                 String clark = !qname.prefix().isEmpty() && !qname.uri().isEmpty() ? "Q{" + qname.uri() + "}" + localName : null;
 
                 if (eqName != null) val = vars.get(eqName);
@@ -503,7 +503,8 @@ public final class XPathEvaluator {
             return val;
         }
 
-        if (slotIndex >= 0 || (AstInstructionEvaluator.getCurrentStylesheet() != null && AstInstructionEvaluator.getCurrentStylesheet().globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName)))) {
+
+        if (AstInstructionEvaluator.getCurrentStylesheet() != null && AstInstructionEvaluator.getCurrentStylesheet().globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName))) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 
@@ -1549,17 +1550,13 @@ public final class XPathEvaluator {
         boolean bc = isBackwardsCompatible(ctx);
 
         if (bc) {
-            if (l instanceof BooleanValue || r instanceof BooleanValue) {
+            boolean isEq = (numOp.test(0, 0) && !numOp.test(1, 0)) || (!numOp.test(0, 0) && numOp.test(1, 0));
+            if (isEq && (l instanceof BooleanValue || r instanceof BooleanValue)) {
                 boolean b1 = (l instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(l));
                 boolean b2 = (r instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(r));
-                if (numOp.test(0, 0) && !numOp.test(1, 0)) {
-                    return b1 == b2;
-                } else if (!numOp.test(0, 0) && numOp.test(1, 0)) {
-                    return b1 != b2;
-                }
-                throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
+                return numOp.test(0, 0) ? b1 == b2 : b1 != b2;
             }
-            if (isNumericItem(l) || isNumericItem(r)) {
+            if (isNumericItem(l) || isNumericItem(r) || !isEq) {
                 double d1 = isNumericItem(l) ? ((AtomicItem) l).asDouble() : BuiltInFunctions.toDouble(Sequence.of(l));
                 double d2 = isNumericItem(r) ? ((AtomicItem) r).asDouble() : BuiltInFunctions.toDouble(Sequence.of(r));
                 return numOp.test(d1, d2);
@@ -1906,13 +1903,17 @@ public final class XPathEvaluator {
     private static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {
         if (test instanceof NameTest nt) {
             if (axis == Axis.NAMESPACE) {
-                if (nt.uri() != null && !nt.uri().isEmpty()) {
+                if (nt.prefix() != null && !nt.prefix().isEmpty()) {
                     return (s, id) -> false;
                 }
                 return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(nt.localName(), s.getLocalName(id));
             }
             if (nt.uri() != null) {
                 return NodeFilters.byUriAndLocalName(nt.uri(), nt.localName());
+            }
+            if (nt.prefix() != null && !nt.prefix().isEmpty()) {
+                return (s, id) -> Objects.equals(nt.localName(), s.getLocalName(id)) &&
+                        (Objects.equals(nt.prefix(), s.getPrefix(id)) || (s.getUri(id) != null && !s.getUri(id).isEmpty()));
             }
             return (s, id) -> Objects.equals(nt.localName(), s.getLocalName(id)) && (s.getUri(id) == null || s.getUri(id).isEmpty());
         }

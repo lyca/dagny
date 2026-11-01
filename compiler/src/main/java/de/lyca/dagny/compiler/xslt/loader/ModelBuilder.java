@@ -283,7 +283,7 @@ public class ModelBuilder {
             activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
             activeNamespaces.putAll(inScopeNs);
         }
-        ParseContext childContext = context.withExpandText(currentExpand).withNamespaces(activeNamespaces);
+        ParseContext childContext = context.withExpandText(currentExpand).withNamespaces(activeNamespaces).withInFunction(true);
         return parseFunctionInternal(store, elemId, childContext);
     }
 
@@ -423,8 +423,9 @@ public class ModelBuilder {
         if (!use.isEmpty() && hasContent) {
             throw new XsltStaticError("XTSE1205", "xsl:key cannot have both use attribute and content");
         }
-        XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), context.namespaces());
-        XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        Map<String, String> keyNs = store.getInScopeNamespaces(elemId);
+        XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), keyNs);
+        XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), keyNs) : null;
         boolean composite = false;
         if (context.hasAttribute(store, elemId, "composite")) {
             String compVal = context.getAttribute(store, elemId, "composite").trim();

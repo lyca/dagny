@@ -41,12 +41,18 @@ public interface CompiledStylesheet {
         transform(store, initialMode, initialTemplate, serializer);
     }
 
-    default WhitespaceFilter getWhitespaceFilter() {
+    default Executable getExecutable() {
         return null;
     }
 
+    default WhitespaceFilter getWhitespaceFilter() {
+        Executable exec = getExecutable();
+        return exec != null ? exec.whitespaceFilter() : null;
+    }
+
     default String baseUri() {
-        return null;
+        Executable exec = getExecutable();
+        return (exec != null && exec.staticContext() != null) ? exec.staticContext().baseUri() : null;
     }
 
     default void nextMatch(NodeStore store, int contextNode, String mode, XmlSerializer serializer) {

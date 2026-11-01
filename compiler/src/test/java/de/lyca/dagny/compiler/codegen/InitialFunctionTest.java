@@ -28,7 +28,8 @@ class InitialFunctionTest {
         String xslt = """
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                    xmlns:f="urn:test">
+                    xmlns:f="urn:test"
+                    exclude-result-prefixes="f">
                     <xsl:function name="f:compute" visibility="public">
                         <xsl:param name="a"/>
                         <xsl:param name="b"/>

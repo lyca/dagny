@@ -528,14 +528,18 @@ public final class PrecedenceResolver {
 
         Set<String> visibleTemplates = new HashSet<>(declaredTemplates);
         visibleTemplates.addAll(acceptedTemplates);
+        visibleTemplates.addAll(overriddenTemplates);
         Set<String> visibleFunctions = new HashSet<>(declaredFunctions);
         visibleFunctions.addAll(acceptedFunctions);
+        visibleFunctions.addAll(overriddenFunctions);
         staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, visibleFunctions);
 
         Set<String> visibleVariables = new HashSet<>(declaredVariables);
         visibleVariables.addAll(acceptedVariables);
+        visibleVariables.addAll(overriddenVariables);
         Set<String> visibleAttributeSets = new HashSet<>(declaredAttributeSets);
         visibleAttributeSets.addAll(acceptedAttributeSets);
+        visibleAttributeSets.addAll(overriddenAttributeSets);
         staticChecker.checkNoPrivateInInstructions(localModuleInstructions, loaded.store().getInScopeNamespaces(loaded.rootId()), visibleTemplates, visibleFunctions, visibleVariables, visibleAttributeSets, context);
 
         staticChecker.validateDeclaredModes(loaded.declaredModesRequired(), loaded.defaultMode(), declaredModeNames);

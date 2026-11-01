@@ -43,6 +43,7 @@ final class TransformMethodCompiler {
             ClassDesc cdXPathNode,
             ClassDesc compiledStylesheetInterface,
             StylesheetConstantPool constantPool,
+            int execIdx,
             Map<String, String> namedTemplateMethodMap,
             Map<String, String> namedTemplateVisibilityMap,
             MethodTypeDesc templateType,
@@ -90,30 +91,18 @@ final class TransformMethodCompiler {
                 cob.loadConstant(stylesheet.defaultCollation());
                 cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
             }
+            ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
+            cob.aload(1); // controller
+            BytecodeCompiler.emitLoadConstant(cob, execIdx, cdExecutable);
+            cob.invokevirtual(cdController, "bindExecutableIfAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdExecutable));
+
             cob.aload(0);
             cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
-            cob.loadConstant(className);
-            cob.invokestatic(cdHelper, "initStylesheetKeys", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-            cob.loadConstant(className);
-            cob.invokestatic(cdHelper, "initStylesheetAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-            cob.loadConstant(className);
-            cob.invokestatic(cdHelper, "initStylesheetFunctions", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-            cob.loadConstant(className);
-            cob.invokestatic(cdHelper, "initStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
-            cob.loadConstant(className);
-            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::name).toList());
-            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList());
-            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList());
             boolean isBc = false;
             try {
                 isBc = Double.parseDouble(stylesheet.version()) < 3.0;
             } catch (Exception ignored) {}
-            cob.loadConstant(isBc ? 1 : 0);
-            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(m -> m.typed() != null ? m.typed() : "unspecified").toList());
-            BytecodeCompiler.emitStringArray(cob, stylesheet.modes().stream().map(m -> m.useAccumulators() != null ? String.join(" ", m.useAccumulators()) : "").toList());
-            cob.invokestatic(cdHelper, "initStylesheetModes",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_boolean, ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()));
 
             if (isBc) {
                 Label hasInitTmpl = cob.newLabel();
@@ -369,11 +358,12 @@ final class TransformMethodCompiler {
     }
 
     private static void compileEffectiveModeResolver(ClassBuilder clb, Stylesheet stylesheet) {
+        String defMode = stylesheet.defaultMode() != null ? stylesheet.defaultMode() : "#default";
         clb.withMethodBody("resolveEffectiveInitialMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String), ClassFile.ACC_PRIVATE, cob -> {
             Label hasMode = cob.newLabel();
             cob.aload(1); // initialMode
             cob.ifnonnull(hasMode);
-            cob.loadConstant(stylesheet.defaultMode());
+            cob.loadConstant(defMode);
             cob.areturn();
 
             cob.labelBinding(hasMode);
@@ -382,7 +372,7 @@ final class TransformMethodCompiler {
             cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
             Label notDefKeyword = cob.newLabel();
             cob.ifeq(notDefKeyword);
-            cob.loadConstant(stylesheet.defaultMode());
+            cob.loadConstant(defMode);
             cob.areturn();
 
             cob.labelBinding(notDefKeyword);

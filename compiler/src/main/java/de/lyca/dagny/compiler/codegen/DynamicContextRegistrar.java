@@ -3,109 +3,72 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 final class DynamicContextRegistrar {
 
     private DynamicContextRegistrar() {}
 
-    static void registerDynamicContexts(String className, Stylesheet stylesheet) {
-        for (TemplateRule tr : stylesheet.templates()) {
-            registerDynamicContextsInInstructions(className, tr.body());
-        }
-        for (FunctionDefinition fd : stylesheet.functions()) {
-            registerDynamicContextsInInstructions(className, fd.body());
-        }
-        for (VariableInstruction gv : stylesheet.globalVariables()) {
-            registerDynamicContextsInInstructions(className, gv.body());
-        }
-        for (AccumulatorDefinition acc : stylesheet.accumulators()) {
-            for (AccumulatorRule rule : acc.rules()) {
-                registerDynamicContextsInInstructions(className, rule.body());
+    public record DynamicContexts(
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts
+    ) {}
+
+    static DynamicContexts collectDynamicContexts(Stylesheet stylesheet) {
+        Map<Integer, TransformRuntime.DynamicElementContext> elemMap = new HashMap<>();
+        Map<Integer, Map<String, String>> attrMap = new HashMap<>();
+        if (stylesheet.templates() != null) {
+            for (TemplateRule tr : stylesheet.templates()) {
+                collectDynamicContextsInInstructions(tr.body(), elemMap, attrMap);
             }
         }
-        for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
-            for (AttributeInstruction attr : asd.attributes()) {
-                TransformRuntime.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
-                registerDynamicContextsInInstructions(className, attr.children());
+        if (stylesheet.functions() != null) {
+            for (FunctionDefinition fd : stylesheet.functions()) {
+                collectDynamicContextsInInstructions(fd.body(), elemMap, attrMap);
             }
         }
+        if (stylesheet.globalVariables() != null) {
+            for (VariableInstruction gv : stylesheet.globalVariables()) {
+                collectDynamicContextsInInstructions(gv.body(), elemMap, attrMap);
+            }
+        }
+        if (stylesheet.accumulators() != null) {
+            for (AccumulatorDefinition acc : stylesheet.accumulators()) {
+                for (AccumulatorRule rule : acc.rules()) {
+                    collectDynamicContextsInInstructions(rule.body(), elemMap, attrMap);
+                }
+            }
+        }
+        if (stylesheet.attributeSets() != null) {
+            for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
+                for (AttributeInstruction attr : asd.attributes()) {
+                    attrMap.put(attr.id(), attr.inScopeNamespaces() != null ? Map.copyOf(attr.inScopeNamespaces()) : Map.of());
+                    collectDynamicContextsInInstructions(attr.children(), elemMap, attrMap);
+                }
+            }
+        }
+        return new DynamicContexts(elemMap, attrMap);
     }
 
-    static void registerDynamicContextsInInstructions(String className, List<XsltInstruction> instructions) {
+    private static void collectDynamicContextsInInstructions(List<XsltInstruction> instructions,
+                                                             Map<Integer, TransformRuntime.DynamicElementContext> elemMap,
+                                                             Map<Integer, Map<String, String>> attrMap) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
             if (inst instanceof ElementInstruction elem) {
-                TransformRuntime.registerElementContext(className, elem.id(), elem.inScopeNamespaces(), elem.defaultNamespace());
-                registerDynamicContextsInInstructions(className, elem.children());
+                elemMap.put(elem.id(), new TransformRuntime.DynamicElementContext(elem.inScopeNamespaces(), elem.defaultNamespace()));
             } else if (inst instanceof AttributeInstruction attr) {
-                TransformRuntime.registerAttributeContext(className, attr.id(), attr.inScopeNamespaces());
-                registerDynamicContextsInInstructions(className, attr.children());
-            } else if (inst instanceof LiteralResultElement lre) {
-                registerDynamicContextsInInstructions(className, lre.children());
-            } else if (inst instanceof ForEachInstruction fe) {
-                registerDynamicContextsInInstructions(className, fe.body());
-            } else if (inst instanceof ForEachGroupInstruction feg) {
-                registerDynamicContextsInInstructions(className, feg.body());
-            } else if (inst instanceof IterateInstruction it) {
-                registerDynamicContextsInInstructions(className, it.body());
-                if (it.onCompletion() != null) registerDynamicContextsInInstructions(className, it.onCompletion().body());
-            } else if (inst instanceof IfInstruction ifInst) {
-                registerDynamicContextsInInstructions(className, ifInst.body());
-            } else if (inst instanceof ChooseInstruction choose) {
-                for (var w : choose.whenClauses()) registerDynamicContextsInInstructions(className, w.body());
-                if (choose.otherwise() != null) registerDynamicContextsInInstructions(className, choose.otherwise());
-            } else if (inst instanceof TryCatchInstruction tc) {
-                registerDynamicContextsInInstructions(className, tc.tryBody());
-                for (var c : tc.catchClauses()) registerDynamicContextsInInstructions(className, c.body());
-            } else if (inst instanceof FallbackInstruction fb) {
-                registerDynamicContextsInInstructions(className, fb.instructions());
-            } else if (inst instanceof SequenceInstruction seq) {
-                registerDynamicContextsInInstructions(className, seq.children());
-            } else if (inst instanceof DocumentInstruction docInst) {
-                registerDynamicContextsInInstructions(className, docInst.children());
-            } else if (inst instanceof MapInstruction mapInst) {
-                registerDynamicContextsInInstructions(className, mapInst.children());
-            } else if (inst instanceof MapEntryInstruction mapEntry) {
-                registerDynamicContextsInInstructions(className, mapEntry.children());
-            } else if (inst instanceof AnalyzeStringInstruction asi) {
-                registerDynamicContextsInInstructions(className, asi.matchingSubstring());
-                registerDynamicContextsInInstructions(className, asi.nonMatchingSubstring());
-                registerDynamicContextsInInstructions(className, asi.fallbacks());
-            } else if (inst instanceof MergeInstruction mi) {
-                registerDynamicContextsInInstructions(className, mi.actionChildren());
-                registerDynamicContextsInInstructions(className, mi.fallbacks());
-            } else if (inst instanceof SourceDocumentInstruction sdi) {
-                registerDynamicContextsInInstructions(className, sdi.children());
-                registerDynamicContextsInInstructions(className, sdi.fallbacks());
-            } else if (inst instanceof CopyInstruction cp) {
-                registerDynamicContextsInInstructions(className, cp.children());
-            } else if (inst instanceof CommentInstruction comm) {
-                registerDynamicContextsInInstructions(className, comm.children());
-            } else if (inst instanceof ProcessingInstructionInstruction pi) {
-                registerDynamicContextsInInstructions(className, pi.children());
-            } else if (inst instanceof WherePopulatedInstruction wp) {
-                registerDynamicContextsInInstructions(className, wp.children());
-            } else if (inst instanceof AssertInstruction ai) {
-                registerDynamicContextsInInstructions(className, ai.children());
-            } else if (inst instanceof ConditionalSequenceInstruction cs) {
-                registerDynamicContextsInInstructions(className, cs.instructions());
-            } else if (inst instanceof ForkInstruction fork) {
-                registerDynamicContextsInInstructions(className, fork.children());
-                registerDynamicContextsInInstructions(className, fork.fallbacks());
-            } else if (inst instanceof ResultDocumentInstruction rd) {
-                registerDynamicContextsInInstructions(className, rd.children());
-            } else if (inst instanceof VariableInstruction varInst) {
-                registerDynamicContextsInInstructions(className, varInst.body());
-            } else if (inst instanceof ParamInstruction paramInst) {
-                registerDynamicContextsInInstructions(className, paramInst.body());
-            } else if (inst instanceof WithParamInstruction withParam) {
-                registerDynamicContextsInInstructions(className, withParam.body());
-            } else if (inst instanceof MessageInstruction msg) {
-                registerDynamicContextsInInstructions(className, msg.body());
+                attrMap.put(attr.id(), attr.inScopeNamespaces() != null ? Map.copyOf(attr.inScopeNamespaces()) : Map.of());
             }
+            visitChildren(inst, childList -> collectDynamicContextsInInstructions(childList, elemMap, attrMap));
         }
+    }
+
+    static void registerDynamicContexts(String className, Stylesheet stylesheet) {
+        // No-op: dynamic contexts are now encapsulated within Executable
     }
 
     static void visitChildren(XsltInstruction inst, Consumer<List<XsltInstruction>> visitor) {

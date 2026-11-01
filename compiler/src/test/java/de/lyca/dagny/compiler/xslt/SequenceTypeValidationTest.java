@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -193,10 +194,10 @@ public class SequenceTypeValidationTest {
         CompiledStylesheet compiled = compiler.compile(stylesheet);
 
         assertThatThrownBy(() -> compiled.transform(store, serializer))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(XsltDynamicError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
-                    assertThat(te.errorCode()).isEqualTo("XTTE0590");
+                    XsltDynamicError de = (XsltDynamicError) e;
+                    assertThat(de.errorCode()).isEqualTo("XTDE0700");
                 });
     }
 

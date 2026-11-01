@@ -157,7 +157,14 @@ public final class PatternMatcher {
             for (XPathNode pred : filter.predicates()) {
                 Item ctxItem = current != null ? current : (nodeId != NodeStore.NULL_NODE ? NodeItem.of(store, nodeId) : null);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, store, nodeId, 1, 1, vars, ctxItem, curId, current, true);
-                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Sequence res;
+                try {
+                    res = XPathEvaluator.eval(pred, ctx);
+                } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
+                    throw se;
+                } catch (Exception e) {
+                    return false;
+                }
                 Item head = res != null ? res.head() : null;
                 if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     long targetPos = Math.round(ai.asDouble());

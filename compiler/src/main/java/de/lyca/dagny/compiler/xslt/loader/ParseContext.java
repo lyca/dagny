@@ -31,8 +31,44 @@ public record ParseContext(
         Map<Integer, String> textOverrides,
         Set<Integer> excludedElements,
         boolean inIterate,
-        boolean inOverride
+        boolean inOverride,
+        boolean inFunction
 ) {
+    public ParseContext(
+            String baseUri,
+            Map<String, String> namespaces,
+            String xpathDefaultNamespace,
+            String defaultMode,
+            boolean expandText,
+            String version,
+            int importPrecedence,
+            int minImportPrecedence,
+            boolean isPackage,
+            Set<String> extensionNamespaces,
+            int templateDepth,
+            boolean insideConditionalConstructor,
+            List<NamespaceAliasDefinition> namespaceAliases,
+            boolean declaredModesRequired,
+            Set<String> declaredModeNames,
+            Set<String> declaredAccumulators,
+            Set<String> usedPackagePrivateFunctions,
+            Set<String> usedPackagePrivateTemplates,
+            Set<String> usedPackagePrivateVariables,
+            Set<String> usedPackagePrivateAttributeSets,
+            String defaultCollation,
+            Map<Integer, Map<String, String>> attributeOverrides,
+            Map<Integer, String> textOverrides,
+            Set<Integer> excludedElements,
+            boolean inIterate,
+            boolean inOverride
+    ) {
+        this(baseUri, namespaces, xpathDefaultNamespace, defaultMode, expandText, version,
+                importPrecedence, minImportPrecedence, isPackage, extensionNamespaces, templateDepth,
+                insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
+                declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
+                usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, false);
+    }
     public ParseContext(
             String baseUri,
             Map<String, String> namespaces,
@@ -200,7 +236,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withNamespaces(Map<String, String> newNamespaces) {
@@ -210,7 +246,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withXpathDefaultNamespace(String newXpathDefaultNamespace) {
@@ -219,7 +255,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withDefaultMode(String newDefaultMode) {
@@ -228,7 +264,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withExpandText(boolean newExpandText) {
@@ -237,7 +273,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withVersion(String newVersion) {
@@ -246,7 +282,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withPrecedence(int newImportPrecedence, int newMinImportPrecedence) {
@@ -255,7 +291,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withIsPackage(boolean pkg) {
@@ -268,7 +304,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withExtensionNamespaces(Set<String> exts) {
@@ -278,7 +314,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withTemplateDepth(int depth) {
@@ -287,7 +323,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withInsideConditionalConstructor(boolean inside) {
@@ -296,7 +332,7 @@ public record ParseContext(
                 inside, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withNamespaceAliases(List<NamespaceAliasDefinition> aliases) {
@@ -305,7 +341,7 @@ public record ParseContext(
                 insideConditionalConstructor, aliases != null ? List.copyOf(aliases) : List.of(),
                 declaredModesRequired, declaredModeNames, declaredAccumulators, usedPackagePrivateFunctions,
                 usedPackagePrivateTemplates, usedPackagePrivateVariables, usedPackagePrivateAttributeSets,
-                defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withDeclaredModesRequired(boolean required) {
@@ -322,7 +358,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, required,
                 names != null ? Set.copyOf(names) : Set.of(), declaredAccumulators,
                 usedPackagePrivateFunctions, usedPackagePrivateTemplates, usedPackagePrivateVariables,
-                usedPackagePrivateAttributeSets, defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                usedPackagePrivateAttributeSets, defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withDeclaredAccumulators(Set<String> accs) {
@@ -331,7 +367,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 accs != null ? (accs.isEmpty() ? Set.of() : Collections.unmodifiableSet(new HashSet<>(accs))) : Set.of(),
                 usedPackagePrivateFunctions, usedPackagePrivateTemplates, usedPackagePrivateVariables,
-                usedPackagePrivateAttributeSets, defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                usedPackagePrivateAttributeSets, defaultCollation, attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withUsedPackagePrivate(Set<String> funcs, Set<String> tmpls, Set<String> vars, Set<String> attrs) {
@@ -341,7 +377,7 @@ public record ParseContext(
                 declaredAccumulators, funcs != null ? Set.copyOf(funcs) : Set.of(),
                 tmpls != null ? Set.copyOf(tmpls) : Set.of(), vars != null ? Set.copyOf(vars) : Set.of(),
                 attrs != null ? Set.copyOf(attrs) : Set.of(), defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withDefaultCollation(String collation) {
@@ -350,7 +386,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, collation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withAttributeOverrides(Map<Integer, Map<String, String>> overrides) {
@@ -359,7 +395,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                overrides, textOverrides, excludedElements, inIterate, inOverride);
+                overrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withTextOverrides(Map<Integer, String> overrides) {
@@ -368,7 +404,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, overrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, overrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withExcludedElements(Set<Integer> excluded) {
@@ -377,7 +413,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excluded, inIterate, inOverride);
+                attributeOverrides, textOverrides, excluded, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withInIterate(boolean inIterate) {
@@ -386,7 +422,7 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public ParseContext withInOverride(boolean inOverride) {
@@ -395,7 +431,15 @@ public record ParseContext(
                 insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
                 declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
                 usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
-                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride);
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
+    }
+    public ParseContext withInFunction(boolean inFunction) {
+        return new ParseContext(baseUri, namespaces, xpathDefaultNamespace, defaultMode, expandText, version,
+                importPrecedence, minImportPrecedence, isPackage, extensionNamespaces, templateDepth,
+                insideConditionalConstructor, namespaceAliases, declaredModesRequired, declaredModeNames,
+                declaredAccumulators, usedPackagePrivateFunctions, usedPackagePrivateTemplates,
+                usedPackagePrivateVariables, usedPackagePrivateAttributeSets, defaultCollation,
+                attributeOverrides, textOverrides, excludedElements, inIterate, inOverride, inFunction);
     }
 
     public String getAttribute(FlatNodeStore store, int elemId, String name) {
