@@ -34,7 +34,6 @@ import java.util.*;
  * Primitive AST evaluator for XPath 3.1 expressions over {@link NodeStore}.
  */
 public final class XPathEvaluator {
-    static final ThreadLocal<Boolean> INSIDE_FUNCTION_ITEM = ThreadLocal.withInitial(() -> false);
     static final FunctionRegistry FUNCTIONS = FunctionRegistry.standard();
 
 
@@ -55,18 +54,23 @@ public final class XPathEvaluator {
             boolean isSchemaAware,
             String defaultCollation,
             boolean isStaticContext,
-            Sequence[] slots
+            Sequence[] slots,
+            boolean insideFunctionItem
     ) implements DynamicCallContext {
+        public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext, Sequence[] slots) {
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, slots, false);
+        }
+
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext) {
-            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null);
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null, false);
         }
 
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation) {
-            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, false, null);
+            this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, false, null, false);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext) {
-            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null);
+            this(Controller.current(), store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, null, false);
         }
 
         public DynamicContext(NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation) {
@@ -152,7 +156,7 @@ public final class XPathEvaluator {
             Item item = resolveItem(controller, store, contextNode, null);
             String baseUri = controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri();
             boolean focusAbsent = (contextNode == NodeStore.NULL_NODE && item == null);
-            return new DynamicContext(controller, store, contextNode, focusAbsent ? -1 : 1, focusAbsent ? -1 : 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, focusAbsent, false, baseUri, false, resolveDefaultCollation(controller), false, null);
+            return new DynamicContext(controller, store, contextNode, focusAbsent ? -1 : 1, focusAbsent ? -1 : 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, focusAbsent, false, baseUri, false, resolveDefaultCollation(controller), false, null, false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {
@@ -166,7 +170,7 @@ public final class XPathEvaluator {
         public static DynamicContext ofStatic(Map<String, Sequence> vars) {
             Controller c = Controller.current();
             String baseUri = c != null ? c.baseUri() : TransformRuntime.currentBaseUri();
-            return new DynamicContext(c, null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null);
+            return new DynamicContext(c, null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null, false);
         }
 
         public Sequence getVariable(int slot) {
@@ -204,7 +208,7 @@ public final class XPathEvaluator {
                 if (val == null && clark != null) val = vars.get("$" + clark);
                 if (val == null && (qname.uri() == null || qname.uri().isEmpty())) val = vars.get("$" + localName);
 
-                if (val == null && controller != null && !isDynamicEvaluation && !INSIDE_FUNCTION_ITEM.get()) {
+                if (val == null && controller != null && !isDynamicEvaluation && !insideFunctionItem) {
                     if (eqName != null) val = controller.lookupVariable(eqName);
                     if (val == null) val = controller.lookupVariable(varName);
                     if (val == null && clark != null) val = controller.lookupVariable(clark);
@@ -245,7 +249,7 @@ public final class XPathEvaluator {
             } else {
                 newSlots = this.slots;
             }
-            return new DynamicContext(controller, store, contextNode, position, size, newVars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, newSlots);
+            return new DynamicContext(controller, store, contextNode, position, size, newVars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, newSlots, insideFunctionItem);
         }
 
         public DynamicContext withVariable(int slot, String name, Sequence value) {
@@ -270,7 +274,8 @@ public final class XPathEvaluator {
                     this.isSchemaAware,
                     this.defaultCollation,
                     this.isStaticContext,
-                    this.slots
+                    this.slots,
+                    this.insideFunctionItem
             );
         }
 
@@ -292,7 +297,31 @@ public final class XPathEvaluator {
                     this.isSchemaAware,
                     this.defaultCollation,
                     this.isStaticContext,
-                    localSlots
+                    localSlots,
+                    this.insideFunctionItem
+            );
+        }
+
+        public DynamicContext withInsideFunctionItem(boolean insideFunctionItem) {
+            return new DynamicContext(
+                    this.controller,
+                    this.store,
+                    this.contextNode,
+                    this.position,
+                    this.size,
+                    this.vars,
+                    this.contextItem,
+                    this.currentNode,
+                    this.currentItem,
+                    this.isExplicitPosition,
+                    this.isFocusAbsent,
+                    this.isDynamicEvaluation,
+                    this.baseUri,
+                    this.isSchemaAware,
+                    this.defaultCollation,
+                    this.isStaticContext,
+                    this.slots,
+                    insideFunctionItem
             );
         }
 
@@ -349,15 +378,7 @@ public final class XPathEvaluator {
         if (node == null) {
             return Sequence.empty();
         }
-        String prevCollation = CollationContext.getDefaultCollation();
-        if (ctx != null && ctx.defaultCollation() != null) {
-            CollationContext.setDefaultCollation(ctx.defaultCollation());
-        }
-        try {
-            return doEval(node, ctx);
-        } finally {
-            CollationContext.setDefaultCollation(prevCollation);
-        }
+        return doEval(node, ctx);
     }
 
     private static Sequence doEval(XPathNode node, DynamicContext ctx) {
@@ -411,7 +432,7 @@ public final class XPathEvaluator {
             Item itm = allItems.get(i);
             int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
             NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
+            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
             if (testPredicates(predicates, innerCtx)) {
                 result.add(itm);
             }
@@ -516,7 +537,7 @@ public final class XPathEvaluator {
                 || (clark != null && ctx.vars().containsKey("$" + clark)) || ctx.vars().containsKey("$" + localName)) {
             return Sequence.empty();
         }
-        if (ctx.controller() != null && !ctx.isDynamicEvaluation() && !INSIDE_FUNCTION_ITEM.get()) {
+        if (ctx.controller() != null && !ctx.isDynamicEvaluation() && !ctx.insideFunctionItem()) {
             Frame f = ctx.controller().currentFrame();
             if (f != null && (f.hasVariable(varName) || (eqName != null && f.hasVariable(eqName))
                     || (clark != null && f.hasVariable(clark)) || f.hasVariable(localName))) {
@@ -636,7 +657,7 @@ public final class XPathEvaluator {
             }
             int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
             NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
+            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
             Sequence res = eval(right, innerCtx);
             if (res != null && !res.isEmpty()) {
                 SequenceIterator rit = res.iterate();
@@ -863,7 +884,7 @@ public final class XPathEvaluator {
                 int count = currentCandidates.size();
                 for (int i = 0; i < count; i++) {
                     NodeItem ni = currentCandidates.get(i);
-                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots());
+                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
                     Sequence res = eval(pred, stepCtx);
                     Item head = res.head();
                     if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {

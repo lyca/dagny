@@ -226,4 +226,28 @@ class InlineFunctionFocusIsolationTest {
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
+
+    @Test
+    @DisplayName("Test 8: Function called from inside inline function can access global variable")
+    void testFunctionInsideInlineAccessesGlobalVariable() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    xmlns:my="http://example.com/fn">
+                    <xsl:variable name="globalMsg" select="'hello from global'"/>
+                    <xsl:function name="my:readGlobal" as="xs:string" visibility="public">
+                        <xsl:sequence select="$globalMsg"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <xsl:variable name="inlineFn" select="function() { my:readGlobal() }"/>
+                        <out><xsl:value-of select="$inlineFn()"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        String result = transform(xml, xslt);
+        assertThat(result).contains(">hello from global</out>");
+    }
 }

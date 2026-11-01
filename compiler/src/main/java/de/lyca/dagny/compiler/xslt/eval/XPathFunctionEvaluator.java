@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
+import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -63,15 +64,8 @@ final class XPathFunctionEvaluator {
                         localVars.put(paramName.substring(colon + 1), argVal);
                     }
                 }
-                DynamicContext innerCtx = ctx.forFunctionBody(localVars, localSlots);
-                boolean prevInside = XPathEvaluator.INSIDE_FUNCTION_ITEM.get();
-                XPathEvaluator.INSIDE_FUNCTION_ITEM.set(true);
-                Sequence res;
-                try {
-                    res = XPathEvaluator.eval(inlineFn.body(), innerCtx);
-                } finally {
-                    XPathEvaluator.INSIDE_FUNCTION_ITEM.set(prevInside);
-                }
+                DynamicContext innerCtx = ctx.forFunctionBody(localVars, localSlots).withInsideFunctionItem(true);
+                Sequence res = XPathEvaluator.eval(inlineFn.body(), innerCtx);
                 if (inlineFn.returnType() != null) {
                     res = TypeValidator.validateAndCoerceFunctionReturn("inline function return", res, inlineFn.returnType());
                 }
@@ -376,7 +370,7 @@ final class XPathFunctionEvaluator {
                     if (ctx.isDynamicEvaluation()) {
                         throw new XsltDynamicError("XTDE3160", "fn:" + name + "() is not allowed in dynamic XPath evaluation");
                     }
-                    if (XPathEvaluator.INSIDE_FUNCTION_ITEM.get()) {
+                    if (ctx.insideFunctionItem()) {
                         return Sequence.empty();
                     }
                     if (ctx.controller() != null) {
@@ -1196,7 +1190,10 @@ final class XPathFunctionEvaluator {
                 break;
             case "default-collation":
                 if (arity == 0) {
-                    return StringValue.of("http://www.w3.org/2005/xpath-functions/collation/codepoint");
+                    if (ctx != null && ctx.defaultCollation() != null && !ctx.defaultCollation().isBlank()) {
+                        return StringValue.of(ctx.defaultCollation());
+                    }
+                    return StringValue.of(CollationContext.getDefaultCollation());
                 }
                 break;
             default:

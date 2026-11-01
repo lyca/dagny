@@ -379,7 +379,8 @@ final class XPathStreamedPathEvaluator {
                 ctx.isSchemaAware(),
                 ctx.defaultCollation(),
                 ctx.isStaticContext(),
-                ctx.slots()
+                ctx.slots(),
+                ctx.insideFunctionItem()
         );
     }
 

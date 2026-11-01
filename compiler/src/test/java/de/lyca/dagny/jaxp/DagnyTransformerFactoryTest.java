@@ -160,4 +160,26 @@ class DagnyTransformerFactoryTest {
         int targetElemCode = customPool.allocate("", "", "target-element");
         assertThat(customPool.getLocalName(targetElemCode)).isEqualTo("target-element");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Verify UNMANAGED_CONTROLLER is cleaned up after transform when no outer unmanaged context was active")
+    void testUnmanagedControllerCleanedUpAfterTransform() throws Exception {
+        de.lyca.dagny.runtime.transform.TransformRuntime.resetUnmanagedController();
+        assertThat(de.lyca.dagny.runtime.transform.TransformRuntime.hasUnmanagedController()).isFalse();
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>test</out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        TransformerFactory factory = new DagnyTransformerFactory();
+        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
+        StringWriter writer = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(writer));
+
+        assertThat(writer.toString()).contains("<out>test</out>");
+        assertThat(de.lyca.dagny.runtime.transform.TransformRuntime.hasUnmanagedController()).isFalse();
+    }
 }

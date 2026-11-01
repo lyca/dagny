@@ -90,7 +90,7 @@ public final class TransformRuntime {
 
     // --- Ambient / Fallback Controller for unmanaged threads ---
 
-    private static final ThreadLocal<Controller> UNMANAGED_CONTROLLER = ThreadLocal.withInitial(Controller::new);
+    private static final ThreadLocal<Controller> UNMANAGED_CONTROLLER = new ThreadLocal<>();
 
     private static final Controller.VariableBinder VARIABLE_BINDER = new Controller.VariableBinder() {
         @Override
@@ -152,16 +152,30 @@ public final class TransformRuntime {
         Controller.setFallbackSupplier(UNMANAGED_CONTROLLER::get);
         Controller.setDefaultVariableBinder(VARIABLE_BINDER);
     }
-    private static volatile CompiledStylesheet activeStylesheetFallback;
-    private static volatile FlatNodeStore currentStylesheetStore;
+
+    public static boolean hasUnmanagedController() {
+        return UNMANAGED_CONTROLLER.get() != null;
+    }
 
     public static Controller getController() {
         Controller ctrl = Controller.current();
-        return ctrl != null ? ctrl : UNMANAGED_CONTROLLER.get();
+        if (ctrl != null) {
+            return ctrl;
+        }
+        Controller unmanaged = UNMANAGED_CONTROLLER.get();
+        if (unmanaged == null) {
+            unmanaged = new Controller();
+            UNMANAGED_CONTROLLER.set(unmanaged);
+        }
+        return unmanaged;
+    }
+
+    public static void resetUnmanagedController() {
+        UNMANAGED_CONTROLLER.remove();
     }
 
     public static void clearUnboundController() {
-        UNMANAGED_CONTROLLER.remove();
+        resetUnmanagedController();
     }
 
     public static void inheritAmbientState(Controller target) {
@@ -239,25 +253,23 @@ public final class TransformRuntime {
         if (ctrl != null) {
             ctrl.reset();
         } else {
-            UNMANAGED_CONTROLLER.get().reset();
+            Controller unmanaged = UNMANAGED_CONTROLLER.get();
+            if (unmanaged != null) {
+                unmanaged.reset();
+            }
         }
     }
 
     public static void setActiveStylesheet(CompiledStylesheet stylesheet) {
-        Controller ctrl = getController();
+        Controller ctrl = Controller.current();
         if (ctrl != null) {
             ctrl.setActiveCompiledStylesheet(stylesheet);
-        } else {
-            activeStylesheetFallback = stylesheet;
         }
     }
 
     public static CompiledStylesheet getActiveStylesheet() {
-        Controller ctrl = getController();
-        if (ctrl != null && ctrl.activeCompiledStylesheet() != null) {
-            return ctrl.activeCompiledStylesheet();
-        }
-        return activeStylesheetFallback;
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.activeCompiledStylesheet() : null;
     }
 
     public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) {
@@ -1728,13 +1740,15 @@ public final class TransformRuntime {
     }
 
     public static void setCurrentStylesheetStore(FlatNodeStore store) {
-        currentStylesheetStore = store;
-        getController().setStylesheetStore(store);
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            ctrl.setStylesheetStore(store);
+        }
     }
 
     public static FlatNodeStore getCurrentStylesheetStore() {
-        if (currentStylesheetStore != null) return currentStylesheetStore;
-        return (FlatNodeStore) getController().stylesheetStore();
+        Controller ctrl = Controller.current();
+        return ctrl != null ? (FlatNodeStore) ctrl.stylesheetStore() : null;
     }
 
     public static void setCurrentStylesheet(Object stylesheet) {

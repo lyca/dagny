@@ -470,7 +470,9 @@ class ControllerTest {
                 "STYLESHEET_MODES",
                 "ELEMENT_CONTEXTS",
                 "ATTRIBUTE_CONTEXTS",
-                "STYLESHEET_INITIALIZERS"
+                "STYLESHEET_INITIALIZERS",
+                "activeStylesheetFallback",
+                "currentStylesheetStore"
         );
         for (java.lang.reflect.Field field : TransformRuntime.class.getDeclaredFields()) {
             assertThat(forbiddenTransformRuntimeFields).doesNotContain(field.getName());
@@ -483,5 +485,37 @@ class ControllerTest {
         for (java.lang.reflect.Field field : de.lyca.dagny.runtime.accumulator.AccumulatorRuntime.class.getDeclaredFields()) {
             assertThat(field.getName()).isNotEqualTo("STYLESHEET_ACCUMULATORS");
         }
+    }
+
+    @Test
+    @DisplayName("CollationContext.getDefaultCollation reads from active Controller without ThreadLocal mutation")
+    void testCollationContextReadsFromController() throws Exception {
+        de.lyca.dagny.runtime.collation.CollationContext.clear();
+        assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
+                .isEqualTo(de.lyca.dagny.runtime.collation.CollationRegistry.CODEPOINT_URI);
+
+        Controller c = new Controller();
+        c.setDefaultCollation("http://www.w3.org/2013/collation/UCA?lang=de");
+        c.run(() -> {
+            assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
+                    .isEqualTo("http://www.w3.org/2013/collation/UCA?lang=de");
+        });
+
+        assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
+                .isEqualTo(de.lyca.dagny.runtime.collation.CollationRegistry.CODEPOINT_URI);
+    }
+
+    @Test
+    @DisplayName("TransformRuntime manages UNMANAGED_CONTROLLER lifecycle properly")
+    void testUnmanagedControllerLifecycle() {
+        TransformRuntime.resetUnmanagedController();
+        assertThat(TransformRuntime.hasUnmanagedController()).isFalse();
+
+        Controller ctrl = TransformRuntime.getController();
+        assertThat(ctrl).isNotNull();
+        assertThat(TransformRuntime.hasUnmanagedController()).isTrue();
+
+        TransformRuntime.resetUnmanagedController();
+        assertThat(TransformRuntime.hasUnmanagedController()).isFalse();
     }
 }
