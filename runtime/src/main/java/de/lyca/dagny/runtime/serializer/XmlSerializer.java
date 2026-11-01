@@ -323,6 +323,15 @@ public class XmlSerializer {
         return hasWrittenContent;
     }
 
+    public void startDocument() {
+    }
+
+    public void endDocument() {
+    }
+
+    public void setBaseUri(String baseUri) {
+    }
+
     public void ensureDocumentEnded() {
         try {
             closeCdataIfNeeded();

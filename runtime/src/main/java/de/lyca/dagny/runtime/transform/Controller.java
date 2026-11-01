@@ -558,6 +558,10 @@ public final class Controller {
         return !streamCopyElementStack.isEmpty() && streamCopyElementStack.pop();
     }
 
+    public Boolean popStreamCopyKind() {
+        return !streamCopyElementStack.isEmpty() ? streamCopyElementStack.pop() : null;
+    }
+
     public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
         int curPos = currentPosition();

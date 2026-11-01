@@ -39,6 +39,7 @@ public class CaptureSerializer extends XmlSerializer {
     private final List<Item> capturedItems = new ArrayList<>();
 
     private int elementDepth = 0;
+    private boolean hasDocumentRoot = false;
     private FlatNodeStoreBuilder elemBuilder = null;
     private final Deque<Integer> elemIdStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
@@ -96,6 +97,36 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     @Override
+    public void startDocument() {
+        if (elemBuilder == null && elementDepth == 0) {
+            elemBuilder = FlatNodeStore.builder(resolveNamePool());
+            String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
+            if (curBase != null) {
+                elemBuilder.setBaseUri(curBase);
+            }
+            elemBuilder.startDocument();
+            hasDocumentRoot = true;
+        }
+    }
+
+    @Override
+    public void setBaseUri(String baseUri) {
+        if (elemBuilder != null && baseUri != null && !baseUri.isEmpty()) {
+            elemBuilder.setBaseUri(baseUri);
+        }
+    }
+
+    @Override
+    public void endDocument() {
+        if (hasDocumentRoot && elementDepth == 0 && elemBuilder != null) {
+            elemBuilder.endDocument();
+            FlatNodeStore store = elemBuilder.build();
+            capturedItems.add(NodeItem.of(store, store.getDocumentNode()));
+            elemBuilder = null;
+            hasDocumentRoot = false;
+        }
+    }
+
     public boolean hasActiveDefaultNamespace() {
         for (Map<String, String> scope : nsScopeStack) {
             if (scope.containsKey("")) {
@@ -136,7 +167,7 @@ public class CaptureSerializer extends XmlSerializer {
 
     public void recordItem(Item item) {
         if (item == null) return;
-        if (elementDepth > 0) {
+        if (elementDepth > 0 || hasDocumentRoot) {
             if (item instanceof NodeItem ni) {
                 if (!lastWasAtomicStack.isEmpty()) {
                     lastWasAtomicStack.pop();
@@ -167,6 +198,10 @@ public class CaptureSerializer extends XmlSerializer {
                 recordItem(it.next());
             }
         }
+    }
+
+    public boolean hasCapturedSequence() {
+        return capturedSequence != null;
     }
 
     public void setCapturedSequence(Sequence seq) {
@@ -217,7 +252,7 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
-        if (elementDepth > 0) {
+        if (elementDepth > 0 || hasDocumentRoot) {
             if (!lastWasAtomicStack.isEmpty()) {
                 lastWasAtomicStack.pop();
                 lastWasAtomicStack.push(false);
@@ -239,7 +274,7 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void atomicValue(String val) {
         if (val == null) return;
-        if (elementDepth > 0) {
+        if (elementDepth > 0 || hasDocumentRoot) {
             boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
             if (lastWasAtomic) {
                 elemBuilder.addText(" ");
@@ -256,8 +291,8 @@ public class CaptureSerializer extends XmlSerializer {
 
     @Override
     public void startElement(String prefix, String localName, String uri) {
-        boolean isRoot = (elementDepth == 0);
-        if (isRoot) {
+        boolean isRoot = (elementDepth == 0 && !hasDocumentRoot);
+        if (isRoot || elemBuilder == null) {
             elemBuilder = FlatNodeStore.builder(resolveNamePool());
             String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
             if (curBase != null) {
@@ -304,7 +339,7 @@ public class CaptureSerializer extends XmlSerializer {
             elemBuilder.endElement();
             elemIdStack.pop();
             elementDepth--;
-            if (elementDepth == 0) {
+            if (elementDepth == 0 && !hasDocumentRoot) {
                 FlatNodeStore store = elemBuilder.build();
                 int rootElem = 0;
                 capturedItems.add(NodeItem.of(store, rootElem));
@@ -399,7 +434,7 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void comment(CharSequence text) {
         CharSequence t = text != null ? text : "";
-        if (elementDepth > 0) {
+        if (elementDepth > 0 || hasDocumentRoot) {
             elemBuilder.addComment(t);
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
@@ -413,7 +448,7 @@ public class CaptureSerializer extends XmlSerializer {
     public void processingInstruction(String target, CharSequence data) {
         String tgt = target != null ? target : "";
         CharSequence d = data != null ? data : "";
-        if (elementDepth > 0) {
+        if (elementDepth > 0 || hasDocumentRoot) {
             elemBuilder.addProcessingInstruction(tgt, d);
         } else {
             FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());

@@ -1588,7 +1588,7 @@ public final class AstInstructionEvaluator {
             return;
         }
 
-        if (serializer instanceof CaptureSerializer cs) {
+        if (serializer instanceof CaptureSerializer cs && cs.getElementDepth() == 0) {
             cs.setCapturedSequence(result);
         }
 

@@ -85,10 +85,7 @@ class W3cConformanceTest {
                 List<String> progressions = passManager.getProgressions();
                 if (!progressions.isEmpty()) {
                     System.out.println("\nPROGRESSIONS DETECTED (" + progressions.size() + " cases newly passing):");
-                    progressions.stream().limit(15).forEach(p -> System.out.println("  + " + p));
-                    if (progressions.size() > 15) {
-                        System.out.println("  ... and " + (progressions.size() - 15) + " more progressions.");
-                    }
+                    progressions.forEach(p -> System.out.println("  + " + p));
                     System.out.println("Run with -PupdateExpectedPass=true to update the baseline.");
                 }
 
@@ -149,6 +146,14 @@ class W3cConformanceTest {
 
         List<TestSetDescriptor> matchingTestSets = new ArrayList<>();
 
+        java.util.regex.Pattern filterPattern = null;
+        if (!filter.isEmpty() && (filter.startsWith("^") || filter.contains("|") || filter.endsWith("$"))) {
+            try {
+                filterPattern = java.util.regex.Pattern.compile(filter);
+            } catch (java.util.regex.PatternSyntaxException ignored) {
+            }
+        }
+
         for (int i = 0; i < testSetNodes.getLength(); i++) {
             Element tsElem = (Element) testSetNodes.item(i);
             String name = tsElem.getAttribute("name");
@@ -161,7 +166,10 @@ class W3cConformanceTest {
                 continue;
             }
 
-            if (filter.isEmpty() || name.contains(filter) || relFile.contains(filter)) {
+            boolean matches = (filterPattern != null)
+                    ? filterPattern.matcher(name).find()
+                    : (filter.isEmpty() || name.contains(filter) || relFile.contains(filter));
+            if (matches) {
                 matchingTestSets.add(new TestSetDescriptor(name, relFile));
             }
         }

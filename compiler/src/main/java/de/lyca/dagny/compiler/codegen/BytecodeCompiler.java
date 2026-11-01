@@ -1462,7 +1462,7 @@ public final class BytecodeCompiler {
             ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
             clb.withMethodBody("getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter), ClassFile.ACC_PUBLIC, cob -> {
                 emitLoadConstant(cob, execIdx, cdExecutable);
-                cob.invokevirtual(cdExecutable, "whitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter));
+                cob.invokevirtual(cdExecutable, "getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter));
                 cob.areturn();
             });
             clb.withMethodBody("getExecutable", MethodTypeDesc.of(cdExecutable), ClassFile.ACC_PUBLIC, cob -> {

@@ -366,7 +366,7 @@ public final class StaticChecker {
                 if (target == null) {
                     throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
                 }
-                if (isTopLevelRule && "abstract".equals(target.visibility())) {
+                if (isTopLevelRule && "abstract".equals(target.visibility()) && (target.body() == null || target.body().isEmpty())) {
                     throw new XsltStaticError("XTSE3080", "Cannot call abstract template from top-level package: " + call.name());
                 }
                 Map<String, ParamInstruction> declaredNonTunnelParams = new HashMap<>();

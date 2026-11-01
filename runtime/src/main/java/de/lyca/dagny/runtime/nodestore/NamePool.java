@@ -172,10 +172,10 @@ public final class NamePool {
 
     private NamePool(NamePool parent) {
         this.parent = Objects.requireNonNull(parent, "parent must not be null");
-        this.nextUriCode = new AtomicInteger(Math.max(10, parent.nextUriCode.get()));
-        this.nextPrefixCode = new AtomicInteger(Math.max(6, parent.nextPrefixCode.get()));
-        this.nextLocalNameCode = new AtomicInteger(Math.max(1, parent.nextLocalNameCode.get()));
-        this.nextDynamicCode = new AtomicInteger(Math.max(DYNAMIC_BASE, parent.nextDynamicCode.get()));
+        this.nextUriCode = parent.nextUriCode;
+        this.nextPrefixCode = parent.nextPrefixCode;
+        this.nextLocalNameCode = parent.nextLocalNameCode;
+        this.nextDynamicCode = parent.nextDynamicCode;
     }
 
     public NamePool createChildPool() {

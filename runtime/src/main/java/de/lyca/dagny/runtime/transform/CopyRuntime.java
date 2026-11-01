@@ -163,6 +163,55 @@ public final class CopyRuntime {
 
     // --- Deep Copy (xsl:copy / xsl:copy-of) Methods ---
 
+    public record CopyContext(NodeStore store, int contextNode) {}
+
+    public static CopyContext copyStartSelect(NodeStore store, int contextNode, Object selectAst, boolean copyNamespaces, XmlSerializer serializer) {
+        return copyStartSelect(Controller.current(), store, contextNode, selectAst, copyNamespaces, serializer);
+    }
+
+    public static CopyContext copyStartSelect(Controller ctrl, NodeStore store, int contextNode, Object selectAst, boolean copyNamespaces, XmlSerializer serializer) {
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        if (selectAst != null) {
+            Sequence seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
+            if (seq == null || seq.isEmpty()) {
+                return null;
+            }
+            SequenceIterator it = seq.iterate();
+            Item first = it.next();
+            if (it.hasNext()) {
+                throw new XsltTypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
+            }
+            if (first instanceof AtomicItem ai) {
+                serializer.atomicValue(ai.stringValue());
+                return null;
+            } else if (first instanceof StreamedNodeItem sni) {
+                boolean hasChildren = copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
+                if (!hasChildren) return null;
+                if (ctrl != null) {
+                    ctrl.enterFocusEstablished();
+                    ctrl.pushIteration(1, 1);
+                }
+                return new CopyContext(null, -1);
+            } else if (first instanceof NodeItem ni) {
+                boolean hasChildren = copyStartNode(ctrl, ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
+                if (!hasChildren) return null;
+                if (ctrl != null) {
+                    ctrl.enterFocusEstablished();
+                    ctrl.pushIteration(1, 1);
+                }
+                return new CopyContext(ni.nodeStore(), ni.nodeId());
+            } else {
+                serializer.atomicValue(first.stringValue());
+                return null;
+            }
+        }
+        boolean hasChildren = copyStart(ctrl, store, contextNode, null, copyNamespaces, serializer);
+        if (!hasChildren) return null;
+        return new CopyContext(store, contextNode);
+    }
+
     public static boolean copyStart(NodeStore store, int contextNode, XmlSerializer serializer) {
         return copyStart(Controller.current(), store, contextNode, null, true, serializer);
     }
@@ -245,7 +294,7 @@ public final class CopyRuntime {
             if (serializer.hasAsType() && serializer.getElementDepth() == 1) {
                 String base = store.getBaseUri(contextNode);
                 if (base != null && !base.isEmpty()) {
-                    serializer.attribute("xml:base", base);
+                    serializer.setBaseUri(base);
                 }
             }
 
@@ -271,9 +320,7 @@ public final class CopyRuntime {
             if (ctrl != null) {
                 ctrl.pushStreamCopyElement(false);
             }
-            if (serializer instanceof CaptureSerializer cs && cs.hasAsType()) {
-                cs.recordItem(NodeItem.of(store, contextNode));
-            }
+            serializer.startDocument();
             return true;
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
@@ -321,13 +368,23 @@ public final class CopyRuntime {
             ctrl = Controller.current();
         }
         if (ctrl != null) {
-            if (ctrl.popStreamCopyElement()) {
-                serializer.endElement();
+            Boolean isElem = ctrl.popStreamCopyKind();
+            if (isElem != null) {
+                if (isElem) {
+                    serializer.endElement();
+                } else {
+                    serializer.endDocument();
+                }
+                return;
             }
-            return;
         }
-        if (store != null && contextNode >= 0 && store.getNodeKind(contextNode) == NodeKind.ELEMENT) {
-            serializer.endElement();
+        if (store != null && contextNode >= 0) {
+            byte k = store.getNodeKind(contextNode);
+            if (k == NodeKind.ELEMENT) {
+                serializer.endElement();
+            } else if (k == NodeKind.DOCUMENT) {
+                serializer.endDocument();
+            }
         }
     }
 
@@ -355,7 +412,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence()) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
                 return;
             }
         }
@@ -475,7 +532,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence()) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
                 return;
             }
         }

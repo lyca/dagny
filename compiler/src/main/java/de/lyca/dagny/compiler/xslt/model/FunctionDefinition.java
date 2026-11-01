@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TemplateFrame;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -140,6 +141,9 @@ public record FunctionDefinition(
             }
 
             TransformRuntime.enterTemporaryOutputState();
+            if (ctrl != null) {
+                ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
+            }
             try {
                 if (compiled != null && fnIdx != null) {
                     compiled.invokeFunction(fnIdx, ctrl, store, -1, cs);
@@ -147,10 +151,13 @@ public record FunctionDefinition(
                     AstInstructionEvaluator.evaluateFunctionInstructions(store, -1, body, cs.getCapturedItems());
                 }
             } finally {
+                if (ctrl != null) {
+                    ctrl.templateFrameStack().pop();
+                }
                 TransformRuntime.exitTemporaryOutputState();
             }
 
-            Sequence rawResult = cs.toMergedSequence();
+            Sequence rawResult = cs.hasCapturedSequence() ? cs.getCapturedSequence() : cs.toMergedSequence();
             Sequence result = rawResult;
             if (asSequenceType != null) {
                 result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, asSequenceType);

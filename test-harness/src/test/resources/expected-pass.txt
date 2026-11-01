@@ -1,6 +1,5 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-10-31T19:44:12.537479Z
-# Total passing test cases: 10030
+# Total passing test cases: 10194
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -246,6 +245,8 @@ analyze-string-098
 analyze-string-099
 analyze-string-100
 apply-imports-001
+apply-templates-001
+apply-templates-002
 arrays-301
 arrays-302
 arrays-303
@@ -285,6 +286,9 @@ as-0126
 as-0127
 as-0128
 as-0129
+as-0130
+as-0131
+as-0132
 as-0133
 as-0134
 as-0135
@@ -292,6 +296,7 @@ as-0136
 as-0137
 as-0138
 as-0139
+as-0140
 as-0141
 as-0143
 as-0144
@@ -328,6 +333,7 @@ as-1206
 as-1207
 as-1208
 as-1209
+as-1210
 as-1211
 as-1212
 as-1213
@@ -374,8 +380,10 @@ attribute-0802
 attribute-0803
 attribute-0804
 attribute-0805
+attribute-0901
 attribute-0902
 attribute-1301
+attribute-1401
 attribute-set-0101
 attribute-set-0102
 attribute-set-0104
@@ -638,6 +646,7 @@ axes-159
 axes-160
 axes-161
 axes-162
+axes-163
 axes-164
 axes-165
 axes-166
@@ -689,7 +698,10 @@ backwards-021
 backwards-022
 backwards-024
 backwards-026
+backwards-028
+backwards-029
 backwards-032
+backwards-033
 backwards-034
 backwards-035
 backwards-039
@@ -1060,6 +1072,7 @@ choose-1203
 choose-1301
 choose-1401
 choose-1501
+choose-1502
 choose-1601
 choose-1701
 choose-1702
@@ -1198,6 +1211,7 @@ construct-node-009
 construct-node-010
 construct-node-011
 construct-node-012
+construct-node-013
 construct-node-014
 construct-node-015
 construct-node-016
@@ -1220,12 +1234,14 @@ context-item-001
 context-item-002
 context-item-004
 context-item-005
+context-item-006
 context-item-007
 context-item-008
 context-item-009
 context-item-011
 context-item-012
 context-item-013
+context-item-014
 context-item-015
 context-item-016
 context-item-018
@@ -1317,7 +1333,9 @@ copy-2801
 copy-3001
 copy-3002
 copy-3003
+copy-3101
 copy-3102
+copy-3301
 copy-3302
 copy-3401
 copy-3501
@@ -1333,7 +1351,10 @@ copy-4101
 copy-4102
 copy-4201
 copy-4301
+copy-4302
 copy-4303
+copy-4304
+copy-4305
 copy-4306
 copy-4307
 copy-4309
@@ -2117,6 +2138,7 @@ error-1460b
 error-1460c
 error-1460d
 error-1480a
+error-1480b
 error-1490a
 error-1490b
 error-1490c
@@ -2439,6 +2461,7 @@ extension-functions-0101
 extension-functions-0102
 extension-functions-0105
 extension-functions-0106
+extension-functions-0201
 for-001
 for-002
 for-003
@@ -2714,6 +2737,7 @@ function-1003
 function-1004
 function-1005
 function-1007
+function-1009
 function-1011
 function-1012
 function-1013
@@ -2971,6 +2995,7 @@ initial-mode-001
 initial-mode-002
 initial-mode-003
 initial-mode-005
+initial-template-001
 initial-template-080
 initial-template-901
 initial-template-902
@@ -3011,6 +3036,7 @@ iterate-040
 iterate-041
 iterate-043
 iterate-901
+iterate-902
 json-to-xml-001
 json-to-xml-002
 json-to-xml-003
@@ -3397,6 +3423,7 @@ match-265
 match-270
 match-271
 match-272
+match-276
 match-277
 match-279
 match-280
@@ -3883,6 +3910,7 @@ namespace-0908
 namespace-0909
 namespace-0910
 namespace-0911
+namespace-0913
 namespace-1101
 namespace-1102
 namespace-1103
@@ -4051,6 +4079,7 @@ namespace-4006
 namespace-4007
 namespace-4008
 namespace-4009
+namespace-4101
 namespace-4301
 namespace-4302
 namespace-4401
@@ -4263,6 +4292,7 @@ number-1102
 number-1201
 number-1301
 number-1401
+number-1501
 number-1601
 number-1701
 number-1901
@@ -6415,6 +6445,7 @@ result-document-1135
 result-document-1136
 result-document-1138
 result-document-1140
+result-document-1142
 result-document-1201
 result-document-1202
 result-document-1203
@@ -6602,7 +6633,10 @@ seqtor-024
 seqtor-027
 seqtor-028
 seqtor-029
+seqtor-030
 seqtor-031
+seqtor-034
+seqtor-035
 seqtor-036a
 seqtor-036b
 seqtor-036c
@@ -6616,6 +6650,7 @@ seqtor-038b
 seqtor-038c
 seqtor-038d
 seqtor-038e
+seqtor-039e
 seqtor-040a
 seqtor-040b
 seqtor-040c
@@ -6626,6 +6661,7 @@ seqtor-043a
 seqtor-043c
 seqtor-043d
 seqtor-043e
+seqtor-043f
 seqtor-043g
 seqtor-043h
 seqtor-043i
@@ -6642,11 +6678,13 @@ sequence-0112
 sequence-0113
 sequence-0114
 sequence-0115
+sequence-0116
 sequence-0117
 sequence-0118
 sequence-0120
 sequence-0121
 sequence-0123
+sequence-0125
 sequence-0127
 sequence-0131
 sequence-0133
@@ -7460,6 +7498,7 @@ si-attribute-042
 si-attribute-043
 si-attribute-044
 si-attribute-045
+si-attribute-046
 si-attribute-047
 si-attribute-048
 si-attribute-059
@@ -7696,7 +7735,11 @@ si-fork-804
 si-fork-805
 si-fork-806
 si-fork-807
+si-fork-808
+si-fork-808-ns
 si-fork-809
+si-fork-810
+si-fork-811
 si-fork-812
 si-fork-812ns
 si-fork-813
@@ -8281,6 +8324,7 @@ static-010
 static-010a
 static-011
 static-011a
+static-011b
 static-012
 static-012a
 static-013a
@@ -8564,6 +8608,7 @@ su-absorbing-004
 su-absorbing-005
 su-absorbing-006
 su-absorbing-007
+su-absorbing-008
 su-absorbing-009
 su-absorbing-010
 su-absorbing-011
@@ -8607,6 +8652,7 @@ su-shallow-descent-002
 su-shallow-descent-003
 su-shallow-descent-004
 su-shallow-descent-101
+su-shallow-descent-901
 su-shallow-descent-902
 su-shallow-descent-904
 su-shallow-descent-907
@@ -8798,6 +8844,7 @@ sx-gc-eq-022
 sx-gc-eq-023
 sx-gc-eq-024
 sx-gc-eq-025
+sx-gc-eq-027
 sx-gc-eq-028
 sx-gc-eq-103
 sx-gc-eq-104
@@ -8821,6 +8868,7 @@ sx-gc-eq-122
 sx-gc-eq-123
 sx-gc-eq-124
 sx-gc-eq-125
+sx-gc-eq-127
 sx-gc-eq-128
 sx-gc-eq-801
 sx-gc-ge-003
@@ -8846,6 +8894,7 @@ sx-gc-ge-023
 sx-gc-ge-024
 sx-gc-ge-025
 sx-gc-ge-026
+sx-gc-ge-027
 sx-gc-ge-028
 sx-gc-ge-103
 sx-gc-ge-104
@@ -8870,6 +8919,7 @@ sx-gc-ge-123
 sx-gc-ge-124
 sx-gc-ge-125
 sx-gc-ge-126
+sx-gc-ge-127
 sx-gc-ge-128
 sx-gc-gt-003
 sx-gc-gt-004
@@ -8894,6 +8944,7 @@ sx-gc-gt-023
 sx-gc-gt-024
 sx-gc-gt-025
 sx-gc-gt-026
+sx-gc-gt-027
 sx-gc-gt-028
 sx-gc-gt-103
 sx-gc-gt-104
@@ -8918,6 +8969,7 @@ sx-gc-gt-123
 sx-gc-gt-124
 sx-gc-gt-125
 sx-gc-gt-126
+sx-gc-gt-127
 sx-gc-gt-128
 sx-gc-le-003
 sx-gc-le-004
@@ -8942,6 +8994,7 @@ sx-gc-le-023
 sx-gc-le-024
 sx-gc-le-025
 sx-gc-le-026
+sx-gc-le-027
 sx-gc-le-028
 sx-gc-le-103
 sx-gc-le-104
@@ -8966,6 +9019,7 @@ sx-gc-le-123
 sx-gc-le-124
 sx-gc-le-125
 sx-gc-le-126
+sx-gc-le-127
 sx-gc-le-128
 sx-gc-lt-003
 sx-gc-lt-004
@@ -8990,6 +9044,7 @@ sx-gc-lt-023
 sx-gc-lt-024
 sx-gc-lt-025
 sx-gc-lt-026
+sx-gc-lt-027
 sx-gc-lt-028
 sx-gc-lt-103
 sx-gc-lt-104
@@ -9014,6 +9069,7 @@ sx-gc-lt-123
 sx-gc-lt-124
 sx-gc-lt-125
 sx-gc-lt-126
+sx-gc-lt-127
 sx-gc-lt-128
 sx-gc-ne-003
 sx-gc-ne-004
@@ -9038,6 +9094,7 @@ sx-gc-ne-023
 sx-gc-ne-024
 sx-gc-ne-025
 sx-gc-ne-026
+sx-gc-ne-027
 sx-gc-ne-028
 sx-gc-ne-103
 sx-gc-ne-104
@@ -9062,6 +9119,7 @@ sx-gc-ne-123
 sx-gc-ne-124
 sx-gc-ne-125
 sx-gc-ne-126
+sx-gc-ne-127
 sx-gc-ne-128
 sx-if-001
 sx-if-002
@@ -9549,6 +9607,7 @@ type-0174
 type-0175
 type-0202
 type-0203
+type-0303
 type-0401
 type-available-0146
 type-available-0150
@@ -9650,6 +9709,7 @@ use-when-0132
 use-when-0133
 use-when-0134
 use-when-0137
+use-when-0138
 use-when-0139
 use-when-0140
 use-when-0201
@@ -9709,8 +9769,10 @@ use-when-0429
 use-when-0430
 use-when-0431
 use-when-0501
+validation-0101
 validation-0102b
 validation-0103b
+validation-0104
 validation-0105b
 validation-0106a
 variable-0101
@@ -9729,6 +9791,7 @@ variable-0116
 variable-0117
 variable-0118
 variable-0119
+variable-0120
 variable-0121
 variable-0122
 variable-0123
@@ -9793,6 +9856,7 @@ variable-2801
 variable-2901
 variable-3001
 variable-3101
+variable-3201
 variable-3301
 variable-3401
 variable-3501
@@ -10068,6 +10132,9 @@ xml-version-040
 xml-version-041
 xml-version-042
 xpath-compat-0102
+xpath-compat-0105
+xpath-compat-0106
+xpath-compat-0107
 xpath-compat-0109
 xpath-compat-0201
 xpath-compat-0301
@@ -10076,11 +10143,15 @@ xpath-compat-0401
 xpath-compat-0501
 xpath-compat-0701
 xpath-default-namespace-0101
+xpath-default-namespace-0102
 xpath-default-namespace-0103
 xpath-default-namespace-0105
 xpath-default-namespace-0106
+xpath-default-namespace-0107
+xpath-default-namespace-0108
 xpath-default-namespace-0301
 xpath-default-namespace-0401
+xpath-default-namespace-0601
 xpath-default-namespace-0801
 xpath-default-namespace-0901
 xpath-default-namespace-1001

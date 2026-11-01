@@ -134,6 +134,10 @@ public record Executable(
         return whitespaceFilter;
     }
 
+    public WhitespaceFilter whitespaceFilter() {
+        return whitespaceFilter;
+    }
+
     public List<AttributeSetDefinition> getAttributeSets() {
         return attributeSets;
     }

@@ -393,6 +393,9 @@ public final class NodePathFunctions {
                     }
                 }
                 for (int at = src.getFirstAttribute(a); at != -1; at = src.getNextAttribute(at)) {
+                    if (at == srcId) {
+                        continue;
+                    }
                     int atc = src.getNameCode(at);
                     String ap = src.getNamePool().getPrefix(atc);
                     String au = src.getNamePool().getUri(atc);
