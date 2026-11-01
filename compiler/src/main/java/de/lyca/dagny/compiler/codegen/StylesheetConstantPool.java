@@ -30,6 +30,10 @@ public final class StylesheetConstantPool {
         return register(avt);
     }
 
+    public int registerObject(Object obj) {
+        return register(obj);
+    }
+
     public int register(Object constant) {
         Objects.requireNonNull(constant, "Constant cannot be null");
         return indexMap.computeIfAbsent(constant, k -> {

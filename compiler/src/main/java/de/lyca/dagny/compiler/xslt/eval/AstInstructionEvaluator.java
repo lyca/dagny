@@ -33,10 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class AstInstructionEvaluator {
 
-    private static final Map<Integer, EvaluateInstruction> EVALUATE_INSTRUCTIONS = new ConcurrentHashMap<>();
     private static final Map<Integer, DocumentInstruction> REGISTERED_DOCUMENT_INSTRUCTIONS = new ConcurrentHashMap<>();
-    private static final Map<Integer, MapInstruction> MAP_INSTRUCTIONS = new ConcurrentHashMap<>();
-    private static final Map<Integer, MapEntryInstruction> MAP_ENTRY_INSTRUCTIONS = new ConcurrentHashMap<>();
 
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
     private static final ThreadLocal<Map<FunctionCacheKey, Sequence>> FUNCTION_CACHE =
@@ -46,10 +43,6 @@ public final class AstInstructionEvaluator {
 
     public static Map<FunctionCacheKey, Sequence> getFunctionCache() {
         return FUNCTION_CACHE.get();
-    }
-
-    public static void registerEvaluateInstruction(int id, EvaluateInstruction inst) {
-        EVALUATE_INSTRUCTIONS.put(id, inst);
     }
 
     public static Stylesheet getCurrentStylesheet() {
@@ -140,18 +133,10 @@ public final class AstInstructionEvaluator {
         return TransformRuntime.executeFunction(store, contextNode, name, args);
     }
 
-    public static void registerMapEntryInstruction(int id, MapEntryInstruction inst) {
-        MAP_ENTRY_INSTRUCTIONS.put(id, inst);
-    }
-
     public static MapItem evaluateMapEntryInstruction(NodeStore store, int contextNode, MapEntryInstruction entry) {
         MapItem.Builder builder = MapItem.builder();
         collectMapEntries(store, contextNode, List.of(entry), builder);
         return builder.build();
-    }
-
-    public static void registerMapInstruction(int id, MapInstruction inst) {
-        MAP_INSTRUCTIONS.put(id, inst);
     }
 
     public static MapItem evaluateMapInstruction(NodeStore store, int contextNode, MapInstruction mapInst) {
@@ -311,7 +296,7 @@ public final class AstInstructionEvaluator {
                         }
                         TransformRuntime.bindTunnelParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
                     } else {
-                        TransformRuntime.bindTunnelParamLiteral(param.name(), "", param.asType() != null ? param.asType().toString() : null);
+                        TransformRuntime.bindTunnelParam(store, contextNode, param.name(), null, param.asType() != null ? param.asType().toString() : null);
                     }
                 } else {
                     if (param.selectAst() != null) {
@@ -324,7 +309,7 @@ public final class AstInstructionEvaluator {
                         }
                         TransformRuntime.bindParamLiteral(param.name(), sb.toString(), param.asType() != null ? param.asType().toString() : null);
                     } else {
-                        TransformRuntime.bindParamLiteral(param.name(), "", param.asType() != null ? param.asType().toString() : null);
+                        TransformRuntime.bindParam(store, contextNode, param.name(), null, param.asType() != null ? param.asType().toString() : null);
                     }
                 }
             } else if (inst instanceof CallTemplateInstruction call) {
@@ -373,6 +358,9 @@ public final class AstInstructionEvaluator {
                         }
                     }
 
+                    if ("abstract".equals(target.visibility()) || ("hidden".equals(target.visibility()) && (target.body() == null || target.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
+                        throwAbstractTemplateError(target.name());
+                    }
                     TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
                     if (target.contextItemAs() != null || "required".equals(target.contextItemUse())) {
                         TransformInstructionHelper.validateContextItem(TransformRuntime.getController(), store, contextNode, target.contextItemAs(), target.contextItemUse() != null ? target.contextItemUse() : "required");
@@ -740,9 +728,11 @@ public final class AstInstructionEvaluator {
                 for (int j = 0; j < nodes.length; j++) {
                     TransformRuntime.pushIteration(j + 1, nodes.length);
                     TransformRuntime.pushScope();
+                    TransformRuntime.enterTemplateRuleAbsent();
                     try {
                         evaluateFunctionInstructions(store, nodes[j], fe.body(), resultItems);
                     } finally {
+                        TransformRuntime.exitTemplateRuleAbsent();
                         TransformRuntime.popScope();
                         TransformRuntime.popIteration();
                     }
@@ -773,9 +763,11 @@ public final class AstInstructionEvaluator {
                 );
                 for (int g = 0; g < state.groupCount(); g++) {
                     state.enterGroup(g, feg.bindGroup(), feg.bindGroupingKey());
+                    TransformRuntime.enterTemplateRuleAbsent();
                     try {
                         evaluateFunctionInstructions(store, state.getGroupInitialNode(g), feg.body(), resultItems);
                     } finally {
+                        TransformRuntime.exitTemplateRuleAbsent();
                         state.exitGroup();
                     }
                 }
@@ -982,6 +974,9 @@ public final class AstInstructionEvaluator {
                         num.groupingSeparatorAvt(), num.groupingSizeAvt(), num.backwardsCompatible());
                 resultItems.add(StringValue.of(sw.toString()));
             } else if (inst instanceof NextMatchInstruction) {
+                if (TransformRuntime.getCurrentRuleRank() < 0 || TransformRuntime.getCurrentPrecedence() < 0) {
+                    TransformRuntime.raiseNoCurrentTemplateRuleError();
+                }
                 CompiledStylesheet ss = TransformRuntime.getController().activeCompiledStylesheet();
                 if (ss != null) {
                     RecordingXmlSerializer rec = new RecordingXmlSerializer();
@@ -989,6 +984,9 @@ public final class AstInstructionEvaluator {
                     resultItems.add(StringValue.of(rec.recordedText()));
                 }
             } else if (inst instanceof ApplyImportsInstruction) {
+                if (TransformRuntime.getCurrentPrecedence() < 0) {
+                    TransformRuntime.raiseNoCurrentTemplateRuleError();
+                }
                 CompiledStylesheet ss = TransformRuntime.getController().activeCompiledStylesheet();
                 if (ss != null) {
                     RecordingXmlSerializer rec = new RecordingXmlSerializer();
@@ -1571,8 +1569,7 @@ public final class AstInstructionEvaluator {
         return result;
     }
 
-    public static void evaluateDynamic(NodeStore store, int contextNode, int evalId, XmlSerializer serializer) {
-        EvaluateInstruction inst = EVALUATE_INSTRUCTIONS.get(evalId);
+    public static void evaluateDynamic(NodeStore store, int contextNode, EvaluateInstruction inst, XmlSerializer serializer) {
         Sequence result = evaluateDynamicSequence(store, contextNode, inst);
         if (result == null) {
             return;
@@ -1746,6 +1743,7 @@ public final class AstInstructionEvaluator {
         }
         if (isGlobal) {
             TransformRuntime.startEvaluatingVariable(name);
+            TransformRuntime.enterTemplateRuleAbsent();
         }
         Sequence val;
         try {
@@ -1758,6 +1756,7 @@ public final class AstInstructionEvaluator {
             return;
         } finally {
             if (isGlobal) {
+                TransformRuntime.exitTemplateRuleAbsent();
                 TransformRuntime.finishEvaluatingVariable(name);
             }
         }

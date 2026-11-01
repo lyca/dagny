@@ -20,6 +20,7 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.*;
+import java.util.function.BiFunction;
 
 final class InstructionBytecodeCompiler {
     private InstructionBytecodeCompiler() {}
@@ -57,19 +58,20 @@ final class InstructionBytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
         } else {
-            int id = System.identityHashCode(wp);
-            TransformRuntime.registerWithParamBody(id, (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body()));
+            BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body());
+            int idx = constantPool.registerObject(producer);
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.loadConstant(wp.name());
-            cob.loadConstant(id);
+            ClassDesc cdBiFunction = ClassDesc.of("java.util.function.BiFunction");
+            BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
             if (wp.asType() != null) {
                 cob.loadConstant(wp.asType().toString());
             } else {
                 cob.aconst_null();
             }
             cob.invokestatic(cdHelper, "passParamBody",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdBiFunction, ConstantDescs.CD_String));
         }
     }
 
@@ -106,19 +108,20 @@ final class InstructionBytecodeCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
             }
         } else {
-            int id = System.identityHashCode(wp);
-            TransformRuntime.registerWithParamBody(id, (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body()));
+            BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) -> evalWithParamBody(store, contextNode, wp.body());
+            int idx = constantPool.registerObject(producer);
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.loadConstant(wp.name());
-            cob.loadConstant(id);
+            ClassDesc cdBiFunction = ClassDesc.of("java.util.function.BiFunction");
+            BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
             if (wp.asType() != null) {
                 cob.loadConstant(wp.asType().toString());
             } else {
                 cob.aconst_null();
             }
             cob.invokestatic(cdHelper, "passTunnelParamBody",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdBiFunction, ConstantDescs.CD_String));
         }
     }
 
@@ -199,9 +202,12 @@ final class InstructionBytecodeCompiler {
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXmlSerializer
         );
+        ClassDesc cdMergePreparer = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$MergePreparer");
         MethodTypeDesc mergeType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer
+                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer, cdXmlSerializer
         );
+        ClassDesc cdBiFunction = ClassDesc.of("java.util.function.BiFunction");
+        ClassDesc cdDynamicEvaluator = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$DynamicEvaluator");
         ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
         ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
         ClassDesc cdFormatRuntime = ClassDesc.of("de.lyca.dagny.runtime.format.FormatRuntime");
@@ -501,23 +507,25 @@ final class InstructionBytecodeCompiler {
                 cob.aload(oldSer);
                 cob.astore(4);
             } else if (inst instanceof MapInstruction mapInst) {
-                int mapId = System.identityHashCode(mapInst);
-                TransformRuntime.registerMapInstruction(mapId, (store, contextNode) -> Sequence.of(AstInstructionEvaluator.evaluateMapInstruction(store, contextNode, mapInst)));
+                BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) ->
+                        Sequence.of(AstInstructionEvaluator.evaluateMapInstruction(store, contextNode, mapInst));
+                int idx = constantPool.registerObject(producer);
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.loadConstant(mapId);
+                BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
                 cob.aload(4); // serializer
-                cob.invokestatic(cdHelper, "emitMap",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
+                cob.invokestatic(cdHelper, "evaluateMap",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdBiFunction, cdXmlSerializer));
             } else if (inst instanceof MapEntryInstruction mapEntry) {
-                int entryId = System.identityHashCode(mapEntry);
-                TransformRuntime.registerMapEntryInstruction(entryId, (store, contextNode) -> Sequence.of(AstInstructionEvaluator.evaluateMapEntryInstruction(store, contextNode, mapEntry)));
+                BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) ->
+                        Sequence.of(AstInstructionEvaluator.evaluateMapEntryInstruction(store, contextNode, mapEntry));
+                int idx = constantPool.registerObject(producer);
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.loadConstant(entryId);
+                BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
                 cob.aload(4); // serializer
                 cob.invokestatic(cdHelper, "emitMapEntry",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdBiFunction, cdXmlSerializer));
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null || seq.selectAst() != null) {
                     cob.aload(2); // store
@@ -997,14 +1005,15 @@ final class InstructionBytecodeCompiler {
                 }
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
-                TransformRuntime.registerDynamicEvaluator(evalInst.id(), (store, contextNode, serializer) ->
-                        AstInstructionEvaluator.evaluateDynamic(store, contextNode, evalInst.id(), serializer));
+                TransformRuntime.DynamicEvaluator evaluator = (store, contextNode, serializer) ->
+                        AstInstructionEvaluator.evaluateDynamic(store, contextNode, evalInst, serializer);
+                int idx = constantPool.registerObject(evaluator);
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.loadConstant(evalInst.id());
+                BytecodeCompiler.emitLoadConstant(cob, idx, cdDynamicEvaluator);
                 cob.aload(4); // serializer
                 cob.invokestatic(cdHelper, "evaluateDynamic",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdDynamicEvaluator, cdXmlSerializer));
 
             } else if (inst instanceof ApplyImportsInstruction applyImports) {
                 List<WithParamInstruction> nonTunnel = applyImports.withParams() != null
@@ -1889,13 +1898,13 @@ final class InstructionBytecodeCompiler {
                 }
             } else if (inst instanceof MergeInstruction mi) {
                 int miIdx = currentMergeIndexMap.get(mi);
-                int mergeId = System.identityHashCode(mi);
-                TransformRuntime.registerMergeInstruction(mergeId, (store, contextNode) -> MergePreparer.prepareMerge(store, contextNode, mi));
+                TransformRuntime.MergePreparer preparer = (store, contextNode) -> MergePreparer.prepareMerge(store, contextNode, mi);
+                int idx = constantPool.registerObject(preparer);
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.loadConstant(mergeId);
+                BytecodeCompiler.emitLoadConstant(cob, idx, cdMergePreparer);
                 cob.aload(4); // serializer
                 cob.invokevirtual(thisClass, "merge_" + miIdx, mergeType);
             } else if (inst instanceof UnsupportedInstruction ui) {

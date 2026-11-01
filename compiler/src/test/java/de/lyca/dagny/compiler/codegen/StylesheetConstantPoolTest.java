@@ -239,4 +239,55 @@ class StylesheetConstantPoolTest {
                 .contains("<section><item>Header 1</item><item>Para 1</item></section>")
                 .contains("<section><item>Header 2</item><item>Para 2</item></section>");
     }
+
+    @Test
+    void testRegisterObjectAndCallbackEmbedding() {
+        StylesheetConstantPool pool = new StylesheetConstantPool();
+        java.util.function.BiFunction<Object, Object, Object> callback = (a, b) -> a;
+        int idx = pool.registerObject(callback);
+        assertThat(idx).isEqualTo(0);
+        assertThat(pool.registerObject(callback)).isEqualTo(0);
+        assertThat(pool.build()).containsExactly(callback);
+    }
+
+    @Test
+    void testWithParamCallbackInConstantPool() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:call-template name="sub">
+                            <xsl:with-param name="p">
+                                <wrapped><xsl:value-of select="'val'"/></wrapped>
+                            </xsl:with-param>
+                        </xsl:call-template>
+                    </xsl:template>
+                    <xsl:template name="sub">
+                        <xsl:param name="p"/>
+                        <out><xsl:copy-of select="$p"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        StylesheetConstantPool pool = new StylesheetConstantPool();
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet, pool);
+
+        assertThat(compiled).isNotNull();
+        List<Object> constants = pool.build();
+        assertThat(constants).isNotEmpty();
+
+        boolean hasBiFunction = constants.stream()
+                .anyMatch(c -> c instanceof java.util.function.BiFunction);
+        assertThat(hasBiFunction).isTrue();
+
+        String xml = "<doc/>";
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        StringWriter writer = new StringWriter();
+        compiled.transform(xmlStore, new XmlSerializer(writer));
+
+        assertThat(writer.toString()).contains("<out><wrapped>val</wrapped></out>");
+    }
 }

@@ -474,8 +474,8 @@ public class InstructionBuilder {
     }
 
     public NextMatchInstruction parseNextMatch(FlatNodeStore store, int elemId, ParseContext context) {
-        if (context.templateDepth() <= 0) {
-            throw new XsltStaticError("XTSE0010", "xsl:next-match is only allowed within an xsl:template or xsl:attribute-set");
+        if (context.inFunction()) {
+            throw new XsltStaticError("XTSE0010", "xsl:next-match is not allowed within xsl:function");
         }
         List<WithParamInstruction> withParams = new ArrayList<>();
         List<XsltInstruction> fallbacks = new ArrayList<>();
@@ -495,8 +495,8 @@ public class InstructionBuilder {
     }
 
     public ApplyImportsInstruction parseApplyImports(FlatNodeStore store, int elemId, ParseContext context) {
-        if (context.templateDepth() <= 0) {
-            throw new XsltStaticError("XTSE0010", "xsl:apply-imports is only allowed within an xsl:template");
+        if (context.inFunction()) {
+            throw new XsltStaticError("XTSE0010", "xsl:apply-imports is not allowed within xsl:function");
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         if (context.inOverride()) {
@@ -635,7 +635,7 @@ public class InstructionBuilder {
             body = List.of();
         }
         SequenceType asType = paramContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(paramContext.getAttribute(store, elemId, "as").trim(), store, elemId, paramContext.xpathDefaultNamespace()) : null;
-        LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, true);
+        LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, "XTTE0600");
         return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
     }
 
@@ -1267,7 +1267,6 @@ public class InstructionBuilder {
                 xpathDefaultNs,
                 defaultCollation
         );
-        AstInstructionEvaluator.registerEvaluateInstruction(evalId, inst);
         return inst;
     }
 }

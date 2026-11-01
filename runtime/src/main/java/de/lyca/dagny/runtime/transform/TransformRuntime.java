@@ -27,6 +27,8 @@ import de.lyca.dagny.runtime.xdm.*;
 
 import java.io.StringWriter;
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -40,8 +42,13 @@ public final class TransformRuntime {
     // --- Functional extension points for compiler-provided producers ---
 
     @FunctionalInterface
-    public interface SequenceProducer {
+    public interface SequenceProducer extends BiFunction<NodeStore, Integer, Sequence> {
         Sequence produce(NodeStore store, int contextNode);
+
+        @Override
+        default Sequence apply(NodeStore store, Integer contextNode) {
+            return produce(store, contextNode != null ? contextNode : NodeStore.NULL_NODE);
+        }
     }
 
     @FunctionalInterface
@@ -50,8 +57,13 @@ public final class TransformRuntime {
     }
 
     @FunctionalInterface
-    public interface MergePreparer {
+    public interface MergePreparer extends BiFunction<NodeStore, Integer, MergeExecutionState> {
         MergeExecutionState prepare(NodeStore store, int contextNode);
+
+        @Override
+        default MergeExecutionState apply(NodeStore store, Integer contextNode) {
+            return prepare(store, contextNode != null ? contextNode : NodeStore.NULL_NODE);
+        }
     }
 
     @FunctionalInterface
@@ -83,11 +95,7 @@ public final class TransformRuntime {
     static final Map<String, ModeConfig> STYLESHEET_MODES = new ConcurrentHashMap<>();
     static final Map<String, Map<Integer, DynamicElementContext>> ELEMENT_CONTEXTS = new ConcurrentHashMap<>();
     static final Map<String, Map<Integer, Map<String, String>>> ATTRIBUTE_CONTEXTS = new ConcurrentHashMap<>();
-    private static final Map<Integer, SequenceProducer> WITH_PARAM_PRODUCERS = new ConcurrentHashMap<>();
     private static final Map<Integer, InstructionExecutor> DOCUMENT_EXECUTORS = new ConcurrentHashMap<>();
-    private static final Map<Integer, SequenceProducer> MAP_PRODUCERS = new ConcurrentHashMap<>();
-    private static final Map<Integer, DynamicEvaluator> DYNAMIC_EVALUATORS = new ConcurrentHashMap<>();
-    private static final Map<Integer, MergePreparer> MERGE_PREPARERS = new ConcurrentHashMap<>();
     private static final Map<String, StylesheetInitializer> STYLESHEET_INITIALIZERS = new ConcurrentHashMap<>();
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
@@ -305,11 +313,7 @@ public final class TransformRuntime {
         STYLESHEET_MODES.clear();
         ELEMENT_CONTEXTS.clear();
         ATTRIBUTE_CONTEXTS.clear();
-        WITH_PARAM_PRODUCERS.clear();
         DOCUMENT_EXECUTORS.clear();
-        MAP_PRODUCERS.clear();
-        DYNAMIC_EVALUATORS.clear();
-        MERGE_PREPARERS.clear();
         STYLESHEET_INITIALIZERS.clear();
     }
 
@@ -436,36 +440,8 @@ public final class TransformRuntime {
                 .put(id, inScopeNs != null ? Map.copyOf(inScopeNs) : Map.of());
     }
 
-    public static void registerWithParamBody(int id, SequenceProducer producer) {
-        if (producer != null) WITH_PARAM_PRODUCERS.put(id, producer);
-    }
-
     public static void registerDocumentInstruction(int id, InstructionExecutor executor) {
         if (executor != null) DOCUMENT_EXECUTORS.put(id, executor);
-    }
-
-    public static void registerMapInstruction(int id, SequenceProducer producer) {
-        if (producer != null) MAP_PRODUCERS.put(id, producer);
-    }
-
-    public static void registerMapEntryInstruction(int id, SequenceProducer producer) {
-        if (producer != null) MAP_PRODUCERS.put(id, producer);
-    }
-
-    public static void registerDynamicEvaluator(int id, DynamicEvaluator evaluator) {
-        if (evaluator != null) DYNAMIC_EVALUATORS.put(id, evaluator);
-    }
-
-    public static void registerEvaluateInstruction(int id, DynamicEvaluator evaluator) {
-        registerDynamicEvaluator(id, evaluator);
-    }
-
-    public static void registerMergePreparer(int id, MergePreparer preparer) {
-        if (preparer != null) MERGE_PREPARERS.put(id, preparer);
-    }
-
-    public static void registerMergeInstruction(int id, MergePreparer preparer) {
-        registerMergePreparer(id, preparer);
     }
 
     public static void registerStylesheetInitializer(String className, StylesheetInitializer initializer) {
@@ -726,7 +702,19 @@ public final class TransformRuntime {
 
     public static int getCurrentPrecedence() {
         Deque<Integer> s = getController().precedenceStack();
-        return !s.isEmpty() ? s.peek() : Integer.MAX_VALUE;
+        return !s.isEmpty() ? s.peek() : -1;
+    }
+
+    public static void enterTemplateRuleAbsent() {
+        Controller ctrl = getController();
+        ctrl.precedenceStack().push(-1);
+        ctrl.ruleRankStack().push(-1);
+    }
+
+    public static void exitTemplateRuleAbsent() {
+        Controller ctrl = getController();
+        if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
+        if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
     }
 
     public static int getCurrentMinPrecedence() {
@@ -811,13 +799,16 @@ public final class TransformRuntime {
         getController().pendingParamsStack().peek().put(name, val);
     }
 
-    public static void passParamBody(NodeStore store, int contextNode, String name, int id, String asTypeStr) {
-        SequenceProducer p = WITH_PARAM_PRODUCERS.get(id);
-        Sequence val = p != null ? p.produce(store, contextNode) : Sequence.empty();
+    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+        Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         }
         getController().pendingParamsStack().peek().put(name, val);
+    }
+
+    public static Sequence evaluateWithParam(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer) {
+        return producer != null ? producer.apply(store, contextNode) : Sequence.empty();
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst) {
@@ -893,9 +884,8 @@ public final class TransformRuntime {
         getController().tunnelStack().peek().put(name, val);
     }
 
-    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, int id, String asTypeStr) {
-        SequenceProducer p = WITH_PARAM_PRODUCERS.get(id);
-        Sequence val = p != null ? p.produce(store, contextNode) : Sequence.empty();
+    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+        Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         }
@@ -909,11 +899,13 @@ public final class TransformRuntime {
     public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
         Controller ctrl = getController();
         Sequence val = ctrl.tunnelStack().peek().get(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
         }
         if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
+            val = validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
@@ -925,13 +917,15 @@ public final class TransformRuntime {
     public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) {
         Controller ctrl = getController();
         Sequence val = ctrl.tunnelStack().peek().get(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             Sequence captured = ctrl.lastCapturedSequence();
             ctrl.setLastCapturedSequence(null);
             val = captured != null ? captured : TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
         }
         if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
+            val = validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
@@ -1025,15 +1019,16 @@ public final class TransformRuntime {
         return getController().currentlyEvaluatingVariables().contains(name);
     }
 
+    public static String currentlyEvaluatingVariable() {
+        LinkedHashSet<String> vars = getController().currentlyEvaluatingVariables();
+        return vars.isEmpty() ? null : vars.getLast();
+    }
+
     // --- Iteration & Focus & Loops ---
 
-    public static void enterFocusReset() {
-        getController().enterFocusReset();
-    }
-
-    public static void exitFocusReset() {
-        getController().exitFocusReset();
-    }
+    public static void enterFocusReset() { getController().enterFocusReset(); }
+    public static void enterFocusEstablished() { getController().enterFocusEstablished(); }
+    public static void exitFocusReset() { getController().exitFocusReset(); }
 
     public static void pushIteration(int position, int size) {
         getController().pushIteration(position, size);
@@ -1162,8 +1157,8 @@ public final class TransformRuntime {
     }
 
     public static void advanceIterateParams() { IterateRuntime.advanceIterateParams(getController()); }
-    public static void enterIterateBody() { pushScope(); }
-    public static void exitIterateBody() { popScope(); }
+    public static void enterIterateBody() { enterTemplateRuleAbsent(); pushScope(); }
+    public static void exitIterateBody() { popScope(); exitTemplateRuleAbsent(); }
     public static void triggerIterateBreak() { IterateRuntime.triggerIterateBreak(getController()); }
     public static boolean isIterateBreak() { return IterateRuntime.isIterateBreak(getController()); }
     public static void clearIterateBreak() { IterateRuntime.clearIterateBreak(getController()); }
@@ -1329,7 +1324,7 @@ public final class TransformRuntime {
             throw new XsltDynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
         }
 
-        if (serializer != null && !isTemplateReturningSequence()) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.namespace(prefix, uri);
         }
     }
@@ -1383,7 +1378,7 @@ public final class TransformRuntime {
             }
         }
 
-        if (serializer != null && !isTemplateReturningSequence()) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
             serializer.startElement(prefix, local, uri);
         }
     }
@@ -1452,10 +1447,13 @@ public final class TransformRuntime {
         }
     }
 
-    public static void emitMap(NodeStore store, int contextNode, int mapId, XmlSerializer serializer) {
-        SequenceProducer p = MAP_PRODUCERS.get(mapId);
-        if (p != null) {
-            Sequence seq = p.produce(store, contextNode);
+    public static void evaluateMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) {
+        emitMap(store, contextNode, producer, serializer);
+    }
+
+    public static void emitMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) {
+        if (producer != null) {
+            Sequence seq = producer.apply(store, contextNode);
             recordTemplateItems(seq);
             if (serializer != null && seq != null && !seq.isEmpty()) {
                 Item item = seq.head();
@@ -1473,25 +1471,8 @@ public final class TransformRuntime {
         }
     }
 
-    public static void emitMapEntry(NodeStore store, int contextNode, int entryId, XmlSerializer serializer) {
-        SequenceProducer p = MAP_PRODUCERS.get(entryId);
-        if (p != null) {
-            Sequence seq = p.produce(store, contextNode);
-            recordTemplateItems(seq);
-            if (serializer != null && seq != null && !seq.isEmpty()) {
-                Item item = seq.head();
-                if (serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer rxs) {
-                    rxs.recordItem(item);
-                } else if (serializer instanceof CaptureSerializer cs) {
-                    cs.recordItem(item);
-                } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                           "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                    serializer.characters(CopyRuntime.serializeJson((MapItem) item, serializer.getProperties().allowDuplicateNames()), false);
-                } else {
-                    throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
-                }
-            }
-        }
+    public static void emitMapEntry(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) {
+        emitMap(store, contextNode, producer, serializer);
     }
 
     public static void outputAtomicItem(XmlSerializer serializer, Item item) {
@@ -1579,8 +1560,7 @@ public final class TransformRuntime {
         return getController().evaluateAvt(store, contextNode, (Object) avtPattern);
     }
 
-    public static void evaluateDynamic(NodeStore store, int contextNode, int evalId, XmlSerializer serializer) {
-        DynamicEvaluator eval = DYNAMIC_EVALUATORS.get(evalId);
+    public static void evaluateDynamic(NodeStore store, int contextNode, DynamicEvaluator eval, XmlSerializer serializer) {
         if (eval != null) {
             eval.evaluate(store, contextNode, serializer);
         }
@@ -1653,10 +1633,23 @@ public final class TransformRuntime {
 
     // --- Merge & AttributeSets ---
 
-    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, int mergeId) {
-        MergePreparer p = MERGE_PREPARERS.get(mergeId);
-        if (p != null) {
-            return p.prepare(store, contextNode);
+    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, MergePreparer preparer) {
+        if (preparer != null) {
+            return preparer.prepare(store, contextNode);
+        }
+        return new MergeExecutionState(store, List.of());
+    }
+
+    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, MergeExecutionState> preparer) {
+        if (preparer != null) {
+            return preparer.apply(store, contextNode);
+        }
+        return new MergeExecutionState(store, List.of());
+    }
+
+    public static MergeExecutionState prepareMerge(NodeStore store, Consumer<NodeStore> preparer) {
+        if (preparer != null) {
+            preparer.accept(store);
         }
         return new MergeExecutionState(store, List.of());
     }
@@ -1880,43 +1873,18 @@ public final class TransformRuntime {
         return getController().getCurrentGroupingKey();
     }
 
-    public static void pushGroupingContext(NodeStore store, int[] group, Sequence key) {
-        getController().pushGroupingContext(store, group, key);
-    }
-
-    public static void pushGroupingContext(int[] group, Sequence key) {
-        getController().pushGroupingContext(group, key);
-    }
-
-    public static void popGroupingContext() {
-        getController().popGroupingContext();
-    }
-
-    public static void pushMergeContext(Controller.MergeGroup grp) {
-        getController().pushMergeContext(grp);
-    }
-
-    public static void popMergeContext() {
-        getController().popMergeContext();
-    }
-
-    public static Sequence getCurrentMergeGroup(String sourceName) {
-        return getController().getCurrentMergeGroup(sourceName);
-    }
-
-    public static Sequence getCurrentMergeKey() {
-        return getController().getCurrentMergeKey();
-    }
+    public static void pushGroupingContext(NodeStore store, int[] group, Sequence key) { getController().pushGroupingContext(store, group, key); }
+    public static void pushGroupingContext(int[] group, Sequence key) { getController().pushGroupingContext(group, key); }
+    public static void popGroupingContext() { getController().popGroupingContext(); }
+    public static void pushMergeContext(Controller.MergeGroup grp) { getController().pushMergeContext(grp); }
+    public static void popMergeContext() { getController().popMergeContext(); }
+    public static Sequence getCurrentMergeGroup(String sourceName) { return getController().getCurrentMergeGroup(sourceName); }
+    public static Sequence getCurrentMergeKey() { return getController().getCurrentMergeKey(); }
 
     // --- Function Execution ---
 
-    public static FunctionDefinition getFunction(String name, int arity) {
-        return getController().activeFunctions().get(name + "#" + arity);
-    }
-
-    public static boolean hasFunction(String name, int arity) {
-        return getController().activeFunctions().containsKey(name + "#" + arity);
-    }
+    public static FunctionDefinition getFunction(String name, int arity) { return getController().activeFunctions().get(name + "#" + arity); }
+    public static boolean hasFunction(String name, int arity) { return getController().activeFunctions().containsKey(name + "#" + arity); }
 
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
         for (FunctionDefinition f : getController().activeFunctions().values()) {
@@ -1927,19 +1895,10 @@ public final class TransformRuntime {
         return null;
     }
 
-    public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) {
-        return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args);
-    }
-
+    public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) { return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args); }
     public static void throwAbstractFunctionError(String name) { TransformInstructionHelper.throwAbstractFunctionError(name); }
-
-    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
-        TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use);
-    }
-
-    public static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) {
-        TransformInstructionHelper.emitCapturedDocument(captureSerializer, targetSerializer);
-    }
+    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) { TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use); }
+    public static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) { TransformInstructionHelper.emitCapturedDocument(captureSerializer, targetSerializer); }
 
     // --- Exceptions & Errors ---
 
@@ -1964,28 +1923,11 @@ public final class TransformRuntime {
 
     // --- Dynamic Attribute, Comment, PI, Assert Overloads ---
 
-    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) {
-        TransformInstructionHelper.attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, value);
-    }
-
-    public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, Object selectAst) {
-        TransformInstructionHelper.comment(serializer, store, contextNode, staticText, selectAst);
-    }
-
-    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, Object selectAst) {
-        TransformInstructionHelper.processingInstruction(serializer, store, contextNode, nameAvt, staticData, selectAst);
-    }
-
-    public static void executeAssert(NodeStore store, int contextNode, Object testAst, String errorCodeAvt, String staticMsg, Object selectAst) {
-        TransformInstructionHelper.executeAssert(store, contextNode, testAst, errorCodeAvt, staticMsg, selectAst);
-    }
-
-    // --- Full SortNodes Overload ---
-
-    public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
-                                  Object[] selectAsts, String[] orders, String[] dataTypes,
-                                  String[] langs, String[] caseOrders, String[] collations,
-                                  String defaultCollation) {
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) { TransformInstructionHelper.attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, value); }
+    public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, Object selectAst) { TransformInstructionHelper.comment(serializer, store, contextNode, staticText, selectAst); }
+    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, Object selectAst) { TransformInstructionHelper.processingInstruction(serializer, store, contextNode, nameAvt, staticData, selectAst); }
+    public static void executeAssert(NodeStore store, int contextNode, Object testAst, String errorCodeAvt, String staticMsg, Object selectAst) { TransformInstructionHelper.executeAssert(store, contextNode, testAst, errorCodeAvt, staticMsg, selectAst); }
+    public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) {
         return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
     }
 

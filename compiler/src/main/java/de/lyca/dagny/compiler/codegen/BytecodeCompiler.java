@@ -362,7 +362,7 @@ public final class BytecodeCompiler {
                 TemplateRule rule = stylesheet.templates().get(i);
                 int ruleRank = originalIndexToRank.getOrDefault(i, -1);
                 clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    if ("abstract".equals(rule.visibility())) {
+                    if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
                         cob.loadConstant(rule.name() != null ? rule.name() : "");
                         cob.invokestatic(cdHelper, "throwAbstractTemplateError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         cob.return_();
@@ -604,7 +604,8 @@ public final class BytecodeCompiler {
 
                 // forEachBody_i(Controller controller, NodeStore store, int contextNode, XmlSerializer serializer)
                 clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.aload(1);
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     if (fe.defaultCollation() != null) {
@@ -617,6 +618,7 @@ public final class BytecodeCompiler {
                     }
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
@@ -716,12 +718,14 @@ public final class BytecodeCompiler {
 
                 // forEachGroupBody_i(Controller controller, NodeStore store, int contextNode, XmlSerializer serializer)
                 clb.withMethodBody("forEachGroupBody_" + fegIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.aload(1);
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, feg.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
@@ -1019,19 +1023,20 @@ public final class BytecodeCompiler {
 
             // Synthesize methods for each MergeInstruction: merge_i and mergeAction_i
             ClassDesc cdMergeState = ClassDesc.of("de.lyca.dagny.runtime.transform.MergeExecutionState");
-            MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, cdXmlSerializer);
+            ClassDesc cdMergePreparer = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$MergePreparer");
+            MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer, cdXmlSerializer);
 
             for (int i = 0; i < mergeList.size(); i++) {
                 MergeInstruction mi = mergeList.get(i);
                 final int miIdx = i;
 
-                // merge_i(Controller controller, NodeStore store, int contextNode, int mergeId, XmlSerializer serializer)
+                // merge_i(Controller controller, NodeStore store, int contextNode, MergePreparer preparer, XmlSerializer serializer)
                 clb.withMethodBody("merge_" + miIdx, mergeType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
-                    cob.iload(4); // mergeId
+                    cob.aload(4); // preparer
                     cob.invokestatic(cdHelper, "prepareMerge", MethodTypeDesc.of(
-                            cdMergeState, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int
+                            cdMergeState, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer
                     ));
                     cob.astore(6); // state in slot 6
 
@@ -1104,6 +1109,7 @@ public final class BytecodeCompiler {
                     if (!allText) {
                         final int gvIdx = i;
                         clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {
+                            cobVar.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                             if (gv.baseUri() != null) {
                                 cobVar.loadConstant(gv.baseUri());
                                 cobVar.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -1123,6 +1129,7 @@ public final class BytecodeCompiler {
                                 cobVar.loadConstant(gv.baseUri());
                                 cobVar.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                             }
+                            cobVar.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                             cobVar.return_();
                         });
                     }

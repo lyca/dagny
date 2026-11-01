@@ -327,7 +327,7 @@ public final class TransformInstructionHelper {
             TemplateFrame frame = ctrl.templateFrameStack().peek();
             if (frame != null && captureSerializer instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
                 Sequence seq = cs.getCapturedSequence();
-                if (seq != null) {
+                if (seq != null && !seq.isEmpty()) {
                     if (frame.outputItems() != null) {
                         frame.outputItems().clear();
                         SequenceIterator it = seq.iterate();
@@ -710,7 +710,8 @@ public final class TransformInstructionHelper {
 
     static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
         Sequence val = ctrl.currentFrame().getParam(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             if (capturedSerializer instanceof CaptureSerializer cs) {
                 if (cs.getCapturedSequence() != null) {
                     val = cs.getCapturedSequence();
@@ -726,14 +727,16 @@ public final class TransformInstructionHelper {
             }
         }
         if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
 
     static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
         Sequence val = ctrl.tunnelStack().peek().get(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             if (capturedSerializer instanceof CaptureSerializer cs) {
                 if (cs.getCapturedSequence() != null) {
                     val = cs.getCapturedSequence();
@@ -749,7 +752,8 @@ public final class TransformInstructionHelper {
             }
         }
         if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
@@ -916,11 +920,13 @@ public final class TransformInstructionHelper {
     public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
         }
         if (asTypeStr != null) {
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
+            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
@@ -928,13 +934,15 @@ public final class TransformInstructionHelper {
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
-        if (val == null) {
+        boolean supplied = val != null;
+        if (!supplied) {
             Sequence captured = ctrl.lastCapturedSequence();
             ctrl.setLastCapturedSequence(null);
             val = captured != null ? captured : createLiteralValue(ctrl, text, asTypeStr);
         }
         if (asTypeStr != null) {
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
+            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
