@@ -22,8 +22,37 @@ public record NumberInstruction(
         String startAtAvt,
         String groupingSeparatorAvt,
         String groupingSizeAvt,
-        boolean backwardsCompatible
+        boolean backwardsCompatible,
+        AttributeValueTemplate formatTemplate,
+        AttributeValueTemplate langTemplate,
+        AttributeValueTemplate letterValueTemplate,
+        AttributeValueTemplate ordinalTemplate,
+        AttributeValueTemplate startAtTemplate,
+        AttributeValueTemplate groupingSeparatorTemplate,
+        AttributeValueTemplate groupingSizeTemplate
 ) implements XsltInstruction {
+    public NumberInstruction(
+            String value,
+            XPathNode valueAst,
+            String select,
+            XPathNode selectAst,
+            String level,
+            String count,
+            XPathNode countAst,
+            String from,
+            XPathNode fromAst,
+            String formatAvt,
+            String langAvt,
+            String letterValueAvt,
+            String ordinalAvt,
+            String startAtAvt,
+            String groupingSeparatorAvt,
+            String groupingSizeAvt,
+            boolean backwardsCompatible
+    ) {
+        this(value, valueAst, select, selectAst, level, count, countAst, from, fromAst, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible, null, null, null, null, null, null, null);
+    }
+
     public NumberInstruction(
             String value,
             XPathNode valueAst,
@@ -41,7 +70,7 @@ public record NumberInstruction(
             String groupingSizeAvt,
             boolean backwardsCompatible
     ) {
-        this(value, valueAst, select, selectAst, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
+        this(value, valueAst, select, selectAst, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible, null, null, null, null, null, null, null);
     }
 
     public NumberInstruction(
@@ -59,6 +88,6 @@ public record NumberInstruction(
             String groupingSizeAvt,
             boolean backwardsCompatible
     ) {
-        this(value, null, select, null, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
+        this(value, null, select, null, level, count, null, from, null, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt, groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible, null, null, null, null, null, null, null);
     }
 }

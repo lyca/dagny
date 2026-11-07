@@ -12,9 +12,15 @@ public record MessageInstruction(
         XPathNode selectAst,
         String terminateAvt,
         String errorCodeAvt,
-        List<XsltInstruction> body
+        List<XsltInstruction> body,
+        AttributeValueTemplate terminateTemplate,
+        AttributeValueTemplate errorCodeTemplate
 ) implements XsltInstruction {
+    public MessageInstruction(String select, XPathNode selectAst, String terminateAvt, String errorCodeAvt, List<XsltInstruction> body) {
+        this(select, selectAst, terminateAvt, errorCodeAvt, body, null, null);
+    }
+
     public MessageInstruction(String select, String terminateAvt, String errorCodeAvt, List<XsltInstruction> body) {
-        this(select, null, terminateAvt, errorCodeAvt, body);
+        this(select, null, terminateAvt, errorCodeAvt, body, null, null);
     }
 }

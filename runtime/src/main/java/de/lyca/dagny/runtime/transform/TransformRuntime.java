@@ -1262,7 +1262,7 @@ public final class TransformRuntime {
         }
     }
 
-    public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
+    public static void emitNamespace(NodeStore store, int contextNode, Object prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
         String prefix = evaluateAvt(store, contextNode, prefixAvt);
         prefix = prefix != null ? prefix.trim() : "";
         String uri = selectAst != null ? evaluateString(store, contextNode, selectAst) : (defaultText != null ? defaultText : "");
@@ -1293,7 +1293,11 @@ public final class TransformRuntime {
         }
     }
 
-    public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String nameAvt, String namespaceAvt) {
+    public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
+        emitNamespace(store, contextNode, (Object) prefixAvt, selectAst, defaultText, serializer);
+    }
+
+    public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, Object nameAvt, Object namespaceAvt) {
         String name = evaluateAvt(store, contextNode, nameAvt).trim();
         if (!isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
@@ -1347,9 +1351,16 @@ public final class TransformRuntime {
         }
     }
 
-    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, Object selectAst, String text) {
+    public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String nameAvt, String namespaceAvt) {
+        startElementDynamic(serializer, store, contextNode, className, elementId, (Object) nameAvt, (Object) namespaceAvt);
+    }
+
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, Object nameAvt, Object namespaceAvt, Object selectAst, String text) {
         String val = selectAst != null ? evaluateString(store, contextNode, selectAst) : (text != null ? text : "");
         attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, val);
+    }
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, Object selectAst, String text) {
+        attributeDynamic(serializer, store, contextNode, className, attrId, (Object) nameAvt, (Object) namespaceAvt, selectAst, text);
     }
 
     public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) {
@@ -1885,10 +1896,13 @@ public final class TransformRuntime {
 
     // --- Dynamic Attribute, Comment, PI, Assert Overloads ---
 
-    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) { TransformInstructionHelper.attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, value); }
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, Object nameAvt, Object namespaceAvt, String value) { TransformInstructionHelper.attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, value); }
+    public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) { attributeDynamic(serializer, store, contextNode, className, attrId, (Object) nameAvt, (Object) namespaceAvt, value); }
     public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, Object selectAst) { TransformInstructionHelper.comment(serializer, store, contextNode, staticText, selectAst); }
-    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, Object selectAst) { TransformInstructionHelper.processingInstruction(serializer, store, contextNode, nameAvt, staticData, selectAst); }
-    public static void executeAssert(NodeStore store, int contextNode, Object testAst, String errorCodeAvt, String staticMsg, Object selectAst) { TransformInstructionHelper.executeAssert(store, contextNode, testAst, errorCodeAvt, staticMsg, selectAst); }
+    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, Object nameAvt, String staticData, Object selectAst) { TransformInstructionHelper.processingInstruction(serializer, store, contextNode, nameAvt, staticData, selectAst); }
+    public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, Object selectAst) { processingInstruction(serializer, store, contextNode, (Object) nameAvt, staticData, selectAst); }
+    public static void executeAssert(NodeStore store, int contextNode, Object testAst, Object errorCodeAvt, String staticMsg, Object selectAst) { TransformInstructionHelper.executeAssert(store, contextNode, testAst, errorCodeAvt, staticMsg, selectAst); }
+    public static void executeAssert(NodeStore store, int contextNode, Object testAst, String errorCodeAvt, String staticMsg, Object selectAst) { executeAssert(store, contextNode, testAst, (Object) errorCodeAvt, staticMsg, selectAst); }
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) {
         return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
     }

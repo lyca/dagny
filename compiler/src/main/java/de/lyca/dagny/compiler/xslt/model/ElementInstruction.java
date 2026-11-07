@@ -13,13 +13,19 @@ public record ElementInstruction(
         Map<String, String> inScopeNamespaces,
         String defaultNamespace,
         List<String> useAttributeSets,
-        List<XsltInstruction> children
+        List<XsltInstruction> children,
+        AttributeValueTemplate nameTemplate,
+        AttributeValueTemplate namespaceTemplate
 ) implements XsltInstruction {
+    public ElementInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String defaultNamespace, List<String> useAttributeSets, List<XsltInstruction> children) {
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, defaultNamespace, useAttributeSets, children, null, null);
+    }
+
     public ElementInstruction(String nameAvt, String namespaceAvt, List<String> useAttributeSets, List<XsltInstruction> children) {
-        this(0, nameAvt, namespaceAvt, Map.of(), null, useAttributeSets, children);
+        this(0, nameAvt, namespaceAvt, Map.of(), null, useAttributeSets, children, null, null);
     }
 
     public ElementInstruction(String nameAvt, String namespaceAvt, List<XsltInstruction> children) {
-        this(0, nameAvt, namespaceAvt, Map.of(), null, List.of(), children);
+        this(0, nameAvt, namespaceAvt, Map.of(), null, List.of(), children, null, null);
     }
 }

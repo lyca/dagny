@@ -294,7 +294,8 @@ public class OutputInstructionBuilder {
         }
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children);
+        AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), inScopeNamespaces);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate);
     }
 
     public SequenceInstruction parseSequence(FlatNodeStore store, int elemId, ParseContext context) {
@@ -620,7 +621,18 @@ public class OutputInstructionBuilder {
         }
         XPathNode valueAst = value != null ? LoaderUtils.parseXPath(value, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        return new NumberInstruction(value, valueAst, select, selectAst, level, count, countAst, from, fromAst, format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        String defaultNs = context.xpathDefaultNamespace();
+        AttributeValueTemplate formatTemplate = LoaderUtils.parseAvt(format, defaultNs, inScopeNs);
+        AttributeValueTemplate langTemplate = LoaderUtils.parseAvt(lang, defaultNs, inScopeNs);
+        AttributeValueTemplate letterValueTemplate = LoaderUtils.parseAvt(letterValue, defaultNs, inScopeNs);
+        AttributeValueTemplate ordinalTemplate = LoaderUtils.parseAvt(ordinal, defaultNs, inScopeNs);
+        AttributeValueTemplate startAtTemplate = LoaderUtils.parseAvt(startAt, defaultNs, inScopeNs);
+        AttributeValueTemplate groupingSeparatorTemplate = LoaderUtils.parseAvt(groupingSeparator, defaultNs, inScopeNs);
+        AttributeValueTemplate groupingSizeTemplate = LoaderUtils.parseAvt(groupingSize, defaultNs, inScopeNs);
+        return new NumberInstruction(value, valueAst, select, selectAst, level, count, countAst, from, fromAst,
+                format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible,
+                formatTemplate, langTemplate, letterValueTemplate, ordinalTemplate, startAtTemplate, groupingSeparatorTemplate, groupingSizeTemplate);
     }
 
     public WherePopulatedInstruction parseWherePopulated(FlatNodeStore store, int elemId, ParseContext context) {
@@ -754,7 +766,9 @@ public class OutputInstructionBuilder {
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0880", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
         }
-        return new ProcessingInstructionInstruction(name, select, selectAst, children);
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
+        return new ProcessingInstructionInstruction(name, select, selectAst, children, nameTemplate);
     }
 
     public ElementInstruction parseElement(FlatNodeStore store, int elemId, ParseContext context) {
@@ -799,7 +813,9 @@ public class OutputInstructionBuilder {
 
         List<String> useAttributeSets = LoaderUtils.parseUseAttributeSets(context.getAttribute(store, elemId, "use-attribute-sets"));
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new ElementInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, defaultNs, useAttributeSets, children);
+        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, defaultNs, inScopeNs);
+        AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, defaultNs, inScopeNs);
+        return new ElementInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, defaultNs, useAttributeSets, children, nameTemplate, nsTemplate);
     }
 
     public AttributeInstruction parseAttribute(FlatNodeStore store, int elemId, ParseContext context) {
@@ -838,7 +854,10 @@ public class OutputInstructionBuilder {
         String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : " ";
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator);
+        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
+        AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, context.xpathDefaultNamespace(), inScopeNs);
+        AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, context.xpathDefaultNamespace(), inScopeNs);
+        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator, nameTemplate, nsTemplate, separatorTemplate);
     }
 
     public XsltInstruction parseText(FlatNodeStore store, int elemId, ParseContext context) {
@@ -980,8 +999,10 @@ public class OutputInstructionBuilder {
                 throw new XsltDynamicError("XTDE0920", "Invalid namespace name: " + name);
             }
         }
-        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
-        return new NamespaceInstruction(name, select, selectAst, children);
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), inScopeNs) : null;
+        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
+        return new NamespaceInstruction(name, select, selectAst, children, nameTemplate);
     }
 
     public DocumentInstruction parseDocument(FlatNodeStore store, int elemId, ParseContext context) {

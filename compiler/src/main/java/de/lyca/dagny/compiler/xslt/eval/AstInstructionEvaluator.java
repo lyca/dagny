@@ -637,8 +637,8 @@ public final class AstInstructionEvaluator {
                     }
                 }
             } else if (inst instanceof AttributeInstruction attr) {
-                String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameAvt());
-                String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separator()) : " ";
+                String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameTemplate() != null ? attr.nameTemplate() : attr.nameAvt());
+                String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separatorTemplate() != null ? attr.separatorTemplate() : attr.separator()) : " ";
                 String aval = "";
                 XPathNode attrSelectAst = attr.selectAst();
                 if (attrSelectAst != null) {
@@ -986,9 +986,14 @@ public final class AstInstructionEvaluator {
                 executeNumber(xs, store, contextNode, valAst, numSelectAst,
                         num.level() != null ? num.level() : "single",
                         num.countAst(), num.fromAst(),
-                        num.formatAvt() != null ? num.formatAvt() : "1",
-                        num.langAvt(), num.letterValueAvt(), num.ordinalAvt(), num.startAtAvt(),
-                        num.groupingSeparatorAvt(), num.groupingSizeAvt(), num.backwardsCompatible());
+                        num.formatTemplate() != null ? (Object) num.formatTemplate() : (num.formatAvt() != null ? num.formatAvt() : "1"),
+                        num.langTemplate() != null ? (Object) num.langTemplate() : num.langAvt(),
+                        num.letterValueTemplate() != null ? (Object) num.letterValueTemplate() : num.letterValueAvt(),
+                        num.ordinalTemplate() != null ? (Object) num.ordinalTemplate() : num.ordinalAvt(),
+                        num.startAtTemplate() != null ? (Object) num.startAtTemplate() : num.startAtAvt(),
+                        num.groupingSeparatorTemplate() != null ? (Object) num.groupingSeparatorTemplate() : num.groupingSeparatorAvt(),
+                        num.groupingSizeTemplate() != null ? (Object) num.groupingSizeTemplate() : num.groupingSizeAvt(),
+                        num.backwardsCompatible());
                 resultItems.add(StringValue.of(sw.toString()));
             } else if (inst instanceof NextMatchInstruction) {
                 if (TransformRuntime.getCurrentRuleRank() < 0 || TransformRuntime.getCurrentPrecedence() < 0) {
@@ -1209,8 +1214,8 @@ public final class AstInstructionEvaluator {
             }
             s.endElement(lre.prefix(), lre.localName());
         } else if (inst instanceof ElementInstruction elem) {
-            String qname = TransformRuntime.evaluateAvt(store, contextNode, elem.nameAvt());
-            String nsUri = elem.namespaceAvt() != null ? TransformRuntime.evaluateAvt(store, contextNode, elem.namespaceAvt()) : "";
+            String qname = TransformRuntime.evaluateAvt(store, contextNode, elem.nameTemplate() != null ? elem.nameTemplate() : elem.nameAvt());
+            String nsUri = elem.namespaceAvt() != null ? TransformRuntime.evaluateAvt(store, contextNode, elem.namespaceTemplate() != null ? elem.namespaceTemplate() : elem.namespaceAvt()) : "";
             int colon = qname.indexOf(":");
             String prefix = colon > 0 ? qname.substring(0, colon) : "";
             String local = colon > 0 ? qname.substring(colon + 1) : qname;
@@ -1250,8 +1255,8 @@ public final class AstInstructionEvaluator {
             }
             s.endElement(prefix, local);
         } else if (inst instanceof AttributeInstruction attr) {
-            String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameAvt());
-            String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separator()) : " ";
+            String aname = TransformRuntime.evaluateAvt(store, contextNode, attr.nameTemplate() != null ? attr.nameTemplate() : attr.nameAvt());
+            String sep = attr.separator() != null ? TransformRuntime.evaluateAvt(store, contextNode, attr.separatorTemplate() != null ? attr.separatorTemplate() : attr.separator()) : " ";
             String aval = "";
             if (attr.selectAst() != null) {
                 aval = TransformRuntime.evaluateString(store, contextNode, attr.selectAst(), sep);
@@ -1854,13 +1859,26 @@ public final class AstInstructionEvaluator {
     public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
                                      XPathNode valueAst, XPathNode selectAst, String level,
                                      XPathNode countAst, XPathNode fromAst,
-                                     String formatAvt, String langAvt, String letterValueAvt,
-                                     String ordinalAvt, String startAtAvt,
-                                     String groupingSeparatorAvt, String groupingSizeAvt,
+                                     Object formatAvt, Object langAvt, Object letterValueAvt,
+                                     Object ordinalAvt, Object startAtAvt,
+                                     Object groupingSeparatorAvt, Object groupingSizeAvt,
                                      boolean backwardsCompatible) {
         FormatRuntime.executeNumber(serializer, store, contextNode, valueAst, selectAst, level,
                 countAst, fromAst, formatAvt, langAvt, letterValueAvt, ordinalAvt, startAtAvt,
                 groupingSeparatorAvt, groupingSizeAvt, backwardsCompatible);
+    }
+
+    public static void executeNumber(XmlSerializer serializer, NodeStore store, int contextNode,
+                                     XPathNode valueAst, XPathNode selectAst, String level,
+                                     XPathNode countAst, XPathNode fromAst,
+                                     String formatAvt, String langAvt, String letterValueAvt,
+                                     String ordinalAvt, String startAtAvt,
+                                     String groupingSeparatorAvt, String groupingSizeAvt,
+                                     boolean backwardsCompatible) {
+        executeNumber(serializer, store, contextNode, valueAst, selectAst, level,
+                countAst, fromAst, (Object) formatAvt, (Object) langAvt, (Object) letterValueAvt,
+                (Object) ordinalAvt, (Object) startAtAvt, (Object) groupingSeparatorAvt,
+                (Object) groupingSizeAvt, backwardsCompatible);
     }
 
     public static void executeAnalyzeString(

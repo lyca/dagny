@@ -11,13 +11,18 @@ public record ProcessingInstructionInstruction(
         String nameAvt,
         String select,
         XPathNode selectAst,
-        List<XsltInstruction> children
+        List<XsltInstruction> children,
+        AttributeValueTemplate nameTemplate
 ) implements XsltInstruction {
+    public ProcessingInstructionInstruction(String nameAvt, String select, XPathNode selectAst, List<XsltInstruction> children) {
+        this(nameAvt, select, selectAst, children, null);
+    }
+
     public ProcessingInstructionInstruction(String nameAvt, String select, List<XsltInstruction> children) {
-        this(nameAvt, select, null, children);
+        this(nameAvt, select, null, children, null);
     }
 
     public ProcessingInstructionInstruction(String nameAvt, String select) {
-        this(nameAvt, select, null, List.of());
+        this(nameAvt, select, null, List.of(), null);
     }
 }

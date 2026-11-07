@@ -1059,7 +1059,11 @@ public class InstructionBuilder {
         }
         String errorCode = context.hasAttribute(store, elemId, "error-code") ? context.getAttribute(store, elemId, "error-code").trim() : null;
         List<XsltInstruction> children = parseInstructionList(store, elemId, context);
-        return new MessageInstruction(select, selectAst, terminate, errorCode, children);
+        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        String defaultNs = context.xpathDefaultNamespace();
+        AttributeValueTemplate terminateTemplate = LoaderUtils.parseAvt(terminate, defaultNs, inScopeNs);
+        AttributeValueTemplate errorCodeTemplate = LoaderUtils.parseAvt(errorCode, defaultNs, inScopeNs);
+        return new MessageInstruction(select, selectAst, terminate, errorCode, children, terminateTemplate, errorCodeTemplate);
     }
 
     public TryCatchInstruction parseTry(FlatNodeStore store, int elemId, ParseContext context) {

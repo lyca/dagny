@@ -35,8 +35,8 @@ public final class TransformInstructionHelper {
     private TransformInstructionHelper() {}
 
     static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode,
-                                 String className, int attrId, String nameAvt,
-                                 String namespaceAvt, String value) {
+                                 String className, int attrId, Object nameAvt,
+                                 Object namespaceAvt, String value) {
         String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
@@ -171,7 +171,7 @@ public final class TransformInstructionHelper {
     }
 
     static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode,
-                                      String nameAvt, String staticData, Object selectAst) {
+                                      Object nameAvt, String staticData, Object selectAst) {
         String target = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
         if (!TransformRuntime.isValidNCName(target) || "xml".equalsIgnoreCase(target)) {
             throw new XsltDynamicError("XTDE0890", "Invalid processing instruction target: '" + target + "'");
@@ -198,15 +198,18 @@ public final class TransformInstructionHelper {
     }
 
     static void executeAssert(NodeStore store, int contextNode, Object testAst,
-                              String errorCodeAvt, String staticMsg, Object selectAst) {
+                              Object errorCodeAvt, String staticMsg, Object selectAst) {
         if (!TransformRuntime.getController().assertionsEnabled()) {
             return;
         }
         boolean passed = TransformRuntime.test(store, contextNode, testAst);
         if (!passed) {
             String code = "XTMM9001";
-            if (errorCodeAvt != null && !errorCodeAvt.isBlank()) {
-                code = TransformRuntime.evaluateAvt(store, contextNode, errorCodeAvt);
+            if (errorCodeAvt != null) {
+                String evalCode = TransformRuntime.evaluateAvt(store, contextNode, errorCodeAvt);
+                if (!evalCode.isBlank()) {
+                    code = evalCode;
+                }
             }
             String message = "Assertion failed";
             if (selectAst != null) {
@@ -479,7 +482,7 @@ public final class TransformInstructionHelper {
         return code;
     }
     static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode,
-                                   String className, int elementId, String nameAvt, String namespaceAvt) {
+                                   String className, int elementId, Object nameAvt, Object namespaceAvt) {
         String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
@@ -506,7 +509,7 @@ public final class TransformInstructionHelper {
         String defaultNs = ctx != null ? ctx.defaultNamespace() : null;
 
         String uri = null;
-        if (namespaceAvt != null && !namespaceAvt.isEmpty()) {
+        if (namespaceAvt != null) {
             uri = TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
                 throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");

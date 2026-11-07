@@ -992,6 +992,12 @@ public final class LoaderUtils {
         return XPathParser.parse(expr, defaultNs, namespaces);
     }
 
+    public static AttributeValueTemplate parseAvt(String raw, String defaultNs, Map<String, String> namespaces) {
+        if (raw == null) return null;
+        if (!raw.contains("{") && !raw.contains("}")) return null;
+        return AttributeValueTemplate.parse(raw, defaultNs, namespaces);
+    }
+
     public static boolean isAbsentExpression(String expr) {
         if (expr == null || expr.isEmpty()) return true;
         int len = expr.length();

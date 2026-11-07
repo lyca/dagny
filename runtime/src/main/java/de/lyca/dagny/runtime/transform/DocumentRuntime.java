@@ -412,7 +412,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -437,7 +437,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -464,7 +464,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -516,6 +516,38 @@ public final class DocumentRuntime {
             String escapeUriAttributesAvt,
             String includeContentTypeAvt
     ) {
+        return pushResultDocument(currentSerializer, store, contextNode, (Object) hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            Object hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt,
+            String escapeUriAttributesAvt,
+            String includeContentTypeAvt
+    ) {
         return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
                 omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
                 mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
@@ -527,7 +559,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -555,7 +587,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -586,7 +618,7 @@ public final class DocumentRuntime {
             XmlSerializer currentSerializer,
             NodeStore store,
             int contextNode,
-            String hrefAvt,
+            Object hrefAvt,
             String formatAvt,
             String methodAvt,
             String indentAvt,
@@ -824,11 +856,11 @@ public final class DocumentRuntime {
         }
     }
 
-    public static XmlSerializer popResultDocument(XmlSerializer currentSerializer, NodeStore store, int contextNode, String hrefAvt) {
+    public static XmlSerializer popResultDocument(XmlSerializer currentSerializer, NodeStore store, int contextNode, Object hrefAvt) {
         return popResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt);
     }
 
-    public static XmlSerializer popResultDocument(Controller ctrl, XmlSerializer currentSerializer, NodeStore store, int contextNode, String hrefAvt) {
+    public static XmlSerializer popResultDocument(Controller ctrl, XmlSerializer currentSerializer, NodeStore store, int contextNode, Object hrefAvt) {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
@@ -1056,9 +1088,9 @@ public final class DocumentRuntime {
 
     // --- Helpers ---
 
-    private static String evalAvtOpt(Controller ctrl, NodeStore store, int contextNode, String avtPattern) {
+    private static String evalAvtOpt(Controller ctrl, NodeStore store, int contextNode, Object avtPattern) {
         if (avtPattern == null) return null;
-        return ctrl != null ? ctrl.evaluateAvt(store, contextNode, avtPattern) : avtPattern;
+        return ctrl != null ? ctrl.evaluateAvt(store, contextNode, avtPattern) : avtPattern.toString();
     }
 
     private static String resolveCdataQNameRuntime(String qname, Map<String, String> inScopeNs) {

@@ -14,6 +14,17 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
         return parts.stream().anyMatch(p -> p instanceof ExpressionPart);
     }
 
+    public String evaluateStatic() {
+        if (hasExpressions()) return null;
+        StringBuilder sb = new StringBuilder();
+        for (AvtPart part : parts) {
+            if (part instanceof LiteralPart lit) {
+                sb.append(lit.text());
+            }
+        }
+        return sb.toString();
+    }
+
     public String toPattern() {
         StringBuilder sb = new StringBuilder();
         for (AvtPart part : parts) {
