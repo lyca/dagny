@@ -977,6 +977,10 @@ public final class TransformRuntime {
         getController().pushIteration(position, size);
     }
 
+    public static void pushIteration(int position, int size, Item item) {
+        getController().pushIteration(position, size, item);
+    }
+
     public static void popIteration() {
         getController().popIteration();
     }
@@ -987,6 +991,18 @@ public final class TransformRuntime {
 
     public static int currentSize() {
         return getController().currentSize();
+    }
+
+    public static Item currentIterationItem() {
+        return getController().currentIterationItem();
+    }
+
+    public static ForEachExecutionState prepareForEach(Controller ctrl, NodeStore store, int contextNode, Object selectAst) {
+        return ForEachExecutionState.prepare(ctrl, store, contextNode, selectAst);
+    }
+
+    public static ForEachExecutionState prepareForEach(NodeStore store, int contextNode, Object selectAst) {
+        return ForEachExecutionState.prepare(getController(), store, contextNode, selectAst);
     }
 
     private static final int[] EMPTY_INT_ARRAY = new int[0];
@@ -1001,6 +1017,11 @@ public final class TransformRuntime {
                 Item synth = ctrl.getSyntheticItem(contextNode);
                 if (synth != null && !(synth instanceof NodeItem)) {
                     throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
+                }
+            }
+            if (ctrl != null && contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+                if (!(ctrl.currentIterationItem() instanceof NodeItem)) {
+                    throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + ctrl.currentIterationItem());
                 }
             }
             if (contextNode < 0) {

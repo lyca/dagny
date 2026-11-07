@@ -572,6 +572,9 @@ public final class Controller {
             Item item = getSyntheticItem(contextNode);
             if (item != null) return evalSequenceWithFocus(item, pos, sz, ast);
         }
+        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
+            return evalSequenceWithFocus(currentIterationItem(), pos, sz, ast);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return evalSequenceWithFocus(sni, pos, sz, ast);
@@ -637,6 +640,9 @@ public final class Controller {
             Item item = getSyntheticItem(contextNode);
             if (item != null) return matchesPattern(item, patternAst);
         }
+        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
+            return matchesPattern(currentIterationItem(), patternAst);
+        }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
             if (sni != null) return matchesPattern(sni, patternAst);
@@ -667,6 +673,9 @@ public final class Controller {
         if (contextNode >= 1_000_000_000) {
             Item item = getSyntheticItem(contextNode);
             if (item != null) return evaluateAvt(item, avt);
+        }
+        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
+            return evaluateAvt(currentIterationItem(), avt);
         }
         if ((store == null || contextNode < 0) && hasStreamContext()) {
             StreamedNodeItem sni = currentStreamedNode();
@@ -1730,10 +1739,18 @@ public final class Controller {
 
     // --- Focus / Iteration ---
 
-    public record IterationContext(int position, int size) {}
+    public record IterationContext(int position, int size, Item item) {
+        public IterationContext(int position, int size) {
+            this(position, size, null);
+        }
+    }
 
     public void pushIteration(int position, int size) {
-        iterationStack.push(new IterationContext(position, size));
+        iterationStack.push(new IterationContext(position, size, null));
+    }
+
+    public void pushIteration(int position, int size, Item item) {
+        iterationStack.push(new IterationContext(position, size, item));
     }
 
     public void popIteration() {
@@ -1748,6 +1765,10 @@ public final class Controller {
 
     public int currentSize() {
         return !iterationStack.isEmpty() ? iterationStack.peek().size() : 0;
+    }
+
+    public Item currentIterationItem() {
+        return !iterationStack.isEmpty() ? iterationStack.peek().item() : null;
     }
 
     public Deque<IterationContext> iterationStack() {

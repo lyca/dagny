@@ -206,24 +206,12 @@ public final class AstInstructionEvaluator {
                 builder.put(ik, valSeq);
             } else if (child instanceof ForEachInstruction fe) {
                 XPathNode feSelectAst = fe.selectAst();
-                Sequence seq = feSelectAst != null
-                        ? XPathEvaluator.eval(feSelectAst, store, contextNode, Collections.emptyMap())
-                        : Sequence.empty();
-                int count = seq.size();
-                for (int j = 0; j < count; j++) {
-                    Item item = seq.itemAt(j);
-                    NodeStore currStore = store;
-                    int currNode = contextNode;
-                    if (item instanceof NodeItem ni) {
-                        currStore = ni.nodeStore();
-                        currNode = ni.nodeId();
-                    } else if (item != null) {
-                        currNode = TransformRuntime.registerSyntheticItem(item);
-                    }
-                    TransformRuntime.pushIteration(j + 1, count);
+                ForEachExecutionState state = TransformRuntime.prepareForEach(store, contextNode, feSelectAst);
+                while (state.advance()) {
+                    TransformRuntime.pushIteration(state.position(), state.size(), state.currentItem());
                     TransformRuntime.pushScope();
                     try {
-                        collectMapEntries(currStore, currNode, fe.body(), builder);
+                        collectMapEntries(state.currentStore(), state.currentNodeId(), fe.body(), builder);
                     } finally {
                         TransformRuntime.popScope();
                         TransformRuntime.popIteration();
@@ -725,8 +713,8 @@ public final class AstInstructionEvaluator {
                 }
             } else if (inst instanceof ForEachInstruction fe) {
                 XPathNode feSelectAst = fe.selectAst();
-                int[] nodes = TransformRuntime.selectNodes(store, contextNode, feSelectAst);
                 if (fe.sorts() != null && !fe.sorts().isEmpty()) {
+                    int[] nodes = TransformRuntime.selectNodes(store, contextNode, feSelectAst);
                     nodes = sortNodes(store, contextNode, nodes,
                             fe.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new),
                             fe.sorts().stream().map(SortInstruction::order).toArray(String[]::new),
@@ -735,17 +723,31 @@ public final class AstInstructionEvaluator {
                             fe.sorts().stream().map(SortInstruction::caseOrder).toArray(String[]::new),
                             fe.sorts().stream().map(SortInstruction::collation).toArray(String[]::new),
                             fe.defaultCollation());
-                }
-                for (int j = 0; j < nodes.length; j++) {
-                    TransformRuntime.pushIteration(j + 1, nodes.length);
-                    TransformRuntime.pushScope();
-                    TransformRuntime.enterTemplateRuleAbsent();
-                    try {
-                        evaluateFunctionInstructions(store, nodes[j], fe.body(), resultItems);
-                    } finally {
-                        TransformRuntime.exitTemplateRuleAbsent();
-                        TransformRuntime.popScope();
-                        TransformRuntime.popIteration();
+                    for (int j = 0; j < nodes.length; j++) {
+                        TransformRuntime.pushIteration(j + 1, nodes.length);
+                        TransformRuntime.pushScope();
+                        TransformRuntime.enterTemplateRuleAbsent();
+                        try {
+                            evaluateFunctionInstructions(store, nodes[j], fe.body(), resultItems);
+                        } finally {
+                            TransformRuntime.exitTemplateRuleAbsent();
+                            TransformRuntime.popScope();
+                            TransformRuntime.popIteration();
+                        }
+                    }
+                } else {
+                    ForEachExecutionState state = TransformRuntime.prepareForEach(store, contextNode, feSelectAst);
+                    while (state.advance()) {
+                        TransformRuntime.pushIteration(state.position(), state.size(), state.currentItem());
+                        TransformRuntime.pushScope();
+                        TransformRuntime.enterTemplateRuleAbsent();
+                        try {
+                            evaluateFunctionInstructions(state.currentStore(), state.currentNodeId(), fe.body(), resultItems);
+                        } finally {
+                            TransformRuntime.exitTemplateRuleAbsent();
+                            TransformRuntime.popScope();
+                            TransformRuntime.popIteration();
+                        }
                     }
                 }
             } else if (inst instanceof MergeInstruction mi) {

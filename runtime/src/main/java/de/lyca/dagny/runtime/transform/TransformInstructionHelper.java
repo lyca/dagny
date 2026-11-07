@@ -665,6 +665,8 @@ public final class TransformInstructionHelper {
             contextItem = ctrl.getSyntheticItem(contextNode);
         } else if (contextNode >= 0 && store != null) {
             contextItem = NodeItem.of(store, contextNode);
+        } else if (contextNode == NodeStore.NULL_NODE && ctrl != null && ctrl.currentIterationItem() != null) {
+            contextItem = ctrl.currentIterationItem();
         }
         if (contextItem == null) {
             if ("required".equals(use)) {

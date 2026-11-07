@@ -195,6 +195,8 @@ public final class BytecodeCompiler {
         ClassDesc cdGroupState = ClassDesc.of("de.lyca.dagny.runtime.grouping.GroupExecutionState");
         ClassDesc cdGroupingRuntime = ClassDesc.of("de.lyca.dagny.runtime.grouping.GroupingRuntime");
         ClassDesc cdIterateExecutionState = ClassDesc.of("de.lyca.dagny.runtime.transform.IterateRuntime$IterateExecutionState");
+        ClassDesc cdForEachExecutionState = ClassDesc.of("de.lyca.dagny.runtime.transform.ForEachExecutionState");
+        ClassDesc cdItem = ClassDesc.of("de.lyca.dagny.runtime.xdm.Item");
         ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
         ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
         ClassDesc cdStreamingSourceRuntime = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
@@ -502,13 +504,13 @@ public final class BytecodeCompiler {
                         cob.loadConstant(fe.defaultCollation());
                         cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                     }
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.aload(4); // select
-                    cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                    cob.astore(6); // nodes array in slot 6
-
                     if (fe.sorts() != null && !fe.sorts().isEmpty()) {
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        cob.aload(4); // select
+                        cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                        cob.astore(6); // nodes array in slot 6
+
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         cob.aload(6); // nodes
@@ -527,47 +529,88 @@ public final class BytecodeCompiler {
                                 ConstantDescs.CD_String
                         ));
                         cob.astore(6); // sorted nodes in slot 6
+
+                        // int j = 0 (slot 7)
+                        cob.iconst_0();
+                        cob.istore(7);
+
+                        Label loopCheck = cob.newLabel();
+                        Label loopBody = cob.newLabel();
+
+                        cob.goto_(loopCheck);
+
+                        cob.labelBinding(loopBody);
+                        // pushIteration(j + 1, nodes.length)
+                        cob.iload(7);
+                        cob.iconst_1();
+                        cob.iadd();
+                        cob.aload(6);
+                        cob.arraylength();
+                        cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+
+                        // this.forEachBody_i(controller, store, nodes[j], serializer)
+                        cob.aload(0); // this
+                        cob.aload(1); // controller
+                        cob.aload(2); // store
+                        cob.aload(6); // nodes
+                        cob.iload(7); // j
+                        cob.iaload(); // nodes[j]
+                        cob.aload(5); // serializer
+                        cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
+
+                        // popIteration()
+                        cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+                        // j++
+                        cob.iinc(7, 1);
+
+                        cob.labelBinding(loopCheck);
+                        cob.iload(7); // j
+                        cob.aload(6); // nodes
+                        cob.arraylength();
+                        cob.if_icmplt(loopBody);
+                    } else {
+                        // prepareForEach(controller, store, contextNode, select)
+                        cob.aload(1); // controller
+                        cob.aload(2); // store
+                        cob.iload(3); // contextNode
+                        cob.aload(4); // select
+                        cob.invokestatic(cdHelper, "prepareForEach", MethodTypeDesc.of(cdForEachExecutionState, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                        cob.astore(6); // state in slot 6
+
+                        Label loopCheck = cob.newLabel();
+                        Label loopBody = cob.newLabel();
+
+                        cob.goto_(loopCheck);
+
+                        cob.labelBinding(loopBody);
+                        // pushIteration(state.position(), state.size(), state.currentItem())
+                        cob.aload(6);
+                        cob.invokevirtual(cdForEachExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(6);
+                        cob.invokevirtual(cdForEachExecutionState, "size", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(6);
+                        cob.invokevirtual(cdForEachExecutionState, "currentItem", MethodTypeDesc.of(cdItem));
+                        cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, cdItem));
+
+                        // this.forEachBody_i(controller, state.currentStore(), state.currentNodeId(), serializer)
+                        cob.aload(0); // this
+                        cob.aload(1); // controller
+                        cob.aload(6); // state
+                        cob.invokevirtual(cdForEachExecutionState, "currentStore", MethodTypeDesc.of(cdNodeStore));
+                        cob.aload(6); // state
+                        cob.invokevirtual(cdForEachExecutionState, "currentNodeId", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(5); // serializer
+                        cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
+
+                        // popIteration()
+                        cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+                        cob.labelBinding(loopCheck);
+                        cob.aload(6); // state
+                        cob.invokevirtual(cdForEachExecutionState, "advance", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                        cob.ifne(loopBody);
                     }
-
-                    // int j = 0 (slot 7)
-                    cob.iconst_0();
-                    cob.istore(7);
-
-                    Label loopCheck = cob.newLabel();
-                    Label loopBody = cob.newLabel();
-
-                    cob.goto_(loopCheck);
-
-                    cob.labelBinding(loopBody);
-                    // pushIteration(j + 1, nodes.length)
-                    cob.iload(7);
-                    cob.iconst_1();
-                    cob.iadd();
-                    cob.aload(6);
-                    cob.arraylength();
-                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
-
-                    // this.forEachBody_i(controller, store, nodes[j], serializer)
-                    cob.aload(0); // this
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.aload(6); // nodes
-                    cob.iload(7); // j
-                    cob.iaload(); // nodes[j]
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
-
-                    // popIteration()
-                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-
-                    // j++
-                    cob.iinc(7, 1);
-
-                    cob.labelBinding(loopCheck);
-                    cob.iload(7); // j
-                    cob.aload(6); // nodes
-                    cob.arraylength();
-                    cob.if_icmplt(loopBody);
 
                     if (fe.defaultCollation() != null) {
                         cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
