@@ -1212,7 +1212,9 @@ public final class NodePathFunctions {
         }
         String xml = arg.head().stringValue();
         try {
-            XmlTreeLoader loader = new XmlTreeLoader();
+            Controller ctrl = Controller.current();
+            de.lyca.dagny.runtime.nodestore.NamePool pool = ctrl != null ? ctrl.namePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
+            XmlTreeLoader loader = new XmlTreeLoader(pool);
             FlatNodeStore store = loader.load(new java.io.StringReader(xml));
             return new NodeItem(store, 0);
         } catch (Exception e) {

@@ -1133,6 +1133,9 @@ public final class DocumentRuntime {
         if (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null) {
             return ctrl.initialDocument().getNamePool();
         }
+        if (ctrl != null && ctrl.namePool() != null) {
+            return ctrl.namePool();
+        }
         return NamePool.getDefault();
     }
 }

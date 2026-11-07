@@ -41,8 +41,14 @@ public final class DagnyTemplates implements Templates {
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
-        this.namePool = namePool != null ? namePool : NamePool.getDefault().createChildPool();
-        this.executable = buildExecutable(stylesheet, this.namePool);
+        Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
+        this.namePool = namePool != null ? namePool
+                : (compiledExec != null && compiledExec.namePool() != null
+                        ? compiledExec.namePool()
+                        : NamePool.getDefault().createChildPool());
+        this.executable = (compiledExec != null && !compiledExec.isEmpty())
+                ? compiledExec
+                : buildExecutable(stylesheet, this.namePool);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {

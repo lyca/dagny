@@ -1149,6 +1149,10 @@ public final class LoaderUtils {
     }
 
     public static String evaluateStaticAvt(String avtPattern, Map<String, Sequence> staticVars, String defaultNamespace) {
+        return evaluateStaticAvt(avtPattern, null, staticVars, defaultNamespace);
+    }
+
+    public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace) {
         if (avtPattern == null || !avtPattern.contains("{")) {
             return avtPattern != null ? avtPattern : "";
         }
@@ -1162,7 +1166,7 @@ public final class LoaderUtils {
                     continue;
                 }
                 try {
-                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), staticVars);
+                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars);
                     res = XdmCoercion.atomize(res);
                     var it = res.iterate();
                     boolean first = true;

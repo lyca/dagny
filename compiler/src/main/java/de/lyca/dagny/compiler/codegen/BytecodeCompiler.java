@@ -336,16 +336,7 @@ public final class BytecodeCompiler {
                 cob.return_();
             });
 
-            Map<Integer, Object> templatePackages = new HashMap<>();
-            for (int i = 0; i < stylesheet.templates().size(); i++) {
-                TemplateRule tr = stylesheet.templates().get(i);
-                if (tr.declaringStylesheet() != null) {
-                    templatePackages.put(i, tr.declaringStylesheet());
-                }
-            }
-            if (!templatePackages.isEmpty()) {
-                TransformRuntime.registerTemplatePackages(className, templatePackages);
-            }
+
 
             // Synthesize dedicated bytecode methods for each template rule: template_0, template_1, ...
             for (int i = 0; i < stylesheet.templates().size(); i++) {
@@ -448,16 +439,7 @@ public final class BytecodeCompiler {
                 });
             }
 
-            Map<Integer, Object> functionPackages = new HashMap<>();
-            for (int i = 0; i < stylesheet.functions().size(); i++) {
-                FunctionDefinition fn = stylesheet.functions().get(i);
-                if (fn.declaringStylesheet() != null) {
-                    functionPackages.put(i, fn.declaringStylesheet());
-                }
-            }
-            if (!functionPackages.isEmpty()) {
-                TransformRuntime.registerFunctionPackages(className, functionPackages);
-            }
+
 
             // Synthesize dedicated bytecode methods for each stylesheet function: function_0, function_1, ...
             for (int i = 0; i < stylesheet.functions().size(); i++) {
@@ -1841,6 +1823,25 @@ public final class BytecodeCompiler {
             return df != null ? df.toSymbolsDefinition() : null;
         };
 
+        Map<Integer, Object> templatePackages = new HashMap<>();
+        if (stylesheet.templates() != null) {
+            for (int i = 0; i < stylesheet.templates().size(); i++) {
+                TemplateRule tr = stylesheet.templates().get(i);
+                if (tr.declaringStylesheet() != null) {
+                    templatePackages.put(i, tr.declaringStylesheet());
+                }
+            }
+        }
+        Map<Integer, Object> functionPackages = new HashMap<>();
+        if (stylesheet.functions() != null) {
+            for (int i = 0; i < stylesheet.functions().size(); i++) {
+                FunctionDefinition fn = stylesheet.functions().get(i);
+                if (fn.declaringStylesheet() != null) {
+                    functionPackages.put(i, fn.declaringStylesheet());
+                }
+            }
+        }
+
         return new Executable(
                 staticContext,
                 functions,
@@ -1855,7 +1856,10 @@ public final class BytecodeCompiler {
                 stylesheet,
                 functionIndices,
                 decimalFormatResolver,
-                namePool
+                namePool,
+                templatePackages,
+                functionPackages,
+                stylesheet.stylesheetStore()
         );
     }
 

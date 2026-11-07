@@ -485,6 +485,10 @@ class ControllerTest {
         for (java.lang.reflect.Field field : de.lyca.dagny.runtime.accumulator.AccumulatorRuntime.class.getDeclaredFields()) {
             assertThat(field.getName()).isNotEqualTo("STYLESHEET_ACCUMULATORS");
         }
+
+        for (java.lang.reflect.Field field : TransformInstructionHelper.class.getDeclaredFields()) {
+            assertThat(field.getName()).isNotIn("STYLESHEET_TEMPLATE_PACKAGES", "STYLESHEET_FUNCTION_PACKAGES");
+        }
     }
 
     @Test

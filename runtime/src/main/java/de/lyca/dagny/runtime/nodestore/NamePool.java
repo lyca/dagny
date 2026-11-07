@@ -126,6 +126,10 @@ public final class NamePool {
     }
 
     private final NamePool parent;
+    private final int parentUriBound;
+    private final int parentPrefixBound;
+    private final int parentLocalNameBound;
+    private final int parentDynamicBound;
 
     private final ConcurrentHashMap<String, Integer> uriToCode = new ConcurrentHashMap<>();
     private final AtomicInteger nextUriCode;
@@ -161,6 +165,10 @@ public final class NamePool {
 
     public NamePool() {
         this.parent = null;
+        this.parentUriBound = 0;
+        this.parentPrefixBound = 0;
+        this.parentLocalNameBound = 0;
+        this.parentDynamicBound = 0;
         this.nextUriCode = new AtomicInteger(10);
         this.nextPrefixCode = new AtomicInteger(1);
         this.nextLocalNameCode = new AtomicInteger(1);
@@ -172,10 +180,14 @@ public final class NamePool {
 
     private NamePool(NamePool parent) {
         this.parent = Objects.requireNonNull(parent, "parent must not be null");
-        this.nextUriCode = parent.nextUriCode;
-        this.nextPrefixCode = parent.nextPrefixCode;
-        this.nextLocalNameCode = parent.nextLocalNameCode;
-        this.nextDynamicCode = parent.nextDynamicCode;
+        this.parentUriBound = Math.max(10, parent.nextUriCode.get());
+        this.parentPrefixBound = Math.max(6, parent.nextPrefixCode.get());
+        this.parentLocalNameBound = Math.max(1, parent.nextLocalNameCode.get());
+        this.parentDynamicBound = Math.max(DYNAMIC_BASE, parent.nextDynamicCode.get());
+        this.nextUriCode = new AtomicInteger(this.parentUriBound);
+        this.nextPrefixCode = new AtomicInteger(this.parentPrefixBound);
+        this.nextLocalNameCode = new AtomicInteger(this.parentLocalNameBound);
+        this.nextDynamicCode = new AtomicInteger(this.parentDynamicBound);
     }
 
     public NamePool createChildPool() {
@@ -352,7 +364,8 @@ public final class NamePool {
             return code;
         }
         if (parent != null) {
-            return parent.findUriCode(uri);
+            Integer parentCode = parent.findUriCode(uri);
+            return (parentCode != null && parentCode < parentUriBound) ? parentCode : null;
         }
         return null;
     }
@@ -363,7 +376,8 @@ public final class NamePool {
             return code;
         }
         if (parent != null) {
-            return parent.findPrefixCode(prefix);
+            Integer parentCode = parent.findPrefixCode(prefix);
+            return (parentCode != null && parentCode < parentPrefixBound) ? parentCode : null;
         }
         return null;
     }
@@ -374,7 +388,8 @@ public final class NamePool {
             return code;
         }
         if (parent != null) {
-            return parent.findLocalNameCode(localName);
+            Integer parentCode = parent.findLocalNameCode(localName);
+            return (parentCode != null && parentCode < parentLocalNameBound) ? parentCode : null;
         }
         return null;
     }
@@ -385,7 +400,8 @@ public final class NamePool {
             return code;
         }
         if (parent != null) {
-            return parent.findQNameCode(key);
+            Integer parentCode = parent.findQNameCode(key);
+            return (parentCode != null && parentCode < parentDynamicBound) ? parentCode : null;
         }
         return null;
     }
@@ -400,7 +416,7 @@ public final class NamePool {
         }
         return uriToCode.computeIfAbsent(uri, u -> {
             Integer parentCode = parent != null ? parent.findUriCode(u) : null;
-            if (parentCode != null) {
+            if (parentCode != null && parentCode < parentUriBound) {
                 return parentCode;
             }
             int c = nextUriCode.getAndIncrement();
@@ -422,7 +438,7 @@ public final class NamePool {
         }
         return prefixToCode.computeIfAbsent(prefix, p -> {
             Integer parentCode = parent != null ? parent.findPrefixCode(p) : null;
-            if (parentCode != null) {
+            if (parentCode != null && parentCode < parentPrefixBound) {
                 return parentCode;
             }
             int c = nextPrefixCode.getAndIncrement();
@@ -444,7 +460,7 @@ public final class NamePool {
         }
         return localNameToCode.computeIfAbsent(localName, l -> {
             Integer parentCode = parent != null ? parent.findLocalNameCode(l) : null;
-            if (parentCode != null) {
+            if (parentCode != null && parentCode < parentLocalNameBound) {
                 return parentCode;
             }
             int c = nextLocalNameCode.getAndIncrement();
@@ -491,7 +507,7 @@ public final class NamePool {
                 return entry;
             }
         }
-        if (parent != null) {
+        if (parent != null && nameCode < parentDynamicBound) {
             return parent.getEntry(nameCode);
         }
         return null;
@@ -554,7 +570,7 @@ public final class NamePool {
                 return uri;
             }
         }
-        if (parent != null) {
+        if (parent != null && uriCode < parentUriBound) {
             return parent.getUriByCode(uriCode);
         }
         return null;
@@ -568,7 +584,7 @@ public final class NamePool {
                 return prefix;
             }
         }
-        if (parent != null) {
+        if (parent != null && prefixCode < parentPrefixBound) {
             return parent.getPrefixByCode(prefixCode);
         }
         return null;
@@ -582,7 +598,7 @@ public final class NamePool {
                 return localName;
             }
         }
-        if (parent != null) {
+        if (parent != null && localNameCode < parentLocalNameBound) {
             return parent.getLocalNameByCode(localNameCode);
         }
         return null;

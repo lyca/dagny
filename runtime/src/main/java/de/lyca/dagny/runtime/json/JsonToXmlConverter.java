@@ -88,7 +88,9 @@ public final class JsonToXmlConverter {
         String xml = parser.parse();
 
         try {
-            FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
+            de.lyca.dagny.runtime.transform.Controller ctrl = de.lyca.dagny.runtime.transform.Controller.current();
+            de.lyca.dagny.runtime.nodestore.NamePool pool = ctrl != null ? ctrl.namePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
+            FlatNodeStore store = new XmlTreeLoader(pool).load(new StringReader(xml));
             return Sequence.of(NodeItem.of(store, store.getDocumentNode()));
         } catch (XMLStreamException e) {
             throw new XsltDynamicError("FOJS0001", "Internal error building XML from JSON: " + e.getMessage());

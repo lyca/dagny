@@ -33,8 +33,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class AstInstructionEvaluator {
 
-    private static final Map<Integer, DocumentInstruction> REGISTERED_DOCUMENT_INSTRUCTIONS = new ConcurrentHashMap<>();
-
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
     private static final ThreadLocal<Map<FunctionCacheKey, Sequence>> FUNCTION_CACHE =
             ThreadLocal.withInitial(HashMap::new);
@@ -1353,22 +1351,7 @@ public final class AstInstructionEvaluator {
 
     
 
-    public static void registerDocumentInstruction(int id, DocumentInstruction inst) {
-        REGISTERED_DOCUMENT_INSTRUCTIONS.put(id, inst);
-    }
 
-    public static void emitDocument(NodeStore store, int contextNode, int id, XmlSerializer serializer) {
-        DocumentInstruction docInst = REGISTERED_DOCUMENT_INSTRUCTIONS.get(id);
-        if (docInst == null) return;
-        NodeItem docItem = constructDocumentFromInstruction(store, contextNode, docInst);
-        if (docItem != null) {
-            if (serializer instanceof CaptureSerializer cs) {
-                cs.recordItem(docItem);
-            } else {
-                CopyRuntime.serializeNodeSubtree(docItem.nodeStore(), docItem.nodeId(), serializer);
-            }
-        }
-    }
 
     private static NodeItem constructDocumentFromInstruction(NodeStore store, int contextNode, DocumentInstruction inst) {
         try {

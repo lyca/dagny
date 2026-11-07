@@ -814,30 +814,11 @@ public final class TransformInstructionHelper {
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
-        Map<String, java.util.Set<String>> modeAccs = new java.util.HashMap<>();
-        java.util.Set<String> typedModes = new java.util.HashSet<>();
-        if (modeNames != null) {
-            for (int i = 0; i < modeNames.length; i++) {
-                String m = modeNames[i];
-                if (typeds != null && i < typeds.length) {
-                    String t = typeds[i];
-                    if ("yes".equals(t) || "true".equals(t) || "1".equals(t) || "strict".equals(t) || "lax".equals(t)) {
-                        typedModes.add(m);
-                    }
-                }
-                if (useAccumulators != null && i < useAccumulators.length && useAccumulators[i] != null && !useAccumulators[i].isEmpty()) {
-                    java.util.Set<String> set = new java.util.HashSet<>(java.util.Arrays.asList(useAccumulators[i].split(" ")));
-                    modeAccs.put(m, set);
-                } else {
-                    modeAccs.put(m, java.util.Set.of());
-                }
-            }
-        }
         // No-op: modes are encapsulated in Executable
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-        initStylesheetModes(className, modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, null, null);
+        // No-op: modes are encapsulated in Executable
     }
 
     static void checkModeTyped(String className, String mode) {
@@ -880,48 +861,27 @@ public final class TransformInstructionHelper {
         }
     }
 
-    private static final java.util.Map<String, java.util.Map<Integer, Object>> STYLESHEET_TEMPLATE_PACKAGES = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Map<String, java.util.Map<Integer, Object>> STYLESHEET_FUNCTION_PACKAGES = new java.util.concurrent.ConcurrentHashMap<>();
-
     public static void registerTemplatePackages(String className, java.util.Map<Integer, Object> templatePackages) {
-        if (templatePackages != null && !templatePackages.isEmpty()) {
-            STYLESHEET_TEMPLATE_PACKAGES.put(className, templatePackages);
-        }
+        // No-op: template packages are encapsulated in Executable
     }
 
     public static void registerFunctionPackages(String className, java.util.Map<Integer, Object> functionPackages) {
-        if (functionPackages != null && !functionPackages.isEmpty()) {
-            STYLESHEET_FUNCTION_PACKAGES.put(className, functionPackages);
-        }
+        // No-op: function packages are encapsulated in Executable
     }
 
     public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) {
         Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
-        java.util.Map<Integer, Object> map = STYLESHEET_TEMPLATE_PACKAGES.get(className);
-        if (map != null && c != null) {
-            Object pkg = map.get(templateIndex);
-            if (pkg != null) {
-                c.pushPackageStylesheet(pkg);
-                return;
-            }
-        }
         if (c != null) {
-            c.pushPackageStylesheet(null);
+            Object pkg = c.getExecutable() != null ? c.getExecutable().getTemplatePackage(templateIndex) : null;
+            c.pushPackageStylesheet(pkg);
         }
     }
 
     public static void pushFunctionPackage(String className, int functionIndex, Controller ctrl) {
         Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
-        java.util.Map<Integer, Object> map = STYLESHEET_FUNCTION_PACKAGES.get(className);
-        if (map != null && c != null) {
-            Object pkg = map.get(functionIndex);
-            if (pkg != null) {
-                c.pushPackageStylesheet(pkg);
-                return;
-            }
-        }
         if (c != null) {
-            c.pushPackageStylesheet(null);
+            Object pkg = c.getExecutable() != null ? c.getExecutable().getFunctionPackage(functionIndex) : null;
+            c.pushPackageStylesheet(pkg);
         }
     }
 

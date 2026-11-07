@@ -57,12 +57,24 @@ public final class DagnyTransformer extends Transformer {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
-        this.namePool = namePool != null ? namePool : NamePool.getDefault().createChildPool();
+        de.lyca.dagny.runtime.transform.Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
+        this.namePool = namePool != null ? namePool
+                : (compiledExec != null && compiledExec.namePool() != null
+                        ? compiledExec.namePool()
+                        : NamePool.getDefault().createChildPool());
         this.controller = controller != null ? controller : new Controller();
+        if (compiledExec != null) {
+            this.controller.bindExecutableIfAbsent(compiledExec);
+        }
         this.controller.setNamePool(this.namePool);
         this.xmlLoader = new XmlTreeLoader(this.namePool);
-        if (stylesheet != null && stylesheet.namespaces() != null) {
-            this.controller.setStylesheetNamespaces(stylesheet.namespaces());
+        if (stylesheet != null) {
+            if (stylesheet.namespaces() != null) {
+                this.controller.setStylesheetNamespaces(stylesheet.namespaces());
+            }
+            if (stylesheet.stylesheetStore() != null) {
+                this.controller.setStylesheetStore(stylesheet.stylesheetStore());
+            }
         }
     }
 
@@ -140,6 +152,9 @@ public final class DagnyTransformer extends Transformer {
         controller.setSerializer(serializer);
         if (stylesheet != null) {
             controller.setAttachment("stylesheet", stylesheet);
+            if (stylesheet.stylesheetStore() != null) {
+                controller.setStylesheetStore(stylesheet.stylesheetStore());
+            }
         }
         if (xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
             controller.setBaseOutputUri(xmlResult.getSystemId());

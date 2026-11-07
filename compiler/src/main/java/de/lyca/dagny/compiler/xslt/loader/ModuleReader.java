@@ -181,7 +181,6 @@ public final class ModuleReader {
             }
         }
 
-        TransformRuntime.setCurrentStylesheetStore(store);
 
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
@@ -381,7 +380,6 @@ public final class ModuleReader {
             }
         }
 
-        TransformRuntime.setCurrentStylesheetStore(store);
 
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
@@ -553,7 +551,7 @@ public final class ModuleReader {
             }
 
             if (shadowUseWhenVal != null) {
-                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, staticVars, activeXpathNs);
+                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, store, staticVars, activeXpathNs);
                 String targetAttr = (LoaderUtils.XSLT_NS.equals(store.getUri(elemId)) || shadowUseWhenPrefix == null || shadowUseWhenPrefix.isEmpty()) ? "use-when" : shadowUseWhenPrefix + ":use-when";
                 setAttributeOverride(attributeOverrides, elemId, targetAttr, expanded);
                 setAttributeOverride(attributeOverrides, elemId, shadowUseWhenName, null);
@@ -673,7 +671,7 @@ public final class ModuleReader {
                 String prefix = store.getPrefix(a);
                 if ((name != null && name.startsWith("_") && !name.startsWith("__")) ||
                         (local != null && local.startsWith("_") && !local.startsWith("__"))) {
-                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), staticVars, activeXpathNs);
+                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), store, staticVars, activeXpathNs);
                     String target;
                     if (prefix != null && !prefix.isEmpty()) {
                         target = prefix + ":" + (local != null && local.startsWith("_") ? local.substring(1) : local);
@@ -799,7 +797,7 @@ public final class ModuleReader {
         }
         try {
             XPathNode ast = LoaderUtils.parseXPath(expr, xpathDefaultNs, store.getInScopeNamespaces(elemId));
-            Sequence result = XPathEvaluator.evalStatic(ast, staticVars);
+            Sequence result = XPathEvaluator.evalStatic(ast, store, staticVars);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
             SourceLocation elemLoc = LoaderUtils.getSourceLocation(store, elemId);

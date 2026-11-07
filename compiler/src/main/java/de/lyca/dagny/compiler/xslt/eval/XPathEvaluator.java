@@ -168,9 +168,13 @@ public final class XPathEvaluator {
         }
 
         public static DynamicContext ofStatic(Map<String, Sequence> vars) {
+            return ofStatic(null, vars);
+        }
+
+        public static DynamicContext ofStatic(NodeStore store, Map<String, Sequence> vars) {
             Controller c = Controller.current();
             String baseUri = c != null ? c.baseUri() : TransformRuntime.currentBaseUri();
-            return new DynamicContext(c, null, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null, false);
+            return new DynamicContext(c, store, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null, false);
         }
 
         public Sequence getVariable(int slot) {
@@ -331,7 +335,11 @@ public final class XPathEvaluator {
     }
 
     public static Sequence evalStatic(XPathNode node, Map<String, Sequence> vars) {
-        return eval(node, DynamicContext.ofStatic(vars));
+        return evalStatic(node, null, vars);
+    }
+
+    public static Sequence evalStatic(XPathNode node, NodeStore store, Map<String, Sequence> vars) {
+        return eval(node, DynamicContext.ofStatic(store, vars));
     }
 
     private XPathEvaluator() {}

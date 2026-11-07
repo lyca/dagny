@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,20 +15,23 @@ import java.util.Map;
  * Contains static context, functions, keys, accumulators, template rulebooks,
  * whitespace filters, attribute sets, dynamic element/attribute contexts, and metadata.
  *
- * @param staticContext        Static properties and in-scope declarations.
- * @param functions            List of stylesheet-defined functions.
- * @param keys                 Map of StructuredQName to KeyDefinition declarations.
- * @param accumulators         Map of StructuredQName to AccumulatorDefinition declarations.
- * @param rules                RuleBook containing compiled template rules and dispatch tables.
- * @param whitespaceFilter     Compiled whitespace-stripping filter.
- * @param attributeSets        List of declared attribute-set definitions.
- * @param elementContexts      Dynamic in-scope namespace contexts for xsl:element by element ID.
- * @param attributeContexts    Dynamic in-scope namespace contexts for xsl:attribute by attribute ID.
- * @param modeConfig           Mode configuration declarations (on-no-match, on-multiple-match, etc.).
- * @param stylesheet           Compiled stylesheet AST object for evaluation.
- * @param functionIndices      Pre-indexed map for fast function arity resolution.
+ * @param staticContext         Static properties and in-scope declarations.
+ * @param functions             List of stylesheet-defined functions.
+ * @param keys                  Map of StructuredQName to KeyDefinition declarations.
+ * @param accumulators          Map of StructuredQName to AccumulatorDefinition declarations.
+ * @param rules                 RuleBook containing compiled template rules and dispatch tables.
+ * @param whitespaceFilter      Compiled whitespace-stripping filter.
+ * @param attributeSets         List of declared attribute-set definitions.
+ * @param elementContexts       Dynamic in-scope namespace contexts for xsl:element by element ID.
+ * @param attributeContexts     Dynamic in-scope namespace contexts for xsl:attribute by attribute ID.
+ * @param modeConfig            Mode configuration declarations (on-no-match, on-multiple-match, etc.).
+ * @param stylesheet            Compiled stylesheet AST object for evaluation.
+ * @param functionIndices       Pre-indexed map for fast function arity resolution.
  * @param decimalFormatResolver Statically bound decimal format resolver.
- * @param namePool             NamePool associated with this compiled stylesheet.
+ * @param namePool              NamePool associated with this compiled stylesheet.
+ * @param templatePackages      Map of template index to declaring package Stylesheet object.
+ * @param functionPackages      Map of function index to declaring package Stylesheet object.
+ * @param stylesheetStore       NodeStore of the primary stylesheet module (for doc('') resolution).
  */
 public record Executable(
         StaticContext staticContext,
@@ -43,7 +47,10 @@ public record Executable(
         Object stylesheet,
         Map<String, Integer> functionIndices,
         DecimalFormatResolver decimalFormatResolver,
-        NamePool namePool
+        NamePool namePool,
+        Map<Integer, Object> templatePackages,
+        Map<Integer, Object> functionPackages,
+        NodeStore stylesheetStore
 ) {
     public Executable {
         staticContext = staticContext != null ? staticContext : StaticContext.empty();
@@ -55,6 +62,27 @@ public record Executable(
         elementContexts = elementContexts != null ? Map.copyOf(elementContexts) : Map.of();
         attributeContexts = attributeContexts != null ? Map.copyOf(attributeContexts) : Map.of();
         functionIndices = functionIndices != null ? Map.copyOf(functionIndices) : buildFunctionIndices(functions);
+        templatePackages = templatePackages != null ? Map.copyOf(templatePackages) : Map.of();
+        functionPackages = functionPackages != null ? Map.copyOf(functionPackages) : Map.of();
+    }
+
+    public Executable(
+            StaticContext staticContext,
+            List<FunctionDefinition> functions,
+            Map<StructuredQName, KeyDefinition> keys,
+            Map<StructuredQName, AccumulatorDefinition> accumulators,
+            RuleBook rules,
+            WhitespaceFilter whitespaceFilter,
+            List<AttributeSetDefinition> attributeSets,
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts,
+            TransformRuntime.ModeConfig modeConfig,
+            Object stylesheet,
+            Map<String, Integer> functionIndices,
+            DecimalFormatResolver decimalFormatResolver,
+            NamePool namePool
+    ) {
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts, attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, namePool, Map.of(), Map.of(), null);
     }
 
     public Executable(
@@ -72,7 +100,7 @@ public record Executable(
             Map<String, Integer> functionIndices,
             DecimalFormatResolver decimalFormatResolver
     ) {
-        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts, attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, null);
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts, attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, null, Map.of(), Map.of(), null);
     }
 
     public Executable(
@@ -82,7 +110,7 @@ public record Executable(
             Map<StructuredQName, AccumulatorDefinition> accumulators,
             RuleBook rules
     ) {
-        this(staticContext, functions, keys, accumulators, rules, null, List.of(), Map.of(), Map.of(), null, null, null, null, null);
+        this(staticContext, functions, keys, accumulators, rules, null, List.of(), Map.of(), Map.of(), null, null, null, null, null, Map.of(), Map.of(), null);
     }
 
     private static final Executable EMPTY = new Executable(StaticContext.empty(), List.of(), Map.of(), Map.of(), RuleBook.empty());
@@ -128,6 +156,14 @@ public record Executable(
 
     public Map<String, String> getAttributeContext(int attrId) {
         return attributeContexts != null ? attributeContexts.get(attrId) : null;
+    }
+
+    public Object getTemplatePackage(int templateIndex) {
+        return templatePackages != null ? templatePackages.get(templateIndex) : null;
+    }
+
+    public Object getFunctionPackage(int functionIndex) {
+        return functionPackages != null ? functionPackages.get(functionIndex) : null;
     }
 
     public WhitespaceFilter getWhitespaceFilter() {

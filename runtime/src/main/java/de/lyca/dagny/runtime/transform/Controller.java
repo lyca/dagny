@@ -752,6 +752,9 @@ public final class Controller {
         if (executable.stylesheet() != null) {
             setAttachment("stylesheet", executable.stylesheet());
         }
+        if (this.stylesheetStore == null && executable.stylesheetStore() != null) {
+            this.stylesheetStore = executable.stylesheetStore();
+        }
         // Note: stylesheetNamespaces should not be set here to avoid leaking namespace declarations into output serialization
         if (executable.staticContext() != null && executable.staticContext().baseUri() != null) {
             pushBaseUri(executable.staticContext().baseUri());

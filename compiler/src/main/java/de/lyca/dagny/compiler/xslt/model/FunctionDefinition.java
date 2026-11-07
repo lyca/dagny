@@ -157,7 +157,7 @@ public record FunctionDefinition(
                 TransformRuntime.exitTemporaryOutputState();
             }
 
-            Sequence rawResult = cs.hasCapturedSequence() ? cs.getCapturedSequence() : cs.toMergedSequence();
+            Sequence rawResult = cs.getCapturedSequence();
             Sequence result = rawResult;
             if (asSequenceType != null) {
                 result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, asSequenceType);
