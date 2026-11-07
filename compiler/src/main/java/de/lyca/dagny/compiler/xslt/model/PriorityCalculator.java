@@ -11,71 +11,58 @@ public final class PriorityCalculator {
     private PriorityCalculator() {}
 
     public static double calculateDefaultPriority(XPathNode patternAst) {
-        if (patternAst == null) {
-            return 0.5;
-        }
-        if (patternAst instanceof VariableRefExpr) {
-            return 0.5;
-        }
-        if (patternAst instanceof ContextItemExpr) {
-            return -1.0;
-        }
-        if (patternAst instanceof FilterExpr filter) {
-            if (filter.predicates().isEmpty()) {
-                return calculateDefaultPriority(filter.expr());
-            }
-            if (isContextItemExpr(filter.expr())) {
-                return 1.0;
-            }
-            return 0.5;
-        }
-        if (patternAst instanceof BinaryExpr bin) {
-            if (bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT) {
-                return calculateDefaultPriority(bin.left());
-            }
-            if (bin.op() == BinaryOp.UNION) {
-                return Math.max(calculateDefaultPriority(bin.left()), calculateDefaultPriority(bin.right()));
-            }
-        }
-        if (patternAst instanceof PathExpr path) {
-            // Document root pattern: "/"
-            if (path.isAbsolute() && path.steps().isEmpty() && path.initialExpr() == null) {
-                return -0.5;
-            }
-
-            // A path with leading slash like "/book" or an initial expression like "$var/book" counts as multiple steps
-            if (path.isAbsolute() || path.initialExpr() != null) {
-                if (!path.isAbsolute() && path.steps().isEmpty()) {
-                    return calculateDefaultPriority(path.initialExpr());
+        return switch (patternAst) {
+            case null -> 0.5;
+            case ContextItemExpr _ -> -1.0;
+            case FilterExpr(var expr, var preds, _, _) -> {
+                if (preds.isEmpty()) {
+                    yield calculateDefaultPriority(expr);
                 }
-                return 0.5;
+                if (isContextItemExpr(expr)) {
+                    yield 1.0;
+                }
+                yield 0.5;
             }
-
-            if (path.steps().size() == 1) {
-                return calculateStepPriority(path.steps().get(0));
+            case BinaryExpr(var op, var left, var right, _, _) -> {
+                if (op == BinaryOp.INTERSECT || op == BinaryOp.EXCEPT) {
+                    yield calculateDefaultPriority(left);
+                }
+                if (op == BinaryOp.UNION) {
+                    yield Math.max(calculateDefaultPriority(left), calculateDefaultPriority(right));
+                }
+                yield 0.5;
             }
-            return 0.5;
-        }
+            case PathExpr(var isAbs, var init, var steps, _, _) -> {
+                // Document root pattern: "/"
+                if (isAbs && steps.isEmpty() && init == null) {
+                    yield -0.5;
+                }
 
-        if (patternAst instanceof WildcardExpr) {
-            return -0.5;
-        }
+                // A path with leading slash like "/book" or an initial expression like "$var/book" counts as multiple steps
+                if (isAbs || init != null) {
+                    if (!isAbs && steps.isEmpty()) {
+                        yield calculateDefaultPriority(init);
+                    }
+                    yield 0.5;
+                }
 
-        if (patternAst instanceof StepExpr step) {
-            return calculateStepPriority(step);
-        }
-
-        return 0.5;
+                if (steps.size() == 1) {
+                    yield calculateStepPriority(steps.get(0));
+                }
+                yield 0.5;
+            }
+            case WildcardExpr _ -> -0.5;
+            case StepExpr step -> calculateStepPriority(step);
+            default -> 0.5;
+        };
     }
 
     private static boolean isContextItemExpr(XPathNode node) {
-        if (node instanceof ContextItemExpr) {
-            return true;
-        }
-        if (node instanceof FilterExpr filter) {
-            return isContextItemExpr(filter.expr());
-        }
-        return false;
+        return switch (node) {
+            case ContextItemExpr _ -> true;
+            case FilterExpr(var expr, _, _, _) -> isContextItemExpr(expr);
+            case null, default -> false;
+        };
     }
 
     private static double calculateStepPriority(StepExpr step) {
@@ -83,32 +70,29 @@ public final class PriorityCalculator {
             return 0.5;
         }
 
-        NodeTest test = step.nodeTest();
-        if (test instanceof NameTest) {
-            return 0.0;
-        }
-        if (test instanceof WildcardTest wt) {
-            if ((wt.prefix() != null && !wt.prefix().equals("*") && !wt.prefix().isEmpty())
-                    || wt.localName() != null || wt.uri() != null) {
-                return -0.25; // prefix:*, *:local, Q{uri}*
+        return switch (step.nodeTest()) {
+            case NameTest _ -> 0.0;
+            case WildcardTest(var prefix, var localName, var uri) -> {
+                if ((prefix != null && !prefix.equals("*") && !prefix.isEmpty())
+                        || localName != null || uri != null) {
+                    yield -0.25; // prefix:*, *:local, Q{uri}*
+                }
+                yield -0.5; // * or @*
             }
-            return -0.5; // * or @*
-        }
-        if (test instanceof KindTest kt) {
-            return calculateKindTestPriority(kt);
-        }
-        return 0.5;
+            case KindTest kt -> calculateKindTestPriority(kt);
+        };
     }
 
     private static double calculateKindTestPriority(KindTest kt) {
-        if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
-            return calculateKindTestPriority(kt.elementTest());
-        }
-        if (kt.name() != null && !kt.name().equals("*") && !kt.name().isEmpty()) {
-            return kt.typeName() != null ? 0.25 : 0.0;
-        } else if (kt.typeName() != null) {
-            return -0.25;
-        }
-        return -0.5;
+        return switch (kt) {
+            case KindTest(var kind, _, _, var elementTest) when kind == NodeKind.DOCUMENT && elementTest != null ->
+                calculateKindTestPriority(elementTest);
+            case KindTest(_, var name, var typeName, _) when name != null && !name.equals("*") && !name.isEmpty() ->
+                typeName != null ? 0.25 : 0.0;
+            case KindTest(_, _, var typeName, _) when typeName != null ->
+                -0.25;
+            case KindTest _ ->
+                -0.5;
+        };
     }
 }
