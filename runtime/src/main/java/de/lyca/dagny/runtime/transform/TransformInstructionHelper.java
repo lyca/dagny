@@ -24,6 +24,7 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -730,6 +731,52 @@ public final class TransformInstructionHelper {
 
     static void raiseUnsupportedInstruction(String name) {
         throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
+    }
+
+    static void passCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        try {
+            Sequence val = Sequence.empty();
+            if (capturedSerializer instanceof CaptureSerializer cs) {
+                if (cs.hasCapturedSequence()) {
+                    val = cs.getCapturedSequence();
+                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+                    val = cs.toMergedSequence();
+                } else {
+                    val = Sequence.of(cs.constructComplexContentDocument());
+                }
+            } else if (capturedSerializer != null) {
+                val = StringValue.of(capturedSerializer.toString());
+            }
+            if (asTypeStr != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            }
+            ctrl.pendingParamsStack().peek().put(name, val);
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
+        }
+    }
+
+    static void passCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        try {
+            Sequence val = Sequence.empty();
+            if (capturedSerializer instanceof CaptureSerializer cs) {
+                if (cs.hasCapturedSequence()) {
+                    val = cs.getCapturedSequence();
+                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+                    val = cs.toMergedSequence();
+                } else {
+                    val = Sequence.of(cs.constructComplexContentDocument());
+                }
+            } else if (capturedSerializer != null) {
+                val = StringValue.of(capturedSerializer.toString());
+            }
+            if (asTypeStr != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            }
+            ctrl.tunnelStack().peek().put(name, val);
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
+        }
     }
 
     static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {

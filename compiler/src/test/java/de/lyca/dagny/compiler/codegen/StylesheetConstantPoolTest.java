@@ -251,7 +251,7 @@ class StylesheetConstantPoolTest {
     }
 
     @Test
-    void testWithParamCallbackInConstantPool() throws Exception {
+    void testWithParamCompiledWithoutConstantPoolCallback() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
@@ -277,11 +277,10 @@ class StylesheetConstantPoolTest {
 
         assertThat(compiled).isNotNull();
         List<Object> constants = pool.build();
-        assertThat(constants).isNotEmpty();
 
         boolean hasBiFunction = constants.stream()
                 .anyMatch(c -> c instanceof java.util.function.BiFunction);
-        assertThat(hasBiFunction).isTrue();
+        assertThat(hasBiFunction).isFalse();
 
         String xml = "<doc/>";
         FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));

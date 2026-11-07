@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.HashSet;
 
 import de.lyca.dagny.runtime.transform.TransformRuntime;
-import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.Item;

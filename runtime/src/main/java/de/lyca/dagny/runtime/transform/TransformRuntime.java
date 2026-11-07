@@ -730,16 +730,7 @@ public final class TransformRuntime {
     }
 
     public static void passCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = Sequence.empty();
-        if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
-            val = cs.getCapturedSequence();
-        } else if (capturedSerializer != null) {
-            val = StringValue.of(capturedSerializer.toString());
-        }
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        getController().pendingParamsStack().peek().put(name, val);
+        TransformInstructionHelper.passCapturedParam(getController(), name, capturedSerializer, asTypeStr);
     }
 
     public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
@@ -815,16 +806,7 @@ public final class TransformRuntime {
     }
 
     public static void passCapturedTunnelParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = Sequence.empty();
-        if (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedSequence() != null) {
-            val = cs.getCapturedSequence();
-        } else if (capturedSerializer != null) {
-            val = StringValue.of(capturedSerializer.toString());
-        }
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        getController().tunnelStack().peek().put(name, val);
+        TransformInstructionHelper.passCapturedTunnelParam(getController(), name, capturedSerializer, asTypeStr);
     }
 
     public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
