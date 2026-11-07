@@ -1370,7 +1370,7 @@ public final class XPathEvaluator {
             try {
                 v = Double.parseDouble(item.stringValue());
             } catch (NumberFormatException e) {
-                return false;
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + item.stringValue(), e);
             }
         } else {
             return null;
@@ -1414,7 +1414,7 @@ public final class XPathEvaluator {
             if (atomLeft.size() > 1 || atomRight.size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
             }
-            return BooleanValue.of(compareItems(atomLeft.head(), atomRight.head(), numOp, strOp, ctx));
+            return BooleanValue.of(compareItems(atomLeft.head(), atomRight.head(), numOp, strOp, ctx, true));
         }
 
         // Fast-path: RangeSequence and CompositeSequence comparisons
@@ -1439,7 +1439,7 @@ public final class XPathEvaluator {
                 } else {
                     SequenceIterator itR = rR.iterate();
                     while (itR.hasNext()) {
-                        if (compareItems(l, itR.next(), numOp, strOp, ctx)) {
+                        if (compareItems(l, itR.next(), numOp, strOp, ctx, false)) {
                             return BooleanValue.TRUE;
                         }
                     }
@@ -1464,7 +1464,7 @@ public final class XPathEvaluator {
                 } else {
                     SequenceIterator itL = rL.iterate();
                     while (itL.hasNext()) {
-                        if (compareItems(itL.next(), r, numOp, strOp, ctx)) {
+                        if (compareItems(itL.next(), r, numOp, strOp, ctx, false)) {
                             return BooleanValue.TRUE;
                         }
                     }
@@ -1493,7 +1493,7 @@ public final class XPathEvaluator {
             SequenceIterator itR = atomRight.iterate();
             while (itR.hasNext()) {
                 Item r = itR.next();
-                if (compareItems(l, r, numOp, strOp, ctx)) {
+                if (compareItems(l, r, numOp, strOp, ctx, false)) {
                     return BooleanValue.TRUE;
                 }
             }
@@ -1566,7 +1566,16 @@ public final class XPathEvaluator {
         throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
     }
 
-    private static boolean compareItems(Item l, Item r, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx) {
+    private static boolean compareItems(Item l, Item r, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx, boolean isValueComp) {
+        if (isValueComp) {
+            if (l instanceof UntypedAtomic ua) {
+                l = StringValue.of(ua.stringValue());
+            }
+            if (r instanceof UntypedAtomic ua) {
+                r = StringValue.of(ua.stringValue());
+            }
+        }
+
         if (l instanceof QNameValue q1 && r instanceof QNameValue q2) {
             if (numOp.test(0, 0) && !numOp.test(1, 0)) {
                 return q1.equals(q2);
@@ -1576,7 +1585,7 @@ public final class XPathEvaluator {
             throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
         }
 
-        boolean bc = isBackwardsCompatible(ctx);
+        boolean bc = !isValueComp && isBackwardsCompatible(ctx);
 
         if (bc) {
             boolean isEq = (numOp.test(0, 0) && !numOp.test(1, 0)) || (!numOp.test(0, 0) && numOp.test(1, 0));
@@ -1608,7 +1617,7 @@ public final class XPathEvaluator {
                 else if (r instanceof TimeValue) l = TimeValue.of(ua.stringValue());
                 else if (r instanceof DurationValue dv) l = DurationValue.parse(ua.stringValue(), dv.durationType());
             } catch (Exception e) {
-                return false;
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
             }
         }
         if (r instanceof UntypedAtomic ua && (l instanceof DateTimeValue || l instanceof DateValue || l instanceof TimeValue || l instanceof DurationValue)) {
@@ -1618,7 +1627,7 @@ public final class XPathEvaluator {
                 else if (l instanceof TimeValue) r = TimeValue.of(ua.stringValue());
                 else if (l instanceof DurationValue dv) r = DurationValue.parse(ua.stringValue(), dv.durationType());
             } catch (Exception e) {
-                return false;
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
             }
         }
 
@@ -1653,31 +1662,31 @@ public final class XPathEvaluator {
             try {
                 return numOp.test(((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));
             } catch (NumberFormatException e) {
-                return false;
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + r.stringValue(), e);
             }
         }
         if (rIsNum && l instanceof UntypedAtomic) {
             try {
                 return numOp.test(Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
             } catch (NumberFormatException e) {
-                return false;
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + l.stringValue(), e);
             }
         }
 
         if (!bc) {
-            if ((lIsNum && (r instanceof StringValue || r instanceof AnyUriValue || r instanceof BooleanValue)) ||
-                (rIsNum && (l instanceof StringValue || l instanceof AnyUriValue || l instanceof BooleanValue))) {
-                throw new XsltTypeError("XPTY0004", "Cannot compare numeric value and non-numeric value in XPath 2.0+ mode");
-            }
-            if ((l instanceof BooleanValue && (r instanceof StringValue || r instanceof AnyUriValue)) ||
-                (r instanceof BooleanValue && (l instanceof StringValue || l instanceof AnyUriValue))) {
-                throw new XsltTypeError("XPTY0004", "Cannot compare xs:boolean and xs:string in XPath 2.0+ mode");
+            if (!isStringCompatible(l) || !isStringCompatible(r)) {
+                throw new XsltTypeError("XPTY0004", "Cannot compare incompatible atomic types: "
+                        + l.getClass().getSimpleName() + " and " + r.getClass().getSimpleName() + " in XPath 2.0+ mode");
             }
         }
 
         String defColl = (ctx != null && ctx.defaultCollation() != null) ? ctx.defaultCollation() : CollationContext.getDefaultCollation();
         Collation collation = CollationRegistry.getCollation(defColl);
         return strOp.test(l.stringValue(), r.stringValue(), collation);
+    }
+
+    private static boolean isStringCompatible(Item item) {
+        return item instanceof StringValue || item instanceof AnyUriValue || item instanceof UntypedAtomic || item instanceof DoeStringValue;
     }
 
     private static boolean isIntegerItem(Item item) {

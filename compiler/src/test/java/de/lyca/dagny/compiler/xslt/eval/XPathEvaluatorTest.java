@@ -21,6 +21,11 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.xdm.*;
+import java.util.Map;
 
 class XPathEvaluatorTest {
 
@@ -200,5 +205,76 @@ class XPathEvaluatorTest {
         XPathNode astAfter = XPathParser.parse("catalog/item[1] >> catalog/namespace::xml");
         Sequence resAfter = XPathEvaluator.eval(astAfter, store, store.getDocumentNode(), Collections.emptyMap());
         assertThat(resAfter.head()).isEqualTo(BooleanValue.TRUE);
+    }
+
+    @Test
+    void testValueVsGeneralComparisonsUntypedAtomicAndTypeSafety() {
+        UntypedAtomic uaNum = UntypedAtomic.of("42");
+        UntypedAtomic uaBad = UntypedAtomic.of("not-a-number");
+        DateValue date = DateValue.of("2023-01-01");
+        DateTimeValue dateTime = DateTimeValue.of("2023-01-01T00:00:00");
+        QNameValue qname = QNameValue.of("foo");
+
+        Map<String, Sequence> vars = Map.of(
+                "uaNum", uaNum,
+                "uaBad", uaBad,
+                "date", date,
+                "dt", dateTime,
+                "qname", qname
+        );
+
+        // 1. Value comparison ($uaNum eq 42 -> UntypedAtomic converted to string -> string eq integer throws XPTY0004)
+        XPathNode eqNumAst = XPathParser.parse("$uaNum eq 42");
+        assertThatThrownBy(() -> XPathEvaluator.eval(eqNumAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        // Value comparison with string succeeds
+        XPathNode eqStrAst = XPathParser.parse("$uaNum eq \"42\"");
+        Sequence eqStrRes = XPathEvaluator.eval(eqStrAst, store, store.getDocumentNode(), vars);
+        assertThat(eqStrRes.head()).isEqualTo(BooleanValue.TRUE);
+
+        // Value comparison UntypedAtomic eq UntypedAtomic compares as strings
+        XPathNode eqUaAst = XPathParser.parse("$uaNum eq $uaNum");
+        Sequence eqUaRes = XPathEvaluator.eval(eqUaAst, store, store.getDocumentNode(), vars);
+        assertThat(eqUaRes.head()).isEqualTo(BooleanValue.TRUE);
+
+        // Value comparison $uaNum eq $date throws XPTY0004
+        XPathNode eqDateAst = XPathParser.parse("$uaNum eq $date");
+        assertThatThrownBy(() -> XPathEvaluator.eval(eqDateAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        // 2. General comparison casting failure raises FORG0001
+        XPathNode genFailNumAst = XPathParser.parse("$uaBad = 42");
+        assertThatThrownBy(() -> XPathEvaluator.eval(genFailNumAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0001"));
+
+        XPathNode genFailRangeAst = XPathParser.parse("$uaBad = (1 to 5)");
+        assertThatThrownBy(() -> XPathEvaluator.eval(genFailRangeAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0001"));
+
+        XPathNode genFailDateAst = XPathParser.parse("$uaBad = $date");
+        assertThatThrownBy(() -> XPathEvaluator.eval(genFailDateAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0001"));
+
+        // 3. Incompatible atomic types raise XPTY0004 instead of string fallback
+        XPathNode dateVsStrAst = XPathParser.parse("$date = \"2023-01-01\"");
+        assertThatThrownBy(() -> XPathEvaluator.eval(dateVsStrAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        XPathNode dateVsDtAst = XPathParser.parse("$date = $dt");
+        assertThatThrownBy(() -> XPathEvaluator.eval(dateVsDtAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        XPathNode qnameVsStrAst = XPathParser.parse("$qname = \"foo\"");
+        assertThatThrownBy(() -> XPathEvaluator.eval(qnameVsStrAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
     }
 }
