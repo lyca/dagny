@@ -216,4 +216,164 @@ class LargeStylesheetMethodLimitTest {
 
         assertThat(writer.toString()).contains("<matched id=\"450\"><fallback>item_450</fallback></matched>");
     }
+
+
+    @Test
+    void testMassiveChooseInstructionChunking() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/*">
+                        <result>
+                            <xsl:choose>
+                """);
+        for (int i = 0; i < 200; i++) {
+            xslt.append("    <xsl:when test=\"@val = '").append(i).append("'\">");
+            xslt.append("<matched>match_").append(i).append("</matched>");
+            xslt.append("</xsl:when>\n");
+        }
+        xslt.append("""
+                                <xsl:otherwise><matched>otherwise_match</matched></xsl:otherwise>
+                            </xsl:choose>
+                        </result>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestMassiveChooseChunking");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        // Verify chunk methods were generated for choose blocks
+        List<String> chunkMethods = methodNames.stream().filter(n -> n.startsWith("chunk_")).toList();
+        // 200 clauses / 16 = ~13 chunk methods
+        assertThat(chunkMethods).hasSizeGreaterThanOrEqualTo(10);
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        // Test matching an early clause
+        {
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"5\"/>"));
+            StringWriter writer = new StringWriter();
+            XmlSerializer serializer = new XmlSerializer(writer);
+            compiled.transform(xmlStore, serializer);
+            assertThat(writer.toString()).contains("<result><matched>match_5</matched></result>");
+        }
+
+        // Test matching a late clause (deep in chunk chain)
+        {
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"185\"/>"));
+            StringWriter writer = new StringWriter();
+            XmlSerializer serializer = new XmlSerializer(writer);
+            compiled.transform(xmlStore, serializer);
+            assertThat(writer.toString()).contains("<result><matched>match_185</matched></result>");
+        }
+
+        // Test falling through to otherwise
+        {
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"999\"/>"));
+            StringWriter writer = new StringWriter();
+            XmlSerializer serializer = new XmlSerializer(writer);
+            compiled.transform(xmlStore, serializer);
+            assertThat(writer.toString()).contains("<result><matched>otherwise_match</matched></result>");
+        }
+    }
+
+    @Test
+    void testMassiveChooseWithBreakInsideIterate() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:iterate select="1 to 50">
+                                <xsl:choose>
+                """);
+        for (int i = 1; i <= 50; i++) {
+            xslt.append("    <xsl:when test=\". = ").append(i).append("\">");
+            if (i == 10) {
+                xslt.append("<hit>").append(i).append("</hit><xsl:break/>");
+            } else {
+                xslt.append("<item>").append(i).append("</item>");
+            }
+            xslt.append("</xsl:when>\n");
+        }
+        xslt.append("""
+                                </xsl:choose>
+                            </xsl:iterate>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<root/>"));
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        String result = writer.toString();
+        assertThat(result).contains("<item>1</item>");
+        assertThat(result).contains("<item>9</item>");
+        assertThat(result).contains("<hit>10</hit>");
+        assertThat(result).doesNotContain("<item>11</item>");
+    }
+
+    @Test
+    void testDeeplyNestedContainerWithChooseChunking() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/*">
+                        <level1>
+                            <level2>
+                                <level3>
+                                    <xsl:choose>
+                """);
+        for (int i = 0; i < 100; i++) {
+            xslt.append("    <xsl:when test=\"@idx = '").append(i).append("'\">");
+            xslt.append("<value>val_").append(i).append("</value>");
+            xslt.append("</xsl:when>\n");
+        }
+        xslt.append("""
+                                        <xsl:otherwise><value>default_val</value></xsl:otherwise>
+                                    </xsl:choose>
+                                </level3>
+                            </level2>
+                        </level1>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestDeepNestedChooseChunking");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
+
+        List<String> chunkMethods = methodNames.stream().filter(n -> n.startsWith("chunk_")).toList();
+        assertThat(chunkMethods).isNotEmpty();
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc idx=\"42\"/>"));
+        StringWriter writer = new StringWriter();
+        XmlSerializer serializer = new XmlSerializer(writer);
+        compiled.transform(xmlStore, serializer);
+
+        assertThat(writer.toString()).contains("<level1><level2><level3><value>val_42</value></level3></level2></level1>");
+    }
 }

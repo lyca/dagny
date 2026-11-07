@@ -1497,7 +1497,11 @@ public final class BytecodeCompiler {
             while (chunkManager.hasPendingChunks()) {
                 ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
                 clb.withMethodBody(chunk.name(), templateType, ClassFile.ACC_PRIVATE, cob -> {
-                    InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap.get(), chunkManager, true);
+                    if (chunk.emitter() != null) {
+                        chunk.emitter().emit(cob);
+                    } else {
+                        InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap.get(), chunkManager);
+                    }
                     cob.return_();
                 });
             }
@@ -1744,7 +1748,7 @@ public final class BytecodeCompiler {
                 cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                 sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap.get(),
-                chunkManager, false);
+                chunkManager);
     }
 
     static boolean isTrulyStatic(XsltInstruction inst) {

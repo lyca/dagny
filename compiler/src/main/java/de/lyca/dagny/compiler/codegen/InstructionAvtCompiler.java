@@ -48,7 +48,7 @@ final class InstructionAvtCompiler {
                     cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
                     analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode,
-                    currentMergeIndexMap, chunkManager, false
+                    currentMergeIndexMap, chunkManager
             );
         }
     }

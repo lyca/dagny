@@ -1,6 +1,6 @@
+# ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
 # Total passing test cases: 10199
-# ----------------------------------------------------------------------------------
 accept-001
 accept-001a
 accept-002
@@ -3021,6 +3021,7 @@ iterate-018
 iterate-019
 iterate-020
 iterate-021
+iterate-022
 iterate-025
 iterate-026
 iterate-027
@@ -3035,6 +3036,7 @@ iterate-035
 iterate-036
 iterate-037
 iterate-038
+iterate-039
 iterate-040
 iterate-041
 iterate-043

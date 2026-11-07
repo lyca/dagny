@@ -1,11 +1,25 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import java.lang.classfile.CodeBuilder;
 import java.util.ArrayList;
 import java.util.List;
 
 final class ChunkManager {
-    record ChunkMethod(String name, List<XsltInstruction> instructions) {}
+    @FunctionalInterface
+    interface ChunkEmitter {
+        void emit(CodeBuilder cob);
+    }
+
+    record ChunkMethod(String name, List<XsltInstruction> instructions, ChunkEmitter emitter) {
+        ChunkMethod(String name, List<XsltInstruction> instructions) {
+            this(name, instructions, null);
+        }
+
+        ChunkMethod(String name, ChunkEmitter emitter) {
+            this(name, List.of(), emitter);
+        }
+    }
 
     private final List<ChunkMethod> chunks = new ArrayList<>();
     private final BytecodeSizeEstimator sizeEstimator = new BytecodeSizeEstimator();
@@ -19,6 +33,12 @@ final class ChunkManager {
     String registerChunk(List<XsltInstruction> instructions) {
         String name = "chunk_" + (counter++);
         chunks.add(new ChunkMethod(name, instructions));
+        return name;
+    }
+
+    String registerChunk(ChunkEmitter emitter) {
+        String name = "chunk_" + (counter++);
+        chunks.add(new ChunkMethod(name, emitter));
         return name;
     }
 

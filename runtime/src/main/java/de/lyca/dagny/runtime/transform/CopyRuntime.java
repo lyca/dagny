@@ -269,6 +269,10 @@ public final class CopyRuntime {
         }
         if (store == null || contextNode < 0) {
             if (ctrl != null && ctrl.currentIterationItem() != null) {
+                if (ctrl.currentIterationItem() instanceof AtomicItem ai) {
+                    serializer.atomicValue(ai.stringValue());
+                    return false;
+                }
                 if (!(ctrl.currentIterationItem() instanceof NodeItem)) {
                     throw new XsltTypeError("XTTE0950", "Cannot copy an atomic value with xsl:copy: " + ctrl.currentIterationItem());
                 }
