@@ -1,5 +1,5 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10196
+# Total passing test cases: 10199
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -532,6 +532,7 @@ axes-040
 axes-041
 axes-042
 axes-043
+axes-044
 axes-045
 axes-046
 axes-047
@@ -608,6 +609,7 @@ axes-118
 axes-119
 axes-120
 axes-121
+axes-122
 axes-123
 axes-124
 axes-125
@@ -630,6 +632,7 @@ axes-142
 axes-143
 axes-144
 axes-145
+axes-146
 axes-147
 axes-148
 axes-149

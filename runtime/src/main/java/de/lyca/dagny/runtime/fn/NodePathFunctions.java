@@ -640,27 +640,12 @@ public final class NodePathFunctions {
             }
         }
         if (allSameStore) {
-            int[] nodeIds = nodes.stream().mapToInt(NodeItem::nodeId).distinct().toArray();
-            boolean hasVirtual = false;
-            for (int id : nodeIds) {
-                if (FlatNodeStore.isVirtualNamespace(id)) {
-                    hasVirtual = true;
-                    break;
-                }
+            int len = nodes.size();
+            int[] nodeIds = new int[len];
+            for (int i = 0; i < len; i++) {
+                nodeIds[i] = nodes.get(i).nodeId();
             }
-            if (!hasVirtual) {
-                Arrays.sort(nodeIds);
-            } else {
-                Integer[] boxed = new Integer[nodeIds.length];
-                for (int i = 0; i < nodeIds.length; i++) {
-                    boxed[i] = nodeIds[i];
-                }
-                Arrays.sort(boxed, firstStore::compareDocumentOrder);
-                for (int i = 0; i < nodeIds.length; i++) {
-                    nodeIds[i] = boxed[i];
-                }
-            }
-            return NodeSequence.of(firstStore, nodeIds, nodeIds.length);
+            return NodeSequence.sortAndDeduplicate(firstStore, nodeIds, len);
         }
         List<NodeItem> distinct = new ArrayList<>();
         Set<NodeItem> seen = new HashSet<>();

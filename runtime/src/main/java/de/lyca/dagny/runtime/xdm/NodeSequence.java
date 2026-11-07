@@ -4,9 +4,11 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.TextTest;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.IntConsumer;
 
@@ -15,6 +17,8 @@ import java.util.function.IntConsumer;
  * Eliminates object allocation during XPath navigation.
  */
 public final class NodeSequence implements Sequence {
+
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
 
     private final NodeStore nodeStore;
     private final int[] nodeIds;
@@ -31,6 +35,73 @@ public final class NodeSequence implements Sequence {
 
     public static NodeSequence of(NodeStore nodeStore, int[] nodeIds, int count) {
         return new NodeSequence(nodeStore, nodeIds, count);
+    }
+
+    /**
+     * Sorts and deduplicates an array of node IDs in document order for the given store.
+     */
+    public static NodeSequence sortAndDeduplicate(NodeStore store, int[] ids, int length) {
+        if (length <= 0) {
+            return new NodeSequence(store, EMPTY_INT_ARRAY, 0);
+        }
+        if (length == 1) {
+            return new NodeSequence(store, ids.length == 1 ? ids : new int[]{ids[0]}, 1);
+        }
+
+        boolean hasVirtual = false;
+        for (int i = 0; i < length; i++) {
+            if (FlatNodeStore.isVirtualNamespace(ids[i])) {
+                hasVirtual = true;
+                break;
+            }
+        }
+
+        if (!hasVirtual) {
+            Arrays.sort(ids, 0, length);
+        } else {
+            primitiveSort(ids, 0, length - 1, store);
+        }
+
+        int uniqueCount = 1;
+        for (int i = 1; i < length; i++) {
+            if (ids[i] != ids[uniqueCount - 1]) {
+                ids[uniqueCount++] = ids[i];
+            }
+        }
+        int[] trimmed = uniqueCount == ids.length ? ids : Arrays.copyOf(ids, uniqueCount);
+        return new NodeSequence(store, trimmed, uniqueCount);
+    }
+
+    private static void primitiveSort(int[] arr, int low, int high, NodeStore store) {
+        if (low >= high) return;
+        if (high - low < 16) {
+            for (int i = low + 1; i <= high; i++) {
+                int key = arr[i];
+                int j = i - 1;
+                while (j >= low && store.compareDocumentOrder(arr[j], key) > 0) {
+                    arr[j + 1] = arr[j];
+                    j--;
+                }
+                arr[j + 1] = key;
+            }
+            return;
+        }
+        int mid = (low + high) >>> 1;
+        int pivot = arr[mid];
+        int i = low, j = high;
+        while (i <= j) {
+            while (store.compareDocumentOrder(arr[i], pivot) < 0) i++;
+            while (store.compareDocumentOrder(arr[j], pivot) > 0) j--;
+            if (i <= j) {
+                int temp = arr[i];
+                arr[i] = arr[j];
+                arr[j] = temp;
+                i++;
+                j--;
+            }
+        }
+        if (low < j) primitiveSort(arr, low, j, store);
+        if (i < high) primitiveSort(arr, i, high, store);
     }
 
     public NodeStore nodeStore() {
