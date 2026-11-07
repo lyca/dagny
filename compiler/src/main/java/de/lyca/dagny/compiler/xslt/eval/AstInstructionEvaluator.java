@@ -1631,6 +1631,31 @@ public final class AstInstructionEvaluator {
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
+                if (!res.isEmpty()) {
+                    List<Item> merged = new ArrayList<>(res.size());
+                    StringBuilder pendingText = null;
+                    var rawIt = res.iterate();
+                    while (rawIt.hasNext()) {
+                        Item itm = rawIt.next();
+                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
+                            String s = xn.stringValue();
+                            if (s != null && !s.isEmpty()) {
+                                if (pendingText == null) pendingText = new StringBuilder(s);
+                                else pendingText.append(s);
+                            }
+                        } else {
+                            if (pendingText != null) {
+                                merged.add(StringValue.of(pendingText.toString()));
+                                pendingText = null;
+                            }
+                            merged.add(itm);
+                        }
+                    }
+                    if (pendingText != null) {
+                        merged.add(StringValue.of(pendingText.toString()));
+                    }
+                    res = Sequence.of(merged.toArray(Item[]::new));
+                }
                 res = XdmCoercion.atomize(res);
                 if (ctrl != null && ctrl.isBackwardsCompatible()) {
                     if (!res.isEmpty()) {
@@ -1693,6 +1718,31 @@ public final class AstInstructionEvaluator {
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
+                if (!res.isEmpty()) {
+                    List<Item> merged = new ArrayList<>(res.size());
+                    StringBuilder pendingText = null;
+                    var rawIt = res.iterate();
+                    while (rawIt.hasNext()) {
+                        Item itm = rawIt.next();
+                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
+                            String s = xn.stringValue();
+                            if (s != null && !s.isEmpty()) {
+                                if (pendingText == null) pendingText = new StringBuilder(s);
+                                else pendingText.append(s);
+                            }
+                        } else {
+                            if (pendingText != null) {
+                                merged.add(StringValue.of(pendingText.toString()));
+                                pendingText = null;
+                            }
+                            merged.add(itm);
+                        }
+                    }
+                    if (pendingText != null) {
+                        merged.add(StringValue.of(pendingText.toString()));
+                    }
+                    res = Sequence.of(merged.toArray(Item[]::new));
+                }
                 res = XdmCoercion.atomize(res);
                 if (ctrl != null && ctrl.isBackwardsCompatible()) {
                     if (!res.isEmpty()) {
