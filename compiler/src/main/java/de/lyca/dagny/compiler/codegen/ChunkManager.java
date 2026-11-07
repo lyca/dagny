@@ -8,8 +8,13 @@ final class ChunkManager {
     record ChunkMethod(String name, List<XsltInstruction> instructions) {}
 
     private final List<ChunkMethod> chunks = new ArrayList<>();
+    private final BytecodeSizeEstimator sizeEstimator = new BytecodeSizeEstimator();
     private int counter = 0;
     private int processedIndex = 0;
+
+    BytecodeSizeEstimator sizeEstimator() {
+        return sizeEstimator;
+    }
 
     String registerChunk(List<XsltInstruction> instructions) {
         String name = "chunk_" + (counter++);

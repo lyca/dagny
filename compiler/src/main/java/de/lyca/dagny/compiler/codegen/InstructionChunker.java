@@ -8,15 +8,22 @@ final class InstructionChunker {
     private InstructionChunker() {}
 
     static List<List<XsltInstruction>> partition(List<XsltInstruction> instructions, int maxBytes) {
+        return partition(instructions, maxBytes, new BytecodeSizeEstimator());
+    }
+
+    static List<List<XsltInstruction>> partition(List<XsltInstruction> instructions, int maxBytes, BytecodeSizeEstimator estimator) {
         if (instructions == null || instructions.isEmpty()) {
             return List.of();
+        }
+        if (estimator == null) {
+            estimator = new BytecodeSizeEstimator();
         }
         List<List<XsltInstruction>> partitions = new ArrayList<>();
         List<XsltInstruction> current = new ArrayList<>();
         int currentBytes = 0;
 
         for (XsltInstruction inst : instructions) {
-            int instBytes = BytecodeSizeEstimator.estimate(inst);
+            int instBytes = estimator.estimate(inst);
             if (!current.isEmpty() && currentBytes + instBytes > maxBytes) {
                 partitions.add(current);
                 current = new ArrayList<>();
@@ -69,6 +76,33 @@ final class InstructionChunker {
         }
         if (inst instanceof SequenceInstruction seq) {
             return hasBreak(seq.children());
+        }
+        if (inst instanceof ConditionalSequenceInstruction csi) {
+            return hasBreak(csi.instructions());
+        }
+        if (inst instanceof ForkInstruction fork) {
+            return hasBreak(fork.children()) || hasBreak(fork.fallbacks());
+        }
+        if (inst instanceof WherePopulatedInstruction wp) {
+            return hasBreak(wp.children());
+        }
+        if (inst instanceof OnEmptyInstruction oe) {
+            return hasBreak(oe.children());
+        }
+        if (inst instanceof OnNonEmptyInstruction one) {
+            return hasBreak(one.children());
+        }
+        if (inst instanceof CopyInstruction cp) {
+            return hasBreak(cp.children());
+        }
+        if (inst instanceof ResultDocumentInstruction rd) {
+            return hasBreak(rd.children());
+        }
+        if (inst instanceof DocumentInstruction doc) {
+            return hasBreak(doc.children());
+        }
+        if (inst instanceof FallbackInstruction fb) {
+            return hasBreak(fb.instructions());
         }
         return false;
     }

@@ -165,9 +165,10 @@ final class InstructionBytecodeCompiler {
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
 
-        if (chunkManager != null && BytecodeSizeEstimator.estimate(instructions) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE) {
+        BytecodeSizeEstimator estimator = chunkManager != null ? chunkManager.sizeEstimator() : new BytecodeSizeEstimator();
+        if (chunkManager != null && estimator.estimate(instructions) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE) {
             if (instructions.size() > 1) {
-                List<List<XsltInstruction>> partitions = InstructionChunker.partition(instructions, BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE);
+                List<List<XsltInstruction>> partitions = InstructionChunker.partition(instructions, BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE, estimator);
                 if (partitions.size() > 1) {
                     for (List<XsltInstruction> part : partitions) {
                         emitChunkCall(cob, thisClass, templateType, cdHelper, chunkManager, part);
