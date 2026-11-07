@@ -38,24 +38,11 @@ public final class XPathEvaluator {
 
 
     public record DynamicContext(
-            Controller controller,
-            NodeStore store,
-            int contextNode,
-            int position,
-            int size,
-            Map<String, Sequence> vars,
-            Item contextItem,
-            int currentNode,
-            Item currentItem,
-            boolean isExplicitPosition,
-            boolean isFocusAbsent,
-            boolean isDynamicEvaluation,
-            String baseUri,
-            boolean isSchemaAware,
-            String defaultCollation,
-            boolean isStaticContext,
-            Sequence[] slots,
-            boolean insideFunctionItem
+            Controller controller, NodeStore store, int contextNode, int position, int size,
+            Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem,
+            boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation,
+            String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext,
+            Sequence[] slots, boolean insideFunctionItem
     ) implements DynamicCallContext {
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext, Sequence[] slots) {
             this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, slots, false);
@@ -307,26 +294,10 @@ public final class XPathEvaluator {
         }
 
         public DynamicContext withInsideFunctionItem(boolean insideFunctionItem) {
-            return new DynamicContext(
-                    this.controller,
-                    this.store,
-                    this.contextNode,
-                    this.position,
-                    this.size,
-                    this.vars,
-                    this.contextItem,
-                    this.currentNode,
-                    this.currentItem,
-                    this.isExplicitPosition,
-                    this.isFocusAbsent,
-                    this.isDynamicEvaluation,
-                    this.baseUri,
-                    this.isSchemaAware,
-                    this.defaultCollation,
-                    this.isStaticContext,
-                    this.slots,
-                    insideFunctionItem
-            );
+            return new DynamicContext(this.controller, this.store, this.contextNode, this.position, this.size,
+                    this.vars, this.contextItem, this.currentNode, this.currentItem, this.isExplicitPosition,
+                    this.isFocusAbsent, this.isDynamicEvaluation, this.baseUri, this.isSchemaAware,
+                    this.defaultCollation, this.isStaticContext, this.slots, insideFunctionItem);
         }
 
         public DynamicContext forFunctionBody(Map<String, Sequence> localVars) {
@@ -429,32 +400,43 @@ public final class XPathEvaluator {
         if (base == null || base.isEmpty() || predicates.isEmpty()) {
             return base;
         }
-        List<Item> result = new ArrayList<>();
-        List<Item> allItems = new ArrayList<>();
+        List<Item> currentItems = new ArrayList<>();
         SequenceIterator it = base.iterate();
         while (it.hasNext()) {
-            allItems.add(it.next());
+            currentItems.add(it.next());
         }
-        int count = allItems.size();
-        for (int i = 0; i < count; i++) {
-            Item itm = allItems.get(i);
-            int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
-            NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
-            if (testPredicates(predicates, innerCtx)) {
-                result.add(itm);
+        for (XPathNode pred : predicates) {
+            if (currentItems.isEmpty()) {
+                return Sequence.empty();
             }
+            List<Item> nextItems = new ArrayList<>();
+            int count = currentItems.size();
+            for (int i = 0; i < count; i++) {
+                Item itm = currentItems.get(i);
+                int contextNode = (itm instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
+                NodeStore store = (itm instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
+                DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count, ctx.vars(), itm, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
+                Sequence res = eval(pred, innerCtx);
+                if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (matchesPosition(ai, i + 1)) {
+                        nextItems.add(itm);
+                    }
+                } else if (XdmCoercion.effectiveBooleanValue(res)) {
+                    nextItems.add(itm);
+                }
+            }
+            currentItems = nextItems;
         }
-        if (result.isEmpty()) return Sequence.empty();
-        if (result.get(0) instanceof NodeItem) {
-            NodeStore s = ((NodeItem) result.get(0)).nodeStore();
-            boolean same = result.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
+        if (currentItems.isEmpty()) return Sequence.empty();
+        if (currentItems.get(0) instanceof NodeItem) {
+            NodeStore s = ((NodeItem) currentItems.get(0)).nodeStore();
+            boolean same = currentItems.stream().allMatch(ni -> (ni instanceof NodeItem n) && n.nodeStore() == s);
             if (same) {
-                int[] ids = result.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
+                int[] ids = currentItems.stream().mapToInt(ni -> ((NodeItem) ni).nodeId()).toArray();
                 return NodeSequence.of(s, ids, ids.length);
             }
         }
-        return Sequence.of(result.toArray(Item[]::new));
+        return Sequence.of(currentItems.toArray(Item[]::new));
     }
 
     private static Sequence evalStepExpr(StepExpr step, DynamicContext ctx) {
@@ -569,6 +551,9 @@ public final class XPathEvaluator {
         if (opSeq == null || opSeq.isEmpty()) return Sequence.empty();
         Sequence atom = XdmCoercion.atomize(opSeq);
         if (atom.isEmpty()) return Sequence.empty();
+        if (!isBackwardsCompatible(ctx) && atom.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
+        }
         Item head = atom.head();
         if (op == UnaryOp.PLUS) {
             if (head instanceof UntypedAtomic ua) {
@@ -589,10 +574,10 @@ public final class XPathEvaluator {
                 } catch (XsltTypeError | XsltDynamicError e) {
                     throw e;
                 } catch (Exception e) {
-                    throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
+                    throw new XsltTypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
                 }
             }
-            throw new XsltDynamicError("XPTY0004", "Unary minus operand is not numeric: " + head);
+            throw new XsltTypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
         }
     }
 
@@ -894,10 +879,8 @@ public final class XPathEvaluator {
                     NodeItem ni = currentCandidates.get(i);
                     DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
                     Sequence res = eval(pred, stepCtx);
-                    Item head = res.head();
-                    if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                        long pos = Math.round(ai.asDouble());
-                        if (pos == i + 1) {
+                    if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                        if (matchesPosition(ai, i + 1)) {
                             nextCandidates.add(ni);
                         }
                     } else if (XdmCoercion.effectiveBooleanValue(res)) {
@@ -915,10 +898,8 @@ public final class XPathEvaluator {
     private static boolean testPredicates(List<XPathNode> predicates, DynamicContext ctx) {
         for (XPathNode pred : predicates) {
             Sequence res = eval(pred, ctx);
-            Item head = res.head();
-            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                long pos = Math.round(ai.asDouble());
-                if (pos != ctx.position()) {
+            if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                if (!matchesPosition(ai, ctx.position())) {
                     return false;
                 }
             } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -926,6 +907,10 @@ public final class XPathEvaluator {
             }
         }
         return true;
+    }
+
+    public static boolean matchesPosition(AtomicItem ai, long pos) {
+        return NumericOperations.matchesPosition(ai, pos);
     }
 
     private static boolean isNumericItem(Item item) {
@@ -1017,12 +1002,12 @@ public final class XPathEvaluator {
             case GT_V -> compare(left, eval(rightNode, ctx), (a, b) -> a > b, (a, b, col) -> col.compare(a, b) > 0, ctx, true);
             case GE -> compare(left, eval(rightNode, ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, false);
             case GE_V -> compare(left, eval(rightNode, ctx), (a, b) -> a >= b, (a, b, col) -> col.compare(a, b) >= 0, ctx, true);
-            case PLUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.PLUS);
-            case MINUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MINUS);
-            case MULTIPLY -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MULTIPLY);
-            case DIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.DIV);
-            case IDIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.IDIV);
-            case MOD -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MOD);
+            case PLUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.PLUS, ctx);
+            case MINUS -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MINUS, ctx);
+            case MULTIPLY -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MULTIPLY, ctx);
+            case DIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.DIV, ctx);
+            case IDIV -> arithmetic(left, eval(rightNode, ctx), BinaryOp.IDIV, ctx);
+            case MOD -> arithmetic(left, eval(rightNode, ctx), BinaryOp.MOD, ctx);
             case CONCAT -> {
                 Sequence right = eval(rightNode, ctx);
                 String s1 = left.isEmpty() ? "" : left.head().stringValue();
@@ -1704,11 +1689,14 @@ public final class XPathEvaluator {
         return false;
     }
 
-    private static Sequence arithmetic(Sequence left, Sequence right, BinaryOp op) {
+    private static Sequence arithmetic(Sequence left, Sequence right, BinaryOp op, DynamicContext ctx) {
         if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
         Sequence atomLeft = XdmCoercion.atomize(left);
         Sequence atomRight = XdmCoercion.atomize(right);
         if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
+        if (!isBackwardsCompatible(ctx) && (atomLeft.size() > 1 || atomRight.size() > 1)) {
+            throw new XsltTypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
+        }
         Item l = atomLeft.head();
         Item r = atomRight.head();
 
@@ -1901,15 +1889,18 @@ public final class XPathEvaluator {
                         }
                         if (k instanceof IntegerValue iv) {
                             long idx = iv.asLong();
-                            if (idx >= 1 && idx <= arrayItem.arrayLength()) {
-                                Sequence val = arrayItem.get((int) idx);
-                                if (val != null && !val.isEmpty()) {
-                                    SequenceIterator vit = val.iterate();
-                                    while (vit.hasNext()) {
-                                        builder.add(vit.next());
-                                    }
+                            if (idx < 1 || idx > arrayItem.arrayLength()) {
+                                throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + idx + " (size: " + arrayItem.arrayLength() + ")");
+                            }
+                            Sequence val = arrayItem.get((int) idx);
+                            if (val != null && !val.isEmpty()) {
+                                SequenceIterator vit = val.iterate();
+                                while (vit.hasNext()) {
+                                    builder.add(vit.next());
                                 }
                             }
+                        } else if (k instanceof BigIntegerValue) {
+                            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
                         }
                     }
                 }

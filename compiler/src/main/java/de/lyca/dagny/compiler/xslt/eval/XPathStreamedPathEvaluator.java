@@ -289,9 +289,8 @@ final class XPathStreamedPathEvaluator {
                                     DynamicContext stepCtx = createPredicateContext(ctx, cand, i + 1, count);
                                     Sequence res = XPathEvaluator.eval(pred, stepCtx);
                                     Item head = res != null ? res.head() : null;
-                                    if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                                        long pos = Math.round(ai.asDouble());
-                                        if (pos == i + 1) {
+                                    if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                                        if (XPathEvaluator.matchesPosition(ai, i + 1)) {
                                             nextCandidates.add(cand);
                                         }
                                     } else if (XdmCoercion.effectiveBooleanValue(res)) {
@@ -418,8 +417,8 @@ final class XPathStreamedPathEvaluator {
             DynamicContext predCtx = createPredicateContext(ctx, item, pos, -1);
             Sequence res = XPathEvaluator.eval(pred, predCtx);
             Item head = res != null ? res.head() : null;
-            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                if (Math.round(ai.asDouble()) != pos) {
+            if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                if (!XPathEvaluator.matchesPosition(ai, pos)) {
                     return false;
                 }
             } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -435,8 +434,8 @@ final class XPathStreamedPathEvaluator {
             DynamicContext predCtx = createPredicateContext(ctx, item, position, -1);
             Sequence res = XPathEvaluator.eval(pred, predCtx);
             Item head = res != null ? res.head() : null;
-            if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                if (Math.round(ai.asDouble()) != position) {
+            if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                if (!XPathEvaluator.matchesPosition(ai, position)) {
                     return false;
                 }
             } else if (!XdmCoercion.effectiveBooleanValue(res)) {

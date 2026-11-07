@@ -166,9 +166,8 @@ public final class PatternMatcher {
                     return false;
                 }
                 Item head = res != null ? res.head() : null;
-                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                    long targetPos = Math.round(ai.asDouble());
-                    if (targetPos != 1) {
+                if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (!XPathEvaluator.matchesPosition(ai, 1)) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -446,9 +445,8 @@ public final class PatternMatcher {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, store, nodeId, currentPos, total, vars, ctxItem, curId, current, true);
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res != null ? res.head() : null;
-                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                    long targetPos = Math.round(ai.asDouble());
-                    if (targetPos != currentPos) {
+                if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (!XPathEvaluator.matchesPosition(ai, currentPos)) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -463,8 +461,8 @@ public final class PatternMatcher {
                     XPathEvaluator.DynamicContext cCtx = new XPathEvaluator.DynamicContext(controller, store, candId, pos, total, vars, cItem, curId, current, true);
                     Sequence cRes = XPathEvaluator.eval(pred, cCtx);
                     Item cHead = cRes != null ? cRes.head() : null;
-                    if (cHead instanceof AtomicItem cAi && isNumeric(cAi.atomicType())) {
-                        if (Math.round(cAi.asDouble()) == pos) {
+                    if (cRes != null && cRes.size() == 1 && cHead instanceof AtomicItem cAi && isNumeric(cAi.atomicType())) {
+                        if (XPathEvaluator.matchesPosition(cAi, pos)) {
                             nextCandidates.add(candId);
                         }
                     } else if (XdmCoercion.effectiveBooleanValue(cRes)) {
@@ -596,8 +594,8 @@ public final class PatternMatcher {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, 1, 1, vars);
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res != null ? res.head() : null;
-                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                    if (Math.round(ai.asDouble()) != 1) {
+                if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (!XPathEvaluator.matchesPosition(ai, 1)) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {
@@ -722,8 +720,8 @@ public final class PatternMatcher {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, position, -1, vars);
                 Sequence res = XPathEvaluator.eval(pred, ctx);
                 Item head = res != null ? res.head() : null;
-                if (head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                    if (Math.round(ai.asDouble()) != position) {
+                if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+                    if (!XPathEvaluator.matchesPosition(ai, position)) {
                         return false;
                     }
                 } else if (!XdmCoercion.effectiveBooleanValue(res)) {

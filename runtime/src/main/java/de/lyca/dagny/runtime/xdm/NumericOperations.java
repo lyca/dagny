@@ -320,6 +320,12 @@ public final class NumericOperations {
         throw new XsltTypeError("XPTY0004", "Cannot negate non-numeric item: " + a);
     }
 
+    public static boolean matchesPosition(AtomicItem ai, long pos) {
+        if (ai instanceof IntegerValue iv) return iv.asLong() == pos;
+        if (ai instanceof DoubleValue || ai instanceof FloatValue) return ai.asDouble() == (double) pos;
+        return compare(ai, IntegerValue.of(pos)) == 0;
+    }
+
     public static int compare(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);

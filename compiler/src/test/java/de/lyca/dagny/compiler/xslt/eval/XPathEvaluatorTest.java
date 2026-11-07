@@ -277,4 +277,60 @@ class XPathEvaluatorTest {
                 .isInstanceOf(XsltTypeError.class)
                 .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
     }
+
+    @Test
+    void testArithmeticCardinalityAndArrayBoundsAndPositionalPredicates() {
+        // 1. Cardinality check in arithmetic and unary expressions raises XPTY0004
+        XPathNode multiAddAst = XPathParser.parse("(1, 2) + 3");
+        assertThatThrownBy(() -> XPathEvaluator.eval(multiAddAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        XPathNode multiUnaryMinusAst = XPathParser.parse("- (1, 2)");
+        assertThatThrownBy(() -> XPathEvaluator.eval(multiUnaryMinusAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        XPathNode multiUnaryPlusAst = XPathParser.parse("+ (1, 2)");
+        assertThatThrownBy(() -> XPathEvaluator.eval(multiUnaryPlusAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
+
+        // 2. Out-of-bounds postfix array lookup raises FOAY0001
+        XPathNode arrayOobHighAst = XPathParser.parse("[10, 20]?3");
+        assertThatThrownBy(() -> XPathEvaluator.eval(arrayOobHighAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FOAY0001"));
+
+        XPathNode arrayOobZeroAst = XPathParser.parse("[10, 20]?0");
+        assertThatThrownBy(() -> XPathEvaluator.eval(arrayOobZeroAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FOAY0001"));
+
+        XPathNode arrayValidAst = XPathParser.parse("[10, 20]?1");
+        Sequence arrayValidRes = XPathEvaluator.eval(arrayValidAst, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(arrayValidRes.head().stringValue()).isEqualTo("10");
+
+        // 3. Exact positional predicates without rounding
+        XPathNode nonIntPosAst = XPathParser.parse("catalog/item[1.4]");
+        Sequence nonIntPosRes = XPathEvaluator.eval(nonIntPosAst, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(nonIntPosRes.isEmpty()).isTrue();
+
+        XPathNode exactDoublePosAst = XPathParser.parse("catalog/item[1.0]");
+        Sequence exactDoublePosRes = XPathEvaluator.eval(exactDoublePosAst, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(exactDoublePosRes.size()).isEqualTo(1);
+        assertThat(exactDoublePosRes.head().stringValue()).isEqualTo("First Item");
+
+        // Multi-item sequence in predicate raises error (FORG0006)
+        XPathNode multiPredAst = XPathParser.parse("catalog/item[(1, 2)]");
+        assertThatThrownBy(() -> XPathEvaluator.eval(multiPredAst, store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0006"));
+
+        // Sequential predicate evaluation in evalFilter
+        XPathNode seqFilterAst = XPathParser.parse("(10, 20, 30)[position() > 1][1]");
+        Sequence seqFilterRes = XPathEvaluator.eval(seqFilterAst, store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(seqFilterRes.size()).isEqualTo(1);
+        assertThat(seqFilterRes.head().stringValue()).isEqualTo("20");
+    }
 }
