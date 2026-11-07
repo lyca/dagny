@@ -507,25 +507,19 @@ final class InstructionBytecodeCompiler {
                 cob.aload(oldSer);
                 cob.astore(4);
             } else if (inst instanceof MapInstruction mapInst) {
-                BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) ->
-                        Sequence.of(AstInstructionEvaluator.evaluateMapInstruction(store, contextNode, mapInst));
-                int idx = constantPool.registerObject(producer);
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
-                cob.aload(4); // serializer
-                cob.invokestatic(cdHelper, "evaluateMap",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdBiFunction, cdXmlSerializer));
+                MapInstructionCompiler.compileMapInstruction(cob, mapInst, new MapInstructionCompiler.MapContext(
+                        thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                        cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
+                        analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                        defaultMode, currentMergeIndexMap, chunkManager
+                ));
             } else if (inst instanceof MapEntryInstruction mapEntry) {
-                BiFunction<NodeStore, Integer, Sequence> producer = (store, contextNode) ->
-                        Sequence.of(AstInstructionEvaluator.evaluateMapEntryInstruction(store, contextNode, mapEntry));
-                int idx = constantPool.registerObject(producer);
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                BytecodeCompiler.emitLoadConstant(cob, idx, cdBiFunction);
-                cob.aload(4); // serializer
-                cob.invokestatic(cdHelper, "emitMapEntry",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdBiFunction, cdXmlSerializer));
+                MapInstructionCompiler.compileMapEntryInstruction(cob, mapEntry, new MapInstructionCompiler.MapContext(
+                        thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                        cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
+                        analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                        defaultMode, currentMergeIndexMap, chunkManager
+                ));
             } else if (inst instanceof SequenceInstruction seq) {
                 if (seq.select() != null || seq.selectAst() != null) {
                     cob.aload(2); // store

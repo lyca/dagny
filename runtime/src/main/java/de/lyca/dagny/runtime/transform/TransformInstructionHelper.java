@@ -1,4 +1,9 @@
 package de.lyca.dagny.runtime.transform;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -926,4 +931,98 @@ public final class TransformInstructionHelper {
         }
         ctrl.currentFrame().setVariable(name, val);
     }
+
+    public static void addMapEntry(MapItem.Builder builder, Sequence keySeq, Sequence valSeq) {
+        if (keySeq == null || keySeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in xsl:map-entry");
+        }
+        if (keySeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in xsl:map-entry");
+        }
+        if (keySeq.head() instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in xsl:map-entry");
+        }
+        Sequence atomKey = XdmCoercion.atomize(keySeq);
+        if (atomKey.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in xsl:map-entry");
+        }
+        Item keyItem = atomKey.head();
+        if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
+            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in xsl:map-entry");
+        }
+        MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
+        if (builder.containsKey(ik)) {
+            throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + keyItem);
+        }
+        builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
+    }
+
+    public static void mergeMap(MapItem.Builder builder, MapItem map) {
+        if (map == null) return;
+        for (var e : map.getEntries().entrySet()) {
+            if (builder.containsKey(e.getKey())) {
+                throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + e.getKey().item());
+            }
+            builder.put(e.getKey(), e.getValue());
+        }
+    }
+
+    public static void mergeSequence(MapItem.Builder builder, Sequence seq) {
+        if (seq == null || seq.isEmpty()) return;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof MapItem m) {
+                mergeMap(builder, m);
+            } else {
+                throw new XsltTypeError("XTTE3375", "Item in xsl:map sequence constructor is not a map: " + item);
+            }
+        }
+    }
+
+    public static MapItem createMapEntry(Sequence keySeq, Sequence valSeq) {
+        MapItem.Builder builder = MapItem.builder();
+        addMapEntry(builder, keySeq, valSeq);
+        return builder.build();
+    }
+
+    public static Sequence captureSequence(XmlSerializer serializer) {
+        if (serializer instanceof CaptureSerializer cs) {
+            if (cs.hasCapturedSequence()) {
+                return cs.getCapturedSequence();
+            }
+            return cs.toMergedSequence();
+        }
+        return Sequence.empty();
+    }
+
+    public static void captureAndMergeMapItems(MapItem.Builder builder, XmlSerializer serializer) {
+        Sequence seq = captureSequence(serializer);
+        mergeSequence(builder, seq);
+    }
+
+    public static void throwInvalidMapText(String text) {
+        throw new XsltTypeError("XTTE3375", "Text in xsl:map sequence constructor is not allowed: " + text);
+    }
+
+    public static void emitMapItem(XmlSerializer serializer, MapItem map) {
+        if (map == null) return;
+        Controller ctrl = TransformRuntime.getController();
+        if (ctrl != null) {
+            ctrl.recordTemplateItems(Sequence.of(map));
+        }
+        if (serializer != null) {
+            if (serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer rxs) {
+                rxs.recordItem(map);
+            } else if (serializer instanceof CaptureSerializer cs) {
+                cs.recordItem(map);
+            } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
+                       "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
+                serializer.characters(CopyRuntime.serializeJson(map, serializer.getProperties().allowDuplicateNames()), false);
+            } else {
+                throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+            }
+        }
+    }
+
 }

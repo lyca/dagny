@@ -1419,6 +1419,10 @@ public final class TransformRuntime {
         // No-op
     }
 
+    public static void emitMapItem(XmlSerializer serializer, MapItem map) {
+        TransformInstructionHelper.emitMapItem(serializer, map);
+    }
+
     public static void evaluateMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) {
         emitMap(store, contextNode, producer, serializer);
     }
