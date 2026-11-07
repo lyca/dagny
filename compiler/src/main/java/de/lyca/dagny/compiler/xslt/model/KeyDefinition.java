@@ -30,15 +30,13 @@ public record KeyDefinition(
     @Override
     public boolean matches(NodeStore store, int node, Controller ctrl) {
         if (matchAst == null || store == null || node < 0) return false;
-        Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
-        return PatternMatcher.matches(matchAst, ctrl, store, node, vars);
+        return PatternMatcher.matches(matchAst, ctrl, store, node, Map.of());
     }
 
     @Override
     public Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         if (useAst == null || store == null || node < 0) return Sequence.empty();
-        Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
-        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, node, 1, 1, vars);
+        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, node, 1, 1, Map.of());
         return XPathEvaluator.eval(useAst, ctx);
     }
 }

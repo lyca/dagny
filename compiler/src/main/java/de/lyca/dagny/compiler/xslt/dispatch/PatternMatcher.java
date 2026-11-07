@@ -441,14 +441,29 @@ public final class PatternMatcher {
 
                 Item ctxItem = NodeItem.of(store, nodeId);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, store, nodeId, currentPos, total, vars, ctxItem, curId, current, true);
-                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Sequence res;
+                try {
+                    res = XPathEvaluator.eval(pred, ctx);
+                } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
+                    throw se;
+                } catch (Exception e) {
+                    return false;
+                }
                 Item head = res != null ? res.head() : null;
                 if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     if (!XPathEvaluator.matchesPosition(ai, currentPos)) {
                         return false;
                     }
-                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
-                    return false;
+                } else {
+                    boolean ebv;
+                    try {
+                        ebv = XdmCoercion.effectiveBooleanValue(res);
+                    } catch (Exception e) {
+                        return false;
+                    }
+                    if (!ebv) {
+                        return false;
+                    }
                 }
 
                 // Filter candidates for subsequent predicates
@@ -457,14 +472,29 @@ public final class PatternMatcher {
                     int pos = candidates.indexOf(candId) + 1;
                     Item cItem = NodeItem.of(store, candId);
                     XPathEvaluator.DynamicContext cCtx = new XPathEvaluator.DynamicContext(controller, store, candId, pos, total, vars, cItem, curId, current, true);
-                    Sequence cRes = XPathEvaluator.eval(pred, cCtx);
+                    Sequence cRes;
+                    try {
+                        cRes = XPathEvaluator.eval(pred, cCtx);
+                    } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
+                        throw se;
+                    } catch (Exception e) {
+                        continue;
+                    }
                     Item cHead = cRes != null ? cRes.head() : null;
                     if (cRes != null && cRes.size() == 1 && cHead instanceof AtomicItem cAi && isNumeric(cAi.atomicType())) {
                         if (XPathEvaluator.matchesPosition(cAi, pos)) {
                             nextCandidates.add(candId);
                         }
-                    } else if (XdmCoercion.effectiveBooleanValue(cRes)) {
-                        nextCandidates.add(candId);
+                    } else {
+                        boolean ebv;
+                        try {
+                            ebv = XdmCoercion.effectiveBooleanValue(cRes);
+                        } catch (Exception e) {
+                            continue;
+                        }
+                        if (ebv) {
+                            nextCandidates.add(candId);
+                        }
                     }
                 }
                 candidates = nextCandidates;
@@ -590,14 +620,29 @@ public final class PatternMatcher {
             }
             for (XPathNode pred : filter.predicates()) {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, 1, 1, vars);
-                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Sequence res;
+                try {
+                    res = XPathEvaluator.eval(pred, ctx);
+                } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
+                    throw se;
+                } catch (Exception e) {
+                    return false;
+                }
                 Item head = res != null ? res.head() : null;
                 if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     if (!XPathEvaluator.matchesPosition(ai, 1)) {
                         return false;
                     }
-                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
-                    return false;
+                } else {
+                    boolean ebv;
+                    try {
+                        ebv = XdmCoercion.effectiveBooleanValue(res);
+                    } catch (Exception e) {
+                        return false;
+                    }
+                    if (!ebv) {
+                        return false;
+                    }
                 }
             }
             return true;
@@ -716,14 +761,29 @@ public final class PatternMatcher {
         if (!step.predicates().isEmpty()) {
             for (XPathNode pred : step.predicates()) {
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(controller, sni, position, -1, vars);
-                Sequence res = XPathEvaluator.eval(pred, ctx);
+                Sequence res;
+                try {
+                    res = XPathEvaluator.eval(pred, ctx);
+                } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
+                    throw se;
+                } catch (Exception e) {
+                    return false;
+                }
                 Item head = res != null ? res.head() : null;
                 if (res != null && res.size() == 1 && head instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
                     if (!XPathEvaluator.matchesPosition(ai, position)) {
                         return false;
                     }
-                } else if (!XdmCoercion.effectiveBooleanValue(res)) {
-                    return false;
+                } else {
+                    boolean ebv;
+                    try {
+                        ebv = XdmCoercion.effectiveBooleanValue(res);
+                    } catch (Exception e) {
+                        return false;
+                    }
+                    if (!ebv) {
+                        return false;
+                    }
                 }
             }
         }

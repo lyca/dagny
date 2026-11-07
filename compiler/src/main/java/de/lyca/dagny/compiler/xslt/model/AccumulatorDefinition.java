@@ -49,8 +49,7 @@ public record AccumulatorDefinition(
     @Override
     public Sequence evaluateInitialValue(NodeStore store, int rootNode, Controller ctrl) {
         if (initialValueAst == null) return Sequence.empty();
-        Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
-        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, rootNode, 1, 1, vars);
+        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, rootNode, 1, 1, Map.of());
         Sequence res = XPathEvaluator.eval(initialValueAst, ctx);
         if (asSequenceType != null) {
             res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
@@ -68,8 +67,7 @@ public record AccumulatorDefinition(
             ctrl.currentlyEvaluatingAccumulators().add(qnameKey);
         }
         try {
-            Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, null, 1, 1, vars);
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, null, 1, 1, Map.of());
             Sequence res = XPathEvaluator.eval(initialValueAst, ctx);
             if (asSequenceType != null) {
                 res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
@@ -115,11 +113,10 @@ public record AccumulatorDefinition(
     private AccumulatorRule findMatchingRule(NodeStore store, int nodeId, String phase, Controller ctrl) {
         AccumulatorRule bestRule = null;
         double bestPriority = Double.NEGATIVE_INFINITY;
-        Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
         for (AccumulatorRule rule : rules) {
             if (phase.equals(rule.phase())) {
                 boolean matches = rule.matchAst() != null
-                        && PatternMatcher.matches(rule.matchAst(), ctrl, store, nodeId, vars);
+                        && PatternMatcher.matches(rule.matchAst(), ctrl, store, nodeId, Map.of());
                 if (matches) {
                     if (bestRule == null || rule.priority() >= bestPriority) {
                         bestRule = rule;
@@ -134,11 +131,10 @@ public record AccumulatorDefinition(
     private AccumulatorRule findMatchingStreamedRule(StreamedNodeItem node, String phase, Controller ctrl) {
         AccumulatorRule bestRule = null;
         double bestPriority = Double.NEGATIVE_INFINITY;
-        Map<String, Sequence> vars = ctrl != null ? ctrl.currentVariables() : Map.of();
         for (AccumulatorRule rule : rules) {
             if (phase.equals(rule.phase())) {
                 boolean matches = rule.matchAst() != null
-                        && PatternMatcher.matches(rule.matchAst(), ctrl, null, NodeStore.NULL_NODE, vars, node);
+                        && PatternMatcher.matches(rule.matchAst(), ctrl, null, NodeStore.NULL_NODE, Map.of(), node);
                 if (matches) {
                     if (bestRule == null || rule.priority() >= bestPriority) {
                         bestRule = rule;
@@ -151,11 +147,11 @@ public record AccumulatorDefinition(
     }
 
     private Sequence evaluateRule(NodeStore store, int nodeId, AccumulatorRule rule, Sequence currentVal, Controller ctrl) {
-        Map<String, Sequence> vars = new HashMap<>(ctrl != null ? ctrl.currentVariables() : Map.of());
+        Map<String, Sequence> vars = new HashMap<>();
         vars.put("value", currentVal);
         Sequence res;
         if (rule.selectAst() != null) {
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(store, nodeId, 1, 1, vars);
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, nodeId, 1, 1, vars);
             res = XPathEvaluator.eval(rule.selectAst(), ctx);
         } else if (rule.body() != null && !rule.body().isEmpty()) {
             List<Item> items = new ArrayList<>();
@@ -196,7 +192,7 @@ public record AccumulatorDefinition(
             }
         }
         try {
-            Map<String, Sequence> vars = new HashMap<>(ctrl != null ? ctrl.currentVariables() : Map.of());
+            Map<String, Sequence> vars = new HashMap<>();
             vars.put("value", currentVal);
             Sequence res;
             if (rule.selectAst() != null) {

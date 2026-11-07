@@ -69,7 +69,7 @@ final class XPathContextFunctionEvaluator {
     }
 
     static Sequence evalNameLocalNameOrNamespaceUri(String name, DynamicContext ctx) {
-        Item ci = ctx.contextItem() != null ? ctx.contextItem() : ctx.currentItem();
+        Item ci = ctx.contextItem();
         if (ci != null) {
             if (ci instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
                 if ("name".equals(name)) {
@@ -84,13 +84,6 @@ final class XPathContextFunctionEvaluator {
         }
         int node = ctx.contextNode();
         NodeStore store = ctx.store();
-        if (ctx.contextItem() instanceof NodeItem ni) {
-            store = ni.nodeStore();
-            node = ni.nodeId();
-        } else if (ctx.currentItem() instanceof NodeItem ni) {
-            store = ni.nodeStore();
-            node = ni.nodeId();
-        }
         if (node < 0 || store == null) {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
         }
@@ -174,9 +167,6 @@ final class XPathContextFunctionEvaluator {
                 return XPathNodePathEvaluator.evalPathFunction(new FunctionCallExpr(null, "path", List.of()), effCtx);
             case "base-uri": {
                 Item ci = getContextItemOrNode(effCtx);
-                if (ci == null && effCtx.currentItem() != null) {
-                    ci = effCtx.currentItem();
-                }
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
                 }
@@ -187,9 +177,6 @@ final class XPathContextFunctionEvaluator {
             }
             case "document-uri": {
                 Item ci = getContextItemOrNode(effCtx);
-                if (ci == null && effCtx.currentItem() != null) {
-                    ci = effCtx.currentItem();
-                }
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
                 }
@@ -202,9 +189,6 @@ final class XPathContextFunctionEvaluator {
                 int node = effCtx.contextNode();
                 NodeStore store = effCtx.store();
                 if (effCtx.contextItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (effCtx.currentItem() instanceof NodeItem ni) {
                     store = ni.nodeStore();
                     node = ni.nodeId();
                 } else if (effCtx.contextItem() != null) {
@@ -393,9 +377,6 @@ final class XPathContextFunctionEvaluator {
                     } else {
                         throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
                     }
-                } else if (effCtx.currentItem() instanceof NodeItem ni) {
-                    currStore = ni.nodeStore();
-                    currNode = ni.nodeId();
                 } else if (currNode < 0 || currStore == null) {
                     throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
                 }

@@ -14,6 +14,7 @@ import java.util.*;
 
 public class InstructionBuilder {
     private final OutputInstructionBuilder outputBuilder;
+    private final Deque<Map<String, SequenceType>> iterateParamStack = new ArrayDeque<>();
 
     public InstructionBuilder() {
         this.outputBuilder = new OutputInstructionBuilder(this);
@@ -1118,6 +1119,7 @@ public class InstructionBuilder {
         OnCompletionInstruction onCompletion = null;
 
         boolean inBody = false;
+        Map<String, SequenceType> iterParams = new LinkedHashMap<>();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (iterContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
@@ -1134,23 +1136,44 @@ public class InstructionBuilder {
                         throw new XsltStaticError("XTSE3520", "xsl:param within xsl:iterate cannot be mandatory: " + p.name());
                     }
                     params.add(p);
-                } else if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "on-completion".equals(store.getLocalName(c))) {
-                    if (onCompletion != null) {
-                        throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
-                    }
-                    onCompletion = parseOnCompletion(store, c, iterContext);
-                    inBody = true;
+                    iterParams.put(p.name(), p.asType());
                 } else {
                     inBody = true;
-                    body.add(parseInstruction(store, c, iterContext));
                 }
             } else if (kind == NodeKind.TEXT) {
                 String text = iterContext.getText(store, c);
                 if (text != null && !text.isBlank()) {
                     inBody = true;
-                    outputBuilder.addTextNode(store, c, body, iterContext);
                 }
             }
+        }
+
+        iterateParamStack.push(iterParams);
+        try {
+            for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                if (iterContext.isExcluded(c)) continue;
+                byte kind = store.getNodeKind(c);
+                if (kind == NodeKind.ELEMENT) {
+                    if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "param".equals(store.getLocalName(c))) {
+                        continue;
+                    }
+                    if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "on-completion".equals(store.getLocalName(c))) {
+                        if (onCompletion != null) {
+                            throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
+                        }
+                        onCompletion = parseOnCompletion(store, c, iterContext);
+                    } else {
+                        body.add(parseInstruction(store, c, iterContext));
+                    }
+                } else if (kind == NodeKind.TEXT) {
+                    String text = iterContext.getText(store, c);
+                    if (text != null && !text.isBlank()) {
+                        outputBuilder.addTextNode(store, c, body, iterContext);
+                    }
+                }
+            }
+        } finally {
+            iterateParamStack.pop();
         }
 
         for (int i = 0; i < body.size(); i++) {
@@ -1172,6 +1195,7 @@ public class InstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         List<WithParamInstruction> withParams = new ArrayList<>();
         Set<String> wpNames = new HashSet<>();
+        Map<String, SequenceType> enclosingIterParams = iterateParamStack.peek();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (context.isExcluded(c)) continue;
             if (store.getNodeKind(c) == NodeKind.ELEMENT) {
@@ -1179,6 +1203,14 @@ public class InstructionBuilder {
                     WithParamInstruction wp = parseWithParam(store, c, context);
                     if (!wpNames.add(wp.name())) {
                         throw new XsltStaticError("XTSE0670", "Duplicate with-param name in xsl:next-iteration: " + wp.name());
+                    }
+                    if (enclosingIterParams != null) {
+                        if (!enclosingIterParams.containsKey(wp.name())) {
+                            throw new XsltStaticError("XTSE3130", "Parameter " + wp.name() + " in xsl:next-iteration does not match any xsl:param of containing xsl:iterate");
+                        }
+                        if (wp.asType() == null && enclosingIterParams.get(wp.name()) != null) {
+                            wp = new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), wp.body(), enclosingIterParams.get(wp.name()));
+                        }
                     }
                     withParams.add(wp);
                 }

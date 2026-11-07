@@ -578,8 +578,6 @@ final class InstructionBytecodeCompiler {
                     }
                 }
 
-
-
                 if (elem.useAttributeSets() != null && !elem.useAttributeSets().isEmpty()) {
                     cob.loadConstant(thisClass.packageName().isEmpty() ? thisClass.displayName() : thisClass.packageName() + "." + thisClass.displayName());
                     cob.aload(2); // store
@@ -1807,16 +1805,11 @@ final class InstructionBytecodeCompiler {
                     catchBlock.astore(throwableSlot);
 
                     // rollbackTryScope unwinds stacks, discards buffer & staged secondary docs, pushes catch scope, and returns original serializer
-                    catchBlock.aload(throwableSlot);
-                    catchBlock.invokestatic(cdHelper, "rollbackTryScope",
-                            MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.lang.Throwable")));
-                    catchBlock.astore(4);
-
+                    catchBlock.aload(throwableSlot).invokestatic(cdHelper, "rollbackTryScope",
+                            MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.lang.Throwable"))).astore(4);
                     // Bind error variables (:code, :description, etc.)
-                    catchBlock.aload(throwableSlot);
-                    catchBlock.invokestatic(cdHelper, "bindErrorVariables",
-                            MethodTypeDesc.of(ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable")));
-                    catchBlock.astore(errorCodeSlot);
+                    catchBlock.aload(throwableSlot).invokestatic(cdHelper, "bindErrorVariables",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable"))).astore(errorCodeSlot);
 
                     Label endCatchBlock = catchBlock.newLabel();
 
@@ -1864,23 +1857,22 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof IterateInstruction iter) {
                 int iterIdx = iterateIndexMap.get(iter);
-                cob.aload(0); // this
-                cob.aload(1); // controller
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
+                cob.aload(0).aload(1).aload(2).iload(3);
                 BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(iter.selectAst(), iter.select(), stylesheet), cdXPathNode);
-                cob.aload(4); // serializer
-                cob.invokevirtual(thisClass, "iterate_" + iterIdx, forEachType);
+                cob.aload(4).invokevirtual(thisClass, "iterate_" + iterIdx, forEachType);
 
             } else if (inst instanceof NextIterationInstruction nextIter) {
                 for (WithParamInstruction wp : nextIter.withParams()) {
                     if (wp.select() != null || wp.selectAst() != null) {
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        cob.loadConstant(wp.name());
+                        cob.aload(2).iload(3).loadConstant(wp.name());
                         BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(wp.selectAst(), wp.select(), stylesheet), cdXPathNode);
-                        cob.invokestatic(cdHelper, "setNextIterateParam",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
+                        if (wp.asType() != null) {
+                            cob.loadConstant(wp.asType().toString()).invokestatic(cdHelper, "setNextIterateParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "setNextIterateParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
+                        }
                     } else {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : wp.body()) {
@@ -1888,9 +1880,14 @@ final class InstructionBytecodeCompiler {
                             else if (child instanceof TextInstruction ti) sb.append(ti.text());
                         }
                         cob.loadConstant(wp.name());
-                        cob.loadConstant(sb.toString());
-                        cob.invokestatic(cdHelper, "setNextIterateParamLiteral",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        if (wp.body().isEmpty() && wp.asType() != null) cob.aconst_null(); else cob.loadConstant(sb.toString());
+                        if (wp.asType() != null) {
+                            cob.loadConstant(wp.asType().toString()).invokestatic(cdHelper, "setNextIterateParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else {
+                            cob.invokestatic(cdHelper, "setNextIterateParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     }
                 }
 
@@ -1953,7 +1950,6 @@ final class InstructionBytecodeCompiler {
         }
     }
 
-
     private static Sequence evalWithParamBody(NodeStore store, int contextNode, List<XsltInstruction> body) {
         if (body != null) {
             CaptureSerializer cs = new CaptureSerializer(new java.io.StringWriter(), true);
@@ -1967,7 +1963,6 @@ final class InstructionBytecodeCompiler {
         }
         return Sequence.empty();
     }
-
 
     private static void emitChunkCall(CodeBuilder cob, ClassDesc thisClass, MethodTypeDesc templateType,
                                       ClassDesc cdHelper, ChunkManager chunkManager, List<XsltInstruction> part) {

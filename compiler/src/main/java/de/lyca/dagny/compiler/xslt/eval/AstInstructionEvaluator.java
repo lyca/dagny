@@ -850,12 +850,16 @@ public final class AstInstructionEvaluator {
                 }
             } else if (inst instanceof NextIterationInstruction nextIter) {
                 for (WithParamInstruction wp : nextIter.withParams()) {
+                    String asTypeStr = wp.asType() != null ? wp.asType().toString() : null;
                     if (wp.selectAst() != null) {
-                        TransformRuntime.setNextIterateParam(store, contextNode, wp.name(), wp.selectAst());
+                        TransformRuntime.setNextIterateParam(store, contextNode, wp.name(), wp.selectAst(), asTypeStr);
                     } else if (wp.body() != null && !wp.body().isEmpty()) {
                         List<Item> wpItems = new ArrayList<>();
                         evaluateFunctionInstructions(store, contextNode, wp.body(), wpItems);
                         Sequence wpSeq = Sequence.of(wpItems.toArray(Item[]::new));
+                        if (asTypeStr != null) {
+                            wpSeq = TypeValidator.validateAndCoerce(wp.name(), wpSeq, asTypeStr, "XTTE0590");
+                        }
                         @SuppressWarnings("unchecked")
                         Map<String, Sequence> scope = (Map<String, Sequence>) TransformRuntime.getController().iterateStack().peek();
                         if (scope != null) {
