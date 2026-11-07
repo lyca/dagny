@@ -278,7 +278,7 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:put");
+            throw new XsltTypeError("XPTY0004", "Expected array in array:put");
         }
         int pos = (int) Math.round(toDouble(posSeq));
         return arrayItem.put(pos, member != null ? member : Sequence.empty());
@@ -286,14 +286,14 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayAppend(Sequence arraySeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:append");
+            throw new XsltTypeError("XPTY0004", "Expected array in array:append");
         }
         return arrayItem.append(member != null ? member : Sequence.empty());
     }
 
     public static Sequence arrayInsertBefore(Sequence arraySeq, Sequence posSeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:insert-before");
+            throw new XsltTypeError("XPTY0004", "Expected array in array:insert-before");
         }
         int pos = (int) Math.round(Double.parseDouble(posSeq.head().stringValue()));
         return arrayItem.insertBefore(pos, member != null ? member : Sequence.empty());
@@ -301,7 +301,7 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayRemove(Sequence arraySeq, Sequence posSeq) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new IllegalArgumentException("XPTY0004: Expected array in array:remove");
+            throw new XsltTypeError("XPTY0004", "Expected array in array:remove");
         }
         List<Integer> positions = new ArrayList<>();
         SequenceIterator it = posSeq.iterate();

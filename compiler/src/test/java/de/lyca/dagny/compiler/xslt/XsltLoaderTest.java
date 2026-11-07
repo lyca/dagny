@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.compiler.xslt.model.*;
 import org.junit.jupiter.api.Test;
 
@@ -287,7 +288,7 @@ class XsltLoaderTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("must have a namespace prefix");
     }
 }

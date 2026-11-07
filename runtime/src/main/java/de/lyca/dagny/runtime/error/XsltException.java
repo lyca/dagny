@@ -7,15 +7,15 @@ import de.lyca.dagny.runtime.xdm.Sequence;
  * Base exception for all standard XSLT 3.0 and XPath 3.1 errors.
  * Retained for backwards compatibility; prefer {@link XPathException}.
  */
-public abstract class XsltException extends IllegalArgumentException {
+public abstract class XsltException extends RuntimeException {
 
     protected final StructuredQName code;
     protected final SourceLocation location;
     protected final Sequence errorObject;
 
     public XsltException(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
-        super(formatMessage(code, location, message), cause);
-        this.code = code;
+        super(formatMessage(resolveCode(code), location, message), cause);
+        this.code = resolveCode(code);
         this.location = location != null ? location : SourceLocation.UNKNOWN;
         this.errorObject = errorObject != null ? errorObject : EmptySequence.INSTANCE;
     }
@@ -26,6 +26,10 @@ public abstract class XsltException extends IllegalArgumentException {
 
     public XsltException(String errorCode, String message, Throwable cause) {
         this(StructuredQName.fromErrorCode(errorCode), SourceLocation.UNKNOWN, message, EmptySequence.INSTANCE, cause);
+    }
+
+    private static StructuredQName resolveCode(StructuredQName code) {
+        return (code != null && !code.localName().isEmpty()) ? code : StructuredQName.fromErrorCode("FOER0000");
     }
 
     public static String formatMessage(StructuredQName code, SourceLocation location, String message) {

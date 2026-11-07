@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -206,7 +207,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrentOnTemplate)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: empty mode attribute on xsl:template is illegal
@@ -216,7 +217,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltEmptyMode)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: duplicate token in mode attribute
@@ -226,7 +227,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltDuplicateMode)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: #all combined with other tokens
@@ -236,7 +237,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAllCombined)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0020: empty mode attribute on xsl:apply-templates is illegal
@@ -248,7 +249,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltEmptyApplyMode)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -512,7 +513,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltConflict)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0545");
 
         // XTSE0020: invalid on-no-match attribute value
@@ -522,7 +523,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalidOnNoMatch)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0020");
 
         // XTSE0550: illegal mode name #current
@@ -532,7 +533,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrentMode)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: illegal mode name #all
@@ -542,7 +543,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAllMode)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(XsltException.class)
                 .hasMessageContaining("XTSE0550");
     }
 

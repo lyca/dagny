@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.XsltException;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -208,7 +209,7 @@ public class IncludeImportTest {
                 """;
 
         XsltLoader loader = new XsltLoader();
-        Exception ex = assertThrows(IllegalArgumentException.class, () -> loader.load(new StringReader(invalidXslt)));
+        Exception ex = assertThrows(XsltException.class, () -> loader.load(new StringReader(invalidXslt)));
         assertTrue(ex.getMessage().contains("XTSE0190"));
     }
 
@@ -232,7 +233,7 @@ public class IncludeImportTest {
             return content != null ? new StreamSource(new StringReader(content), href) : null;
         });
 
-        Exception ex = assertThrows(IllegalArgumentException.class, () -> loader.load(new StringReader(moduleMap.get("a.xsl")), "a.xsl"));
+        Exception ex = assertThrows(XsltException.class, () -> loader.load(new StringReader(moduleMap.get("a.xsl")), "a.xsl"));
         assertTrue(ex.getMessage().contains("XTSE0180") || ex.getMessage().contains("XTSE0210"));
     }
 

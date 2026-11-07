@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -50,14 +52,14 @@ public final class ArrayItem implements FunctionItem {
 
     public Sequence get(int oneBasedIndex) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new IndexOutOfBoundsException("FOAY0001: Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         return members.get(oneBasedIndex - 1);
     }
 
     public ArrayItem put(int oneBasedIndex, Sequence member) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new IndexOutOfBoundsException("FOAY0001: Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.set(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
@@ -72,7 +74,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem insertBefore(int oneBasedIndex, Sequence member) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size() + 1) {
-            throw new IndexOutOfBoundsException("FOAY0001: Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.add(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
@@ -81,7 +83,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem remove(int oneBasedIndex) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new IndexOutOfBoundsException("FOAY0001: Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.remove(oneBasedIndex - 1);
@@ -90,7 +92,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem subarray(int oneBasedStart, int length) {
         if (oneBasedStart < 1 || oneBasedStart > members.size() + 1 || length < 0 || (oneBasedStart - 1 + length) > members.size()) {
-            throw new IndexOutOfBoundsException("FOAY0001: Array subarray out of bounds");
+            throw new XsltDynamicError("FOAY0001", "Array subarray out of bounds");
         }
         return new ArrayItem(members.subList(oneBasedStart - 1, oneBasedStart - 1 + length));
     }
@@ -125,11 +127,11 @@ public final class ArrayItem implements FunctionItem {
     @Override
     public Sequence invoke(List<Sequence> args) {
         if (args == null || args.size() != 1) {
-            throw new IllegalArgumentException("XPTY0004: Array invocation requires exactly 1 argument (the 1-based position)");
+            throw new XsltTypeError("XPTY0004", "Array invocation requires exactly 1 argument (the 1-based position)");
         }
         Sequence arg = args.get(0);
         if (arg == null || arg.isEmpty()) {
-            throw new IllegalArgumentException("XPTY0004: Array position argument cannot be empty");
+            throw new XsltTypeError("XPTY0004", "Array position argument cannot be empty");
         }
         Item h = arg.head();
         int idx = (int) Math.round(Double.parseDouble(h.stringValue()));
@@ -143,7 +145,7 @@ public final class ArrayItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new de.lyca.dagny.runtime.error.XsltTypeError("FOTY0013", "An array does not have a string value");
+        throw new XsltTypeError("FOTY0013", "An array does not have a string value");
     }
 
     @Override
