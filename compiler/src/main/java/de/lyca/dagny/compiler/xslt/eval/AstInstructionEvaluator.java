@@ -66,7 +66,7 @@ public final class AstInstructionEvaluator {
 
     public static Sequence evalSequence(NodeStore store, int contextNode, XPathNode ast) {
         if (ast == null) return Sequence.empty();
-        return XPathEvaluator.eval(ast, TransformRuntime.getController(), store, contextNode, currentVariables());
+        return XPathEvaluator.eval(ast, TransformRuntime.getController(), store, contextNode, Collections.emptyMap());
     }
 
     private AstInstructionEvaluator() {}
@@ -169,7 +169,7 @@ public final class AstInstructionEvaluator {
             if (child instanceof MapEntryInstruction entry) {
                 XPathNode keyAst = entry.keyAst();
                 Sequence keySeq = keyAst != null
-                        ? XPathEvaluator.eval(keyAst, store, contextNode, currentVariables())
+                        ? XPathEvaluator.eval(keyAst, store, contextNode, Collections.emptyMap())
                         : Sequence.empty();
                 if (keySeq == null || keySeq.isEmpty()) {
                     throw new XsltTypeError("XPTY0004", "Map key cannot be empty in xsl:map-entry");
@@ -195,7 +195,7 @@ public final class AstInstructionEvaluator {
                 Sequence valSeq;
                 XPathNode valAst = entry.selectAst();
                 if (valAst != null) {
-                    valSeq = XPathEvaluator.eval(valAst, store, contextNode, currentVariables());
+                    valSeq = XPathEvaluator.eval(valAst, store, contextNode, Collections.emptyMap());
                 } else if (entry.children() != null && !entry.children().isEmpty()) {
                     List<Item> valItems = new ArrayList<>();
                     evaluateFunctionInstructions(store, contextNode, entry.children(), valItems);
@@ -207,7 +207,7 @@ public final class AstInstructionEvaluator {
             } else if (child instanceof ForEachInstruction fe) {
                 XPathNode feSelectAst = fe.selectAst();
                 Sequence seq = feSelectAst != null
-                        ? XPathEvaluator.eval(feSelectAst, store, contextNode, currentVariables())
+                        ? XPathEvaluator.eval(feSelectAst, store, contextNode, Collections.emptyMap())
                         : Sequence.empty();
                 int count = seq.size();
                 for (int j = 0; j < count; j++) {
@@ -258,7 +258,7 @@ public final class AstInstructionEvaluator {
             } else if (child instanceof SequenceInstruction seq) {
                 XPathNode seqSelectAst = seq.selectAst();
                 Sequence s = seqSelectAst != null
-                        ? XPathEvaluator.eval(seqSelectAst, store, contextNode, currentVariables())
+                        ? XPathEvaluator.eval(seqSelectAst, store, contextNode, Collections.emptyMap())
                         : Sequence.empty();
                 SequenceIterator it = s.iterate();
                 while (it.hasNext()) {
@@ -1268,7 +1268,7 @@ public final class AstInstructionEvaluator {
         } else if (inst instanceof ValueOfInstruction voi) {
             Sequence val;
             if (voi.selectAst() != null) {
-                val = XPathEvaluator.eval(voi.selectAst(), store, contextNode, currentVariables());
+                val = XPathEvaluator.eval(voi.selectAst(), store, contextNode, Collections.emptyMap());
             } else {
                 val = Sequence.empty();
             }
@@ -1323,7 +1323,7 @@ public final class AstInstructionEvaluator {
         } else if (inst instanceof SequenceInstruction seq) {
             Sequence val;
             if (seq.selectAst() != null) {
-                val = XPathEvaluator.eval(seq.selectAst(), store, contextNode, currentVariables());
+                val = XPathEvaluator.eval(seq.selectAst(), store, contextNode, Collections.emptyMap());
             } else {
                 val = Sequence.empty();
             }
@@ -1404,7 +1404,7 @@ public final class AstInstructionEvaluator {
                 Sequence val = Sequence.empty();
                 XPathNode wpAst = wp.selectAst();
                 if (wpAst != null) {
-                    val = XPathEvaluator.eval(wpAst, store, contextNode, currentVariables());
+                    val = XPathEvaluator.eval(wpAst, store, contextNode, Collections.emptyMap());
                 } else if (wp.body() != null && !wp.body().isEmpty()) {
                     boolean allText = wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
                     if (allText) {
@@ -1438,7 +1438,7 @@ public final class AstInstructionEvaluator {
             }
         }
         if (inst.withParamsAst() != null) {
-            Sequence wpSeq = XPathEvaluator.eval(inst.withParamsAst(), store, contextNode, currentVariables());
+            Sequence wpSeq = XPathEvaluator.eval(inst.withParamsAst(), store, contextNode, Collections.emptyMap());
             if (!wpSeq.isEmpty()) {
                 Item head = wpSeq.head();
                 if (head instanceof MapItem mapItem) {
@@ -1466,7 +1466,7 @@ public final class AstInstructionEvaluator {
         Item targetContextItem = null;
         boolean isFocusAbsent = false;
         if (inst.contextItemAst() != null) {
-            Sequence ciSeq = XPathEvaluator.eval(inst.contextItemAst(), store, contextNode, currentVariables());
+            Sequence ciSeq = XPathEvaluator.eval(inst.contextItemAst(), store, contextNode, Collections.emptyMap());
             if (ciSeq.isEmpty()) {
                 isFocusAbsent = true;
             } else if (ciSeq.size() > 1) {
@@ -1480,7 +1480,7 @@ public final class AstInstructionEvaluator {
 
         Map<String, String> dynamicNamespaces = new HashMap<>(inst.staticNamespaces());
         if (inst.namespaceContextAst() != null) {
-            Sequence ncSeq = XPathEvaluator.eval(inst.namespaceContextAst(), store, contextNode, currentVariables());
+            Sequence ncSeq = XPathEvaluator.eval(inst.namespaceContextAst(), store, contextNode, Collections.emptyMap());
             if (ncSeq.size() != 1 || !(ncSeq.head() instanceof NodeItem ni && ni.nodeStore().getNodeKind(ni.nodeId()) == NodeKind.ELEMENT)) {
                 throw new XsltTypeError("XTTE3170", "namespace-context must evaluate to a single element node");
             }
@@ -1504,7 +1504,7 @@ public final class AstInstructionEvaluator {
 
         String dynamicQuery = null;
         if (inst.xpathAst() != null) {
-            Sequence qSeq = XPathEvaluator.eval(inst.xpathAst(), store, contextNode, currentVariables());
+            Sequence qSeq = XPathEvaluator.eval(inst.xpathAst(), store, contextNode, Collections.emptyMap());
             if (!qSeq.isEmpty()) {
                 dynamicQuery = qSeq.head().stringValue();
             }
@@ -1629,7 +1629,7 @@ public final class AstInstructionEvaluator {
                 Controller ctrl = Controller.current();
                 int curPos = ctrl != null ? ctrl.currentPosition() : 0;
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 if (!res.isEmpty()) {
                     List<Item> merged = new ArrayList<>(res.size());
@@ -1716,7 +1716,7 @@ public final class AstInstructionEvaluator {
                 Controller ctrl = controller != null ? controller : Controller.current();
                 int curPos = ctrl != null ? ctrl.currentPosition() : 0;
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, currentVariables());
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
                 if (!res.isEmpty()) {
                     List<Item> merged = new ArrayList<>(res.size());

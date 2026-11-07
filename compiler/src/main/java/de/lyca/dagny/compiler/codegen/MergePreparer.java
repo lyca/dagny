@@ -227,7 +227,7 @@ public final class MergePreparer {
                 nodeId,
                 position,
                 size,
-                TransformRuntime.getController().currentVariables(),
+                Collections.emptyMap(),
                 contextItem
         );
         return XPathEvaluator.eval(ast, ctx);

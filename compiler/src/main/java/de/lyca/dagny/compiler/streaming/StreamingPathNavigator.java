@@ -26,6 +26,7 @@ import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import javax.xml.stream.XMLStreamConstants;
 import java.util.List;
+import java.util.Collections;
 import java.util.Map;
 
 /**
@@ -202,7 +203,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
             }
             if (path.isAbsolute() && sCtx.depth() == 1) {
                 StepExpr firstStep = path.steps().get(0);
-                Map<String, Sequence> vars = controller.currentVariables();
+                Map<String, Sequence> vars = Collections.emptyMap();
                 if (PatternMatcher.matchesStreamedStep(firstStep, controller, sCtx.currentNode(), vars)) {
                     if (path.steps().size() == 1) {
                         consumer.accept(sCtx.currentNode(), null, -1, sCtx.depth());
@@ -248,7 +249,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
     private void navigateCrawling(Controller controller, StreamContext sCtx, StepExpr step,
                                   Controller.StreamNodeConsumer consumer, boolean outermostOnly) throws Exception {
-        Map<String, Sequence> vars = controller.currentVariables();
+        Map<String, Sequence> vars = Collections.emptyMap();
         int rootDepth = sCtx.depth();
         StaxStreamCursor c = sCtx.cursor();
         int childPos = 0;
@@ -318,7 +319,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
         }
 
         int parentDepth = sCtx.depth();
-        Map<String, Sequence> vars = controller.currentVariables();
+        Map<String, Sequence> vars = Collections.emptyMap();
         int childPos = 0;
         boolean onlyElements = currentStep.nodeTest() instanceof NameTest
                 || currentStep.nodeTest() instanceof WildcardTest
@@ -369,7 +370,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
     private void navigateSingleStep(Controller controller, StreamContext sCtx, StepExpr step,
                                     Controller.StreamNodeConsumer consumer) throws Exception {
-        Map<String, Sequence> vars = controller.currentVariables();
+        Map<String, Sequence> vars = Collections.emptyMap();
 
         if (step.axis() == Axis.ATTRIBUTE) {
             StreamedNodeItem currentElem = sCtx.currentNode();

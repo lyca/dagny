@@ -51,8 +51,8 @@ public final class PatternMatcher {
         if (controller == null) {
             controller = Controller.current();
         }
-        if (vars == null && controller != null) {
-            vars = controller.currentVariables();
+        if (vars == null) {
+            vars = Collections.emptyMap();
         }
         Item current = null;
         if (nodeId >= 1_000_000_000) {
@@ -72,9 +72,7 @@ public final class PatternMatcher {
         if (controller == null) {
             controller = Controller.current();
         }
-        if (vars == null && controller != null) {
-            vars = controller.currentVariables();
-        } else if (vars == null) {
+        if (vars == null) {
             vars = Collections.emptyMap();
         }
         if (patternAst == null || (nodeId == NodeStore.NULL_NODE && current == null)) {

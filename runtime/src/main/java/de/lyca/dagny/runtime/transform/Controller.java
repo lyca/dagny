@@ -579,7 +579,7 @@ public final class Controller {
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
-                return bridge.evaluate(ast, store, contextNode, pos, sz, currentVariables());
+                return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
             } catch (Exception e) {
                 if (messageDepth() > 0) return Sequence.empty();
                 throw e;
@@ -601,7 +601,7 @@ public final class Controller {
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
-                return bridge.evaluate(ast, store, contextNode, position, last, currentVariables());
+                return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
             } catch (Exception e) {
                 if (messageDepth() > 0) return Sequence.empty();
                 throw e;
@@ -622,7 +622,7 @@ public final class Controller {
         XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
         if (bridge != null) {
             try {
-                return bridge.evaluateItem(this, ast, item, position, last, currentVariables());
+                return bridge.evaluateItem(this, ast, item, position, last, Collections.emptyMap());
             } catch (Exception e) {
                 if (messageDepth() > 0) return Sequence.empty();
                 throw e;
@@ -1583,7 +1583,8 @@ public final class Controller {
     }
 
     public Sequence lookupVariable(int slot) {
-        return currentFrame().getSlot(slot);
+        Frame f = currentFrame();
+        return f != null ? f.getSlot(slot) : null;
     }
 
     public void bindVariable(String name, Sequence value) {
@@ -1591,7 +1592,8 @@ public final class Controller {
     }
 
     public Sequence lookupVariable(String name) {
-        return currentFrame().getVariable(name);
+        Frame f = currentFrame();
+        return f != null ? f.getVariable(name) : null;
     }
 
     public void bindVariable(NodeStore store, int contextNode, String name, Object ast) {

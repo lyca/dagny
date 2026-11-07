@@ -44,6 +44,11 @@ public final class XPathEvaluator {
             String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext,
             Sequence[] slots, boolean insideFunctionItem
     ) implements DynamicCallContext {
+        public DynamicContext {
+            if (vars == null) {
+                vars = Collections.emptyMap();
+            }
+        }
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext, Sequence[] slots) {
             this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, slots, false);
         }
@@ -339,14 +344,15 @@ public final class XPathEvaluator {
         return eval(node, controller, store, contextNode, null);
     }
 
+    public static Sequence eval(XPathNode node, NodeStore store, int contextNode) {
+        return eval(node, null, store, contextNode, null);
+    }
+
     public static Sequence eval(XPathNode node, Controller controller, NodeStore store, int contextNode, Map<String, Sequence> vars) {
         if (controller == null) {
             controller = Controller.current();
         }
-        if (vars == null && controller != null) {
-            vars = controller.currentVariables();
-        }
-        return eval(node, DynamicContext.of(controller, store, contextNode, vars));
+        return eval(node, DynamicContext.of(controller, store, contextNode, vars != null ? vars : Collections.emptyMap()));
     }
 
     public static Sequence eval(XPathNode node, NodeStore store, int contextNode, Map<String, Sequence> vars) {

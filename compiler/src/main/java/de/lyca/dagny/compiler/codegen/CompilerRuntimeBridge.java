@@ -43,24 +43,24 @@ public final class CompilerRuntimeBridge {
         Controller.setDefaultXPathEvaluatorBridge(new Controller.XPathEvaluatorBridge() {
             @Override
             public Sequence evaluate(Object ast, NodeStore store, int node, int pos, int last, Map<String, Sequence> vars) {
-                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : AstInstructionEvaluator.currentVariables()));
+                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : Collections.emptyMap()));
             }
 
             @Override
             public Sequence evaluateItem(Controller controller, Object ast, Item item, int pos, int last, Map<String, Sequence> vars) {
-                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, pos, last, vars != null ? vars : AstInstructionEvaluator.currentVariables()));
+                return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, pos, last, vars != null ? vars : Collections.emptyMap()));
             }
         });
 
         Controller.setDefaultPatternMatcherBridge(new Controller.PatternMatcherBridge() {
             @Override
             public boolean matches(Object ast, NodeStore store, int node) {
-                return PatternMatcher.matches((XPathNode) ast, store, node, AstInstructionEvaluator.currentVariables());
+                return PatternMatcher.matches((XPathNode) ast, store, node, Collections.emptyMap());
             }
 
             @Override
             public boolean matchesItem(Controller controller, Object ast, Item item) {
-                return PatternMatcher.matches((XPathNode) ast, controller != null ? controller : Controller.current(), null, -1, AstInstructionEvaluator.currentVariables(), item);
+                return PatternMatcher.matches((XPathNode) ast, controller != null ? controller : Controller.current(), null, -1, Collections.emptyMap(), item);
             }
         });
 
