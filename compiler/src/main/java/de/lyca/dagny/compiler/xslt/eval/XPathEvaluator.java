@@ -895,20 +895,6 @@ public final class XPathEvaluator {
         return sortAndDeduplicateNodeItems(result);
     }
 
-    private static boolean testPredicates(List<XPathNode> predicates, DynamicContext ctx) {
-        for (XPathNode pred : predicates) {
-            Sequence res = eval(pred, ctx);
-            if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
-                if (!matchesPosition(ai, ctx.position())) {
-                    return false;
-                }
-            } else if (!XdmCoercion.effectiveBooleanValue(res)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public static boolean matchesPosition(AtomicItem ai, long pos) {
         return NumericOperations.matchesPosition(ai, pos);
     }
@@ -1583,6 +1569,21 @@ public final class XPathEvaluator {
                 double d1 = isNumericItem(l) ? ((AtomicItem) l).asDouble() : BuiltInFunctions.toDouble(Sequence.of(l));
                 double d2 = isNumericItem(r) ? ((AtomicItem) r).asDouble() : BuiltInFunctions.toDouble(Sequence.of(r));
                 return numOp.test(d1, d2);
+            }
+        }
+
+        if (l instanceof UntypedAtomic ua && r instanceof BooleanValue) {
+            try {
+                l = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
+            }
+        }
+        if (r instanceof UntypedAtomic ua && l instanceof BooleanValue) {
+            try {
+                r = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
             }
         }
 

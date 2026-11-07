@@ -211,6 +211,10 @@ class XPathEvaluatorTest {
     void testValueVsGeneralComparisonsUntypedAtomicAndTypeSafety() {
         UntypedAtomic uaNum = UntypedAtomic.of("42");
         UntypedAtomic uaBad = UntypedAtomic.of("not-a-number");
+        UntypedAtomic uaTrue = UntypedAtomic.of("true");
+        UntypedAtomic uaFalse = UntypedAtomic.of("false");
+        UntypedAtomic uaOne = UntypedAtomic.of("1");
+        UntypedAtomic uaZero = UntypedAtomic.of("0");
         DateValue date = DateValue.of("2023-01-01");
         DateTimeValue dateTime = DateTimeValue.of("2023-01-01T00:00:00");
         QNameValue qname = QNameValue.of("foo");
@@ -218,6 +222,10 @@ class XPathEvaluatorTest {
         Map<String, Sequence> vars = Map.of(
                 "uaNum", uaNum,
                 "uaBad", uaBad,
+                "uaTrue", uaTrue,
+                "uaFalse", uaFalse,
+                "uaOne", uaOne,
+                "uaZero", uaZero,
                 "date", date,
                 "dt", dateTime,
                 "qname", qname
@@ -260,6 +268,27 @@ class XPathEvaluatorTest {
         assertThatThrownBy(() -> XPathEvaluator.eval(genFailDateAst, store, store.getDocumentNode(), vars))
                 .isInstanceOf(XsltDynamicError.class)
                 .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0001"));
+
+        // UntypedAtomic vs boolean in general comparisons
+        XPathNode genBoolTrueAst = XPathParser.parse("$uaTrue = true()");
+        assertThat(XPathEvaluator.eval(genBoolTrueAst, store, store.getDocumentNode(), vars).head()).isEqualTo(BooleanValue.TRUE);
+
+        XPathNode genBoolOneAst = XPathParser.parse("$uaOne = true()");
+        assertThat(XPathEvaluator.eval(genBoolOneAst, store, store.getDocumentNode(), vars).head()).isEqualTo(BooleanValue.TRUE);
+
+        XPathNode genBoolZeroAst = XPathParser.parse("$uaZero = false()");
+        assertThat(XPathEvaluator.eval(genBoolZeroAst, store, store.getDocumentNode(), vars).head()).isEqualTo(BooleanValue.TRUE);
+
+        XPathNode genBoolFailAst = XPathParser.parse("$uaBad = true()");
+        assertThatThrownBy(() -> XPathEvaluator.eval(genBoolFailAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).code().localName()).isEqualTo("FORG0001"));
+
+        // UntypedAtomic vs boolean in value comparisons throws XPTY0004
+        XPathNode eqBoolAst = XPathParser.parse("$uaTrue eq true()");
+        assertThatThrownBy(() -> XPathEvaluator.eval(eqBoolAst, store, store.getDocumentNode(), vars))
+                .isInstanceOf(XsltTypeError.class)
+                .satisfies(e -> assertThat(((XsltTypeError) e).code().localName()).isEqualTo("XPTY0004"));
 
         // 3. Incompatible atomic types raise XPTY0004 instead of string fallback
         XPathNode dateVsStrAst = XPathParser.parse("$date = \"2023-01-01\"");
