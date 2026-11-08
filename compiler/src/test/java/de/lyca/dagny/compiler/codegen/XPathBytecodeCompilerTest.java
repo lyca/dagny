@@ -1,0 +1,152 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class XPathBytecodeCompilerTest {
+
+    private String runTransform(String xslt, String xml) throws Exception {
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        StylesheetConstantPool pool = new StylesheetConstantPool();
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        CompiledStylesheet compiled = compiler.compile(stylesheet, pool);
+
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        StringWriter writer = new StringWriter();
+        compiled.transform(xmlStore, new XmlSerializer(writer));
+        return writer.toString();
+    }
+
+    @Test
+    @DisplayName("tryEmitDirect returns true for supported literal expressions")
+    void testTryEmitDirectLiterals() {
+        ClassFile cf = ClassFile.of();
+        cf.build(ClassDesc.of("TestClass"), clb -> {
+            clb.withMethod("test", MethodTypeDesc.of(ConstantDescs.CD_void), 0, mb -> {
+                mb.withCode(cob -> {
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(StringValue.of("abc")))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(IntegerValue.of(123)))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(DoubleValue.of(4.56)))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(BooleanValue.TRUE))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(BooleanValue.FALSE))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(DecimalValue.of("99.99")))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(FloatValue.of(1.5f)))).isTrue();
+                    cob.return_();
+                });
+            });
+        });
+    }
+
+    @Test
+    @DisplayName("tryEmitDirect returns true for slot-indexed variables, context items and empty sequence")
+    void testTryEmitDirectVariablesAndContext() {
+        ClassFile cf = ClassFile.of();
+        cf.build(ClassDesc.of("TestClass2"), clb -> {
+            clb.withMethod("test", MethodTypeDesc.of(ConstantDescs.CD_void), 0, mb -> {
+                mb.withCode(cob -> {
+                    VariableRefExpr slotVar = new VariableRefExpr(StructuredQName.of("", "", "x"), 2);
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, slotVar)).isTrue();
+
+                    VariableRefExpr unassignedVar = new VariableRefExpr(StructuredQName.of("", "", "y"), -1);
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, unassignedVar)).isFalse();
+
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new ContextItemExpr())).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new EmptySequenceExpr())).isTrue();
+
+                    BinaryExpr bin = new BinaryExpr(BinaryOp.PLUS, new LiteralExpr(IntegerValue.of(1)), new LiteralExpr(IntegerValue.of(2)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, bin)).isFalse();
+                    cob.return_();
+                });
+            });
+        });
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet correctly evaluates literals, variables, and context items via XPathBytecodeCompiler")
+    void testCompiledXPathExpressions() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <root>
+                            <xsl:variable name="msg" select="'Hello World'"/>
+                            <xsl:variable name="num" select="42"/>
+                            <xsl:variable name="flag" select="true()"/>
+                            <v1><xsl:value-of select="$msg"/></v1>
+                            <v2><xsl:value-of select="$num"/></v2>
+                            <xsl:if test="$flag">
+                                <v3>Active</v3>
+                            </xsl:if>
+                            <xsl:choose>
+                                <xsl:when test="false()">
+                                    <v4>Never</v4>
+                                </xsl:when>
+                                <xsl:when test="$num = 42">
+                                    <v4>Answer</v4>
+                                </xsl:when>
+                            </xsl:choose>
+                            <v5><xsl:value-of select="."/></v5>
+                        </root>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<data>ContextContent</data>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<v1>Hello World</v1>");
+        assertThat(out).contains("<v2>42</v2>");
+        assertThat(out).contains("<v3>Active</v3>");
+        assertThat(out).contains("<v4>Answer</v4>");
+        assertThat(out).contains("<v5>ContextContent</v5>");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet handles empty sequence and context item fallback properly")
+    void testEmptySequenceAndContextItem() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">
+                        <res>
+                            <xsl:variable name="empty" select="()"/>
+                            <xsl:if test="empty($empty)">
+                                <is-empty>yes</is-empty>
+                            </xsl:if>
+                            <val><xsl:value-of select="."/></val>
+                        </res>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<item>node-text</item>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<is-empty>yes</is-empty>");
+        assertThat(out).contains("<val>node-text</val>");
+    }
+}

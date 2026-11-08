@@ -564,6 +564,7 @@ public final class Controller {
 
     public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
+        if (ast instanceof Sequence seq) return seq;
         int curPos = currentPosition();
         int curSz = currentSize();
         int pos = curPos > 0 ? curPos : 1;
@@ -1596,6 +1597,29 @@ public final class Controller {
         return f != null ? f.getSlot(slot) : null;
     }
 
+    public Sequence getLocalVariable(int slot) {
+        Sequence val = lookupVariable(slot);
+        if (val == null) {
+            return Sequence.empty();
+        }
+        if (val instanceof TransformRuntime.ErrorSequence es) {
+            throw es.error();
+        }
+        if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
+            throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+        }
+        return val;
+    }
+
+    public Sequence getContextItem() {
+        if (currentIterationItem() != null) return currentIterationItem();
+        if (hasStreamContext()) {
+            StreamedNodeItem sni = streamContext().currentNode();
+            if (sni != null) return sni;
+        }
+        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+    }
+
     public void bindVariable(String name, Sequence value) {
         currentFrame().setVariable(name, value);
     }
@@ -1613,6 +1637,14 @@ public final class Controller {
         if (variableBinder != null) {
             variableBinder.bindVariable(this, store, contextNode, name, ast, asTypeStr);
         }
+    }
+
+    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq) {
+        bindVariable(store, contextNode, name, (Object) seq, null);
+    }
+
+    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq, String asTypeStr) {
+        bindVariable(store, contextNode, name, (Object) seq, asTypeStr);
     }
 
     public void bindVariableLiteral(String name, String text) {

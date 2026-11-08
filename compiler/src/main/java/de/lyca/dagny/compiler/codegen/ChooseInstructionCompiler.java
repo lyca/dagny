@@ -126,11 +126,7 @@ final class ChooseInstructionCompiler {
                 }
             }
             Label nextClause = cob.newLabel();
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), testAst, ctx.cdXPathNode());
-            cob.invokestatic(ctx.cdHelper(), "test",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
+            XPathBytecodeCompiler.emitTest(cob, testAst, ctx.constantPool(), 1, 2, 3);
             cob.ifeq(nextClause);
 
             ctx.emitInstructions(cob, whenClause.body());
@@ -199,11 +195,7 @@ final class ChooseInstructionCompiler {
             }
 
             Label nextClause = cob.newLabel();
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), testAst, ctx.cdXPathNode());
-            cob.invokestatic(ctx.cdHelper(), "test",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
+            XPathBytecodeCompiler.emitTest(cob, testAst, ctx.constantPool(), 1, 2, 3);
             cob.ifeq(nextClause);
 
             ctx.emitInstructions(cob, whenClause.body());

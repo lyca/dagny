@@ -23,6 +23,7 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.io.StringWriter;
@@ -38,6 +39,27 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class TransformRuntime {
 
     private TransformRuntime() {}
+
+    public static Sequence contextItem(Controller controller, NodeStore store, int contextNode) {
+        if (contextNode < 0) {
+            if (controller != null && controller.currentIterationItem() != null) {
+                return controller.currentIterationItem();
+            }
+            if (controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.streamContext().currentNode();
+                if (sni != null) return sni;
+            }
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        if (contextNode >= 1_000_000_000) {
+            Item synth = TransformRuntime.getSyntheticItem(contextNode);
+            if (synth != null) return synth;
+        }
+        if (store == null) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        return NodeItem.of(store, contextNode);
+    }
 
     // --- Functional extension points for compiler-provided producers ---
 
@@ -1345,13 +1367,7 @@ public final class TransformRuntime {
         attributeDynamic(serializer, store, contextNode, className, attrId, (Object) nameAvt, (Object) namespaceAvt, selectAst, text);
     }
 
-    public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) {
-        if (selectAst == null) {
-            String val = store != null ? store.getStringValue(contextNode) : "";
-            emitText(serializer, val, doe);
-            return;
-        }
-        Sequence seq = getController().evalSequence(store, contextNode, selectAst);
+    public static void valueOf(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) {
         if (seq == null || seq.isEmpty()) return;
         List<Item> merged = new ArrayList<>();
         StringBuilder pendingText = null;
@@ -1395,6 +1411,16 @@ public final class TransformRuntime {
             }
             emitText(serializer, sb.toString(), doe);
         }
+    }
+
+    public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) {
+        if (selectAst == null) {
+            String val = store != null ? store.getStringValue(contextNode) : "";
+            emitText(serializer, val, doe);
+            return;
+        }
+        Sequence seq = (selectAst instanceof Sequence s) ? s : getController().evalSequence(store, contextNode, selectAst);
+        valueOf(store, contextNode, seq, doe, separator, serializer);
     }
 
     public static void emitDocument(NodeStore store, int contextNode, int docId, XmlSerializer serializer) {
@@ -1502,8 +1528,14 @@ public final class TransformRuntime {
 
     // --- Dynamic Expressions, Messages & Assertions ---
 
+    public static boolean test(Sequence sequence) {
+        if (sequence == null) return false;
+        return XdmCoercion.effectiveBooleanValue(sequence);
+    }
+
     public static boolean test(NodeStore store, int contextNode, Object ast) {
         if (ast == null) return false;
+        if (ast instanceof Sequence seq) return test(seq);
         Sequence result = getController().evalSequence(store, contextNode, ast);
         return XdmCoercion.effectiveBooleanValue(result);
     }
