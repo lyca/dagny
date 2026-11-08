@@ -562,18 +562,6 @@ public final class StaticChecker {
                 }
             }
         }
-        if (!isXslt30) {
-            if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
-                throw new XsltStaticError("XTSE0340", "Parenthesized expressions at top level are not allowed in XSLT 2.0 match patterns: " + match);
-            }
-            // outsidePreds already computed above
-            if (outsidePreds.contains("$")) {
-                throw new XsltStaticError("XTSE0340", "Variable references outside predicates are not allowed in XSLT 2.0 patterns: " + match);
-            }
-            if (outsidePreds.matches(".*\\bid\\s*\\([^'\"]+\\).*")) {
-                throw new XsltStaticError("XTSE0340", "Arguments to id() in XSLT 2.0 patterns must be string literals: " + match);
-            }
-        }
     }
 
     private static String stripPredicates(String s) {
@@ -626,10 +614,16 @@ public final class StaticChecker {
             if (!Set.of("doc", "id", "element-with-id", "key", "root").contains(name)) {
                 throw new XsltStaticError("XTSE0340", "Function " + name + "() is not permitted at the start of a pattern");
             }
-            if (!isXslt30 && "key".equals(name) && fnCall.arguments().size() >= 2) {
+            if ("key".equals(name) && fnCall.arguments().size() >= 2) {
                 XPathNode arg2 = fnCall.arguments().get(1);
-                if (!(arg2 instanceof LiteralExpr)) {
-                    throw new XsltStaticError("XTSE0340", "Second argument of key() in match pattern must be a literal: " + patternAst);
+                if (!(arg2 instanceof LiteralExpr || arg2 instanceof VariableRefExpr)) {
+                    throw new XsltStaticError("XTSE0340", "Second argument of key() in match pattern must be a literal or variable reference: " + patternAst);
+                }
+            }
+            if ("id".equals(name) && !fnCall.arguments().isEmpty()) {
+                XPathNode arg1 = fnCall.arguments().get(0);
+                if (!(arg1 instanceof LiteralExpr || arg1 instanceof VariableRefExpr)) {
+                    throw new XsltStaticError("XTSE0340", "First argument of id() in match pattern must be a literal or variable reference: " + patternAst);
                 }
             }
         }

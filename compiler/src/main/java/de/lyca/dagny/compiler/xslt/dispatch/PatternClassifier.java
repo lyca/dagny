@@ -99,8 +99,15 @@ public final class PatternClassifier {
         if (axis == Axis.ATTRIBUTE) {
             return classifyAttributeTest(test, namePool);
         }
+        if (axis == Axis.NAMESPACE) {
+            return classifyNamespaceTest(test, namePool);
+        }
 
         return classifyElementOrGeneralTest(axis, test, namePool);
+    }
+
+    private static PatternClassification classifyNamespaceTest(NodeTest test, NamePool namePool) {
+        return new PatternClassification(NodeKind.NAMESPACE, BucketKind.NAMESPACE, false, "", null, null, -1, -1);
     }
 
     private static PatternClassification classifyAttributeTest(NodeTest test, NamePool namePool) {

@@ -54,7 +54,7 @@ public final class ModeRuleSet {
                 documentRules,
                 anyNodeRules == null || anyNodeRules.isEmpty() ? commentRules : commentRules.concat(anyNodeRules),
                 anyNodeRules == null || anyNodeRules.isEmpty() ? piRules : piRules.concat(anyNodeRules),
-                namespaceRules
+                anyNodeRules == null || anyNodeRules.isEmpty() ? namespaceRules : namespaceRules.concat(anyNodeRules)
         );
     }
 

@@ -210,6 +210,25 @@ final class XPathStepEvaluator {
         }
         if (test instanceof KindTest kt) {
             if (kt.kind() == NodeKind.ANY) return NodeFilters.anyNode();
+            if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
+                return (s, id) -> {
+                    if (s.getNodeKind(id) != NodeKind.DOCUMENT) return false;
+                    int elemChild = NodeStore.NULL_NODE;
+                    for (int c = s.getFirstChild(id); c != NodeStore.NULL_NODE; c = s.getNextSibling(c)) {
+                        byte ck = s.getNodeKind(c);
+                        if (ck == NodeKind.ELEMENT) {
+                            if (elemChild != NodeStore.NULL_NODE) return false;
+                            elemChild = c;
+                        } else if (ck == NodeKind.TEXT) {
+                            String txt = s.getStringValue(c);
+                            if (txt != null && !txt.isBlank()) return false;
+                        }
+                    }
+                    if (elemChild == NodeStore.NULL_NODE) return false;
+                    NodeFilter subFilter = toRuntimeFilter(kt.elementTest(), Axis.CHILD);
+                    return subFilter.test(s, elemChild);
+                };
+            }
             if (kt.name() != null && !kt.name().equals("*")) {
                 String mn = kt.name();
                 if (mn.contains(":")) {
