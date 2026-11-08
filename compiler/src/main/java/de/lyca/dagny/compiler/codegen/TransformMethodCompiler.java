@@ -335,6 +335,14 @@ final class TransformMethodCompiler {
                             MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                 }
             } else {
+                Label skipInit = cob.newLabel();
+                cob.aload(1); // controller
+                ClassDesc cdFrame = ClassDesc.of("de.lyca.dagny.runtime.transform.Frame");
+                cob.invokevirtual(cdController, "globalFrame", MethodTypeDesc.of(cdFrame));
+                cob.loadConstant(gv.name());
+                cob.invokevirtual(cdFrame, "getVariable", MethodTypeDesc.of(ClassDesc.of("de.lyca.dagny.runtime.xdm.Sequence"), ConstantDescs.CD_String));
+                cob.ifnonnull(skipInit);
+
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
@@ -346,6 +354,8 @@ final class TransformMethodCompiler {
                 cob.loadConstant(gv.name());
                 cob.invokestatic(cdHelper, "startEvaluatingVariable", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 cob.invokevirtual(thisClass, "init_global_var_" + origGvIdx, templateType);
+
+                cob.labelBinding(skipInit);
             }
         }
         if (gv.baseUri() != null) {

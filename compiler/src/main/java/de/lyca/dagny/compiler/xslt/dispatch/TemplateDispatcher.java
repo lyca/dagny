@@ -254,7 +254,8 @@ public final class TemplateDispatcher {
             if (cand.importPrecedence() == winningEntry.importPrecedence()
                     && Double.compare(cand.priority(), winningEntry.priority()) == 0
                     && !winningEntry.isSameDeclaration(cand)) {
-                throw new XsltDynamicError("XTDE0540",
+                String errCode = "fail".equals(onMultipleMatch) ? "XTDE0540" : "XTRE0540";
+                throw new XsltDynamicError(errCode,
                         "More than one template rule matches " + targetDescription + " in mode " + mode + " with the same highest priority");
             }
         }

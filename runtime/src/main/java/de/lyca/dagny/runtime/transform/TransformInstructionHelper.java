@@ -832,6 +832,9 @@ public final class TransformInstructionHelper {
 
     static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
         try {
+            if (ctrl != null && ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
+                return;
+            }
             Sequence val = Sequence.empty();
             if (capturedSerializer instanceof CaptureSerializer cs) {
                 if (cs.getCapturedSequence() != null) {

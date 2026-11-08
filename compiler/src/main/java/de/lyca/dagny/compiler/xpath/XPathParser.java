@@ -603,8 +603,12 @@ public final class XPathParser {
                         axis = Axis.CHILD;
                     }
                     nodeTest = parseNodeTest(abbrev.nodeTest(), axis);
-                    if (axis == Axis.CHILD && nodeTest instanceof KindTest kt && kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.ATTRIBUTE) {
-                        axis = Axis.ATTRIBUTE;
+                    if (axis == Axis.CHILD && nodeTest instanceof KindTest kt) {
+                        if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.ATTRIBUTE) {
+                            axis = Axis.ATTRIBUTE;
+                        } else if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.DOCUMENT) {
+                            axis = Axis.SELF;
+                        }
                     }
                 }
             } else {
@@ -709,7 +713,7 @@ public final class XPathParser {
                 }
                 if (kt.schemaElementTest() != null) {
                     String name = kt.schemaElementTest().eqName().getText();
-                    return new KindTest(NodeKind.ELEMENT, name, null);
+                    return new KindTest(NodeKind.ELEMENT, name, null, true);
                 }
                 if (kt.attributeTest() != null) {
                     var at = kt.attributeTest();
@@ -719,7 +723,7 @@ public final class XPathParser {
                 }
                 if (kt.schemaAttributeTest() != null) {
                     String name = kt.schemaAttributeTest().eqName().getText();
-                    return new KindTest(NodeKind.ATTRIBUTE, name, null);
+                    return new KindTest(NodeKind.ATTRIBUTE, name, null, true);
                 }
                 if (kt.documentTest() != null) {
                     var dt = kt.documentTest();
@@ -731,7 +735,7 @@ public final class XPathParser {
                     }
                     if (dt.schemaElementTest() != null) {
                         String name = dt.schemaElementTest().eqName().getText();
-                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, name, null));
+                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, name, null, true));
                     }
                     return new KindTest(NodeKind.DOCUMENT);
                 }

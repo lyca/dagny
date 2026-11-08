@@ -85,10 +85,7 @@ class PriorityCalculatorTest {
             "attribute(ns:id)",
             "processing-instruction(xml-stylesheet)",
             "processing-instruction('xml-stylesheet')",
-            "schema-element(book)",
-            "schema-attribute(id)",
-            "document-node(element(book))",
-            "document-node(schema-element(book))"
+            "document-node(element(book))"
     })
     void testNamedNodeTestAndNamedKindTestPatternsHavePriorityZero(String pattern) {
         assertThat(priorityOf(pattern)).isEqualTo(0.0);
@@ -96,6 +93,9 @@ class PriorityCalculatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "schema-element(book)",
+            "schema-attribute(id)",
+            "document-node(schema-element(book))",
             "element(book, my:bookType)",
             "element(ns:book, xs:untyped)",
             "attribute(id, xs:ID)",

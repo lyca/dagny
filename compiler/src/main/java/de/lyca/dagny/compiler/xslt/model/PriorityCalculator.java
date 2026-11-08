@@ -85,11 +85,13 @@ public final class PriorityCalculator {
 
     private static double calculateKindTestPriority(KindTest kt) {
         return switch (kt) {
-            case KindTest(var kind, _, _, var elementTest) when kind == NodeKind.DOCUMENT && elementTest != null ->
+            case KindTest(var kind, _, _, var elementTest, _) when kind == NodeKind.DOCUMENT && elementTest != null ->
                 calculateKindTestPriority(elementTest);
-            case KindTest(_, var name, var typeName, _) when name != null && !name.equals("*") && !name.isEmpty() ->
+            case KindTest(_, _, _, _, var isSchema) when isSchema ->
+                0.25;
+            case KindTest(_, var name, var typeName, _, _) when name != null && !name.equals("*") && !name.isEmpty() ->
                 typeName != null ? 0.25 : 0.0;
-            case KindTest(_, _, var typeName, _) when typeName != null ->
+            case KindTest(_, _, var typeName, _, _) when typeName != null ->
                 -0.25;
             case KindTest _ ->
                 -0.5;

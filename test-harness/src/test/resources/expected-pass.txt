@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10252
+# Total passing test cases: 10272
 accept-001
 accept-001a
 accept-002
@@ -3330,6 +3330,7 @@ match-044
 match-045
 match-046
 match-047
+match-048
 match-049
 match-050
 match-051
@@ -3347,12 +3348,14 @@ match-065
 match-066
 match-067
 match-068
+match-069
 match-070
 match-071
 match-072
 match-073
 match-074
 match-075
+match-076
 match-077
 match-078
 match-079
@@ -3377,6 +3380,8 @@ match-100
 match-101
 match-102
 match-103
+match-104
+match-105
 match-106
 match-107
 match-108
@@ -3408,11 +3413,15 @@ match-133
 match-134
 match-135
 match-214
+match-215
 match-216
 match-217
 match-233
 match-234
+match-235
 match-236
+match-237
+match-238
 match-239
 match-240a
 match-240b
@@ -3431,6 +3440,7 @@ match-252
 match-253
 match-254
 match-255
+match-256
 match-257
 match-258
 match-259
@@ -3438,15 +3448,25 @@ match-260
 match-261
 match-264
 match-265
+match-266
+match-267
+match-268
+match-269
 match-270
 match-271
 match-272
+match-273
+match-274
+match-275
 match-276
 match-277
+match-278
 match-279
 match-280
 match-281
+match-282
 match-283
+match-284
 math-0101
 math-0102
 math-0103
