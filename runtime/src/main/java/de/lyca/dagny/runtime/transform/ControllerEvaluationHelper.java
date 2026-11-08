@@ -1,0 +1,163 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+
+import java.util.Collections;
+
+/**
+ * Helper class handling XPath/AVT evaluation and pattern matching dispatch for Controller.
+ */
+public final class ControllerEvaluationHelper {
+
+    private ControllerEvaluationHelper() {}
+
+    public static Sequence evalSequence(Controller ctrl, NodeStore store, int contextNode, Object ast) {
+        if (ast == null) return Sequence.empty();
+        if (ast instanceof Sequence seq) return seq;
+        int curPos = ctrl.currentPosition();
+        int curSz = ctrl.currentSize();
+        int pos = curPos > 0 ? curPos : 1;
+        int sz = curSz > 0 ? curSz : 1;
+        if (contextNode >= 1_000_000_000) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(ctrl, item, pos, sz, ast);
+        }
+        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+            return evalSequenceWithFocus(ctrl, ctrl.currentIterationItem(), pos, sz, ast);
+        }
+        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+            StreamedNodeItem sni = ctrl.currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(ctrl, sni, pos, sz, ast);
+        }
+        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
+        if (bridge != null) {
+            try {
+                return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
+            } catch (Exception e) {
+                if (ctrl.messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
+        }
+        return Sequence.empty();
+    }
+
+    public static Sequence evalSequenceWithFocus(Controller ctrl, NodeStore store, int contextNode, int position, int last, Object ast) {
+        if (ast == null) return Sequence.empty();
+        if (contextNode >= 1_000_000_000) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(ctrl, item, position, last, ast);
+        }
+        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+            StreamedNodeItem sni = ctrl.currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(ctrl, sni, position, last, ast);
+        }
+        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
+        if (bridge != null) {
+            try {
+                return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
+            } catch (Exception e) {
+                if (ctrl.messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
+        }
+        return Sequence.empty();
+    }
+
+    public static Sequence evalSequenceWithFocus(Controller ctrl, Item item, int position, int last, Object ast) {
+        if (ast == null) return Sequence.empty();
+        if (item instanceof NodeItem ni) {
+            return evalSequenceWithFocus(ctrl, ni.nodeStore(), ni.nodeId(), position, last, ast);
+        }
+        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
+        if (bridge != null) {
+            try {
+                return bridge.evaluateItem(ctrl, ast, item, position, last, Collections.emptyMap());
+            } catch (Exception e) {
+                if (ctrl.messageDepth() > 0) return Sequence.empty();
+                throw e;
+            }
+        }
+        return Sequence.empty();
+    }
+
+    public static boolean matchesPattern(Controller ctrl, NodeStore store, int contextNode, Object patternAst) {
+        if (patternAst == null) return false;
+        if (contextNode >= 1_000_000_000) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item != null) return matchesPattern(ctrl, item, patternAst);
+        }
+        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+            return matchesPattern(ctrl, ctrl.currentIterationItem(), patternAst);
+        }
+        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+            StreamedNodeItem sni = ctrl.currentStreamedNode();
+            if (sni != null) return matchesPattern(ctrl, sni, patternAst);
+        }
+        if (store == null || contextNode < 0) return false;
+        Controller.PatternMatcherBridge bridge = ctrl.patternMatcherBridge();
+        if (bridge != null) {
+            return bridge.matches(patternAst, store, contextNode);
+        }
+        return false;
+    }
+
+    public static boolean matchesPattern(Controller ctrl, Item item, Object patternAst) {
+        if (patternAst == null || item == null) return false;
+        if (item instanceof NodeItem ni) {
+            return matchesPattern(ctrl, ni.nodeStore(), ni.nodeId(), patternAst);
+        }
+        Controller.PatternMatcherBridge bridge = ctrl.patternMatcherBridge();
+        if (bridge != null) {
+            return bridge.matchesItem(ctrl, patternAst, item);
+        }
+        return false;
+    }
+
+    public static String evaluateAvt(Controller ctrl, NodeStore store, int contextNode, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
+        if (contextNode >= 1_000_000_000) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item != null) return evaluateAvt(ctrl, item, avt);
+        }
+        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+            return evaluateAvt(ctrl, ctrl.currentIterationItem(), avt);
+        }
+        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+            StreamedNodeItem sni = ctrl.currentStreamedNode();
+            if (sni != null) return evaluateAvt(ctrl, sni, avt);
+        }
+        Controller.AvtEvaluator eval = ctrl.avtEvaluator();
+        if (eval != null) {
+            try {
+                return eval.evaluate(store, contextNode, avt);
+            } catch (Exception e) {
+                if (ctrl.messageDepth() > 0) return "";
+                throw e;
+            }
+        }
+        return avt.toString();
+    }
+
+    public static String evaluateAvt(Controller ctrl, Item item, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
+        if (item instanceof NodeItem ni) {
+            return evaluateAvt(ctrl, ni.nodeStore(), ni.nodeId(), avt);
+        }
+        Controller.AvtEvaluator eval = ctrl.avtEvaluator();
+        if (eval != null) {
+            try {
+                return eval.evaluateItem(ctrl, item, avt);
+            } catch (Exception e) {
+                if (ctrl.messageDepth() > 0) return "";
+                throw e;
+            }
+        }
+        return avt.toString();
+    }
+}

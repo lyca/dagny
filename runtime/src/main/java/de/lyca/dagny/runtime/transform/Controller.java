@@ -48,15 +48,11 @@ public final class Controller {
 
     private static volatile Supplier<Controller> fallbackSupplier;
 
-    public static void setFallbackSupplier(Supplier<Controller> supplier) {
-        fallbackSupplier = supplier;
-    }
+    public static void setFallbackSupplier(Supplier<Controller> supplier) { fallbackSupplier = supplier; }
 
     private static volatile VariableBinder defaultVariableBinder;
 
-    public static void setDefaultVariableBinder(VariableBinder binder) {
-        defaultVariableBinder = binder;
-    }
+    public static void setDefaultVariableBinder(VariableBinder binder) { defaultVariableBinder = binder; }
 
     @FunctionalInterface
     public interface XPathEvaluatorBridge {
@@ -86,17 +82,11 @@ public final class Controller {
     private static volatile PatternMatcherBridge defaultPatternMatcherBridge;
     private static volatile AvtEvaluator defaultAvtEvaluator;
 
-    public static void setDefaultXPathEvaluatorBridge(XPathEvaluatorBridge bridge) {
-        defaultXPathEvaluatorBridge = bridge;
-    }
+    public static void setDefaultXPathEvaluatorBridge(XPathEvaluatorBridge bridge) { defaultXPathEvaluatorBridge = bridge; }
 
-    public static void setDefaultPatternMatcherBridge(PatternMatcherBridge bridge) {
-        defaultPatternMatcherBridge = bridge;
-    }
+    public static void setDefaultPatternMatcherBridge(PatternMatcherBridge bridge) { defaultPatternMatcherBridge = bridge; }
 
-    public static void setDefaultAvtEvaluator(AvtEvaluator evaluator) {
-        defaultAvtEvaluator = evaluator;
-    }
+    public static void setDefaultAvtEvaluator(AvtEvaluator evaluator) { defaultAvtEvaluator = evaluator; }
 
     @FunctionalInterface
     public interface StreamingNavigatorBridge {
@@ -110,9 +100,7 @@ public final class Controller {
 
     private static volatile StreamingNavigatorBridge defaultStreamingNavigatorBridge;
 
-    public static void setDefaultStreamingNavigatorBridge(StreamingNavigatorBridge bridge) {
-        defaultStreamingNavigatorBridge = bridge;
-    }
+    public static void setDefaultStreamingNavigatorBridge(StreamingNavigatorBridge bridge) { defaultStreamingNavigatorBridge = bridge; }
 
     @FunctionalInterface
     public interface OutputPropertiesResolver {
@@ -121,9 +109,7 @@ public final class Controller {
 
     private static volatile OutputPropertiesResolver defaultOutputPropertiesResolver;
 
-    public static void setDefaultOutputPropertiesResolver(OutputPropertiesResolver resolver) {
-        defaultOutputPropertiesResolver = resolver;
-    }
+    public static void setDefaultOutputPropertiesResolver(OutputPropertiesResolver resolver) { defaultOutputPropertiesResolver = resolver; }
 
     @FunctionalInterface
     public interface TransformBridge {
@@ -132,13 +118,9 @@ public final class Controller {
 
     private static volatile TransformBridge defaultTransformBridge;
 
-    public static void setDefaultTransformBridge(TransformBridge bridge) {
-        defaultTransformBridge = bridge;
-    }
+    public static void setDefaultTransformBridge(TransformBridge bridge) { defaultTransformBridge = bridge; }
 
-    public static TransformBridge getDefaultTransformBridge() {
-        return defaultTransformBridge;
-    }
+    public static TransformBridge getDefaultTransformBridge() { return defaultTransformBridge; }
 
     private static final String NULL_MODE = "\0null";
     private static final TemplateRule NULL_RULE = new TemplateRule() {
@@ -266,17 +248,11 @@ public final class Controller {
     private final Map<String, Sequence> suppliedParameters = new HashMap<>();
     private final Map<String, List<String>> collections = new HashMap<>();
 
-    public void registerCollection(String uri, List<String> docUris) {
-        collections.put(uri != null ? uri : "", new ArrayList<>(docUris));
-    }
+    public void registerCollection(String uri, List<String> docUris) { collections.put(uri != null ? uri : "", new ArrayList<>(docUris)); }
 
-    public List<String> getCollectionUris(String uri) {
-        return collections.get(uri != null ? uri : "");
-    }
+    public List<String> getCollectionUris(String uri) { return collections.get(uri != null ? uri : ""); }
 
-    public Map<String, List<String>> collections() {
-        return collections;
-    }
+    public Map<String, List<String>> collections() { return collections; }
 
     // --- Output & Serializers ---
     private ResultDocumentHandler resultDocumentHandler;
@@ -287,6 +263,17 @@ public final class Controller {
     private int temporaryOutputDepth;
     private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
     public Deque<TryScope> tryScopeStack() { return tryScopeStack; }
+    XPathEvaluatorBridge xpathEvaluatorBridge() { return xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge; }
+    PatternMatcherBridge patternMatcherBridge() { return patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge; }
+    AvtEvaluator avtEvaluator() { return avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator; }
+    Supplier<Sequence> currentGroupSupplier() { return currentGroupSupplier; }
+    Supplier<Sequence> currentGroupingKeySupplier() { return currentGroupingKeySupplier; }
+    Deque<GroupingContext> groupingStack() { return groupingStack; }
+    Function<String, Sequence> currentMergeGroupResolver() { return currentMergeGroupResolver; }
+    Supplier<Sequence> currentMergeKeySupplier() { return currentMergeKeySupplier; }
+    Deque<MergeGroup> mergeStack() { return mergeStack; }
+    Deque<String> baseUriStack() { return baseUriStack; }
+
     public TryScope currentTryScope() { return tryScopeStack.peek(); }
 
     // --- Frames & Loop Stacks ---
@@ -305,132 +292,13 @@ public final class Controller {
 
     // --- TryScope Transaction Lifecycle ---
 
-    public XmlSerializer enterTryScope(XmlSerializer current, boolean rollbackOutput) {
-        java.io.StringWriter sw = null;
-        XmlSerializer bufferSer = null;
-        if (rollbackOutput) {
-            sw = new java.io.StringWriter();
-            OutputProperties p = current != null && current.getProperties() != null
-                    ? current.getProperties()
-                    : (serializer != null && serializer.getProperties() != null
-                            ? serializer.getProperties()
-                            : OutputProperties.DEFAULT);
-            OutputProperties sanitized = new OutputProperties(
-                    p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
-                    p.encoding(), p.indent(), p.mediaType(), true, p.standalone(), p.version(),
-                    p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
-                    p.htmlVersion(), p.allowDuplicateNames()
-            );
-            if (current instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
-                bufferSer = new de.lyca.dagny.runtime.serializer.CaptureSerializer(sw, cs.hasAsType(), sanitized);
-            } else {
-                bufferSer = new XmlSerializer(sw, sanitized);
-            }
-        }
+    public XmlSerializer enterTryScope(XmlSerializer current, boolean rollbackOutput) { return TryScopeManager.enterTryScope(this, current, rollbackOutput); }
 
-        int mutations = current != null ? current.contentMutationCount() : 0;
-        TryScope scope = new TryScope(
-                rollbackOutput,
-                current,
-                sw,
-                bufferSer,
-                frames.size(),
-                serializerStack.size(),
-                resultDocUriStack.size(),
-                baseUriStack.size(),
-                defaultCollationStack.size(),
-                temporaryOutputDepth,
-                messageDepth,
-                primaryWrittenByResultDoc,
-                mutations
-        );
-        tryScopeStack.push(scope);
-        pushScope();
+    public XmlSerializer enterTryScope(XmlSerializer current) { return enterTryScope(current, true); }
 
-        return rollbackOutput ? bufferSer : current;
-    }
+    public XmlSerializer commitTryScope() { return TryScopeManager.commitTryScope(this); }
 
-    public XmlSerializer enterTryScope(XmlSerializer current) {
-        return enterTryScope(current, true);
-    }
-
-    public XmlSerializer commitTryScope() {
-        if (tryScopeStack.isEmpty()) {
-            return serializer;
-        }
-        TryScope scope = tryScopeStack.pop();
-        popScope();
-
-        if (scope.rollbackOutput() && scope.bufferSerializer() != null && scope.origSerializer() != null) {
-            if (scope.origSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer origCs && scope.bufferSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer bufCs) {
-                for (de.lyca.dagny.runtime.xdm.Item itm : bufCs.getCapturedItems()) {
-                    origCs.recordItem(itm);
-                }
-            } else if (scope.bufferWriter() != null) {
-                String bufferedText = scope.bufferWriter().toString();
-                if (!bufferedText.isEmpty()) {
-                    scope.origSerializer().characters(bufferedText, true);
-                }
-            }
-        }
-
-        if (!tryScopeStack.isEmpty()) {
-            tryScopeStack.peek().openedResultDocuments().addAll(scope.openedResultDocuments());
-        }
-
-        return scope.origSerializer();
-    }
-
-    public XmlSerializer rollbackTryScope(Throwable t) {
-        if (tryScopeStack.isEmpty()) {
-            return serializer;
-        }
-        TryScope scope = tryScopeStack.pop();
-
-        if (!scope.rollbackOutput()
-                && scope.origSerializer() != null
-                && scope.origSerializer().contentMutationCount() > scope.mutationCountSnapshot()) {
-            throw new XsltDynamicError("XTDE3530",
-                    "Cannot recover state of result tree in xsl:try because rollback-output is disabled and output was written");
-        }
-
-        while (frames.size() > scope.frameDepth()) {
-            popFrame();
-        }
-        while (serializerStack.size() > scope.serializerStackDepth()) {
-            serializerStack.pop();
-        }
-        while (resultDocUriStack.size() > scope.resultDocUriStackDepth()) {
-            resultDocUriStack.pop();
-        }
-        while (baseUriStack.size() > scope.baseUriStackDepth()) {
-            baseUriStack.pop();
-        }
-        while (defaultCollationStack.size() > scope.defaultCollationStackDepth()) {
-            defaultCollationStack.pop();
-        }
-        this.temporaryOutputDepth = scope.temporaryOutputDepth();
-        this.messageDepth = scope.messageDepth();
-        this.primaryWrittenByResultDoc = scope.primaryWrittenByResultDoc();
-
-        if (scope.rollbackOutput()) {
-            ResultDocumentHandler handler = resultDocumentHandler();
-            if (handler != null) {
-                for (String href : scope.openedResultDocuments()) {
-                    try {
-                        handler.discardResultDocument(href);
-                    } catch (Exception ignored) {}
-                }
-            }
-        } else {
-            if (!tryScopeStack.isEmpty()) {
-                tryScopeStack.peek().openedResultDocuments().addAll(scope.openedResultDocuments());
-            }
-        }
-
-        pushScope();
-        return scope.origSerializer();
-    }
+    public XmlSerializer rollbackTryScope(Throwable t) { return TryScopeManager.rollbackTryScope(this, t); }
 
     public Controller(Executable exec, DynamicContext dynamicContext) {
         this.exec = exec;
@@ -450,37 +318,21 @@ public final class Controller {
         }
     }
 
-    public Controller(Executable exec) {
-        this(exec, DynamicContext.standard());
-    }
+    public Controller(Executable exec) { this(exec, DynamicContext.standard()); }
 
-    public Controller() {
-        this(null, DynamicContext.standard());
-    }
+    public Controller() { this(null, DynamicContext.standard()); }
 
-    public void setXPathEvaluatorBridge(XPathEvaluatorBridge bridge) {
-        this.xpathEvaluatorBridge = bridge;
-    }
+    public void setXPathEvaluatorBridge(XPathEvaluatorBridge bridge) { this.xpathEvaluatorBridge = bridge; }
 
-    public void setPatternMatcherBridge(PatternMatcherBridge bridge) {
-        this.patternMatcherBridge = bridge;
-    }
+    public void setPatternMatcherBridge(PatternMatcherBridge bridge) { this.patternMatcherBridge = bridge; }
 
-    public void setAvtEvaluator(AvtEvaluator evaluator) {
-        this.avtEvaluator = evaluator;
-    }
+    public void setAvtEvaluator(AvtEvaluator evaluator) { this.avtEvaluator = evaluator; }
 
-    public void setStreamingNavigatorBridge(StreamingNavigatorBridge bridge) {
-        this.streamingNavigatorBridge = bridge;
-    }
+    public void setStreamingNavigatorBridge(StreamingNavigatorBridge bridge) { this.streamingNavigatorBridge = bridge; }
 
-    public StreamingNavigatorBridge streamingNavigatorBridge() {
-        return streamingNavigatorBridge != null ? streamingNavigatorBridge : defaultStreamingNavigatorBridge;
-    }
+    public StreamingNavigatorBridge streamingNavigatorBridge() { return streamingNavigatorBridge != null ? streamingNavigatorBridge : defaultStreamingNavigatorBridge; }
 
-    public void setOutputPropertiesResolver(OutputPropertiesResolver resolver) {
-        this.outputPropertiesResolver = resolver;
-    }
+    public void setOutputPropertiesResolver(OutputPropertiesResolver resolver) { this.outputPropertiesResolver = resolver; }
 
     public OutputProperties resolveOutputProperties(String format, Map<String, String> inScopeNs, String useCharacterMaps) {
         OutputPropertiesResolver resolver = outputPropertiesResolver != null ? outputPropertiesResolver : defaultOutputPropertiesResolver;
@@ -490,9 +342,7 @@ public final class Controller {
         return OutputProperties.DEFAULT;
     }
 
-    public Map<String, String> stylesheetNamespaces() {
-        return stylesheetNamespaces;
-    }
+    public Map<String, String> stylesheetNamespaces() { return stylesheetNamespaces; }
 
     public NamePool namePool() {
         if (namePool != null) {
@@ -504,21 +354,13 @@ public final class Controller {
         return NamePool.getDefault();
     }
 
-    public void setNamePool(NamePool namePool) {
-        this.namePool = namePool;
-    }
+    public void setNamePool(NamePool namePool) { this.namePool = namePool; }
 
-    public void setStylesheetNamespaces(Map<String, String> namespaces) {
-        this.stylesheetNamespaces = namespaces;
-    }
+    public void setStylesheetNamespaces(Map<String, String> namespaces) { this.stylesheetNamespaces = namespaces; }
 
-    public StreamContext streamContext() {
-        return streamContextStack.peek();
-    }
+    public StreamContext streamContext() { return streamContextStack.peek(); }
 
-    public StreamContext getStreamContext() {
-        return streamContextStack.peek();
-    }
+    public StreamContext getStreamContext() { return streamContextStack.peek(); }
 
     public void pushStreamContext(StreamContext context) {
         if (context != null) {
@@ -526,9 +368,7 @@ public final class Controller {
         }
     }
 
-    public StreamContext popStreamContext() {
-        return streamContextStack.isEmpty() ? null : streamContextStack.pop();
-    }
+    public StreamContext popStreamContext() { return streamContextStack.isEmpty() ? null : streamContextStack.pop(); }
 
     public void setStreamContext(StreamContext context) {
         streamContextStack.clear();
@@ -537,188 +377,40 @@ public final class Controller {
         }
     }
 
-    public boolean hasStreamContext() {
-        return !streamContextStack.isEmpty();
-    }
+    public boolean hasStreamContext() { return !streamContextStack.isEmpty(); }
 
-    public boolean isStreaming() {
-        return hasStreamContext();
-    }
+    public boolean isStreaming() { return hasStreamContext(); }
 
     public StreamedNodeItem currentStreamedNode() {
         StreamContext sc = streamContext();
         return sc != null ? sc.currentNode() : null;
     }
 
-    public void pushStreamCopyElement(boolean isElement) {
-        streamCopyElementStack.push(isElement);
-    }
+    public void pushStreamCopyElement(boolean isElement) { streamCopyElementStack.push(isElement); }
 
-    public boolean popStreamCopyElement() {
-        return !streamCopyElementStack.isEmpty() && streamCopyElementStack.pop();
-    }
+    public boolean popStreamCopyElement() { return !streamCopyElementStack.isEmpty() && streamCopyElementStack.pop(); }
 
-    public Boolean popStreamCopyKind() {
-        return !streamCopyElementStack.isEmpty() ? streamCopyElementStack.pop() : null;
-    }
+    public Boolean popStreamCopyKind() { return !streamCopyElementStack.isEmpty() ? streamCopyElementStack.pop() : null; }
 
-    public Sequence evalSequence(NodeStore store, int contextNode, Object ast) {
-        if (ast == null) return Sequence.empty();
-        if (ast instanceof Sequence seq) return seq;
-        int curPos = currentPosition();
-        int curSz = currentSize();
-        int pos = curPos > 0 ? curPos : 1;
-        int sz = curSz > 0 ? curSz : 1;
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item != null) return evalSequenceWithFocus(item, pos, sz, ast);
-        }
-        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
-            return evalSequenceWithFocus(currentIterationItem(), pos, sz, ast);
-        }
-        if ((store == null || contextNode < 0) && hasStreamContext()) {
-            StreamedNodeItem sni = currentStreamedNode();
-            if (sni != null) return evalSequenceWithFocus(sni, pos, sz, ast);
-        }
-        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
-        if (bridge != null) {
-            try {
-                return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
-            } catch (Exception e) {
-                if (messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
-        }
-        return Sequence.empty();
-    }
+    public Sequence evalSequence(NodeStore store, int contextNode, Object ast) { return ControllerEvaluationHelper.evalSequence(this, store, contextNode, ast); }
 
-    public Sequence evalSequenceWithFocus(NodeStore store, int contextNode, int position, int last, Object ast) {
-        if (ast == null) return Sequence.empty();
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item != null) return evalSequenceWithFocus(item, position, last, ast);
-        }
-        if ((store == null || contextNode < 0) && hasStreamContext()) {
-            StreamedNodeItem sni = currentStreamedNode();
-            if (sni != null) return evalSequenceWithFocus(sni, position, last, ast);
-        }
-        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
-        if (bridge != null) {
-            try {
-                return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
-            } catch (Exception e) {
-                if (messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
-        }
-        return Sequence.empty();
-    }
+    public Sequence evalSequenceWithFocus(NodeStore store, int contextNode, int position, int last, Object ast) { return ControllerEvaluationHelper.evalSequenceWithFocus(this, store, contextNode, position, last, ast); }
 
-    public Sequence evalSequence(Item item, Object ast) {
-        return evalSequenceWithFocus(item, 1, 1, ast);
-    }
+    public Sequence evalSequence(Item item, Object ast) { return evalSequenceWithFocus(item, 1, 1, ast); }
 
-    public Sequence evalSequenceWithFocus(Item item, int position, int last, Object ast) {
-        if (ast == null) return Sequence.empty();
-        if (item instanceof NodeItem ni) {
-            return evalSequenceWithFocus(ni.nodeStore(), ni.nodeId(), position, last, ast);
-        }
-        XPathEvaluatorBridge bridge = xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge;
-        if (bridge != null) {
-            try {
-                return bridge.evaluateItem(this, ast, item, position, last, Collections.emptyMap());
-            } catch (Exception e) {
-                if (messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
-        }
-        return Sequence.empty();
-    }
+    public Sequence evalSequenceWithFocus(Item item, int position, int last, Object ast) { return ControllerEvaluationHelper.evalSequenceWithFocus(this, item, position, last, ast); }
 
-    public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
-        if (patternAst == null) return false;
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item != null) return matchesPattern(item, patternAst);
-        }
-        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
-            return matchesPattern(currentIterationItem(), patternAst);
-        }
-        if ((store == null || contextNode < 0) && hasStreamContext()) {
-            StreamedNodeItem sni = currentStreamedNode();
-            if (sni != null) return matchesPattern(sni, patternAst);
-        }
-        if (store == null || contextNode < 0) return false;
-        PatternMatcherBridge bridge = patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge;
-        if (bridge != null) {
-            return bridge.matches(patternAst, store, contextNode);
-        }
-        return false;
-    }
+    public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) { return ControllerEvaluationHelper.matchesPattern(this, store, contextNode, patternAst); }
 
-    public boolean matchesPattern(Item item, Object patternAst) {
-        if (patternAst == null || item == null) return false;
-        if (item instanceof NodeItem ni) {
-            return matchesPattern(ni.nodeStore(), ni.nodeId(), patternAst);
-        }
-        PatternMatcherBridge bridge = patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge;
-        if (bridge != null) {
-            return bridge.matchesItem(this, patternAst, item);
-        }
-        return false;
-    }
+    public boolean matchesPattern(Item item, Object patternAst) { return ControllerEvaluationHelper.matchesPattern(this, item, patternAst); }
 
-    public String evaluateAvt(NodeStore store, int contextNode, Object avt) {
-        if (avt == null) return "";
-        if (avt instanceof String s && !s.contains("{")) return s;
-        if (contextNode >= 1_000_000_000) {
-            Item item = getSyntheticItem(contextNode);
-            if (item != null) return evaluateAvt(item, avt);
-        }
-        if (contextNode == NodeStore.NULL_NODE && currentIterationItem() != null) {
-            return evaluateAvt(currentIterationItem(), avt);
-        }
-        if ((store == null || contextNode < 0) && hasStreamContext()) {
-            StreamedNodeItem sni = currentStreamedNode();
-            if (sni != null) return evaluateAvt(sni, avt);
-        }
-        AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
-        if (eval != null) {
-            try {
-                return eval.evaluate(store, contextNode, avt);
-            } catch (Exception e) {
-                if (messageDepth() > 0) return "";
-                throw e;
-            }
-        }
-        return avt.toString();
-    }
+    public String evaluateAvt(NodeStore store, int contextNode, Object avt) { return ControllerEvaluationHelper.evaluateAvt(this, store, contextNode, avt); }
 
-    public String evaluateAvt(Item item, Object avt) {
-        if (avt == null) return "";
-        if (avt instanceof String s && !s.contains("{")) return s;
-        if (item instanceof NodeItem ni) {
-            return evaluateAvt(ni.nodeStore(), ni.nodeId(), avt);
-        }
-        AvtEvaluator eval = avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator;
-        if (eval != null) {
-            try {
-                return eval.evaluateItem(this, item, avt);
-            } catch (Exception e) {
-                if (messageDepth() > 0) return "";
-                throw e;
-            }
-        }
-        return avt.toString();
-    }
+    public String evaluateAvt(Item item, Object avt) { return ControllerEvaluationHelper.evaluateAvt(this, item, avt); }
 
-    public void enterFocusReset() {
-        focusResetStack.push(true);
-    }
+    public void enterFocusReset() { focusResetStack.push(true); }
 
-    public void enterFocusEstablished() {
-        focusResetStack.push(false);
-    }
+    public void enterFocusEstablished() { focusResetStack.push(false); }
 
     public void exitFocusReset() {
         if (!focusResetStack.isEmpty()) {
@@ -726,23 +418,15 @@ public final class Controller {
         }
     }
 
-    public Deque<Boolean> focusResetStack() {
-        return focusResetStack;
-    }
+    public Deque<Boolean> focusResetStack() { return focusResetStack; }
 
-    public boolean isFocusReset() {
-        return !focusResetStack.isEmpty() && focusResetStack.peek();
-    }
+    public boolean isFocusReset() { return !focusResetStack.isEmpty() && focusResetStack.peek(); }
 
     // --- Executable & Static/Dynamic State ---
 
-    public Executable exec() {
-        return exec != null ? exec : Executable.empty();
-    }
+    public Executable exec() { return exec != null ? exec : Executable.empty(); }
 
-    public Executable getExecutable() {
-        return exec != null ? exec : Executable.empty();
-    }
+    public Executable getExecutable() { return exec != null ? exec : Executable.empty(); }
 
     public void bindExecutableIfAbsent(Executable executable) {
         if (executable == null) return;
@@ -783,25 +467,15 @@ public final class Controller {
         }
     }
 
-    public DynamicContext dynamicContext() {
-        return dynamicContext;
-    }
+    public DynamicContext dynamicContext() { return dynamicContext; }
 
-    public DynamicContext getDynamicContext() {
-        return dynamicContext;
-    }
+    public DynamicContext getDynamicContext() { return dynamicContext; }
 
-    public void setDynamicContext(DynamicContext dynamicContext) {
-        this.dynamicContext = Objects.requireNonNull(dynamicContext, "dynamicContext must not be null");
-    }
+    public void setDynamicContext(DynamicContext dynamicContext) { this.dynamicContext = Objects.requireNonNull(dynamicContext, "dynamicContext must not be null"); }
 
-    public OffsetDateTime currentDateTime() {
-        return dynamicContext != null ? dynamicContext.currentDateTime() : OffsetDateTime.now();
-    }
+    public OffsetDateTime currentDateTime() { return dynamicContext != null ? dynamicContext.currentDateTime() : OffsetDateTime.now(); }
 
-    public ZoneOffset implicitTimezone() {
-        return dynamicContext != null ? dynamicContext.implicitTimezone() : ZoneOffset.UTC;
-    }
+    public ZoneOffset implicitTimezone() { return dynamicContext != null ? dynamicContext.implicitTimezone() : ZoneOffset.UTC; }
 
     public void pushBaseUri(String uri) {
         if (uri != null && !uri.isEmpty()) {
@@ -825,21 +499,13 @@ public final class Controller {
         return null;
     }
 
-    public String currentBaseUri() {
-        return baseUri();
-    }
+    public String currentBaseUri() { return baseUri(); }
 
-    public void setBaseOutputUri(String uri) {
-        this.baseOutputUri = uri;
-    }
+    public void setBaseOutputUri(String uri) { this.baseOutputUri = uri; }
 
-    public String baseOutputUri() {
-        return baseOutputUri;
-    }
+    public String baseOutputUri() { return baseOutputUri; }
 
-    public void setCurrentOutputUriSupplier(Supplier<Sequence> supplier) {
-        this.currentOutputUriSupplier = supplier;
-    }
+    public void setCurrentOutputUriSupplier(Supplier<Sequence> supplier) { this.currentOutputUriSupplier = supplier; }
 
     public Sequence currentOutputUri() {
         if (currentOutputUriSupplier != null) {
@@ -862,33 +528,19 @@ public final class Controller {
         return decimalFormatResolver;
     }
 
-    public DecimalFormatResolver getDecimalFormatResolver() {
-        return decimalFormatResolver();
-    }
+    public DecimalFormatResolver getDecimalFormatResolver() { return decimalFormatResolver(); }
 
-    public void setDecimalFormatResolver(DecimalFormatResolver resolver) {
-        this.decimalFormatResolver = resolver;
-    }
+    public void setDecimalFormatResolver(DecimalFormatResolver resolver) { this.decimalFormatResolver = resolver; }
 
-    public XmlSerializer serializer() {
-        return serializer;
-    }
+    public XmlSerializer serializer() { return serializer; }
 
-    public XmlSerializer getSerializer() {
-        return serializer;
-    }
+    public XmlSerializer getSerializer() { return serializer; }
 
-    public void setSerializer(XmlSerializer serializer) {
-        this.serializer = serializer;
-    }
+    public void setSerializer(XmlSerializer serializer) { this.serializer = serializer; }
 
-    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache() {
-        return accumulatorCache;
-    }
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache() { return accumulatorCache; }
 
-    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> getAccumulatorCache() {
-        return accumulatorCache;
-    }
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> getAccumulatorCache() { return accumulatorCache; }
 
     public void setApplicableAccumulators(NodeStore store, Set<String> accNames) {
         if (store != null) {
@@ -896,64 +548,38 @@ public final class Controller {
         }
     }
 
-    public Set<String> getApplicableAccumulators(NodeStore store) {
-        return applicableAccumulators.get(store);
-    }
+    public Set<String> getApplicableAccumulators(NodeStore store) { return applicableAccumulators.get(store); }
 
-    public boolean hasApplicableAccumulators(NodeStore store) {
-        return applicableAccumulators.containsKey(store);
-    }
+    public boolean hasApplicableAccumulators(NodeStore store) { return applicableAccumulators.containsKey(store); }
 
     public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) {
         Map<String, AccumulatorValues> storeMap = accumulatorCache.get(store);
         return storeMap != null ? storeMap.get(qname) : null;
     }
 
-    public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) {
-        return accumulatorCache.get(store);
-    }
+    public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) { return accumulatorCache.get(store); }
 
-    public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) {
-        accumulatorCache.computeIfAbsent(store, k -> new HashMap<>()).put(qname, values);
-    }
+    public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) { accumulatorCache.computeIfAbsent(store, k -> new HashMap<>()).put(qname, values); }
 
-    public TransientNodeRegistry transientNodes() {
-        return transientNodes;
-    }
+    public TransientNodeRegistry transientNodes() { return transientNodes; }
 
-    public TransientNodeRegistry getTransientNodes() {
-        return transientNodes;
-    }
+    public TransientNodeRegistry getTransientNodes() { return transientNodes; }
 
     // --- Document & Node State ---
 
-    public Map<String, NodeStore> documentCache() {
-        return documentCache;
-    }
+    public Map<String, NodeStore> documentCache() { return documentCache; }
 
-    public NodeStore initialDocument() {
-        return initialDocument;
-    }
+    public NodeStore initialDocument() { return initialDocument; }
 
-    public void setInitialDocument(NodeStore doc) {
-        this.initialDocument = doc;
-    }
+    public void setInitialDocument(NodeStore doc) { this.initialDocument = doc; }
 
-    public int initialContextNode() {
-        return initialContextNode;
-    }
+    public int initialContextNode() { return initialContextNode; }
 
-    public void setInitialContextNode(int node) {
-        this.initialContextNode = node;
-    }
+    public void setInitialContextNode(int node) { this.initialContextNode = node; }
 
-    public NodeStore stylesheetStore() {
-        return stylesheetStore;
-    }
+    public NodeStore stylesheetStore() { return stylesheetStore; }
 
-    public void setStylesheetStore(NodeStore store) {
-        this.stylesheetStore = store;
-    }
+    public void setStylesheetStore(NodeStore store) { this.stylesheetStore = store; }
 
     // --- Accumulator & Variable State ---
 
@@ -971,41 +597,23 @@ public final class Controller {
         }
     }
 
-    public LinkedHashSet<String> currentlyEvaluatingVariables() {
-        return currentlyEvaluatingVariables;
-    }
+    public LinkedHashSet<String> currentlyEvaluatingVariables() { return currentlyEvaluatingVariables; }
 
-    public Set<String> currentlyEvaluatingAccumulators() {
-        return currentlyEvaluatingAccumulators;
-    }
+    public Set<String> currentlyEvaluatingAccumulators() { return currentlyEvaluatingAccumulators; }
 
-    public String currentlyEvaluatingPostDescentAccumulator() {
-        return currentlyEvaluatingPostDescentAccumulator;
-    }
+    public String currentlyEvaluatingPostDescentAccumulator() { return currentlyEvaluatingPostDescentAccumulator; }
 
-    public void setCurrentlyEvaluatingPostDescentAccumulator(String acc) {
-        this.currentlyEvaluatingPostDescentAccumulator = acc;
-    }
+    public void setCurrentlyEvaluatingPostDescentAccumulator(String acc) { this.currentlyEvaluatingPostDescentAccumulator = acc; }
 
-    public boolean dynamicEvaluation() {
-        return dynamicEvaluation;
-    }
+    public boolean dynamicEvaluation() { return dynamicEvaluation; }
 
-    public void setDynamicEvaluation(boolean dynamicEvaluation) {
-        this.dynamicEvaluation = dynamicEvaluation;
-    }
+    public void setDynamicEvaluation(boolean dynamicEvaluation) { this.dynamicEvaluation = dynamicEvaluation; }
 
-    public boolean dynamicEvaluationEnabled() {
-        return dynamicEvaluationEnabled;
-    }
+    public boolean dynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
 
-    public boolean isDynamicEvaluationEnabled() {
-        return dynamicEvaluationEnabled;
-    }
+    public boolean isDynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
 
-    public void setDynamicEvaluationEnabled(boolean enabled) {
-        this.dynamicEvaluationEnabled = enabled;
-    }
+    public void setDynamicEvaluationEnabled(boolean enabled) { this.dynamicEvaluationEnabled = enabled; }
 
     // --- Function & Result State ---
 
@@ -1026,75 +634,43 @@ public final class Controller {
         return activeFunctions;
     }
 
-    public Sequence rawResultSequence() {
-        return rawResultSequence;
-    }
+    public Sequence rawResultSequence() { return rawResultSequence; }
 
-    public void setRawResultSequence(Sequence seq) {
-        this.rawResultSequence = seq;
-    }
+    public void setRawResultSequence(Sequence seq) { this.rawResultSequence = seq; }
 
-    public Sequence lastCapturedSequence() {
-        return lastCapturedSequence;
-    }
+    public Sequence lastCapturedSequence() { return lastCapturedSequence; }
 
-    public void setLastCapturedSequence(Sequence seq) {
-        this.lastCapturedSequence = seq;
-    }
+    public void setLastCapturedSequence(Sequence seq) { this.lastCapturedSequence = seq; }
 
-    public Map<Object, Sequence> functionCache() {
-        return functionCache;
-    }
+    public Map<Object, Sequence> functionCache() { return functionCache; }
 
     // --- Messages & Assertions ---
 
-    public boolean assertionsEnabled() {
-        return assertionsEnabled;
-    }
+    public boolean assertionsEnabled() { return assertionsEnabled; }
 
-    public void setAssertionsEnabled(boolean enabled) {
-        this.assertionsEnabled = enabled;
-    }
+    public void setAssertionsEnabled(boolean enabled) { this.assertionsEnabled = enabled; }
 
-    public List<String> recordedMessages() {
-        return recordedMessages;
-    }
+    public List<String> recordedMessages() { return recordedMessages; }
 
-    public int messageDepth() {
-        return messageDepth;
-    }
+    public int messageDepth() { return messageDepth; }
 
-    public void setMessageDepth(int depth) {
-        this.messageDepth = depth;
-    }
+    public void setMessageDepth(int depth) { this.messageDepth = depth; }
 
     // --- Precedence, Ranking & Priorities ---
 
-    public Deque<Integer> precedenceStack() {
-        return precedenceStack;
-    }
+    public Deque<Integer> precedenceStack() { return precedenceStack; }
 
-    public Deque<Integer> minPrecedenceStack() {
-        return minPrecedenceStack;
-    }
+    public Deque<Integer> minPrecedenceStack() { return minPrecedenceStack; }
 
-    public Deque<Integer> ruleRankStack() {
-        return ruleRankStack;
-    }
+    public Deque<Integer> ruleRankStack() { return ruleRankStack; }
 
-    public Deque<Integer> declarationIdStack() {
-        return declarationIdStack;
-    }
+    public Deque<Integer> declarationIdStack() { return declarationIdStack; }
 
-    public Deque<Double> priorityStack() {
-        return priorityStack;
-    }
+    public Deque<Double> priorityStack() { return priorityStack; }
 
     // --- Collations & Backwards Compatibility ---
 
-    public Deque<String> defaultCollationStack() {
-        return defaultCollationStack;
-    }
+    public Deque<String> defaultCollationStack() { return defaultCollationStack; }
 
     public String defaultCollation() {
         if (!defaultCollationStack.isEmpty()) {
@@ -1103,13 +679,9 @@ public final class Controller {
         return defaultCollation;
     }
 
-    public void setDefaultCollation(String defaultCollation) {
-        this.defaultCollation = defaultCollation;
-    }
+    public void setDefaultCollation(String defaultCollation) { this.defaultCollation = defaultCollation; }
 
-    public Deque<Boolean> backwardsCompatibleStack() {
-        return backwardsCompatibleStack;
-    }
+    public Deque<Boolean> backwardsCompatibleStack() { return backwardsCompatibleStack; }
 
     public boolean isBackwardsCompatible() {
         if (!backwardsCompatibleStack.isEmpty()) {
@@ -1123,9 +695,7 @@ public final class Controller {
 
     // --- Parameters ---
 
-    public Map<String, Sequence> suppliedParameters() {
-        return suppliedParameters;
-    }
+    public Map<String, Sequence> suppliedParameters() { return suppliedParameters; }
 
     public void setSuppliedParameters(Map<String, Sequence> params) {
         this.suppliedParameters.clear();
@@ -1136,51 +706,29 @@ public final class Controller {
 
     // --- Output & Serializers ---
 
-    public ResultDocumentHandler resultDocumentHandler() {
-        return resultDocumentHandler;
-    }
+    public ResultDocumentHandler resultDocumentHandler() { return resultDocumentHandler; }
 
-    public void setResultDocumentHandler(ResultDocumentHandler handler) {
-        this.resultDocumentHandler = handler;
-    }
+    public void setResultDocumentHandler(ResultDocumentHandler handler) { this.resultDocumentHandler = handler; }
 
-    public CompiledStylesheet activeCompiledStylesheet() {
-        return activeCompiledStylesheet;
-    }
+    public CompiledStylesheet activeCompiledStylesheet() { return activeCompiledStylesheet; }
 
-    public void setActiveCompiledStylesheet(CompiledStylesheet stylesheet) {
-        this.activeCompiledStylesheet = stylesheet;
-    }
+    public void setActiveCompiledStylesheet(CompiledStylesheet stylesheet) { this.activeCompiledStylesheet = stylesheet; }
 
-    public boolean primaryWrittenByResultDoc() {
-        return primaryWrittenByResultDoc;
-    }
+    public boolean primaryWrittenByResultDoc() { return primaryWrittenByResultDoc; }
 
-    public void setPrimaryWrittenByResultDoc(boolean written) {
-        this.primaryWrittenByResultDoc = written;
-    }
+    public void setPrimaryWrittenByResultDoc(boolean written) { this.primaryWrittenByResultDoc = written; }
 
-    public Deque<String> resultDocUriStack() {
-        return resultDocUriStack;
-    }
+    public Deque<String> resultDocUriStack() { return resultDocUriStack; }
 
-    public Deque<XmlSerializer> serializerStack() {
-        return serializerStack;
-    }
+    public Deque<XmlSerializer> serializerStack() { return serializerStack; }
 
-    public int temporaryOutputDepth() {
-        return temporaryOutputDepth;
-    }
+    public int temporaryOutputDepth() { return temporaryOutputDepth; }
 
-    public void setTemporaryOutputDepth(int depth) {
-        this.temporaryOutputDepth = depth;
-    }
+    public void setTemporaryOutputDepth(int depth) { this.temporaryOutputDepth = depth; }
 
     // --- Frames & Loop Stacks ---
 
-    public Deque<TemplateFrame> templateFrameStack() {
-        return templateFrameStack;
-    }
+    public Deque<TemplateFrame> templateFrameStack() { return templateFrameStack; }
 
     public void recordTemplateItems(Sequence seq) {
         if (seq == null || seq.isEmpty()) return;
@@ -1271,24 +819,16 @@ public final class Controller {
         }
     }
 
-    public Object currentPackageStylesheet() {
-        return packageStylesheetStack.peek();
-    }
+    public Object currentPackageStylesheet() { return packageStylesheetStack.peek(); }
 
-    public Deque<Object> iterateStack() {
-        return iterateStack;
-    }
+    public Deque<Object> iterateStack() { return iterateStack; }
 
     // --- Generic Attachments ---
 
-    public Map<Object, Object> attachments() {
-        return attachments;
-    }
+    public Map<Object, Object> attachments() { return attachments; }
 
     @SuppressWarnings("unchecked")
-    public <T> T getAttachment(Object key) {
-        return (T) attachments.get(key);
-    }
+    public <T> T getAttachment(Object key) { return (T) attachments.get(key); }
 
     public void setAttachment(Object key, Object value) {
         if (value == null) {
@@ -1307,9 +847,7 @@ public final class Controller {
         return currentKeys;
     }
 
-    public List<KeyDefinition> getCurrentKeys() {
-        return currentKeys();
-    }
+    public List<KeyDefinition> getCurrentKeys() { return currentKeys(); }
 
     public void setCurrentKeys(List<? extends KeyDefinition> keys) {
         this.currentKeys.clear();
@@ -1318,31 +856,19 @@ public final class Controller {
         }
     }
 
-    public Set<String> currentlyEvaluatingKeys() {
-        return currentlyEvaluatingKeys;
-    }
+    public Set<String> currentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
 
-    public Set<String> getCurrentlyEvaluatingKeys() {
-        return currentlyEvaluatingKeys;
-    }
+    public Set<String> getCurrentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
 
-    public boolean isKeyEvaluating(String keyName) {
-        return currentlyEvaluatingKeys.contains(keyName);
-    }
+    public boolean isKeyEvaluating(String keyName) { return currentlyEvaluatingKeys.contains(keyName); }
 
-    public void startEvaluatingKey(String keyName) {
-        currentlyEvaluatingKeys.add(keyName);
-    }
+    public void startEvaluatingKey(String keyName) { currentlyEvaluatingKeys.add(keyName); }
 
-    public void finishEvaluatingKey(String keyName) {
-        currentlyEvaluatingKeys.remove(keyName);
-    }
+    public void finishEvaluatingKey(String keyName) { currentlyEvaluatingKeys.remove(keyName); }
 
     // --- Regex Groups ---
 
-    public void pushRegexGroups(String[] groups) {
-        regexGroupStack.push(groups);
-    }
+    public void pushRegexGroups(String[] groups) { regexGroupStack.push(groups); }
 
     public void popRegexGroups() {
         if (!regexGroupStack.isEmpty()) {
@@ -1360,21 +886,13 @@ public final class Controller {
 
     // --- Grouping ---
 
-    public void setCurrentGroupSupplier(Supplier<Sequence> s) {
-        this.currentGroupSupplier = s;
-    }
+    public void setCurrentGroupSupplier(Supplier<Sequence> s) { this.currentGroupSupplier = s; }
 
-    public void setCurrentGroupingKeySupplier(Supplier<Sequence> s) {
-        this.currentGroupingKeySupplier = s;
-    }
+    public void setCurrentGroupingKeySupplier(Supplier<Sequence> s) { this.currentGroupingKeySupplier = s; }
 
-    public void pushGroupingContext(NodeStore store, int[] group, Sequence key) {
-        groupingStack.push(new GroupingContext(store, group, key));
-    }
+    public void pushGroupingContext(NodeStore store, int[] group, Sequence key) { groupingStack.push(new GroupingContext(store, group, key)); }
 
-    public void pushGroupingContext(int[] group, Sequence key) {
-        groupingStack.push(new GroupingContext(null, group, key));
-    }
+    public void pushGroupingContext(int[] group, Sequence key) { groupingStack.push(new GroupingContext(null, group, key)); }
 
     public void popGroupingContext() {
         if (!groupingStack.isEmpty()) {
@@ -1382,65 +900,19 @@ public final class Controller {
         }
     }
 
-    public Sequence getCurrentGroup(NodeStore store) {
-        if (currentGroupSupplier != null) {
-            return currentGroupSupplier.get();
-        }
-        if (groupingStack.isEmpty()) {
-            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
-        }
-        GroupingContext gc = groupingStack.peek();
-        NodeStore s = store != null ? store : gc.store();
-        int[] g = gc.group();
-        if (g == null || g.length == 0) return Sequence.empty();
-        boolean hasSynthetic = false;
-        for (int n : g) {
-            if (n >= 1_000_000_000) {
-                hasSynthetic = true;
-                break;
-            }
-        }
-        if (!hasSynthetic && s != null) {
-            return NodeSequence.of(s, g, g.length);
-        }
-        Item[] items = new Item[g.length];
-        for (int i = 0; i < g.length; i++) {
-            items[i] = g[i] >= 1_000_000_000 ? getSyntheticItem(g[i]) : NodeItem.of(s, g[i]);
-        }
-        return Sequence.of(items);
-    }
+    public Sequence getCurrentGroup(NodeStore store) { return ControllerGroupingHelper.getCurrentGroup(this, store); }
 
-    public Sequence getCurrentGroup() {
-        return getCurrentGroup(null);
-    }
+    public Sequence getCurrentGroup() { return getCurrentGroup(null); }
 
-    public Sequence getCurrentGroupingKey() {
-        if (currentGroupingKeySupplier != null) {
-            return currentGroupingKeySupplier.get();
-        }
-        if (groupingStack.isEmpty()) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
-        }
-        Sequence key = groupingStack.peek().key();
-        if (key == null) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
-        }
-        return key;
-    }
+    public Sequence getCurrentGroupingKey() { return ControllerGroupingHelper.getCurrentGroupingKey(this); }
 
     // --- Merge ---
 
-    public void setCurrentMergeGroupResolver(Function<String, Sequence> r) {
-        this.currentMergeGroupResolver = r;
-    }
+    public void setCurrentMergeGroupResolver(Function<String, Sequence> r) { this.currentMergeGroupResolver = r; }
 
-    public void setCurrentMergeKeySupplier(Supplier<Sequence> s) {
-        this.currentMergeKeySupplier = s;
-    }
+    public void setCurrentMergeKeySupplier(Supplier<Sequence> s) { this.currentMergeKeySupplier = s; }
 
-    public void pushMergeContext(MergeGroup grp) {
-        mergeStack.push(grp);
-    }
+    public void pushMergeContext(MergeGroup grp) { mergeStack.push(grp); }
 
     public void popMergeContext() {
         if (!mergeStack.isEmpty()) {
@@ -1448,54 +920,19 @@ public final class Controller {
         }
     }
 
-    public Sequence getCurrentMergeGroup(String sourceName) {
-        if (currentMergeGroupResolver != null) {
-            return currentMergeGroupResolver.apply(sourceName);
-        }
-        if (mergeStack.isEmpty() || mergeStack.peek() == MergeGroup.ABSENT || mergeStack.peek().allItems() == null) {
-            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
-        }
-        MergeGroup grp = mergeStack.peek();
-        if (sourceName == null) {
-            return Sequence.of(grp.allItems().toArray(Item[]::new));
-        }
-        if (!grp.validSourceNames().contains(sourceName)) {
-            throw new XsltDynamicError("XTDE3490", "No xsl:merge-source with name '" + sourceName + "' in current merge");
-        }
-        List<Item> items = grp.sourceItems().get(sourceName);
-        if (items == null || items.isEmpty()) {
-            return Sequence.empty();
-        }
-        return Sequence.of(items.toArray(Item[]::new));
-    }
+    public Sequence getCurrentMergeGroup(String sourceName) { return ControllerGroupingHelper.getCurrentMergeGroup(this, sourceName); }
 
-    public Sequence getCurrentMergeGroup() {
-        return getCurrentMergeGroup((String) null);
-    }
+    public Sequence getCurrentMergeGroup() { return getCurrentMergeGroup((String) null); }
 
-    public Sequence getCurrentMergeKey() {
-        if (currentMergeKeySupplier != null) {
-            return currentMergeKeySupplier.get();
-        }
-        if (mergeStack.isEmpty() || mergeStack.peek() == MergeGroup.ABSENT || mergeStack.peek().compositeKey() == null) {
-            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
-        }
-        return mergeStack.peek().compositeKey();
-    }
+    public Sequence getCurrentMergeKey() { return ControllerGroupingHelper.getCurrentMergeKey(this); }
 
     // --- Frame & Variable Stack Operations ---
 
-    public Frame globalFrame() {
-        return globalFrame;
-    }
+    public Frame globalFrame() { return globalFrame; }
 
-    public Frame currentFrame() {
-        return frames.peek();
-    }
+    public Frame currentFrame() { return frames.peek(); }
 
-    public int frameCount() {
-        return frames.size();
-    }
+    public int frameCount() { return frames.size(); }
 
     public Map<String, Sequence> currentVariables() {
         Frame f = currentFrame();
@@ -1507,9 +944,7 @@ public final class Controller {
         this.onPopScope = onPop;
     }
 
-    public void setVariableBinder(VariableBinder binder) {
-        this.variableBinder = binder;
-    }
+    public void setVariableBinder(VariableBinder binder) { this.variableBinder = binder; }
 
     /**
      * Pushes a new execution frame/scope, invoking scope hooks if present.
@@ -1520,9 +955,7 @@ public final class Controller {
         return frame;
     }
 
-    public Frame pushScopeFrame() {
-        return pushScopeFrame(16);
-    }
+    public Frame pushScopeFrame() { return pushScopeFrame(16); }
 
     public void pushScope() {
         pushScopeFrame();
@@ -1554,9 +987,7 @@ public final class Controller {
         return frame;
     }
 
-    public Frame pushTemplateFrame() {
-        return pushTemplateFrame(16);
-    }
+    public Frame pushTemplateFrame() { return pushTemplateFrame(16); }
 
     /**
      * Pushes a new execution frame, transferring any pending parameters.
@@ -1574,9 +1005,7 @@ public final class Controller {
     /**
      * Pushes a new execution frame with default slot capacity.
      */
-    public Frame pushFrame() {
-        return pushFrame(16);
-    }
+    public Frame pushFrame() { return pushFrame(16); }
 
     /**
      * Pops the current execution frame. The root global frame is preserved.
@@ -1588,9 +1017,7 @@ public final class Controller {
         return frames.peek();
     }
 
-    public void bindVariable(int slot, Sequence value) {
-        currentFrame().setSlot(slot, value);
-    }
+    public void bindVariable(int slot, Sequence value) { currentFrame().setSlot(slot, value); }
 
     public Sequence lookupVariable(int slot) {
         Frame f = currentFrame();
@@ -1620,18 +1047,14 @@ public final class Controller {
         throw new XsltDynamicError("XPDY0002", "Context item is absent");
     }
 
-    public void bindVariable(String name, Sequence value) {
-        currentFrame().setVariable(name, value);
-    }
+    public void bindVariable(String name, Sequence value) { currentFrame().setVariable(name, value); }
 
     public Sequence lookupVariable(String name) {
         Frame f = currentFrame();
         return f != null ? f.getVariable(name) : null;
     }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, Object ast) {
-        bindVariable(store, contextNode, name, ast, null);
-    }
+    public void bindVariable(NodeStore store, int contextNode, String name, Object ast) { bindVariable(store, contextNode, name, ast, null); }
 
     public void bindVariable(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
         if (variableBinder != null) {
@@ -1639,17 +1062,11 @@ public final class Controller {
         }
     }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq) {
-        bindVariable(store, contextNode, name, (Object) seq, null);
-    }
+    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq) { bindVariable(store, contextNode, name, (Object) seq, null); }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq, String asTypeStr) {
-        bindVariable(store, contextNode, name, (Object) seq, asTypeStr);
-    }
+    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq, String asTypeStr) { bindVariable(store, contextNode, name, (Object) seq, asTypeStr); }
 
-    public void bindVariableLiteral(String name, String text) {
-        bindVariableLiteral(name, text, null);
-    }
+    public void bindVariableLiteral(String name, String text) { bindVariableLiteral(name, text, null); }
 
     public void bindVariableLiteral(String name, String text, String asTypeStr) {
         if (variableBinder != null) {
@@ -1657,29 +1074,17 @@ public final class Controller {
         }
     }
 
-    public void setParam(String name, Sequence value) {
-        currentFrame().setParam(name, value);
-    }
+    public void setParam(String name, Sequence value) { currentFrame().setParam(name, value); }
 
-    public Sequence getParam(String name) {
-        return currentFrame().getParam(name);
-    }
+    public Sequence getParam(String name) { return currentFrame().getParam(name); }
 
-    public void setTunnelParam(String name, Sequence value) {
-        currentFrame().setTunnelParam(name, value);
-    }
+    public void setTunnelParam(String name, Sequence value) { currentFrame().setTunnelParam(name, value); }
 
-    public Sequence getTunnelParam(String name) {
-        return currentFrame().getTunnelParam(name);
-    }
+    public Sequence getTunnelParam(String name) { return currentFrame().getTunnelParam(name); }
 
-    public void passParam(String name, Sequence value) {
-        nextFrameParams.put(name, value);
-    }
+    public void passParam(String name, Sequence value) { nextFrameParams.put(name, value); }
 
-    public void passTunnelParam(String name, Sequence value) {
-        nextFrameTunnelParams.put(name, value);
-    }
+    public void passTunnelParam(String name, Sequence value) { nextFrameTunnelParams.put(name, value); }
 
     public void pushPendingParams() {
         pendingParamsStack.push(new HashMap<>());
@@ -1695,27 +1100,17 @@ public final class Controller {
         }
     }
 
-    public Deque<Map<String, Sequence>> pendingParamsStack() {
-        return pendingParamsStack;
-    }
+    public Deque<Map<String, Sequence>> pendingParamsStack() { return pendingParamsStack; }
 
-    public Deque<Map<String, Sequence>> pendingTunnelParamsStack() {
-        return pendingTunnelParamsStack;
-    }
+    public Deque<Map<String, Sequence>> pendingTunnelParamsStack() { return pendingTunnelParamsStack; }
 
     // --- Template Rules & Mode Management ---
 
-    public String currentMode() {
-        return currentMode;
-    }
+    public String currentMode() { return currentMode; }
 
-    public String getCurrentMode() {
-        return currentMode;
-    }
+    public String getCurrentMode() { return currentMode; }
 
-    public void setCurrentMode(String mode) {
-        this.currentMode = mode;
-    }
+    public void setCurrentMode(String mode) { this.currentMode = mode; }
 
     public void pushMode(String mode) {
         modeStack.push(currentMode != null ? currentMode : NULL_MODE);
@@ -1733,21 +1128,13 @@ public final class Controller {
         return prev;
     }
 
-    public Deque<String> modeStack() {
-        return modeStack;
-    }
+    public Deque<String> modeStack() { return modeStack; }
 
-    public TemplateRule currentRule() {
-        return currentRule;
-    }
+    public TemplateRule currentRule() { return currentRule; }
 
-    public TemplateRule getCurrentRule() {
-        return currentRule;
-    }
+    public TemplateRule getCurrentRule() { return currentRule; }
 
-    public void setCurrentRule(TemplateRule rule) {
-        this.currentRule = rule;
-    }
+    public void setCurrentRule(TemplateRule rule) { this.currentRule = rule; }
 
     public void pushRule(TemplateRule rule) {
         ruleStack.push(currentRule != null ? currentRule : NULL_RULE);
@@ -1765,25 +1152,17 @@ public final class Controller {
         return prev;
     }
 
-    public Deque<TemplateRule> ruleStack() {
-        return ruleStack;
-    }
+    public Deque<TemplateRule> ruleStack() { return ruleStack; }
 
     // --- Focus / Iteration ---
 
     public record IterationContext(int position, int size, Item item) {
-        public IterationContext(int position, int size) {
-            this(position, size, null);
-        }
+        public IterationContext(int position, int size) { this(position, size, null); }
     }
 
-    public void pushIteration(int position, int size) {
-        iterationStack.push(new IterationContext(position, size, null));
-    }
+    public void pushIteration(int position, int size) { iterationStack.push(new IterationContext(position, size, null)); }
 
-    public void pushIteration(int position, int size, Item item) {
-        iterationStack.push(new IterationContext(position, size, item));
-    }
+    public void pushIteration(int position, int size, Item item) { iterationStack.push(new IterationContext(position, size, item)); }
 
     public void popIteration() {
         if (!iterationStack.isEmpty()) {
@@ -1791,51 +1170,29 @@ public final class Controller {
         }
     }
 
-    public int currentPosition() {
-        return !iterationStack.isEmpty() ? iterationStack.peek().position() : 0;
-    }
+    public int currentPosition() { return !iterationStack.isEmpty() ? iterationStack.peek().position() : 0; }
 
-    public int currentSize() {
-        return !iterationStack.isEmpty() ? iterationStack.peek().size() : 0;
-    }
+    public int currentSize() { return !iterationStack.isEmpty() ? iterationStack.peek().size() : 0; }
 
-    public Item currentIterationItem() {
-        return !iterationStack.isEmpty() ? iterationStack.peek().item() : null;
-    }
+    public Item currentIterationItem() { return !iterationStack.isEmpty() ? iterationStack.peek().item() : null; }
 
-    public Deque<IterationContext> iterationStack() {
-        return iterationStack;
-    }
+    public Deque<IterationContext> iterationStack() { return iterationStack; }
 
     // --- Synthetic Nodes Delegation ---
 
-    public int registerSyntheticItem(Item item) {
-        return transientNodes.register(item);
-    }
+    public int registerSyntheticItem(Item item) { return transientNodes.register(item); }
 
-    public void putSyntheticItem(int id, Item item) {
-        transientNodes.put(id, item);
-    }
+    public void putSyntheticItem(int id, Item item) { transientNodes.put(id, item); }
 
-    public Item getSyntheticItem(int id) {
-        return transientNodes.get(id);
-    }
+    public Item getSyntheticItem(int id) { return transientNodes.get(id); }
 
-    public Item removeSyntheticItem(int id) {
-        return transientNodes.remove(id);
-    }
+    public Item removeSyntheticItem(int id) { return transientNodes.remove(id); }
 
-    public NodeStore resolveStore(NodeStore store, int contextNode) {
-        return transientNodes.resolveStore(store, contextNode);
-    }
+    public NodeStore resolveStore(NodeStore store, int contextNode) { return transientNodes.resolveStore(store, contextNode); }
 
-    public int resolveNodeId(int contextNode) {
-        return transientNodes.resolveNodeId(contextNode);
-    }
+    public int resolveNodeId(int contextNode) { return transientNodes.resolveNodeId(contextNode); }
 
-    public int toContextNode(NodeStore store, Item item) {
-        return transientNodes.toContextNode(store, item);
-    }
+    public int toContextNode(NodeStore store, Item item) { return transientNodes.toContextNode(store, item); }
 
     /**
      * Resets execution frames, mode/rule stacks, and temporary structures for a new transform.
@@ -1911,14 +1268,10 @@ public final class Controller {
     /**
      * Executes the given action in a ScopedValue scope where {@link #CURRENT} is bound to this Controller.
      */
-    public void run(Runnable action) {
-        ScopedValue.where(CURRENT, this).run(action);
-    }
+    public void run(Runnable action) { ScopedValue.where(CURRENT, this).run(action); }
 
     /**
      * Executes the given callable in a ScopedValue scope where {@link #CURRENT} is bound to this Controller.
      */
-    public <T> T call(Callable<T> action) throws Exception {
-        return ScopedValue.where(CURRENT, this).call(action::call);
-    }
+    public <T> T call(Callable<T> action) throws Exception { return ScopedValue.where(CURRENT, this).call(action::call); }
 }

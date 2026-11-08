@@ -1,0 +1,228 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.function.BiFunction;
+
+import static de.lyca.dagny.runtime.transform.TransformRuntime.getController;
+import static de.lyca.dagny.runtime.transform.TransformRuntime.validateAndCoerce;
+
+/**
+ * Helper class handling parameter passing, tunnel parameters, and variable binding
+ * for TransformRuntime and Controller.
+ */
+public final class ParamAndVariableHelper {
+
+    private ParamAndVariableHelper() {}
+
+    public static final Controller.VariableBinder VARIABLE_BINDER = new Controller.VariableBinder() {
+        @Override
+        public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+            boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+            if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
+                return;
+            }
+            if (isGlobal) {
+                if (!ctrl.currentlyEvaluatingVariables().add(name)) {
+                    throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+                }
+            }
+            try {
+                Sequence val = (ast != null)
+                        ? ctrl.evalSequence(store, contextNode, ast)
+                        : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
+                if (asTypeStr != null) {
+                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+                }
+                ctrl.currentFrame().setVariable(name, val);
+            } catch (XsltDynamicError e) {
+                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
+                ctrl.currentFrame().setVariable(name, errSeq);
+            } finally {
+                if (isGlobal) {
+                    ctrl.currentlyEvaluatingVariables().remove(name);
+                }
+            }
+        }
+
+        @Override
+        public void bindVariableLiteral(Controller ctrl, String name, String text, String asTypeStr) {
+            boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+            if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
+                return;
+            }
+            Sequence captured = ctrl.lastCapturedSequence();
+            ctrl.setLastCapturedSequence(null);
+            try {
+                Sequence val;
+                if (captured != null) {
+                    val = captured;
+                } else {
+                    val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+                }
+                if (asTypeStr != null) {
+                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+                }
+                ctrl.currentFrame().setVariable(name, val);
+            } catch (XsltDynamicError e) {
+                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
+                ctrl.currentFrame().setVariable(name, errSeq);
+            }
+        }
+    };
+
+    public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) {
+        Sequence val = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().pendingParamsStack().peek().put(name, val);
+    }
+
+    public static void passParamLiteral(String name, String text, String asTypeStr) {
+        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().pendingParamsStack().peek().put(name, val);
+    }
+
+    public static void passParamValue(String name, Sequence val, String asTypeStr) {
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().pendingParamsStack().peek().put(name, val);
+    }
+
+    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+        Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        getController().pendingParamsStack().peek().put(name, val);
+    }
+
+    public static void pushTunnelParams() {
+        Deque<Map<String, Sequence>> stack = getController().tunnelStack();
+        Map<String, Sequence> current = stack.isEmpty() ? Collections.emptyMap() : stack.peek();
+        stack.push(new HashMap<>(current));
+    }
+
+    public static void popTunnelParams() {
+        Deque<Map<String, Sequence>> stack = getController().tunnelStack();
+        if (!stack.isEmpty()) {
+            stack.pop();
+        }
+    }
+
+    public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) {
+        Sequence val = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().tunnelStack().peek().put(name, val);
+    }
+
+    public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
+        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().tunnelStack().peek().put(name, val);
+    }
+
+    public static void passTunnelParamValue(String name, Sequence val, String asTypeStr) {
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr);
+        }
+        getController().tunnelStack().peek().put(name, val);
+    }
+
+    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+        Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        getController().tunnelStack().peek().put(name, val);
+    }
+
+    public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
+        Controller ctrl = getController();
+        Sequence val = ctrl.tunnelStack().peek().get(name);
+        boolean supplied = val != null;
+        if (!supplied) {
+            val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
+        }
+        if (asTypeStr != null) {
+            String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
+            val = validateAndCoerce(name, val, asTypeStr, errCode);
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) {
+        Controller ctrl = getController();
+        Sequence val = ctrl.tunnelStack().peek().get(name);
+        boolean supplied = val != null;
+        if (!supplied) {
+            Sequence captured = ctrl.lastCapturedSequence();
+            ctrl.setLastCapturedSequence(null);
+            val = captured != null ? captured : TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+        }
+        if (asTypeStr != null) {
+            String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
+            val = validateAndCoerce(name, val, asTypeStr, errCode);
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    public static boolean isParamBound(String name) {
+        return getController().currentFrame().getParam(name) != null;
+    }
+
+    public static boolean isTunnelParamBound(String name) {
+        Controller ctrl = getController();
+        if (ctrl.tunnelStack().peek().containsKey(name)) return true;
+        return ctrl.currentFrame() != null && ctrl.currentFrame().getTunnelParam(name) != null;
+    }
+
+    public static void checkRequiredParam(String name) {
+        if (!isParamBound(name)) {
+            throw new XsltDynamicError("XTDE0700", "Missing required parameter: " + name);
+        }
+    }
+
+    public static void checkRequiredTunnelParam(String name) {
+        if (!isTunnelParamBound(name)) {
+            throw new XsltDynamicError("XTDE0700", "Missing required tunnel parameter: " + name);
+        }
+    }
+
+    public static void startEvaluatingVariable(String name) {
+        if (!getController().currentlyEvaluatingVariables().add(name)) {
+            throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+        }
+    }
+
+    public static void finishEvaluatingVariable(String name) {
+        getController().currentlyEvaluatingVariables().remove(name);
+    }
+
+    public static boolean isVariableEvaluating(String name) {
+        return getController().currentlyEvaluatingVariables().contains(name);
+    }
+
+    public static String currentlyEvaluatingVariable() {
+        LinkedHashSet<String> vars = getController().currentlyEvaluatingVariables();
+        return vars.isEmpty() ? null : vars.getLast();
+    }
+}
