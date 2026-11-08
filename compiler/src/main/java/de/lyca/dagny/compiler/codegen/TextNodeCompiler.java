@@ -35,9 +35,37 @@ public final class TextNodeCompiler {
     /**
      * Compiles an {@code <xsl:text>} ({@link TextInstruction}) to bytecode.
      */
+    public static void compileTextInstruction(CodeBuilder cob, TextInstruction textInst, StylesheetConstantPool constantPool, ClassDesc cdHelper, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer, ClassDesc cdAvt, ClassDesc cdCharSequence) {
+        if (textInst.avt() != null && textInst.avt().hasExpressions()) {
+            cob.aload(4); // serializer
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            BytecodeCompiler.emitLoadConstant(cob, constantPool.registerAvt(textInst.avt()), cdAvt);
+            cob.invokestatic(cdHelper, "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdAvt));
+            if (textInst.disableOutputEscaping()) {
+                cob.iconst_1();
+            } else {
+                cob.iconst_0();
+            }
+            cob.invokestatic(cdHelper, "emitText",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+        } else {
+            cob.aload(4); // serializer
+            String text = (textInst.avt() != null) ? textInst.avt().evaluateStatic() : textInst.text();
+            cob.loadConstant(text != null ? text : "");
+            if (textInst.disableOutputEscaping()) {
+                cob.iconst_1();
+            } else {
+                cob.iconst_0();
+            }
+            cob.invokestatic(cdHelper, "emitText",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+        }
+    }
+
     public static void compileTextInstruction(CodeBuilder cob, TextInstruction textInst) {
         cob.aload(4); // serializer
-        cob.loadConstant(textInst.text());
+        cob.loadConstant(textInst.text() != null ? textInst.text() : "");
         if (textInst.disableOutputEscaping()) {
             cob.iconst_1();
         } else {

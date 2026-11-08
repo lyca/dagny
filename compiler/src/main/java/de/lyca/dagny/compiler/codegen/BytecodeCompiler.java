@@ -485,7 +485,7 @@ public final class BytecodeCompiler {
             for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
                 VariableInstruction gv = stylesheet.globalVariables().get(i);
                 if (gv.select() == null) {
-                    boolean allText = gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+                    boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
                     if (!allText) {
                         final int gvIdx = i;
                         clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {

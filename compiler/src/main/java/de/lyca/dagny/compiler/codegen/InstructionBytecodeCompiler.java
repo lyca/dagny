@@ -154,7 +154,7 @@ final class InstructionBytecodeCompiler {
                         }
                     }
                 } else {
-                    boolean allText = var.body() == null || var.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+                    boolean allText = var.asType() == null && (var.body() == null || var.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
                     if (allText) {
                         StringBuilder sb = new StringBuilder();
                         if (var.body() != null) {
@@ -244,7 +244,7 @@ final class InstructionBytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                         }
                     } else {
-                        boolean allText = param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+                        boolean allText = param.asType() == null && (param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {
@@ -316,7 +316,7 @@ final class InstructionBytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                         }
                     } else {
-                        boolean allText = param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+                        boolean allText = (param.body() == null || param.body().isEmpty()) || (param.asType() == null && param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
                             if (param.body() != null) {
@@ -341,10 +341,11 @@ final class InstructionBytecodeCompiler {
                                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                             }
                         } else {
-                            Label skipNonTunnelDefault = cob.newLabel();
+                            Label paramBound = cob.newLabel();
+                            Label doneParam = cob.newLabel();
                             cob.loadConstant(param.name());
                             cob.invokestatic(cdHelper, "isParamBound", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String));
-                            cob.ifne(skipNonTunnelDefault);
+                            cob.ifne(paramBound);
 
                             int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                             cob.aload(4);
@@ -365,7 +366,17 @@ final class InstructionBytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
                             cob.aload(oldSer);
                             cob.astore(4);
-                            cob.labelBinding(skipNonTunnelDefault);
+                            cob.goto_(doneParam);
+
+                            cob.labelBinding(paramBound);
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.name());
+                                cob.aconst_null();
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindCapturedParam",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                            }
+                            cob.labelBinding(doneParam);
                         }
                     }
                 }
@@ -551,7 +562,7 @@ final class InstructionBytecodeCompiler {
                 TextNodeCompiler.compileLiteralText(cob, text);
 
             } else if (inst instanceof TextInstruction textInst) {
-                TextNodeCompiler.compileTextInstruction(cob, textInst);
+                TextNodeCompiler.compileTextInstruction(cob, textInst, constantPool, cdHelper, cdNodeStore, cdXmlSerializer, cdAvt, cdCharSequence);
 
             } else if (inst instanceof NamespaceInstruction nsInst) {
                 InstructionAvtCompiler.emitNamespace(cob, nsInst, avtCtx);
@@ -999,7 +1010,8 @@ final class InstructionBytecodeCompiler {
                         cob.aload(2);
                         cob.iload(3);
                         cob.aload(recorderSlot);
-                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        cob.loadConstant(" ");
+                        cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                         cob.aconst_null();
                         cob.invokestatic(cdHelper, "comment",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));

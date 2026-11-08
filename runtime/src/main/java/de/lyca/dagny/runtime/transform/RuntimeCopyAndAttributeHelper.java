@@ -61,7 +61,7 @@ public final class RuntimeCopyAndAttributeHelper {
             throw new XsltDynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
         }
 
-        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.namespace(prefix, uri);
         }
     }

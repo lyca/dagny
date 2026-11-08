@@ -171,7 +171,7 @@ public final class TransformInstructionHelper {
         } catch (Exception ignored) {
         }
 
-        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.comment(text);
         }
     }
@@ -198,7 +198,7 @@ public final class TransformInstructionHelper {
             data = data.stripLeading();
         }
 
-        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
+        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.processingInstruction(target, data);
         }
     }
@@ -705,6 +705,7 @@ public final class TransformInstructionHelper {
                 targetCs.recordItem(docNode);
             } else {
                 CopyRuntime.serializeNodeSubtree(docNode.nodeStore(), docNode.nodeId(), targetSerializer);
+                targetSerializer.resetAtomicState();
             }
         }
     }

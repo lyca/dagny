@@ -1,10 +1,14 @@
 package de.lyca.dagny.compiler.xslt.model;
 
 /**
- * Represents an {@code <xsl:text>} instruction with optional disable-output-escaping.
+ * Represents an {@code <xsl:text>} instruction with optional disable-output-escaping and AVT.
  */
 public record TextInstruction(
         String text,
-        boolean disableOutputEscaping
+        boolean disableOutputEscaping,
+        AttributeValueTemplate avt
 ) implements XsltInstruction {
+    public TextInstruction(String text, boolean disableOutputEscaping) {
+        this(text, disableOutputEscaping, null);
+    }
 }

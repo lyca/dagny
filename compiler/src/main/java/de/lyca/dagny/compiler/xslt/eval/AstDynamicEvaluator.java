@@ -56,7 +56,7 @@ final class AstDynamicEvaluator {
                 if (wpAst != null) {
                     val = XPathEvaluator.eval(wpAst, store, contextNode, Collections.emptyMap());
                 } else if (wp.body() != null && !wp.body().isEmpty()) {
-                    boolean allText = wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
+                    boolean allText = wp.asType() == null && wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
                     if (allText) {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction child : wp.body()) {

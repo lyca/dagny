@@ -49,18 +49,48 @@ public class RecordingXmlSerializer extends XmlSerializer {
         return hasContent;
     }
 
-    public String recordedText() {
+    public String recordedText(String separator) {
+        if (records.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
+        String sep = separator != null ? separator : "";
+        boolean previousWasAtomic = false;
+        boolean hasPreviousItem = false;
+
         for (SerializerRecord r : records) {
-            if (r.type() == EventType.CHARACTERS && r.text() != null) {
-                sb.append(r.text());
-            } else if (r.type() == EventType.ATTRIBUTE && r.value() != null) {
-                sb.append(r.value());
-            } else if (r.type() == EventType.ATOMIC_VALUE && r.value() != null) {
-                sb.append(r.value());
+            if (r.type() == EventType.CHARACTERS) {
+                if (r.text() != null) {
+                    if (hasPreviousItem && previousWasAtomic) {
+                        sb.append(sep);
+                    }
+                    sb.append(r.text());
+                    hasPreviousItem = true;
+                    previousWasAtomic = false;
+                }
+            } else if (r.type() == EventType.ATOMIC_VALUE) {
+                if (r.value() != null) {
+                    if (hasPreviousItem) {
+                        sb.append(sep);
+                    }
+                    sb.append(r.value());
+                    hasPreviousItem = true;
+                    previousWasAtomic = true;
+                }
+            } else if (r.type() == EventType.ATTRIBUTE) {
+                if (r.value() != null) {
+                    if (hasPreviousItem) {
+                        sb.append(sep);
+                    }
+                    sb.append(r.value());
+                    hasPreviousItem = true;
+                    previousWasAtomic = true;
+                }
             }
         }
         return sb.toString();
+    }
+
+    public String recordedText() {
+        return recordedText("");
     }
 
     public String recordedMessageContent() {
@@ -117,7 +147,7 @@ public class RecordingXmlSerializer extends XmlSerializer {
 
     @Override
     public void atomicValue(String val) {
-        if (val != null && !val.isEmpty()) {
+        if (val != null) {
             hasContent = true;
             records.add(new SerializerRecord(EventType.ATOMIC_VALUE, null, val, null, false));
         }
@@ -228,7 +258,7 @@ public class RecordingXmlSerializer extends XmlSerializer {
         for (SerializerRecord r : records) {
             switch (r.type()) {
                 case ATOMIC_VALUE -> {
-                    if (r.value() != null && !r.value().isEmpty()) {
+                    if (r.value() != null) {
                         target.atomicValue(r.value());
                     }
                 }

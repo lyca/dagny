@@ -317,7 +317,7 @@ final class TransformMethodCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_Object));
             }
         } else {
-            boolean allText = gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
+            boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
             if (allText) {
                 StringBuilder sb = new StringBuilder();
                 for (XsltInstruction child : gv.body()) {

@@ -88,7 +88,7 @@ final class WithParamCompiler {
                 cob.invokestatic(ctx.cdHelper(), methodName,
                         MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode()));
             }
-        } else if (wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction)) {
+        } else if (wp.asType() == null && wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction)) {
             StringBuilder sb = new StringBuilder();
             for (XsltInstruction child : wp.body()) {
                 if (child instanceof LiteralText lt) sb.append(lt.text());

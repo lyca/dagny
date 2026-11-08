@@ -935,7 +935,7 @@ public final class TransformRuntime {
     public static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
         recordTemplateText(text, disableOutputEscaping);
-        if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) return;
+        if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) return;
         if (serializer != null) {
             serializer.characters(text, disableOutputEscaping);
         }
@@ -960,13 +960,13 @@ public final class TransformRuntime {
     public static boolean isTemplateReturningSequence() { return getController().isTemplateReturningSequence(); }
 
     public static void comment(XmlSerializer serializer, String text) {
-        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.comment(text != null ? text : "");
         }
     }
 
     public static void processingInstruction(XmlSerializer serializer, String target, String text) {
-        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer)) {
+        if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.processingInstruction(target != null ? target : "", text != null ? text : "");
         }
     }

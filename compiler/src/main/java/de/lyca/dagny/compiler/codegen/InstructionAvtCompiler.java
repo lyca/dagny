@@ -81,7 +81,6 @@ final class InstructionAvtCompiler {
             cob.astore(recorderSlot);
             cob.astore(4);
 
-            cob.invokestatic(ctx.cdHelper(), "pushValueOfCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
             ctx.emitChildren(cob, attr.children());
             // Restore real serializer
             cob.aload(savedSlot);
@@ -104,11 +103,11 @@ final class InstructionAvtCompiler {
                 cob.invokestatic(ctx.cdHelper(), "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
             } else {
                 String sepVal = attr.separatorTemplate() != null ? attr.separatorTemplate().evaluateStatic() : attr.separator();
-                cob.loadConstant(sepVal != null ? sepVal : " ");
+                cob.loadConstant(sepVal != null ? sepVal : "");
             }
             cob.aload(recorderSlot);
-            cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
-            cob.invokestatic(ctx.cdHelper(), "popValueOfCapture", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            cob.swap();
+            cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
 
             cob.invokestatic(ctx.cdHelper(), "attributeDynamic",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
@@ -266,7 +265,8 @@ final class InstructionAvtCompiler {
                 cob.iload(3);
                 emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
                 cob.aload(recorderSlot);
-                cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+                cob.loadConstant(" ");
+                cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.aconst_null();
                 cob.invokestatic(ctx.cdHelper(), "processingInstruction",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));

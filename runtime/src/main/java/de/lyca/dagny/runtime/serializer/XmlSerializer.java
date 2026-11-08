@@ -695,6 +695,7 @@ public class XmlSerializer {
     }
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
+        lastWasAtomic = false;
         if (text == null || text.length() == 0) {
             return;
         }

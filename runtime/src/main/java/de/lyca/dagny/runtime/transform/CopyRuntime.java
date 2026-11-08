@@ -421,7 +421,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
                 return;
             }
         }
@@ -541,7 +541,7 @@ public final class CopyRuntime {
         if (s == null || s.isEmpty()) return;
         if (ctrl != null) {
             ctrl.recordTemplateItems(s);
-            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer)) {
+            if (ctrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
                 return;
             }
         }

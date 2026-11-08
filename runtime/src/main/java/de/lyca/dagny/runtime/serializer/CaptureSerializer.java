@@ -187,7 +187,6 @@ public class CaptureSerializer extends XmlSerializer {
             }
         } else {
             capturedItems.add(item);
-            this.capturedSequence = Sequence.of(capturedItems.toArray(Item[]::new));
         }
     }
 

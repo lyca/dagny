@@ -131,11 +131,8 @@ public final class AstInstructionEvaluator {
     }
 
     public static NodeItem createSyntheticTextNode(String text) {
-        if (text == null || text.isEmpty()) return null;
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
-        builder.startDocument();
-        int id = builder.addText(text);
-        builder.endDocument();
+        int id = builder.addRootText(text != null ? text : "");
         NodeStore ns = builder.build();
         return NodeItem.of(ns, id);
     }
@@ -674,10 +671,16 @@ public final class AstInstructionEvaluator {
                 FlatNodeStore ans = b.build();
                 resultItems.add(NodeItem.of(ans, attrId));
             } else if (inst instanceof TextInstruction ti) {
-                NodeItem txt = createSyntheticTextNode(ti.text());
-                if (txt != null) {
-                    resultItems.add(txt);
+                String str;
+                if (ti.avt() != null && ti.avt().hasExpressions()) {
+                    str = evaluateAvt(store, contextNode, ti.avt());
+                } else if (ti.avt() != null) {
+                    str = ti.avt().evaluateStatic();
+                } else {
+                    str = ti.text();
                 }
+                NodeItem txt = createSyntheticTextNode(str);
+                resultItems.add(txt);
             } else if (inst instanceof LiteralText lt) {
                 NodeItem txt = createSyntheticTextNode(lt.text());
                 if (txt != null) {
@@ -1138,7 +1141,15 @@ public final class AstInstructionEvaluator {
                 s.characters(sb.toString(), false);
             }
         } else if (inst instanceof TextInstruction ti) {
-            s.characters(ti.text(), false);
+            String str;
+            if (ti.avt() != null && ti.avt().hasExpressions()) {
+                str = evaluateAvt(store, contextNode, ti.avt());
+            } else if (ti.avt() != null) {
+                str = ti.avt().evaluateStatic();
+            } else {
+                str = ti.text();
+            }
+            s.characters(str, ti.disableOutputEscaping());
         } else if (inst instanceof LiteralText lt) {
             s.characters(lt.text(), false);
         } else if (inst instanceof ForkInstruction fork) {

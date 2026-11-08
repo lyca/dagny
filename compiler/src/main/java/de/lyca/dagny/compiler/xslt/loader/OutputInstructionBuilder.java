@@ -143,7 +143,12 @@ public class OutputInstructionBuilder {
         String text = context.getText(store, nodeId);
         if (!text.isBlank() || LoaderUtils.isPreserveSpace(store, nodeId)) {
             if (store.getNodeKind(nodeId) == NodeKind.TEXT && !store.isCdata(nodeId) && Boolean.TRUE.equals(context.expandText())) {
-                expandTvtInto(store, nodeId, text, instructions, false, context);
+                AttributeValueTemplate avt = AttributeValueTemplate.parse(text, context.xpathDefaultNamespace(), store.getInScopeNamespaces(nodeId));
+                if (avt.hasExpressions()) {
+                    instructions.add(new TextInstruction(text, false, avt));
+                } else {
+                    instructions.add(new LiteralText(avt.evaluateStatic(), LoaderUtils.isPreserveSpace(store, nodeId)));
+                }
             } else {
                 instructions.add(new LiteralText(text, LoaderUtils.isPreserveSpace(store, nodeId)));
             }
@@ -175,7 +180,8 @@ public class OutputInstructionBuilder {
 
         String content = sb.toString();
         if (expandText) {
-            expandTvtInto(store, elemId, content, instructions, doe, context);
+            AttributeValueTemplate avt = AttributeValueTemplate.parse(content, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+            instructions.add(new TextInstruction(content, doe, avt));
         } else {
             instructions.add(new TextInstruction(content, doe));
         }
@@ -851,7 +857,7 @@ public class OutputInstructionBuilder {
             }
         }
 
-        String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : " ";
+        String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : (select != null ? " " : "");
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
