@@ -85,6 +85,10 @@ public final class ControllerEvaluationHelper {
     }
 
     public static boolean matchesPattern(Controller ctrl, NodeStore store, int contextNode, Object patternAst) {
+        return matchesPattern(ctrl, store, contextNode, patternAst, null);
+    }
+
+    public static boolean matchesPattern(Controller ctrl, NodeStore store, int contextNode, Object patternAst, Item current) {
         if (patternAst == null) return false;
         if (contextNode >= 1_000_000_000) {
             Item item = ctrl.getSyntheticItem(contextNode);
@@ -100,7 +104,7 @@ public final class ControllerEvaluationHelper {
         if (store == null || contextNode < 0) return false;
         Controller.PatternMatcherBridge bridge = ctrl.patternMatcherBridge();
         if (bridge != null) {
-            return bridge.matches(patternAst, store, contextNode);
+            return bridge.matches(patternAst, store, contextNode, current);
         }
         return false;
     }

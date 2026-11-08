@@ -419,24 +419,29 @@ public final class MathFunctions {
         }
 
         Item item = value.head();
-        double d;
         if (item instanceof DoubleValue dv) {
-            d = dv.value();
+            double d = dv.value();
+            if (Double.isNaN(d)) return StringValue.of(symbols.nan());
+            if (Double.isInfinite(d)) return StringValue.of(XsltDecimalFormatter.formatInfinite(d, pic, symbols));
+            return StringValue.of(XsltDecimalFormatter.format(d, pic, symbols));
         } else if (item instanceof FloatValue fv) {
-            d = fv.value();
-        } else if (item instanceof IntegerItem iv) {
-            d = iv.asDouble();
+            float f = fv.value();
+            if (Float.isNaN(f)) return StringValue.of(symbols.nan());
+            if (Float.isInfinite(f)) return StringValue.of(XsltDecimalFormatter.formatInfinite(f, pic, symbols));
+            return StringValue.of(XsltDecimalFormatter.format(f, pic, symbols));
         } else if (item instanceof DecimalValue dec) {
-            d = dec.asDouble();
+            return StringValue.of(XsltDecimalFormatter.format(dec.value(), pic, symbols));
+        } else if (item instanceof IntegerItem iv) {
+            return StringValue.of(XsltDecimalFormatter.format(new java.math.BigDecimal(iv.asBigInteger()), pic, symbols));
         } else {
             try {
-                d = Double.parseDouble(item.stringValue().trim());
+                String str = item.stringValue().trim();
+                java.math.BigDecimal bd = new java.math.BigDecimal(str);
+                return StringValue.of(XsltDecimalFormatter.format(bd, pic, symbols));
             } catch (Exception e) {
                 return StringValue.of(symbols.nan());
             }
         }
-
-        return StringValue.of(XsltDecimalFormatter.format(d, pic, symbols));
     }
 
 

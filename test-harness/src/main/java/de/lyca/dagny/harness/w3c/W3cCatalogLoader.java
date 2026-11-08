@@ -198,7 +198,7 @@ public final class W3cCatalogLoader {
                 } else {
                     if ("dynamic_evaluation".equals(featVal)) {
                         dynamicEvaluationEnabled = false;
-                    } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal) ) {
+                    } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal) || "XPath_3.1".equals(featVal)) {
                         featSupported = false;
                         break;
                     }

@@ -170,7 +170,7 @@ public final class FormatRuntime {
             String lvl = (level != null && !level.isBlank()) ? level : "single";
 
             if ("single".equals(lvl)) {
-                int fromNode = NodeStore.NULL_NODE;
+                                int fromNode = NodeStore.NULL_NODE;
                 if (fromAst != null && ctrl != null) {
                     for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
                         if (ctrl.matchesPattern(store, p, fromAst)) {
@@ -180,9 +180,12 @@ public final class FormatRuntime {
                     }
                 }
                 int c = NodeStore.NULL_NODE;
-                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
+                for (int curr = targetNode; curr != NodeStore.NULL_NODE; curr = store.getParent(curr)) {
                     if (matchesCountPattern(ctrl, countAst, targetNode, curr, store)) {
                         c = curr;
+                        break;
+                    }
+                    if (curr == fromNode) {
                         break;
                     }
                 }
@@ -196,7 +199,7 @@ public final class FormatRuntime {
                     numbers.add(BigInteger.valueOf(count));
                 }
             } else if ("multiple".equals(lvl)) {
-                int fromNode = NodeStore.NULL_NODE;
+                                int fromNode = NodeStore.NULL_NODE;
                 if (fromAst != null && ctrl != null) {
                     for (int p = store.getParent(targetNode); p != NodeStore.NULL_NODE; p = store.getParent(p)) {
                         if (ctrl.matchesPattern(store, p, fromAst)) {
@@ -206,9 +209,12 @@ public final class FormatRuntime {
                     }
                 }
                 List<Integer> matched = new ArrayList<>();
-                for (int curr = targetNode; curr != NodeStore.NULL_NODE && curr != fromNode; curr = store.getParent(curr)) {
+                for (int curr = targetNode; curr != NodeStore.NULL_NODE; curr = store.getParent(curr)) {
                     if (matchesCountPattern(ctrl, countAst, targetNode, curr, store)) {
                         matched.add(curr);
+                    }
+                    if (curr == fromNode) {
+                        break;
                     }
                 }
                 Collections.reverse(matched);
@@ -222,37 +228,49 @@ public final class FormatRuntime {
                     numbers.add(BigInteger.valueOf(count));
                 }
             } else if ("any".equals(lvl)) {
-                int effectiveTarget = targetNode;
-                if (store.getNodeKind(targetNode) == NodeKind.ATTRIBUTE) {
+                                int effectiveTarget = targetNode;
+                boolean isAttr = store.getNodeKind(targetNode) == NodeKind.ATTRIBUTE;
+                if (isAttr) {
                     int p = store.getParent(targetNode);
                     if (p != NodeStore.NULL_NODE) {
                         effectiveTarget = p;
                     }
                 }
                 int fromNode = NodeStore.NULL_NODE;
+                boolean fromMatchesTargetAttr = false;
                 if (fromAst != null && ctrl != null) {
-                    for (int node = effectiveTarget; node >= 0; node--) {
-                        if (ctrl.matchesPattern(store, node, fromAst)) {
-                            fromNode = node;
-                            break;
+                    if (isAttr && ctrl.matchesPattern(store, targetNode, fromAst)) {
+                        fromMatchesTargetAttr = true;
+                    } else {
+                        for (int node = effectiveTarget; node >= 0; node--) {
+                            if (ctrl.matchesPattern(store, node, fromAst)) {
+                                fromNode = node;
+                                break;
+                            }
                         }
                     }
                 }
-                int start = fromNode != NodeStore.NULL_NODE ? fromNode + 1 : 0;
-                long count = 0;
-                for (int node = start; node <= effectiveTarget; node++) {
-                    byte kind = store.getNodeKind(node);
-                    if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
-                        if (matchesCountPattern(ctrl, countAst, targetNode, node, store)) {
-                            count++;
+                if (fromMatchesTargetAttr) {
+                    if (matchesCountPattern(ctrl, countAst, targetNode, targetNode, store)) {
+                        numbers.add(BigInteger.ONE);
+                    }
+                } else {
+                    int start = fromNode != NodeStore.NULL_NODE ? fromNode : 0;
+                    long count = 0;
+                    for (int node = start; node <= effectiveTarget; node++) {
+                        byte kind = store.getNodeKind(node);
+                        if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                            if (matchesCountPattern(ctrl, countAst, targetNode, node, store)) {
+                                count++;
+                            }
                         }
                     }
-                }
-                if (effectiveTarget != targetNode && matchesCountPattern(ctrl, countAst, targetNode, targetNode, store)) {
-                    count++;
-                }
-                if (count > 0) {
-                    numbers.add(BigInteger.valueOf(count));
+                    if (isAttr && matchesCountPattern(ctrl, countAst, targetNode, targetNode, store)) {
+                        count++;
+                    }
+                    if (count > 0) {
+                        numbers.add(BigInteger.valueOf(count));
+                    }
                 }
             }
         }

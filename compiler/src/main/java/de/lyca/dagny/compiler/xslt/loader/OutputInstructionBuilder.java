@@ -581,7 +581,7 @@ public class OutputInstructionBuilder {
         String letterValue = context.hasAttribute(store, elemId, "letter-value") ? context.getAttribute(store, elemId, "letter-value").trim() : null;
         String ordinal = context.hasAttribute(store, elemId, "ordinal") ? context.getAttribute(store, elemId, "ordinal").trim() : null;
         String startAt = context.hasAttribute(store, elemId, "start-at") ? context.getAttribute(store, elemId, "start-at").trim() : null;
-        String groupingSeparator = context.hasAttribute(store, elemId, "grouping-separator") ? context.getAttribute(store, elemId, "grouping-separator").trim() : null;
+        String groupingSeparator = context.hasAttribute(store, elemId, "grouping-separator") ? context.getAttribute(store, elemId, "grouping-separator") : null;
         String groupingSize = context.hasAttribute(store, elemId, "grouping-size") ? context.getAttribute(store, elemId, "grouping-size").trim() : null;
 
         if (startAt != null && !startAt.contains("{")) {

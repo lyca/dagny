@@ -660,25 +660,24 @@ public class ModelBuilder {
             }
         }
 
-        // Check character conflicts (XTSE1300)
-        String dS = decSep != null ? decSep : ".";
-        String gS = grpSep != null ? grpSep : ",";
-        String pctS = pct != null ? pct : "%";
-        String pmS = perMille != null ? perMille : "‰";
-        String zdS = zeroDigit != null ? zeroDigit : "0";
-        String digS = digit != null ? digit : "#";
-        String pS = patSep != null ? patSep : ";";
-        String expS = expSep != null ? expSep : "e";
-
+        // Check character conflicts between explicitly specified characters on this declaration (XTSE1300)
+        List<String> explicitChars = new ArrayList<>();
+        if (decSep != null) explicitChars.add(decSep);
+        if (grpSep != null) explicitChars.add(grpSep);
+        if (pct != null) explicitChars.add(pct);
+        if (perMille != null) explicitChars.add(perMille);
+        if (zeroDigit != null) explicitChars.add(zeroDigit);
+        if (digit != null) explicitChars.add(digit);
+        if (patSep != null) explicitChars.add(patSep);
         boolean is30 = true;
         try {
             is30 = Double.parseDouble(context.version()) >= 3.0;
         } catch (Exception ignored) {}
-        String[] chars = is30 ? new String[]{dS, gS, pctS, pmS, zdS, digS, pS, expS} : new String[]{dS, gS, pctS, pmS, zdS, digS, pS};
-        for (int i = 0; i < chars.length; i++) {
-            for (int j = i + 1; j < chars.length; j++) {
-                if (chars[i].equals(chars[j])) {
-                    throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters: '" + chars[i] + "'");
+        if (is30 && expSep != null) explicitChars.add(expSep);
+        for (int i = 0; i < explicitChars.size(); i++) {
+            for (int j = i + 1; j < explicitChars.size(); j++) {
+                if (explicitChars.get(i).equals(explicitChars.get(j))) {
+                    throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters: '" + explicitChars.get(i) + "'");
                 }
             }
         }

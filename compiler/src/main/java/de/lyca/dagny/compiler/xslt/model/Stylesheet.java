@@ -222,6 +222,15 @@ public record Stylesheet(
                 String pfx = formatName.substring(0, formatName.indexOf(':'));
                 String loc = formatName.substring(formatName.indexOf(':') + 1);
                 String uri = (inScopeNs != null) ? inScopeNs.get(pfx) : null;
+                if (uri == null && stylesheetStore != null) {
+                    for (int n = 0; n < stylesheetStore.nodeCount(); n++) {
+                        String u = stylesheetStore.getInScopeNamespaces(n).get(pfx);
+                        if (u != null) {
+                            uri = u;
+                            break;
+                        }
+                    }
+                }
                 resolvedTarget = uri != null ? "Q{" + uri + "}" + loc : formatName;
             } else {
                 resolvedTarget = formatName;
@@ -241,6 +250,15 @@ public record Stylesheet(
                     String pfx = resolvedTarget.substring(0, resolvedTarget.indexOf(':'));
                     String loc = resolvedTarget.substring(resolvedTarget.indexOf(':') + 1);
                     String uri = (inScopeNs != null) ? inScopeNs.get(pfx) : null;
+                    if (uri == null && stylesheetStore != null) {
+                        for (int n = 0; n < stylesheetStore.nodeCount(); n++) {
+                            String u = stylesheetStore.getInScopeNamespaces(n).get(pfx);
+                            if (u != null) {
+                                uri = u;
+                                break;
+                            }
+                        }
+                    }
                     if (uri != null && df.name().equals("Q{" + uri + "}" + loc)) {
                         matching.add(df);
                     }
@@ -261,7 +279,7 @@ public record Stylesheet(
         matching.sort(Comparator.comparingInt(DecimalFormatDefinition::importPrecedence).reversed());
         int maxPrec = matching.get(0).importPrecedence();
 
-        // Merge properties at highest precedence
+        // Merge properties across precedences (highest precedence first)
         String decimalSep = null;
         String groupingSep = null;
         String infinity = null;
@@ -275,7 +293,6 @@ public record Stylesheet(
         String expSep = null;
 
         for (DecimalFormatDefinition df : matching) {
-            if (df.importPrecedence() < maxPrec) break;
             if (decimalSep == null && df.decimalSeparator() != null) decimalSep = df.decimalSeparator();
             if (groupingSep == null && df.groupingSeparator() != null) groupingSep = df.groupingSeparator();
             if (infinity == null && df.infinity() != null) infinity = df.infinity();

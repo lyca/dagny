@@ -55,7 +55,12 @@ public final class CompilerRuntimeBridge {
         Controller.setDefaultPatternMatcherBridge(new Controller.PatternMatcherBridge() {
             @Override
             public boolean matches(Object ast, NodeStore store, int node) {
-                return PatternMatcher.matches((XPathNode) ast, store, node, Collections.emptyMap());
+                return matches(ast, store, node, null);
+            }
+
+            @Override
+            public boolean matches(Object ast, NodeStore store, int node, Item current) {
+                return PatternMatcher.matches((XPathNode) ast, Controller.current(), store, node, Collections.emptyMap(), current);
             }
 
             @Override

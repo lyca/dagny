@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10272
+# Total passing test cases: 10291
 accept-001
 accept-001a
 accept-002
@@ -2661,6 +2661,7 @@ format-number-028
 format-number-029
 format-number-030
 format-number-031
+format-number-032
 format-number-033
 format-number-034
 format-number-035
@@ -2672,11 +2673,18 @@ format-number-040
 format-number-041
 format-number-042
 format-number-043
+format-number-044
 format-number-045
 format-number-046
+format-number-047
+format-number-048
 format-number-049
+format-number-050
 format-number-051
 format-number-052
+format-number-053
+format-number-054
+format-number-055
 format-number-056
 format-number-057n
 format-number-058
@@ -2684,8 +2692,10 @@ format-number-059
 format-number-060n
 format-number-061
 format-number-062
+format-number-063
 format-number-064
 format-number-065
+format-number-066
 format-number-067
 format-number-068
 format-number-069a
@@ -4332,8 +4342,11 @@ number-1201
 number-1301
 number-1401
 number-1501
+number-1502
 number-1601
 number-1701
+number-1702
+number-1801
 number-1901
 number-1902
 number-1903
@@ -4350,6 +4363,7 @@ number-2501
 number-2502
 number-2503
 number-2504
+number-2505
 number-2506
 number-2601
 number-2602
@@ -4398,8 +4412,11 @@ number-3221
 number-3222
 number-3223
 number-3224
+number-3225
 number-3226
+number-3227
 number-3228
+number-3229
 number-3230
 number-3231
 number-3301
@@ -4408,12 +4425,14 @@ number-3402
 number-3403
 number-3404
 number-3405
+number-3501
 number-3601
 number-3701
 number-3702
 number-3801
 number-3802
 number-3901
+number-4001
 number-4101
 number-4201
 number-4202

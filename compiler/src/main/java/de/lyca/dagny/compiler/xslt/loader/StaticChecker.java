@@ -1149,12 +1149,10 @@ public final class StaticChecker {
         }
 
         for (List<DecimalFormatDefinition> group : byName.values()) {
-            if (group.size() <= 1) continue;
             int maxPrec = group.stream().mapToInt(DecimalFormatDefinition::importPrecedence).max().orElse(0);
             List<DecimalFormatDefinition> atMax = group.stream().filter(df -> df.importPrecedence() == maxPrec).toList();
             if (atMax.size() > 1) {
-                // Check if any attribute differs
-                DecimalFormatDefinition first = atMax.get(0);
+                // Check if any attribute differs at same precedence
                 for (int i = 0; i < atMax.size(); i++) {
                     for (int j = i + 1; j < atMax.size(); j++) {
                         DecimalFormatDefinition a = atMax.get(i);
@@ -1172,6 +1170,38 @@ public final class StaticChecker {
                             hasConflict(a.exponentSeparator(), b.exponentSeparator(), "e")) {
                             throw new XsltStaticError("XTSE1290", "Duplicate xsl:decimal-format declaration with conflicting attributes at same precedence: " + a.name());
                         }
+                    }
+                }
+            }
+
+            // Merge attributes across precedence (highest to lowest) to check overall character conflicts (XTSE1300)
+            List<DecimalFormatDefinition> sorted = new ArrayList<>(group);
+            sorted.sort((x, y) -> Integer.compare(y.importPrecedence(), x.importPrecedence()));
+            String decSep = null, grpSep = null, pct = null, perMille = null;
+            String zeroDigit = null, digit = null, patSep = null, expSep = null;
+            for (DecimalFormatDefinition df : sorted) {
+                if (decSep == null) decSep = df.decimalSeparator();
+                if (grpSep == null) grpSep = df.groupingSeparator();
+                if (pct == null) pct = df.percent();
+                if (perMille == null) perMille = df.perMille();
+                if (zeroDigit == null) zeroDigit = df.zeroDigit();
+                if (digit == null) digit = df.digit();
+                if (patSep == null) patSep = df.patternSeparator();
+                if (expSep == null) expSep = df.exponentSeparator();
+            }
+            String dS = decSep != null ? decSep : ".";
+            String gS = grpSep != null ? grpSep : ",";
+            String pctS = pct != null ? pct : "%";
+            String pmS = perMille != null ? perMille : "‰";
+            String zdS = zeroDigit != null ? zeroDigit : "0";
+            String digS = digit != null ? digit : "#";
+            String pS = patSep != null ? patSep : ";";
+            String expS = expSep != null ? expSep : "e";
+            String[] chars = new String[]{dS, gS, pctS, pmS, zdS, digS, pS, expS};
+            for (int i = 0; i < chars.length; i++) {
+                for (int j = i + 1; j < chars.length; j++) {
+                    if (chars[i].equals(chars[j])) {
+                        throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters in format '" + group.get(0).name() + "': '" + chars[i] + "'");
                     }
                 }
             }

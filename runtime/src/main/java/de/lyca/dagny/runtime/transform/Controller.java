@@ -62,9 +62,11 @@ public final class Controller {
         }
     }
 
-    @FunctionalInterface
     public interface PatternMatcherBridge {
         boolean matches(Object ast, NodeStore store, int contextNode);
+        default boolean matches(Object ast, NodeStore store, int contextNode, Item current) {
+            return matches(ast, store, contextNode);
+        }
         default boolean matchesItem(Controller controller, Object ast, Item item) {
             return false;
         }
@@ -401,6 +403,8 @@ public final class Controller {
     public Sequence evalSequenceWithFocus(Item item, int position, int last, Object ast) { return ControllerEvaluationHelper.evalSequenceWithFocus(this, item, position, last, ast); }
 
     public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) { return ControllerEvaluationHelper.matchesPattern(this, store, contextNode, patternAst); }
+
+    public boolean matchesPattern(NodeStore store, int contextNode, Object patternAst, Item current) { return ControllerEvaluationHelper.matchesPattern(this, store, contextNode, patternAst, current); }
 
     public boolean matchesPattern(Item item, Object patternAst) { return ControllerEvaluationHelper.matchesPattern(this, item, patternAst); }
 

@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * XPath 3.1 / XSLT 3.0 compliant decimal formatter.
@@ -24,6 +26,21 @@ public final class XsltDecimalFormatter {
             return symbols.nan();
         }
 
+        if (Double.isInfinite(value)) {
+            return formatInfinite(value, picture, symbols);
+        }
+
+        BigDecimal num;
+        try {
+            num = BigDecimal.valueOf(value);
+        } catch (Exception e) {
+            num = new BigDecimal(Double.toString(value));
+        }
+
+        return format(num, picture, symbols);
+    }
+
+    public static String formatInfinite(double value, String picture, DecimalFormatSymbolsDefinition symbols) {
         String patternSep = symbols.patternSeparator();
         String[] subPics = picture.split(java.util.regex.Pattern.quote(patternSep), -1);
         if (subPics.length > 2) {
@@ -36,26 +53,33 @@ public final class XsltDecimalFormatter {
         SubPicture parsedPos = parseSubPicture(posPic, symbols);
         SubPicture parsedNeg = negPic != null ? parseSubPicture(negPic, symbols) : null;
 
-        if (Double.isInfinite(value)) {
-            if (value < 0) {
-                if (parsedNeg != null) {
-                    return parsedNeg.prefix + symbols.infinity() + parsedNeg.suffix;
-                } else {
-                    return symbols.minusSign() + parsedPos.prefix + symbols.infinity() + parsedPos.suffix;
-                }
+        if (value < 0) {
+            if (parsedNeg != null) {
+                return parsedNeg.prefix + symbols.infinity() + parsedNeg.suffix;
             } else {
-                return parsedPos.prefix + symbols.infinity() + parsedPos.suffix;
+                return symbols.minusSign() + parsedPos.prefix + symbols.infinity() + parsedPos.suffix;
             }
+        } else {
+            return parsedPos.prefix + symbols.infinity() + parsedPos.suffix;
+        }
+    }
+
+    public static String format(BigDecimal num, String picture, DecimalFormatSymbolsDefinition symbols) {
+        if (symbols == null) {
+            symbols = DecimalFormatSymbolsDefinition.DEFAULT;
         }
 
-        // Handle scaling (% or ‰)
-        // Check if positive sub-picture contains percent or per-mille
-        BigDecimal num;
-        try {
-            num = BigDecimal.valueOf(value);
-        } catch (Exception e) {
-            num = new BigDecimal(Double.toString(value));
+        String patternSep = symbols.patternSeparator();
+        String[] subPics = picture.split(java.util.regex.Pattern.quote(patternSep), -1);
+        if (subPics.length > 2) {
+            throw new XsltDynamicError("FODF1310", "Picture contains more than one pattern separator: " + picture);
         }
+
+        String posPic = subPics[0];
+        String negPic = subPics.length > 1 ? subPics[1] : null;
+
+        SubPicture parsedPos = parseSubPicture(posPic, symbols);
+        SubPicture parsedNeg = negPic != null ? parseSubPicture(negPic, symbols) : null;
 
         boolean isNegative = num.signum() < 0;
         // In XPath, if negative, use negative sub-picture if available
@@ -82,8 +106,6 @@ public final class XsltDecimalFormatter {
             formattedNumber = formatStandard(num, subPicToUse, symbols);
         }
 
-        // Check if value was negative, but rounded to zero:
-        // XPath rule: negative zero uses negative pattern or minus sign if negative sub-picture exists or format allows
         boolean addMinus = isNegative && parsedNeg == null;
 
         return (addMinus ? symbols.minusSign() : "") + subPicToUse.prefix + formattedNumber + subPicToUse.suffix;
@@ -121,27 +143,24 @@ public final class XsltDecimalFormatter {
 
         // Insert grouping separators in integer part
         StringBuilder sbInt = new StringBuilder();
-        if (pic.groupingIntervals.isEmpty()) {
+        if (pic.explicitGroupingPositions == null || pic.explicitGroupingPositions.isEmpty()) {
             sbInt.append(integerPart);
         } else {
             int len = integerPart.length();
-            int primaryGroup = pic.groupingIntervals.get(pic.groupingIntervals.size() - 1);
-            int secondaryGroup = pic.groupingIntervals.size() > 1 ? pic.groupingIntervals.get(pic.groupingIntervals.size() - 2) : primaryGroup;
-
-            int firstGroup = (pic.groupingIntervals.size() > 1) ? primaryGroup : primaryGroup;
-
-            // Let's count from the right of integerPart
-            int pos = len;
-            int currentInterval = firstGroup;
-            while (pos > 0) {
-                int start = Math.max(0, pos - currentInterval);
-                String chunk = integerPart.substring(start, pos);
-                if (sbInt.length() > 0) {
-                    sbInt.insert(0, symbols.groupingSeparator());
+            for (int k = 0; k < len; k++) {
+                int distFromRight = len - k;
+                if (k > 0) {
+                    boolean insert = false;
+                    if (pic.isGroupingRegular) {
+                        insert = (distFromRight % pic.regularGroupingInterval == 0);
+                    } else {
+                        insert = pic.explicitGroupingPositions.contains(distFromRight);
+                    }
+                    if (insert) {
+                        sbInt.append(symbols.groupingSeparator());
+                    }
                 }
-                sbInt.insert(0, chunk);
-                pos = start;
-                currentInterval = secondaryGroup;
+                sbInt.append(integerPart.charAt(k));
             }
         }
 
@@ -161,9 +180,7 @@ public final class XsltDecimalFormatter {
         int exponent = 0;
         BigDecimal mantissa = num;
         if (num.signum() != 0) {
-            // Find power of 10
             int scale = num.precision() - num.scale() - 1;
-            // Align with integerMinDigits
             int exp = scale - (pic.integerMinDigits - 1);
             BigDecimal factor = BigDecimal.TEN.pow(Math.abs(exp));
             if (exp >= 0) {
@@ -174,7 +191,6 @@ public final class XsltDecimalFormatter {
             exponent = exp;
         }
 
-        // Round mantissa to fractionMaxDigits
         BigDecimal roundedMantissa = mantissa.setScale(pic.fractionMaxDigits, RoundingMode.HALF_EVEN);
         String plain = roundedMantissa.toPlainString();
         String integerPart;
@@ -238,7 +254,9 @@ public final class XsltDecimalFormatter {
         boolean isExponential = false;
         boolean hasPercent = false;
         boolean hasPerMille = false;
-        List<Integer> groupingIntervals = new ArrayList<>();
+        boolean isGroupingRegular = false;
+        int regularGroupingInterval = 0;
+        Set<Integer> explicitGroupingPositions = null;
     }
 
     private static SubPicture parseSubPicture(String pic, DecimalFormatSymbolsDefinition symbols) {
@@ -255,7 +273,6 @@ public final class XsltDecimalFormatter {
         String perMille = symbols.perMille();
         String expSep = symbols.exponentSeparator();
 
-        // 1. Find prefix and suffix (characters before first digit/zero-digit/decSep and after last digit/zero-digit/decSep)
         int firstActive = -1;
         int lastActive = -1;
 
@@ -263,7 +280,7 @@ public final class XsltDecimalFormatter {
         while (i < pic.length()) {
             if (pic.startsWith(zeroDig, i) || pic.startsWith(dig, i) || pic.startsWith(decSep, i)) {
                 if (firstActive == -1) firstActive = i;
-                lastActive = i + (pic.startsWith(decSep, i) ? decSep.length() : 1);
+                lastActive = i + (pic.startsWith(decSep, i) ? decSep.length() : (pic.startsWith(zeroDig, i) ? zeroDig.length() : dig.length()));
             }
             i++;
         }
@@ -272,10 +289,14 @@ public final class XsltDecimalFormatter {
             throw new XsltDynamicError("FODF1310", "No digit, zero-digit, or decimal separator in picture: " + pic);
         }
 
+        int gLen = grpSep.length();
+        while (firstActive >= gLen && pic.startsWith(grpSep, firstActive - gLen)) {
+            firstActive -= gLen;
+        }
+
         sp.prefix = pic.substring(0, firstActive);
         sp.suffix = pic.substring(lastActive);
 
-        // Check percent / per-mille in prefix, suffix or active part
         if (pic.contains(percent)) {
             sp.hasPercent = true;
         }
@@ -296,7 +317,6 @@ public final class XsltDecimalFormatter {
             expPart = activePart.substring(expIdx + expSep.length());
             activePart = activePart.substring(0, expIdx);
 
-            // Parse exponent digits
             int expZero = 0;
             int expDig = 0;
             for (int k = 0; k < expPart.length(); k++) {
@@ -329,41 +349,70 @@ public final class XsltDecimalFormatter {
             fracPart = null;
         }
 
-        // Parse integer part: count mandatory (zero-digit) and optional (digit), validate order
         boolean seenZero = false;
         int intZeroCount = 0;
         int intOptCount = 0;
-        int lastGrpPos = -1;
-        int intDigitsSeen = 0;
+        int lastGrpCharIdx = -1;
 
         int j = 0;
         while (j < intPart.length()) {
             if (intPart.startsWith(grpSep, j)) {
-                if (intDigitsSeen == 0) {
-                    // Grouping separator at start of integer part is allowed in XPath or treated as prefix?
+                if (j == 0 && intPart.length() == grpSep.length()) {
+                    throw new XsltDynamicError("FODF1310", "Grouping separator cannot be the only character");
                 }
-                sp.groupingIntervals.add(intDigitsSeen - (lastGrpPos == -1 ? 0 : lastGrpPos));
-                lastGrpPos = intDigitsSeen;
+                if (lastGrpCharIdx == j - grpSep.length()) {
+                    throw new XsltDynamicError("FODF1310", "Adjacent grouping separators: " + pic);
+                }
+                lastGrpCharIdx = j;
                 j += grpSep.length();
+                if (j == intPart.length()) {
+                    throw new XsltDynamicError("FODF1310", "Grouping separator cannot be the last character of integer part: " + pic);
+                }
             } else if (intPart.startsWith(zeroDig, j)) {
                 seenZero = true;
                 intZeroCount++;
-                intDigitsSeen++;
                 j += zeroDig.length();
             } else if (intPart.startsWith(dig, j)) {
                 if (seenZero) {
                     throw new XsltDynamicError("FODF1310", "Optional digit '#' follows mandatory digit '0' in integer part: " + pic);
                 }
                 intOptCount++;
-                intDigitsSeen++;
                 j += dig.length();
             } else {
                 throw new XsltDynamicError("FODF1310", "Unexpected character in integer picture: " + intPart);
             }
         }
 
-        if (lastGrpPos != -1 && intDigitsSeen > lastGrpPos) {
-            sp.groupingIntervals.add(intDigitsSeen - lastGrpPos);
+        // Grouping positions from right
+        List<Integer> groupingPositions = new ArrayList<>();
+        int digitsFromRight = 0;
+        int pos = intPart.length();
+        while (pos > 0) {
+            if (pos >= gLen && intPart.startsWith(grpSep, pos - gLen)) {
+                groupingPositions.add(digitsFromRight);
+                pos -= gLen;
+            } else if (pos >= zeroDig.length() && intPart.startsWith(zeroDig, pos - zeroDig.length())) {
+                digitsFromRight++;
+                pos -= zeroDig.length();
+            } else if (pos >= dig.length() && intPart.startsWith(dig, pos - dig.length())) {
+                digitsFromRight++;
+                pos -= dig.length();
+            } else {
+                pos--;
+            }
+        }
+        if (!groupingPositions.isEmpty()) {
+            int n = groupingPositions.get(0);
+            boolean regular = n > 0;
+            for (int k = 0; k < groupingPositions.size(); k++) {
+                if (groupingPositions.get(k) != (k + 1) * n) {
+                    regular = false;
+                    break;
+                }
+            }
+            sp.isGroupingRegular = regular;
+            sp.regularGroupingInterval = n;
+            sp.explicitGroupingPositions = new HashSet<>(groupingPositions);
         }
 
         sp.integerMinDigits = intZeroCount;
@@ -377,7 +426,6 @@ public final class XsltDecimalFormatter {
             int fj = 0;
             while (fj < fracPart.length()) {
                 if (fracPart.startsWith(grpSep, fj)) {
-                    // Grouping in fraction part
                     fj += grpSep.length();
                 } else if (fracPart.startsWith(zeroDig, fj)) {
                     if (seenOptInFrac) {
