@@ -357,14 +357,22 @@ public final class AstInstructionEvaluator {
                     if ("abstract".equals(target.visibility()) || ("hidden".equals(target.visibility()) && (target.body() == null || target.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
                         throwAbstractTemplateError(target.name());
                     }
-                    TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
-                    if (target.contextItemAs() != null || "required".equals(target.contextItemUse())) {
-                        TransformInstructionHelper.validateContextItem(TransformRuntime.getController(), store, contextNode, target.contextItemAs(), target.contextItemUse() != null ? target.contextItemUse() : "required");
+                    boolean prevBc = TransformRuntime.getController().isBackwardsCompatible();
+                    boolean pushBc = target.backwardsCompatible() != prevBc;
+                    if (pushBc) {
+                        TransformRuntime.pushBackwardsCompatible(target.backwardsCompatible());
                     }
                     try {
+                        TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
+                        if (target.contextItemAs() != null || "required".equals(target.contextItemUse())) {
+                            TransformInstructionHelper.validateContextItem(TransformRuntime.getController(), store, contextNode, target.contextItemAs(), target.contextItemUse() != null ? target.contextItemUse() : "required");
+                        }
                         evaluateFunctionInstructions(store, contextNode, target.body(), resultItems);
                     } finally {
                         TransformRuntime.exitTemplate();
+                        if (pushBc) {
+                            TransformRuntime.popBackwardsCompatible();
+                        }
                         if (!tunnel.isEmpty()) {
                             TransformRuntime.popTunnelParams();
                         }
@@ -596,6 +604,8 @@ public final class AstInstructionEvaluator {
                             for (Item item : merged) mb.add(item);
                             Sequence result = XdmCoercion.atomize(mb.build());
                             if (result.size() == 1) {
+                                str = result.head().stringValue();
+                            } else if (TransformRuntime.getController().isBackwardsCompatible() && valOf.separator() == null) {
                                 str = result.head().stringValue();
                             } else {
                                 String sep = valOf.separator() != null ? (valOf.separator().contains("{") ? TransformRuntime.evaluateAvt(store, contextNode, valOf.separator()) : valOf.separator()) : " ";
@@ -912,11 +922,19 @@ public final class AstInstructionEvaluator {
         }
 
         if (target != null) {
-            TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
+            boolean prevBc = TransformRuntime.getController().isBackwardsCompatible();
+            boolean pushBc = target.backwardsCompatible() != prevBc;
+            if (pushBc) {
+                TransformRuntime.pushBackwardsCompatible(target.backwardsCompatible());
+            }
             try {
+                TransformRuntime.enterTemplate(target.importPrecedence(), 0, 0, target.asType() != null ? target.asType().toString() : null);
                 evaluateFunctionInstructions(store, node, target.body(), resultItems);
             } finally {
                 TransformRuntime.exitTemplate();
+                if (pushBc) {
+                    TransformRuntime.popBackwardsCompatible();
+                }
             }
         } else {
             String onNoMatch = "text-only-copy";

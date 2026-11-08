@@ -731,7 +731,11 @@ final class InstructionBytecodeCompiler {
                         } else {
                             cob.iconst_0();
                         }
-                        cob.loadConstant(val.separator() != null ? val.separator() : " ");
+                        if (val.separator() != null) {
+                            cob.loadConstant(val.separator());
+                        } else {
+                            cob.aconst_null();
+                        }
                         cob.aload(4); // serializer
                         cob.invokestatic(cdHelper, "valueOf",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdSequence, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));

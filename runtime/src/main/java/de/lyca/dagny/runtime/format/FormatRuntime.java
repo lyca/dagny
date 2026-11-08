@@ -111,18 +111,16 @@ public final class FormatRuntime {
                     serializer.characters("NaN", false);
                     return;
                 }
-                for (int i = 0; i < seq.size(); i++) {
-                    Item item = seq.itemAt(i);
-                    double d = Double.NaN;
-                    try {
-                        d = Double.parseDouble(item.stringValue().trim());
-                    } catch (Exception ignored) {}
-                    if (Double.isNaN(d) || Double.isInfinite(d) || Math.round(d) < 0) {
-                        serializer.characters("NaN", false);
-                        return;
-                    }
-                    numbers.add(BigInteger.valueOf(Math.round(d)));
+                Item item = seq.head();
+                double d = Double.NaN;
+                try {
+                    d = Double.parseDouble(item.stringValue().trim());
+                } catch (Exception ignored) {}
+                if (Double.isNaN(d) || Double.isInfinite(d) || Math.round(d) < 0) {
+                    serializer.characters("NaN", false);
+                    return;
                 }
+                numbers.add(BigInteger.valueOf(Math.round(d)));
             } else {
                 for (int i = 0; i < seq.size(); i++) {
                     Item item = seq.itemAt(i);

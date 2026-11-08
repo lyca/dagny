@@ -360,6 +360,13 @@ public final class FunctionRegistry {
                             yield StringValue.of("---" + String.format("%02d", dy) + tz);
                         }
 
+                        case "hexBinary" -> {
+                            String hex = s.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+                            if (!hex.matches("^[0-9A-F]*$") || hex.length() % 2 != 0) {
+                                throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary: " + s);
+                            }
+                            yield StringValue.of(hex);
+                        }
                         case "token" -> StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
                         case "normalizedString" -> StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
                         case "QName" -> QNameValue.of(s);
@@ -924,6 +931,14 @@ public final class FunctionRegistry {
         register(XS_URI, "anyURI", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return AnyUriValue.of(args[0].head().stringValue());
+        });
+        register(XS_URI, "hexBinary", 1, args -> {
+            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
+            String s = args[0].head().stringValue().trim().replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+            if (!s.matches("^[0-9A-F]*$") || s.length() % 2 != 0) {
+                throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary: " + args[0].head().stringValue());
+            }
+            return StringValue.of(s);
         });
         register(XS_URI, "token", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();

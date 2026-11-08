@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10212
+# Total passing test cases: 10249
 accept-001
 accept-001a
 accept-002
@@ -690,6 +690,7 @@ axes-200
 axes-201
 backwards-009
 backwards-010
+backwards-011
 backwards-014
 backwards-015
 backwards-016
@@ -699,16 +700,21 @@ backwards-019b
 backwards-020
 backwards-021
 backwards-022
+backwards-023
 backwards-024
+backwards-025
 backwards-026
 backwards-028
 backwards-029
+backwards-030
 backwards-032
 backwards-033
 backwards-034
 backwards-035
+backwards-038
 backwards-039
 backwards-040
+backwards-041
 backwards-042
 backwards-043
 backwards-044
@@ -10173,16 +10179,23 @@ xml-version-039
 xml-version-040
 xml-version-041
 xml-version-042
+xpath-compat-0101
 xpath-compat-0102
+xpath-compat-0103
+xpath-compat-0104
 xpath-compat-0105
 xpath-compat-0106
 xpath-compat-0107
+xpath-compat-0108
 xpath-compat-0109
 xpath-compat-0201
+xpath-compat-0202
 xpath-compat-0301
+xpath-compat-0302
 xpath-compat-0303
 xpath-compat-0401
 xpath-compat-0501
+xpath-compat-0601
 xpath-compat-0701
 xpath-default-namespace-0101
 xpath-default-namespace-0102

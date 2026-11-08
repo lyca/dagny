@@ -27,12 +27,12 @@ import java.util.HashSet;
 public final class W3cCatalogLoader {
 
     public List<W3cTestCase> load(Reader reader) throws Exception {
-        return parseDocument(parseXml(reader), null);
+        return parseDocument(parseXml(reader), null, null);
     }
 
     public List<W3cTestCase> load(File testSetFile) throws Exception {
         try (InputStream is = new BufferedInputStream(new FileInputStream(testSetFile))) {
-            return parseDocument(parseXml(is), testSetFile.getParentFile());
+            return parseDocument(parseXml(is), testSetFile.getParentFile(), testSetFile);
         }
     }
 
@@ -97,7 +97,7 @@ public final class W3cCatalogLoader {
     private record SourceRef(File file, String content, String systemId, String select) {}
     private record StylesheetRef(File file, String content, String systemId) {}
 
-    private List<W3cTestCase> parseDocument(Document doc, File baseDir) throws Exception {
+    private List<W3cTestCase> parseDocument(Document doc, File baseDir, File testSetFile) throws Exception {
         List<W3cTestCase> cases = new ArrayList<>();
         Map<File, String> fileStringCache = new HashMap<>();
 
@@ -123,11 +123,11 @@ public final class W3cCatalogLoader {
                         break;
                     }
                 }
-                SourceRef srcRef = extractSourceRef(envElem, baseDir);
+                SourceRef srcRef = extractSourceRef(envElem, baseDir, testSetFile);
                 if (srcRef != null) {
                     envSources.put(name, srcRef);
                 }
-                StylesheetRef sheetRef = extractStylesheetRef(envElem, Map.of(), baseDir);
+                StylesheetRef sheetRef = extractStylesheetRef(envElem, Map.of(), baseDir, testSetFile);
                 if (sheetRef != null) {
                     envStylesheets.put(name, sheetRef);
                 }
@@ -291,8 +291,8 @@ public final class W3cCatalogLoader {
             String desc = getChildText(tcElem, "description");
 
             // Extract stylesheet and input references
-            StylesheetRef sheetRef = extractStylesheetRef(tcElem, envStylesheets, baseDir);
-            SourceRef srcRef = extractSourceRef(tcElem, envSources, baseDir);
+            StylesheetRef sheetRef = extractStylesheetRef(tcElem, envStylesheets, baseDir, testSetFile);
+            SourceRef srcRef = extractSourceRef(tcElem, envSources, baseDir, testSetFile);
 
             File stylesheetFile = sheetRef != null ? sheetRef.file() : null;
             String stylesheetXml = sheetRef != null ? sheetRef.content() : null;
@@ -483,11 +483,11 @@ public final class W3cCatalogLoader {
             }
 
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
-            String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
-            Map<String, List<String>> tcCollections = extractCollections(tcElem, baseDir, envCollections);
-            cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
-                    assertion != null ? assertion.expectedDescription() : "", assertion,
-                    initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections));
+                String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
+                Map<String, List<String>> tcCollections = extractCollections(tcElem, baseDir, envCollections);
+                cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
+                        assertion != null ? assertion.expectedDescription() : "", assertion,
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections));
             }
         }
 
@@ -513,7 +513,7 @@ public final class W3cCatalogLoader {
         return list;
     }
 
-    private SourceRef extractSourceRef(Element parent, File baseDir) {
+    private SourceRef extractSourceRef(Element parent, File baseDir, File testSetFile) {
         NodeList sources = parent.getElementsByTagName("source");
         if (sources.getLength() == 0) return null;
         Element src = null;
@@ -541,7 +541,8 @@ public final class W3cCatalogLoader {
 
         NodeList contents = src.getElementsByTagName("content");
         if (contents.getLength() > 0) {
-            return new SourceRef(null, contents.item(0).getTextContent().trim(), null, selectAttr);
+            String systemId = testSetFile != null ? testSetFile.toURI().toASCIIString() : null;
+            return new SourceRef(null, contents.item(0).getTextContent().trim(), systemId, selectAttr);
         }
 
         if (selectAttr != null) {
@@ -557,13 +558,13 @@ public final class W3cCatalogLoader {
         return null;
     }
 
-    private SourceRef extractSourceRef(Element tcElem, Map<String, SourceRef> envSources, File baseDir) {
+    private SourceRef extractSourceRef(Element tcElem, Map<String, SourceRef> envSources, File baseDir, File testSetFile) {
         // Direct child input (legacy)
         String directInput = getChildText(tcElem, "input");
         if (!directInput.isEmpty()) return new SourceRef(null, directInput, null, null);
 
         // Inline environment or source
-        SourceRef inline = extractSourceRef(tcElem, baseDir);
+        SourceRef inline = extractSourceRef(tcElem, baseDir, testSetFile);
         if (inline != null) return inline;
 
         // Referenced environment
@@ -578,7 +579,7 @@ public final class W3cCatalogLoader {
         return null;
     }
 
-    private StylesheetRef extractStylesheetRef(Element elem, Map<String, StylesheetRef> envSheets, File baseDir) {
+    private StylesheetRef extractStylesheetRef(Element elem, Map<String, StylesheetRef> envSheets, File baseDir, File testSetFile) {
         Element targetElem = null;
 
         // 1. Look for package or stylesheet with role="principal"
@@ -632,7 +633,8 @@ public final class W3cCatalogLoader {
             }
             String content = targetElem.getTextContent().trim();
             if (!content.isEmpty()) {
-                return new StylesheetRef(null, content, null);
+                String sysId = testSetFile != null ? testSetFile.toURI().toASCIIString() : null;
+                return new StylesheetRef(null, content, sysId);
             }
         }
 

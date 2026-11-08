@@ -87,7 +87,7 @@ public final class MathFunctions {
     }
 
     public static Sequence round(Sequence seq, Sequence precisionSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
         int prec = 0;
         if (precisionSeq != null && !precisionSeq.isEmpty()) {
             prec = (int) toDouble(precisionSeq);
@@ -124,7 +124,7 @@ public final class MathFunctions {
     }
 
     public static Sequence floor(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
         Item head = seq.head();
         if (head instanceof IntegerItem) return head;
         if (head instanceof DecimalValue dv) {
@@ -138,7 +138,7 @@ public final class MathFunctions {
     }
 
     public static Sequence ceiling(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
+        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
         Item head = seq.head();
         if (head instanceof IntegerItem) return head;
         if (head instanceof DecimalValue dv) {

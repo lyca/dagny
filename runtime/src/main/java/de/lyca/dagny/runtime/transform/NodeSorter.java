@@ -7,10 +7,15 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.TimeValue;
@@ -85,8 +90,8 @@ final class NodeSorter {
                 Item head = seq.head();
                 String rawStr = head != null ? head.stringValue() : "";
 
-                String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : "text";
-                if (dataType.contains("{")) {
+                String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : null;
+                if (dataType != null && dataType.contains("{")) {
                     dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
                 }
 
@@ -98,6 +103,8 @@ final class NodeSorter {
                     }
                 } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
                     keys[i][k] = head;
+                } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
+                    keys[i][k] = ((AtomicItem) head).asDouble();
                 } else {
                     keys[i][k] = rawStr;
                 }
@@ -117,6 +124,7 @@ final class NodeSorter {
 
                 Object v1 = keys[i1][k];
                 Object v2 = keys[i2][k];
+
                 int cmp = 0;
                 boolean v1Date = v1 instanceof DateTimeValue || v1 instanceof DateValue || v1 instanceof TimeValue || v1 instanceof DurationValue;
                 boolean v2Date = v2 instanceof DateTimeValue || v2 instanceof DateValue || v2 instanceof TimeValue || v2 instanceof DurationValue;
@@ -126,22 +134,18 @@ final class NodeSorter {
                 if (v1Date && v2Date && v1.getClass() != v2.getClass()) {
                     throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
                 }
+
                 if (v1 instanceof Double d1 && v2 instanceof Double d2) {
-                    if (Double.isNaN(d1) && Double.isNaN(d2)) {
-                        cmp = 0;
-                    } else if (Double.isNaN(d1)) {
-                        cmp = -1;
-                    } else if (Double.isNaN(d2)) {
-                        cmp = 1;
-                    } else {
-                        cmp = Double.compare(d1, d2);
-                    }
+                    if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
+                    else if (Double.isNaN(d1)) cmp = -1;
+                    else if (Double.isNaN(d2)) cmp = 1;
+                    else cmp = Double.compare(d1, d2);
                 } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
                     cmp = compareDateTimeValues(dt1, dt2);
-                } else if (v1 instanceof DateValue dv1 && v2 instanceof DateValue dv2) {
-                    cmp = compareDateValues(dv1, dv2);
-                } else if (v1 instanceof TimeValue tv1 && v2 instanceof TimeValue tv2) {
-                    cmp = compareTimeValues(tv1, tv2);
+                } else if (v1 instanceof DateValue d1 && v2 instanceof DateValue d2) {
+                    cmp = compareDateValues(d1, d2);
+                } else if (v1 instanceof TimeValue t1 && v2 instanceof TimeValue t2) {
+                    cmp = compareTimeValues(t1, t2);
                 } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
                     cmp = compareDurations(dur1, dur2, "XTDE1030");
                 } else {

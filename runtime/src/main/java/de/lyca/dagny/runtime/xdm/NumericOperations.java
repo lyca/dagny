@@ -37,7 +37,7 @@ public final class NumericOperations {
             if (t == AtomicType.INTEGER || t == AtomicType.DECIMAL || t == AtomicType.FLOAT || t == AtomicType.DOUBLE || t == AtomicType.UNTYPED_ATOMIC) {
                 return true;
             }
-            if ((t == AtomicType.STRING || t == AtomicType.ANY_URI) && isBackwardsCompatible()) {
+            if ((t == AtomicType.STRING || t == AtomicType.ANY_URI || t == AtomicType.BOOLEAN) && isBackwardsCompatible()) {
                 return true;
             }
         }
@@ -58,6 +58,9 @@ public final class NumericOperations {
     }
 
     public static double toPrecisionDouble(AtomicItem item) {
+        if (item instanceof BooleanValue bv && isBackwardsCompatible()) {
+            return bv.asBoolean() ? 1.0 : 0.0;
+        }
         if (item instanceof DoubleValue dv) return dv.value();
         if (item instanceof FloatValue fv) return fv.value();
         if (item instanceof UntypedAtomic ua) {
@@ -111,6 +114,9 @@ public final class NumericOperations {
     public static AtomicItem add(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(toPrecisionDouble(a) + toPrecisionDouble(b));
+        }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
                 a instanceof StringValue || b instanceof StringValue ||
@@ -136,6 +142,9 @@ public final class NumericOperations {
     public static AtomicItem subtract(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(toPrecisionDouble(a) - toPrecisionDouble(b));
+        }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
                 a instanceof StringValue || b instanceof StringValue ||
@@ -161,6 +170,9 @@ public final class NumericOperations {
     public static AtomicItem multiply(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(toPrecisionDouble(a) * toPrecisionDouble(b));
+        }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
                 a instanceof StringValue || b instanceof StringValue ||
@@ -186,6 +198,9 @@ public final class NumericOperations {
     public static AtomicItem divide(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(toPrecisionDouble(a) / toPrecisionDouble(b));
+        }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
                 a instanceof StringValue || b instanceof StringValue ||
@@ -257,6 +272,9 @@ public final class NumericOperations {
     public static AtomicItem mod(AtomicItem a, AtomicItem b) {
         checkNumericOrUntyped(a);
         checkNumericOrUntyped(b);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(toPrecisionDouble(a) % toPrecisionDouble(b));
+        }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
                 a instanceof StringValue || b instanceof StringValue ||
@@ -289,6 +307,9 @@ public final class NumericOperations {
 
     public static AtomicItem negate(AtomicItem a) {
         checkNumericOrUntyped(a);
+        if (isBackwardsCompatible()) {
+            return DoubleValue.of(-toPrecisionDouble(a));
+        }
         if (a instanceof IntegerValue(long x)) {
             if (x == Long.MIN_VALUE) {
                 return BigIntegerValue.of(BigInteger.valueOf(x).negate());

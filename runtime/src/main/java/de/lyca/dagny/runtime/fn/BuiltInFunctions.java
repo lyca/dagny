@@ -464,6 +464,9 @@ public final class BuiltInFunctions {
         if (item instanceof AnyUriValue auv) return auv.stringValue();
         if (item instanceof UntypedAtomic ua) return ua.stringValue();
         if (item instanceof XdmNode ni) return ni.stringValue();
+        if (de.lyca.dagny.runtime.xdm.NumericOperations.isBackwardsCompatible()) {
+            return item.stringValue();
+        }
         throw new XsltTypeError("XPTY0004", "Expected xs:string or xs:untypedAtomic, but got " + item.getClass().getSimpleName());
     }
 

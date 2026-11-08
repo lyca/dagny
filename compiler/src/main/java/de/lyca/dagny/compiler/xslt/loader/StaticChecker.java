@@ -345,17 +345,17 @@ public final class StaticChecker {
 
         for (TemplateRule tr : templates) {
             boolean isTopLevelRule = tr.declaringStylesheet() == null;
-            validateCallTemplatesInInstructions(tr.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(tr.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, tr.backwardsCompatible());
         }
         if (functions != null) {
             for (FunctionDefinition fn : functions) {
                 boolean isTopLevelFn = fn.declaringStylesheet() == null;
-                validateCallTemplatesInInstructions(fn.body(), namedTemplates, allTemplates, isPackage, isTopLevelFn);
+                validateCallTemplatesInInstructions(fn.body(), namedTemplates, allTemplates, isPackage, isTopLevelFn, false);
             }
         }
     }
 
-    private void validateCallTemplatesInInstructions(List<XsltInstruction> instructions, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule) {
+    private void validateCallTemplatesInInstructions(List<XsltInstruction> instructions, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule, boolean backwardsCompatible) {
         if (instructions == null) return;
         for (XsltInstruction inst : instructions) {
             if (inst instanceof CallTemplateInstruction call) {
@@ -392,6 +392,9 @@ public final class StaticChecker {
                                 }
                             }
                             if (targetParam == null) {
+                                if (backwardsCompatible || target.backwardsCompatible()) {
+                                    continue;
+                                }
                                 throw new XsltStaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
                             }
                             if (targetParam.asType() != null && wp.selectAst() != null) {
@@ -442,51 +445,52 @@ public final class StaticChecker {
                     }
                 }
             }
-            recurseCallTemplatesInInstruction(inst, namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            recurseCallTemplatesInInstruction(inst, namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         }
     }
 
-    private void recurseCallTemplatesInInstruction(XsltInstruction inst, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule) {
+    private void recurseCallTemplatesInInstruction(XsltInstruction inst, Map<String, TemplateRule> namedTemplates, Map<String, TemplateRule> allTemplates, boolean isPackage, boolean isTopLevelRule, boolean backwardsCompatible) {
         if (inst instanceof SequenceInstruction seq) {
-            validateCallTemplatesInInstructions(seq.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(seq.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof IfInstruction ifInst) {
-            validateCallTemplatesInInstructions(ifInst.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(ifInst.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof ChooseInstruction choose) {
             for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
-                validateCallTemplatesInInstructions(wc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+                validateCallTemplatesInInstructions(wc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             }
             if (choose.otherwise() != null) {
-                validateCallTemplatesInInstructions(choose.otherwise(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+                validateCallTemplatesInInstructions(choose.otherwise(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             }
         } else if (inst instanceof ForEachInstruction fe) {
-            validateCallTemplatesInInstructions(fe.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(fe.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof ForEachGroupInstruction feg) {
-            validateCallTemplatesInInstructions(feg.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(feg.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof IterateInstruction iter) {
-            validateCallTemplatesInInstructions(iter.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(iter.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             if (iter.onCompletion() != null) {
-                validateCallTemplatesInInstructions(iter.onCompletion().body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+                validateCallTemplatesInInstructions(iter.onCompletion().body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             }
         } else if (inst instanceof TryCatchInstruction tc) {
-            validateCallTemplatesInInstructions(tc.tryBody(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(tc.tryBody(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
-                validateCallTemplatesInInstructions(cc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+                validateCallTemplatesInInstructions(cc.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
             }
         } else if (inst instanceof LiteralResultElement lre) {
-            validateCallTemplatesInInstructions(lre.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            boolean bc = lre.backwardsCompatible() != null ? lre.backwardsCompatible() : backwardsCompatible;
+            validateCallTemplatesInInstructions(lre.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule, bc);
         } else if (inst instanceof ElementInstruction elem) {
-            validateCallTemplatesInInstructions(elem.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(elem.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof VariableInstruction var) {
-            validateCallTemplatesInInstructions(var.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(var.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof ParamInstruction param) {
-            validateCallTemplatesInInstructions(param.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(param.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof WithParamInstruction wp) {
-            validateCallTemplatesInInstructions(wp.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(wp.body(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof FallbackInstruction fb) {
-            validateCallTemplatesInInstructions(fb.instructions(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(fb.instructions(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         } else if (inst instanceof ForkInstruction fork) {
-            validateCallTemplatesInInstructions(fork.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
-            validateCallTemplatesInInstructions(fork.fallbacks(), namedTemplates, allTemplates, isPackage, isTopLevelRule);
+            validateCallTemplatesInInstructions(fork.children(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
+            validateCallTemplatesInInstructions(fork.fallbacks(), namedTemplates, allTemplates, isPackage, isTopLevelRule, backwardsCompatible);
         }
     }
 

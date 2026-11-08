@@ -10,16 +10,21 @@ import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.KeyDefinition;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -195,6 +200,25 @@ public final class KeyRuntime {
     }
 
     private static Object toKeyItem(Item itm, Collation collation) {
+        if (NumericOperations.isBackwardsCompatible()) {
+            if (itm instanceof DoubleValue dv) {
+                double d = dv.value();
+                if (d == (long) d && !Double.isInfinite(d) && !Double.isNaN(d)) {
+                    return CollationKeyWrapper.of(Long.toString((long) d), collation);
+                }
+            } else if (itm instanceof DecimalValue dec) {
+                BigDecimal bd = dec.value();
+                if (bd.remainder(BigDecimal.ONE).compareTo(BigDecimal.ZERO) == 0) {
+                    return CollationKeyWrapper.of(bd.toBigInteger().toString(), collation);
+                }
+            } else if (itm instanceof FloatValue fv) {
+                float f = fv.value();
+                if (f == (long) f && !Float.isInfinite(f) && !Float.isNaN(f)) {
+                    return CollationKeyWrapper.of(Long.toString((long) f), collation);
+                }
+            }
+            return CollationKeyWrapper.of(itm.stringValue(), collation);
+        }
         if (itm instanceof StringValue || itm instanceof UntypedAtomic || itm instanceof AnyUriValue) {
             return CollationKeyWrapper.of(itm.stringValue(), collation);
         }

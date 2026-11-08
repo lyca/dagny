@@ -112,6 +112,9 @@ public final class ConstantFolder {
             if (un.op() == UnaryOp.PLUS) {
                 return new LiteralExpr(ai, un.location(), un.staticType() != null ? un.staticType() : lit.staticType());
             } else if (un.op() == UnaryOp.MINUS) {
+                if (ai instanceof IntegerItem ii && ii.asLong() == 0) {
+                    return new UnaryExpr(un.op(), operand, un.location(), un.staticType());
+                }
                 try {
                     AtomicItem negated = NumericOperations.negate(ai);
                     return new LiteralExpr(negated, un.location(), un.staticType() != null ? un.staticType() : lit.staticType());

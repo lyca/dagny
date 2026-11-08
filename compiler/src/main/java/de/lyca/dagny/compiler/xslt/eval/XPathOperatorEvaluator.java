@@ -593,8 +593,35 @@ final class XPathOperatorEvaluator {
         }
     }
 
+    private static boolean containsNode(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return false;
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            if (it.next() instanceof XdmNode) return true;
+        }
+        return false;
+    }
+
     static Sequence compare(Sequence left, Sequence right, DoublePredicate numOp, StringPredicate strOp, DynamicContext ctx, boolean isValueComp) {
         if (left.isEmpty() || right.isEmpty()) return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
+        boolean bc = !isValueComp && isBackwardsCompatible(ctx);
+        if (bc) {
+            boolean isEq = (numOp.test(0, 0) && !numOp.test(1, 0)) || (!numOp.test(0, 0) && numOp.test(1, 0));
+            boolean leftHasBool = left.size() == 1 && left.head() instanceof BooleanValue;
+            boolean rightHasBool = right.size() == 1 && right.head() instanceof BooleanValue;
+            if (isEq && (leftHasBool || rightHasBool)) {
+                boolean b1 = leftHasBool ? ((BooleanValue) left.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(left);
+                boolean b2 = rightHasBool ? ((BooleanValue) right.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(right);
+                return BooleanValue.of(numOp.test(0, 0) ? b1 == b2 : b1 != b2);
+            }
+            boolean leftHasNode = containsNode(left);
+            boolean rightHasNode = containsNode(right);
+            if (!leftHasNode && !rightHasNode && !isEq) {
+                double d1 = BuiltInFunctions.toDouble(left);
+                double d2 = BuiltInFunctions.toDouble(right);
+                return BooleanValue.of(numOp.test(d1, d2));
+            }
+        }
         Sequence atomLeft = XdmCoercion.atomize(left);
         Sequence atomRight = XdmCoercion.atomize(right);
         if (atomLeft.isEmpty() || atomRight.isEmpty()) return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
@@ -909,11 +936,17 @@ final class XPathOperatorEvaluator {
     }
 
     static Sequence arithmetic(Sequence left, Sequence right, BinaryOp op, DynamicContext ctx) {
-        if (left.isEmpty() || right.isEmpty()) return Sequence.empty();
-        Sequence atomLeft = XdmCoercion.atomize(left);
-        Sequence atomRight = XdmCoercion.atomize(right);
-        if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
-        if (!isBackwardsCompatible(ctx) && (atomLeft.size() > 1 || atomRight.size() > 1)) {
+        boolean bc = isBackwardsCompatible(ctx);
+        if (!bc && (left.isEmpty() || right.isEmpty())) return Sequence.empty();
+        Sequence atomLeft = left.isEmpty() && bc ? DoubleValue.NaN : XdmCoercion.atomize(left);
+        Sequence atomRight = right.isEmpty() && bc ? DoubleValue.NaN : XdmCoercion.atomize(right);
+        if (bc) {
+            if (atomLeft.isEmpty()) atomLeft = DoubleValue.NaN;
+            if (atomRight.isEmpty()) atomRight = DoubleValue.NaN;
+        } else {
+            if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
+        }
+        if (!bc && (atomLeft.size() > 1 || atomRight.size() > 1)) {
             throw new XsltTypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
         }
         Item l = atomLeft.head();
