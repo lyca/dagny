@@ -712,161 +712,15 @@ public final class AstInstructionEvaluator {
                     evaluateFunctionInstructions(store, contextNode, choose.otherwise(), resultItems);
                 }
             } else if (inst instanceof ForEachInstruction fe) {
-                XPathNode feSelectAst = fe.selectAst();
-                if (fe.sorts() != null && !fe.sorts().isEmpty()) {
-                    int[] nodes = TransformRuntime.selectNodes(store, contextNode, feSelectAst);
-                    nodes = sortNodes(store, contextNode, nodes,
-                            fe.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new),
-                            fe.sorts().stream().map(SortInstruction::order).toArray(String[]::new),
-                            fe.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new),
-                            fe.sorts().stream().map(SortInstruction::lang).toArray(String[]::new),
-                            fe.sorts().stream().map(SortInstruction::caseOrder).toArray(String[]::new),
-                            fe.sorts().stream().map(SortInstruction::collation).toArray(String[]::new),
-                            fe.defaultCollation());
-                    for (int j = 0; j < nodes.length; j++) {
-                        TransformRuntime.pushIteration(j + 1, nodes.length);
-                        TransformRuntime.pushScope();
-                        TransformRuntime.enterTemplateRuleAbsent();
-                        try {
-                            evaluateFunctionInstructions(store, nodes[j], fe.body(), resultItems);
-                        } finally {
-                            TransformRuntime.exitTemplateRuleAbsent();
-                            TransformRuntime.popScope();
-                            TransformRuntime.popIteration();
-                        }
-                    }
-                } else {
-                    ForEachExecutionState state = TransformRuntime.prepareForEach(store, contextNode, feSelectAst);
-                    while (state.advance()) {
-                        TransformRuntime.pushIteration(state.position(), state.size(), state.currentItem());
-                        TransformRuntime.pushScope();
-                        TransformRuntime.enterTemplateRuleAbsent();
-                        try {
-                            evaluateFunctionInstructions(state.currentStore(), state.currentNodeId(), fe.body(), resultItems);
-                        } finally {
-                            TransformRuntime.exitTemplateRuleAbsent();
-                            TransformRuntime.popScope();
-                            TransformRuntime.popIteration();
-                        }
-                    }
-                }
+                AstIterationHelper.executeForEach(fe, store, contextNode, resultItems);
             } else if (inst instanceof MergeInstruction mi) {
-                MergeExecutionState state = MergePreparer.prepareMerge(store, contextNode, mi);
-                for (int g = 0; g < state.groupCount(); g++) {
-                    state.enterGroup(g);
-                    try {
-                        evaluateFunctionInstructions(state.getGroupInitialStore(g), state.getGroupInitialNode(g), mi.actionChildren(), resultItems);
-                    } finally {
-                        state.exitGroup();
-                    }
-                }
+                AstIterationHelper.executeMerge(mi, store, contextNode, resultItems);
             } else if (inst instanceof ForEachGroupInstruction feg) {
-                XPathNode fegSelectAst = feg.selectAst();
-                XPathNode groupByAst = feg.groupByAst();
-                XPathNode groupAdjacentAst = feg.groupAdjacentAst();
-                XPathNode groupStartingWithAst = feg.groupStartingWithAst();
-                XPathNode groupEndingWithAst = feg.groupEndingWithAst();
-                GroupExecutionState state = prepareForEachGroup(
-                        store, contextNode, fegSelectAst, groupByAst, groupAdjacentAst,
-                        groupStartingWithAst, groupEndingWithAst,
-                        feg.collation(), feg.defaultCollation(), feg.composite(),
-                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new) : null,
-                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
-                        feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
-                );
-                for (int g = 0; g < state.groupCount(); g++) {
-                    state.enterGroup(g, feg.bindGroup(), feg.bindGroupingKey());
-                    TransformRuntime.enterTemplateRuleAbsent();
-                    try {
-                        evaluateFunctionInstructions(store, state.getGroupInitialNode(g), feg.body(), resultItems);
-                    } finally {
-                        TransformRuntime.exitTemplateRuleAbsent();
-                        state.exitGroup();
-                    }
-                }
+                AstIterationHelper.executeForEachGroup(feg, store, contextNode, resultItems);
             } else if (inst instanceof IterateInstruction iter) {
-                TransformRuntime.pushIterateScope();
-                try {
-                    for (ParamInstruction p : iter.params()) {
-                        if (p.selectAst() != null) {
-                            TransformRuntime.bindIterateParam(store, contextNode, p.name(), p.selectAst());
-                        } else if (p.body() != null && !p.body().isEmpty()) {
-                            List<Item> pItems = new ArrayList<>();
-                            evaluateFunctionInstructions(store, contextNode, p.body(), pItems);
-                            Sequence pSeq = Sequence.of(pItems.toArray(Item[]::new));
-                            @SuppressWarnings("unchecked")
-                            Map<String, Sequence> scope = (Map<String, Sequence>) TransformRuntime.getController().iterateStack().peek();
-                            if (scope != null) {
-                                scope.put(p.name(), pSeq);
-                            }
-                        } else {
-                            TransformRuntime.bindIterateParamLiteral(p.name(), "");
-                        }
-                    }
-                    Controller ctrl = TransformRuntime.getController();
-                    XPathNode iterSelectAst = iter.selectAst();
-                    IterateExecutionState state = TransformRuntime.prepareIterate(ctrl, store, contextNode, iterSelectAst);
-                    try {
-                        boolean broken = false;
-                        while (state.advance(ctrl)) {
-                            TransformRuntime.pushIteration(state.position(), state.size());
-                            TransformRuntime.enterIterateBody();
-                            try {
-                                evaluateFunctionInstructions(store, state.currentContextNode(), iter.body(), resultItems);
-                            } finally {
-                                TransformRuntime.exitIterateBody();
-                                TransformRuntime.popIteration();
-                            }
-                            if (TransformRuntime.isIterateBreak()) {
-                                broken = true;
-                                TransformRuntime.clearIterateBreak();
-                                break;
-                            }
-                            TransformRuntime.advanceIterateParams();
-                        }
-                        if (!broken && iter.onCompletion() != null) {
-                            TransformRuntime.enterIterateBody();
-                            try {
-                                XPathNode compSelectAst = iter.onCompletion().selectAst();
-                                if (compSelectAst != null) {
-                                    Sequence s = evalSequence(store, contextNode, compSelectAst);
-                                    SequenceIterator sit = s.iterate();
-                                    while (sit.hasNext()) {
-                                        resultItems.add(sit.next());
-                                    }
-                                }
-                                if (iter.onCompletion().body() != null && !iter.onCompletion().body().isEmpty()) {
-                                    evaluateFunctionInstructions(store, contextNode, iter.onCompletion().body(), resultItems);
-                                }
-                            } finally {
-                                TransformRuntime.exitIterateBody();
-                            }
-                        }
-                    } finally {
-                        state.close(ctrl);
-                    }
-                } finally {
-                    TransformRuntime.popIterateScope();
-                }
+                AstIterationHelper.executeIterate(iter, store, contextNode, resultItems);
             } else if (inst instanceof NextIterationInstruction nextIter) {
-                for (WithParamInstruction wp : nextIter.withParams()) {
-                    String asTypeStr = wp.asType() != null ? wp.asType().toString() : null;
-                    if (wp.selectAst() != null) {
-                        TransformRuntime.setNextIterateParam(store, contextNode, wp.name(), wp.selectAst(), asTypeStr);
-                    } else if (wp.body() != null && !wp.body().isEmpty()) {
-                        List<Item> wpItems = new ArrayList<>();
-                        evaluateFunctionInstructions(store, contextNode, wp.body(), wpItems);
-                        Sequence wpSeq = Sequence.of(wpItems.toArray(Item[]::new));
-                        if (asTypeStr != null) {
-                            wpSeq = TypeValidator.validateAndCoerce(wp.name(), wpSeq, asTypeStr, "XTTE0590");
-                        }
-                        @SuppressWarnings("unchecked")
-                        Map<String, Sequence> scope = (Map<String, Sequence>) TransformRuntime.getController().iterateStack().peek();
-                        if (scope != null) {
-                            scope.put(wp.name(), wpSeq);
-                        }
-                    }
-                }
+                AstIterationHelper.executeNextIteration(nextIter, store, contextNode);
             } else if (inst instanceof VariableInstruction var) {
                 if (var.selectAst() != null) {
                     bindVariable(store, contextNode, var.name(), var.selectAst(), var.asType() != null ? var.asType().toString() : null);
@@ -882,18 +736,7 @@ public final class AstInstructionEvaluator {
                     bindVariableLiteral(var.name(), "", var.asType() != null ? var.asType().toString() : null);
                 }
             } else if (inst instanceof BreakInstruction brk) {
-                XPathNode brkSelectAst = brk.selectAst();
-                if (brkSelectAst != null) {
-                    Sequence s = evalSequence(store, contextNode, brkSelectAst);
-                    SequenceIterator sit = s.iterate();
-                    while (sit.hasNext()) {
-                        resultItems.add(sit.next());
-                    }
-                }
-                if (brk.body() != null && !brk.body().isEmpty()) {
-                    evaluateFunctionInstructions(store, contextNode, brk.body(), resultItems);
-                }
-                TransformRuntime.triggerIterateBreak();
+                AstIterationHelper.executeBreak(brk, store, contextNode, resultItems);
             } else if (inst instanceof LiteralResultElement lre) {
                 NodeItem elemItem = constructElementFromInstruction(store, contextNode, lre);
                 if (elemItem != null) {
@@ -1401,381 +1244,35 @@ public final class AstInstructionEvaluator {
     }
 
     public static Sequence evaluateDynamicSequence(NodeStore store, int contextNode, EvaluateInstruction inst) {
-        if (inst == null) {
-            return null;
-        }
-        Controller ctrl = TransformRuntime.getController();
-        if (ctrl != null && !ctrl.dynamicEvaluationEnabled()) {
-            throw new XsltDynamicError("XTDE3175", "Dynamic evaluation of XPath expressions via xsl:evaluate is disabled");
-        }
-
-        Map<String, Sequence> targetVars = new HashMap<>();
-        if (inst.withParams() != null && !inst.withParams().isEmpty()) {
-            for (WithParamInstruction wp : inst.withParams()) {
-                Sequence val = Sequence.empty();
-                XPathNode wpAst = wp.selectAst();
-                if (wpAst != null) {
-                    val = XPathEvaluator.eval(wpAst, store, contextNode, Collections.emptyMap());
-                } else if (wp.body() != null && !wp.body().isEmpty()) {
-                    boolean allText = wp.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
-                    if (allText) {
-                        StringBuilder sb = new StringBuilder();
-                        for (XsltInstruction child : wp.body()) {
-                            if (child instanceof LiteralText lt) sb.append(lt.text());
-                            else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                        }
-                        val = StringValue.of(sb.toString());
-                    } else {
-                        List<Item> pItems = new ArrayList<>();
-                        evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
-                        val = Sequence.of(pItems.toArray(Item[]::new));
-                    }
-                }
-                if (wp.asType() != null) {
-                    val = TypeValidator.validateAndCoerceFunctionParam("with-param " + wp.name(), val, wp.asType());
-                }
-                targetVars.put(wp.name(), val);
-                if (wp.name().startsWith("Q{")) {
-                    int close = wp.name().indexOf('}');
-                    if (close > 0) {
-                        targetVars.put(wp.name().substring(close + 1), val);
-                    }
-                } else {
-                    int colon = wp.name().indexOf(':');
-                    if (colon > 0) {
-                        targetVars.put(wp.name().substring(colon + 1), val);
-                    }
-                }
-            }
-        }
-        if (inst.withParamsAst() != null) {
-            Sequence wpSeq = XPathEvaluator.eval(inst.withParamsAst(), store, contextNode, Collections.emptyMap());
-            if (!wpSeq.isEmpty()) {
-                Item head = wpSeq.head();
-                if (head instanceof MapItem mapItem) {
-                    for (Map.Entry<Item, Sequence> entry : mapItem.asMap().entrySet()) {
-                        Item key = entry.getKey();
-                        if (!(key instanceof QNameValue qn)) {
-                            throw new XsltTypeError("XTTE3165", "Keys in with-params map must be xs:QName, found: " + key.toString());
-                        }
-                        String paramName = qn.localName();
-                        if (qn.prefix() != null && !qn.prefix().isEmpty()) {
-                            paramName = qn.prefix() + ":" + paramName;
-                        }
-                        if (qn.namespaceUri() != null && !qn.namespaceUri().isEmpty()) {
-                            targetVars.put("Q{" + qn.namespaceUri() + "}" + qn.localName(), entry.getValue());
-                        }
-                        targetVars.put(paramName, entry.getValue());
-                        targetVars.put(qn.localName(), entry.getValue());
-                    }
-                } else {
-                    throw new XsltTypeError("XTTE3165", "with-params must evaluate to a map");
-                }
-            }
-        }
-
-        Item targetContextItem = null;
-        boolean isFocusAbsent = false;
-        if (inst.contextItemAst() != null) {
-            Sequence ciSeq = XPathEvaluator.eval(inst.contextItemAst(), store, contextNode, Collections.emptyMap());
-            if (ciSeq.isEmpty()) {
-                isFocusAbsent = true;
-            } else if (ciSeq.size() > 1) {
-                throw new XsltTypeError("XTTE3210", "context-item expression evaluated to sequence of length > 1: " + ciSeq.size());
-            } else {
-                targetContextItem = ciSeq.head();
-            }
-        } else {
-            isFocusAbsent = true;
-        }
-
-        Map<String, String> dynamicNamespaces = new HashMap<>(inst.staticNamespaces());
-        if (inst.namespaceContextAst() != null) {
-            Sequence ncSeq = XPathEvaluator.eval(inst.namespaceContextAst(), store, contextNode, Collections.emptyMap());
-            if (ncSeq.size() != 1 || !(ncSeq.head() instanceof NodeItem ni && ni.nodeStore().getNodeKind(ni.nodeId()) == NodeKind.ELEMENT)) {
-                throw new XsltTypeError("XTTE3170", "namespace-context must evaluate to a single element node");
-            }
-            NodeItem elemNode = (NodeItem) ncSeq.head();
-            Map<String, String> inScope = elemNode.nodeStore().getInScopeNamespaces(elemNode.nodeId());
-            dynamicNamespaces.putAll(inScope);
-        }
-
-        String baseUri = inst.baseUriAvt() != null ? TransformRuntime.evaluateAvt(store, contextNode, inst.baseUriAvt()) : null;
-        boolean isSchemaAware = false;
-        if (inst.schemaAwareAvt() != null) {
-            String saVal = TransformRuntime.evaluateAvt(store, contextNode, inst.schemaAwareAvt()).trim();
-            if ("yes".equals(saVal) || "true".equals(saVal) || "1".equals(saVal)) {
-                isSchemaAware = true;
-            } else if ("no".equals(saVal) || "false".equals(saVal) || "0".equals(saVal)) {
-                isSchemaAware = false;
-            } else {
-                throw new XsltDynamicError("XTDE0030", "Invalid effective value for schema-aware attribute on xsl:evaluate: " + saVal);
-            }
-        }
-
-        String dynamicQuery = null;
-        if (inst.xpathAst() != null) {
-            Sequence qSeq = XPathEvaluator.eval(inst.xpathAst(), store, contextNode, Collections.emptyMap());
-            if (!qSeq.isEmpty()) {
-                dynamicQuery = qSeq.head().stringValue();
-            }
-        } else if (inst.xpath() != null) {
-            dynamicQuery = inst.xpath();
-        }
-
-        if (dynamicQuery == null) {
-            return null;
-        }
-
-        XPathNode dynamicAst;
-        try {
-            String defaultElemNs = inst.xpathDefaultNamespace();
-            if (inst.namespaceContextAst() != null && dynamicNamespaces.containsKey("")) {
-                defaultElemNs = dynamicNamespaces.get("");
-            }
-            dynamicAst = XPathParser.parse(dynamicQuery, defaultElemNs, dynamicNamespaces);
-        } catch (Exception e) {
-            throw new XsltDynamicError("XTDE3160", "Syntax error in dynamic XPath expression [" + dynamicQuery + "]: " + e.getMessage(), e);
-        }
-
-        int targetNodeId = (targetContextItem instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;
-        NodeStore targetStore = (targetContextItem instanceof NodeItem ni) ? ni.nodeStore() : store;
-
-        XPathEvaluator.DynamicContext dynCtx = new XPathEvaluator.DynamicContext(
-                targetStore,
-                targetNodeId,
-                1, 1,
-                targetVars,
-                targetContextItem,
-                targetNodeId,
-                targetContextItem,
-                false,
-                isFocusAbsent,
-                true,
-                baseUri,
-                isSchemaAware,
-                inst.defaultCollation()
-        );
-
-        boolean prevDyn = ctrl != null && ctrl.dynamicEvaluation();
-        if (ctrl != null) {
-            ctrl.setDynamicEvaluation(true);
-        }
-        Sequence result;
-        try {
-            result = XPathEvaluator.eval(dynamicAst, dynCtx);
-        } finally {
-            if (ctrl != null) {
-                ctrl.setDynamicEvaluation(prevDyn);
-            }
-        }
-
-        if (inst.asType() != null) {
-            result = TypeValidator.validateAndCoerceFunctionReturn("xsl:evaluate as", result, inst.asType());
-        }
-        return result;
+        return AstDynamicEvaluator.evaluateDynamicSequence(store, contextNode, inst);
     }
 
     public static void evaluateDynamic(NodeStore store, int contextNode, EvaluateInstruction inst, XmlSerializer serializer) {
-        Sequence result = evaluateDynamicSequence(store, contextNode, inst);
-        if (result == null) {
-            return;
-        }
-
-        if (serializer instanceof CaptureSerializer cs && cs.getElementDepth() == 0) {
-            cs.setCapturedSequence(result);
-        }
-
-        TransformRuntime.recordTemplateItems(result);
-
-        if (result != null && !result.isEmpty()) {
-            SequenceIterator it = result.iterate();
-            boolean first = true;
-            while (it.hasNext()) {
-                Item item = it.next();
-                if (item instanceof NodeItem ni) {
-                    CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
-                } else if (item instanceof de.lyca.dagny.runtime.xdm.FunctionItem) {
-                    // Function items cannot be serialized as characters
-                } else {
-                    if (!first && result.size() > 1) {
-                        serializer.characters(" ", false);
-                    }
-                    serializer.characters(item.stringValue(), false);
-                }
-                first = false;
-            }
-        }
+        AstDynamicEvaluator.evaluateDynamic(store, contextNode, inst, serializer);
     }
 
     public static String evaluateAvt(NodeStore store, int contextNode, String avtPattern) {
-        if (avtPattern == null || !avtPattern.contains("{")) {
-            return avtPattern != null ? avtPattern : "";
-        }
-        if (avtPattern.startsWith("{@") && avtPattern.endsWith("}") && avtPattern.indexOf('{', 1) == -1 && !avtPattern.contains("$")) {
-            String attrName = avtPattern.substring(2, avtPattern.length() - 1);
-            for (int a = store.getFirstAttribute(contextNode); a != -1; a = store.getNextAttribute(a)) {
-                int code = store.getNameCode(a);
-                if (code != -1 && store.getNamePool().getLocalName(code).equals(attrName)) {
-                    return store.getRawValue(a).toString();
-                }
-            }
-            return "";
-        }
-        return evaluateAvt(store, contextNode, AttributeValueTemplate.parse(avtPattern));
+        return AstAvtEvaluator.evaluateAvt(store, contextNode, avtPattern);
     }
 
     public static String evaluateAvt(NodeStore store, int contextNode, AttributeValueTemplate avt) {
-        if (avt == null || avt.parts().isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (var part : avt.parts()) {
-            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
-                sb.append(lit.text());
-            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
-                if (exp.ast() == null) {
-                    continue;
-                }
-                Controller ctrl = Controller.current();
-                int curPos = ctrl != null ? ctrl.currentPosition() : 0;
-                int curSz = ctrl != null ? ctrl.currentSize() : 0;
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
-                Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
-                if (!res.isEmpty()) {
-                    List<Item> merged = new ArrayList<>(res.size());
-                    StringBuilder pendingText = null;
-                    var rawIt = res.iterate();
-                    while (rawIt.hasNext()) {
-                        Item itm = rawIt.next();
-                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
-                            String s = xn.stringValue();
-                            if (s != null && !s.isEmpty()) {
-                                if (pendingText == null) pendingText = new StringBuilder(s);
-                                else pendingText.append(s);
-                            }
-                        } else {
-                            if (pendingText != null) {
-                                merged.add(StringValue.of(pendingText.toString()));
-                                pendingText = null;
-                            }
-                            merged.add(itm);
-                        }
-                    }
-                    if (pendingText != null) {
-                        merged.add(StringValue.of(pendingText.toString()));
-                    }
-                    res = Sequence.of(merged.toArray(Item[]::new));
-                }
-                res = XdmCoercion.atomize(res);
-                if (ctrl != null && ctrl.isBackwardsCompatible()) {
-                    if (!res.isEmpty()) {
-                        sb.append(res.head().stringValue());
-                    }
-                } else {
-                    var it = res.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
-                    }
-                }
-            }
-        }
-        return sb.toString();
+        return AstAvtEvaluator.evaluateAvt(store, contextNode, avt);
     }
 
     public static String evaluateAvtObject(NodeStore store, int contextNode, Object avt) {
-        if (avt instanceof AttributeValueTemplate avtObj) {
-            return evaluateAvt(store, contextNode, avtObj);
-        } else if (avt instanceof String s) {
-            return evaluateAvt(store, contextNode, s);
-        }
-        return avt != null ? avt.toString() : "";
+        return AstAvtEvaluator.evaluateAvtObject(store, contextNode, avt);
     }
 
     public static String evaluateAvtItem(Item item, Object avt) {
-        return evaluateAvtItem(Controller.current(), item, avt);
+        return AstAvtEvaluator.evaluateAvtItem(item, avt);
     }
 
     public static String evaluateAvtItem(Controller controller, Item item, Object avt) {
-        if (avt == null) return "";
-        if (avt instanceof String s && !s.contains("{")) return s;
-        if (item instanceof NodeItem ni) {
-            return evaluateAvtObject(ni.nodeStore(), ni.nodeId(), avt);
-        }
-        if (item instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni && avt instanceof String s) {
-            if (s.startsWith("{@") && s.endsWith("}")) {
-                String attrName = s.substring(2, s.length() - 1);
-                String val = sni.getAttributeValue(attrName);
-                return val != null ? val : "";
-            }
-        }
-        AttributeValueTemplate avtObj = (avt instanceof AttributeValueTemplate a) ? a : AttributeValueTemplate.parse(avt.toString());
-        if (avtObj == null || avtObj.parts().isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (var part : avtObj.parts()) {
-            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
-                sb.append(lit.text());
-            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
-                if (exp.ast() == null) {
-                    continue;
-                }
-                Controller ctrl = controller != null ? controller : Controller.current();
-                int curPos = ctrl != null ? ctrl.currentPosition() : 0;
-                int curSz = ctrl != null ? ctrl.currentSize() : 0;
-                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
-                Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
-                if (!res.isEmpty()) {
-                    List<Item> merged = new ArrayList<>(res.size());
-                    StringBuilder pendingText = null;
-                    var rawIt = res.iterate();
-                    while (rawIt.hasNext()) {
-                        Item itm = rawIt.next();
-                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
-                            String s = xn.stringValue();
-                            if (s != null && !s.isEmpty()) {
-                                if (pendingText == null) pendingText = new StringBuilder(s);
-                                else pendingText.append(s);
-                            }
-                        } else {
-                            if (pendingText != null) {
-                                merged.add(StringValue.of(pendingText.toString()));
-                                pendingText = null;
-                            }
-                            merged.add(itm);
-                        }
-                    }
-                    if (pendingText != null) {
-                        merged.add(StringValue.of(pendingText.toString()));
-                    }
-                    res = Sequence.of(merged.toArray(Item[]::new));
-                }
-                res = XdmCoercion.atomize(res);
-                if (ctrl != null && ctrl.isBackwardsCompatible()) {
-                    if (!res.isEmpty()) {
-                        sb.append(res.head().stringValue());
-                    }
-                } else {
-                    var it = res.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
-                    }
-                }
-            }
-        }
-        return sb.toString();
+        return AstAvtEvaluator.evaluateAvtItem(controller, item, avt);
     }
 
     private static String evalAvtOpt(NodeStore store, int contextNode, String avtPattern) {
-        if (avtPattern == null) return null;
-        return evaluateAvt(store, contextNode, avtPattern);
+        return AstAvtEvaluator.evalAvtOpt(store, contextNode, avtPattern);
     }
 
     public static Map<String, String> resolveMergedCharMaps(Map<String, String> baseMaps, String useCharacterMaps, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet) {
