@@ -87,7 +87,7 @@ public class CaptureSerializer extends XmlSerializer {
                 p.indent(),
                 p.mediaType(),
                 true, // Suppress XML declaration header for temporary captured trees
-                p.standalone(),
+                "omit",
                 p.version(),
                 p.characterMaps(),
                 p.escapeUriAttributes(),

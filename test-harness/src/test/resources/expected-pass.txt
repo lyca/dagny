@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10210
+# Total passing test cases: 10212
 accept-001
 accept-001a
 accept-002
@@ -2862,6 +2862,7 @@ higher-order-functions-048
 higher-order-functions-049
 higher-order-functions-050
 higher-order-functions-051
+higher-order-functions-052
 higher-order-functions-053
 higher-order-functions-054
 higher-order-functions-055
@@ -2876,6 +2877,7 @@ higher-order-functions-063
 higher-order-functions-064
 higher-order-functions-065
 higher-order-functions-066
+higher-order-functions-067
 higher-order-functions-068
 higher-order-functions-069
 higher-order-functions-070

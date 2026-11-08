@@ -64,7 +64,8 @@ final class XPathFunctionEvaluator {
                         localVars.put(paramName.substring(colon + 1), argVal);
                     }
                 }
-                DynamicContext innerCtx = ctx.forFunctionBody(localVars, localSlots).withInsideFunctionItem(true);
+                DynamicContext baseCtx = (callContext instanceof DynamicContext dc) ? dc : ctx;
+                DynamicContext innerCtx = baseCtx.forFunctionBody(localVars, localSlots).withInsideFunctionItem(true).withoutFocus();
                 Sequence res = XPathEvaluator.eval(inlineFn.body(), innerCtx);
                 if (inlineFn.returnType() != null) {
                     res = TypeValidator.validateAndCoerceFunctionReturn("inline function return", res, inlineFn.returnType());

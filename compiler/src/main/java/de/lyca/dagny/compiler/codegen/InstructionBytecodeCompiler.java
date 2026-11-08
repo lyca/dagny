@@ -1238,14 +1238,9 @@ final class InstructionBytecodeCompiler {
                         tryBlock.aload(2); // store
                         tryBlock.iload(3); // contextNode
                         BytecodeCompiler.emitXPathNode(tryBlock, constantPool, BytecodeCompiler.resolveAst(tc.selectAst(), tc.select(), stylesheet), cdXPathNode);
-                        tryBlock.invokestatic(cdHelper, "evaluateString",
-                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                        tryBlock.astore(trySelectSlot);
                         tryBlock.aload(4);
-                        tryBlock.aload(trySelectSlot);
-                        tryBlock.iconst_0();
-                        tryBlock.invokevirtual(cdXmlSerializer, "characters",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                        tryBlock.invokestatic(cdCopyRuntime, "sequence",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer));
                     }
 
                     if (tc.tryBody() != null && !tc.tryBody().isEmpty()) {
@@ -1285,14 +1280,9 @@ final class InstructionBytecodeCompiler {
                             catchBlock.aload(2); // store
                             catchBlock.iload(3); // contextNode
                             BytecodeCompiler.emitXPathNode(catchBlock, constantPool, BytecodeCompiler.resolveAst(cc.selectAst(), cc.select(), stylesheet), cdXPathNode);
-                            catchBlock.invokestatic(cdHelper, "evaluateString",
-                                    MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                            catchBlock.astore(catchSelectSlot);
                             catchBlock.aload(4);
-                            catchBlock.aload(catchSelectSlot);
-                            catchBlock.iconst_0();
-                            catchBlock.invokevirtual(cdXmlSerializer, "characters",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdCharSequence, ConstantDescs.CD_boolean));
+                            catchBlock.invokestatic(cdCopyRuntime, "sequence",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer));
                         }
 
                         if (cc.body() != null && !cc.body().isEmpty()) {

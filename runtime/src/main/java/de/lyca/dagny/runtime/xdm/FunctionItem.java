@@ -32,7 +32,7 @@ public interface FunctionItem extends Item {
 
     @Override
     default String stringValue() {
-        throw new XsltTypeError("FOTY0013", "Function item does not have a string value");
+        throw new XsltTypeError("FOTY0014", "Function item does not have a string value");
     }
 
     /**

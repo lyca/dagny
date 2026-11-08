@@ -154,6 +154,11 @@ public final class TypeValidator {
 
                 @Override
                 public Sequence invoke(List<Sequence> args) {
+                    return invoke(args, null);
+                }
+
+                @Override
+                public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
                     List<Sequence> fnArgs = new ArrayList<>();
                     List<SequenceType> expectedArgTypes = (fn.parameterTypes() != null && fn.parameterTypes().size() == tft.paramTypes().size())
                             ? fn.parameterTypes()
@@ -164,7 +169,7 @@ public final class TypeValidator {
                         if (i < tft.paramTypes().size()) {
                             SequenceType wrapperType = tft.paramTypes().get(i);
                             if (wrapperType != null && !wrapperType.matches(a)) {
-                                Sequence coercedArg = coerceToType(a, wrapperType.toString());
+                                Sequence coercedArg = coerceFunctionParamToType(a, wrapperType.toString());
                                 if (!wrapperType.matches(coercedArg)) {
                                     throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType);
                                 }
@@ -174,7 +179,7 @@ public final class TypeValidator {
                         if (i < expectedArgTypes.size()) {
                             SequenceType fnType = expectedArgTypes.get(i);
                             if (fnType != null && !fnType.matches(a)) {
-                                Sequence coercedArg = coerceToType(a, fnType.toString());
+                                Sequence coercedArg = coerceFunctionParamToType(a, fnType.toString());
                                 if (!fnType.matches(coercedArg)) {
                                     throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType);
                                 }
@@ -184,7 +189,7 @@ public final class TypeValidator {
                         fnArgs.add(a);
                     }
 
-                    Sequence res = fn.invoke(fnArgs);
+                    Sequence res = fn.invoke(fnArgs, callContext);
 
                     if (tft.returnType() != null && !tft.returnType().matches(res)) {
                         Sequence coercedRes = coerceToType(res, tft.returnType().toString());

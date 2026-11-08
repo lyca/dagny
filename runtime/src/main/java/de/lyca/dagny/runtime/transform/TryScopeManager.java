@@ -25,7 +25,7 @@ public final class TryScopeManager {
                             : OutputProperties.DEFAULT);
             OutputProperties sanitized = new OutputProperties(
                     p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
-                    p.encoding(), p.indent(), p.mediaType(), true, p.standalone(), p.version(),
+                    p.encoding(), p.indent(), p.mediaType(), true, "omit", p.version(),
                     p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
                     p.htmlVersion(), p.allowDuplicateNames()
             );

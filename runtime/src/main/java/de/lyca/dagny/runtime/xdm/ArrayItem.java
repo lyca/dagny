@@ -145,7 +145,7 @@ public final class ArrayItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new XsltTypeError("FOTY0013", "An array does not have a string value");
+        throw new XsltTypeError("FOTY0014", "An array does not have a string value");
     }
 
     @Override

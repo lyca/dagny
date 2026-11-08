@@ -176,7 +176,7 @@ public final class MapItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new XsltTypeError("FOTY0013", "A map does not have a string value");
+        throw new XsltTypeError("FOTY0014", "A map does not have a string value");
     }
 
     @Override

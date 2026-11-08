@@ -895,7 +895,7 @@ final class XPathContextFunctionEvaluator {
 
             @Override
             public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx.withoutFocus();
+                DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
                 return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), finalFDef.name(), args);
             }
 
@@ -1206,7 +1206,8 @@ final class XPathContextFunctionEvaluator {
                     if ("abstract".equals(fDef.visibility())) {
                         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + fName + "#" + finalArity);
                     }
-                    return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fName, args);
+                    DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
+                    return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), fName, args);
                 }
                 @Override
                 public int arity() { return finalArity; }
