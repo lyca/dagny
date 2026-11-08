@@ -323,10 +323,22 @@ public class XmlSerializer {
         return hasWrittenContent;
     }
 
+    private final java.util.ArrayDeque<Integer> documentDepthStack = new java.util.ArrayDeque<>();
+
     public void startDocument() {
+        try {
+            closeCdataIfNeeded();
+            closeStartTagIfNeeded();
+            documentDepthStack.push(elementStack.size());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     public void endDocument() {
+        if (!documentDepthStack.isEmpty()) {
+            documentDepthStack.pop();
+        }
     }
 
     public void setBaseUri(String baseUri) {
@@ -423,8 +435,7 @@ public class XmlSerializer {
             return;
         }
         if (!xmlDeclWritten) {
-            if (rootLocal != null || !hasWrittenContent) {
-                xmlDeclWritten = true;
+            xmlDeclWritten = true;
                 if ("xml".equalsIgnoreCase(properties.method())) {
                     if (!properties.omitXmlDeclaration()) {
                         out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
@@ -448,7 +459,6 @@ public class XmlSerializer {
                     }
                 }
             }
-        }
     }
 
     public void startElement(String prefix, String localName) {
@@ -534,6 +544,19 @@ public class XmlSerializer {
         return elementStack.size();
     }
 
+    public void validateCanWriteAttributeOrNamespace(String kind) {
+        if (!documentDepthStack.isEmpty() && elementStack.size() == documentDepthStack.peek()) {
+            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+        }
+        if (!insideTag) {
+            if (elementStack.isEmpty()) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+            } else {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+            }
+        }
+    }
+
     public void attribute(String name, String value) {
         if (isClosed) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
@@ -541,13 +564,7 @@ public class XmlSerializer {
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
-        if (!insideTag) {
-            if (elementStack.isEmpty()) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write attribute when no element is open");
-            } else {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
-            }
-        }
+        validateCanWriteAttributeOrNamespace("attribute");
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
@@ -561,13 +578,7 @@ public class XmlSerializer {
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
         }
-        if (!insideTag) {
-            if (elementStack.isEmpty()) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0420", "Cannot write namespace declaration when no element is open");
-            } else {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0410", "Cannot write namespace declaration outside of start tag or after child nodes have been written");
-            }
-        }
+        validateCanWriteAttributeOrNamespace("namespace declaration");
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
 

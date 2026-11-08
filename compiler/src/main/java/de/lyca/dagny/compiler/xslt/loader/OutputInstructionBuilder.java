@@ -462,7 +462,6 @@ public class OutputInstructionBuilder {
     public Map<String, String> getLiteralResultNamespaces(FlatNodeStore store, int elemId, ParseContext context) {
         Map<String, String> nsMap = store.getInScopeNamespaces(elemId);
         Set<String> excludedPrefixes = new HashSet<>();
-        boolean excludeAll = false;
 
         int curr = elemId;
         while (curr != NodeStore.NULL_NODE && curr >= 0) {
@@ -479,7 +478,14 @@ public class OutputInstructionBuilder {
                 if (excl != null) {
                     for (String p : excl.trim().split("\\s+")) {
                         if ("#all".equals(p)) {
-                            excludeAll = true;
+                            Map<String, String> currInScope = store.getInScopeNamespaces(curr);
+                            if (currInScope != null) {
+                                for (String prefix : currInScope.keySet()) {
+                                    if (!prefix.isEmpty()) {
+                                        excludedPrefixes.add(prefix);
+                                    }
+                                }
+                            }
                         } else if ("#default".equals(p)) {
                             excludedPrefixes.add("");
                         } else if (!p.isEmpty()) {
@@ -532,9 +538,6 @@ public class OutputInstructionBuilder {
             }
 
             if (LoaderUtils.XSLT_NS.equals(u)) {
-                continue;
-            }
-            if (excludeAll && !usedPrefixes.contains(p)) {
                 continue;
             }
             if (excludedPrefixes.contains(p) && !usedPrefixes.contains(p)) {

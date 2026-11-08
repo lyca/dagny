@@ -1138,7 +1138,8 @@ final class InstructionBytecodeCompiler {
                 for (int i = 0; i < numChunks; i++) {
                     cob.new_(cdRecorder);
                     cob.dup();
-                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(savedSlot);
+                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer));
                     cob.dup();
                     cob.astore(chunkSlots[i]);
                     cob.astore(4);

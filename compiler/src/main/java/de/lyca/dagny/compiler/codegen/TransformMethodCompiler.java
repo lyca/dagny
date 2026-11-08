@@ -104,24 +104,20 @@ final class TransformMethodCompiler {
                 isBc = Double.parseDouble(stylesheet.version()) < 3.0;
             } catch (Exception ignored) {}
 
-            if (isBc) {
-                Label hasInitTmpl = cob.newLabel();
-                Label doneInitNode = cob.newLabel();
-                cob.aload(4); // initialTemplate in slot 4
-                cob.ifnonnull(hasInitTmpl);
-                cob.aload(2); // store in slot 2
-                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.istore(8); // initNode in slot 8
-                cob.goto_(doneInitNode);
-                cob.labelBinding(hasInitTmpl);
-                cob.iconst_m1();
-                cob.istore(8);
-                cob.labelBinding(doneInitNode);
-            } else {
-                cob.aload(2); // store in slot 2
-                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.istore(8); // initNode in slot 8
-            }
+            Label hasInitTmpl = cob.newLabel();
+            Label doneInitNode = cob.newLabel();
+            cob.aload(4); // initialTemplate in slot 4
+            cob.ifnonnull(hasInitTmpl);
+            cob.aload(1); // controller in slot 1
+            cob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+            cob.istore(8); // initNode in slot 8
+            cob.iload(8);
+            cob.iflt(hasInitTmpl);
+            cob.goto_(doneInitNode);
+            cob.labelBinding(hasInitTmpl);
+            cob.iconst_m1();
+            cob.istore(8);
+            cob.labelBinding(doneInitNode);
 
             // Invoke batched global variable initializers
             for (int b = 0; b < globalBatches; b++) {
@@ -346,8 +342,7 @@ final class TransformMethodCompiler {
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
-                cob.aload(2); // store
-                cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int)); // contextNode
+                cob.iload(3); // initNode in slot 3
                 cob.loadConstant(gv.asType() != null ? 1 : 0);
                 cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean)); // serializer
                 int origGvIdx = stylesheet.globalVariables().indexOf(gv);

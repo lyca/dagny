@@ -34,15 +34,27 @@ public class RecordingXmlSerializer extends XmlSerializer {
             String name,
             String value,
             CharSequence text,
-            boolean disableEscaping
-    ) {}
+            boolean disableEscaping,
+            int depth
+    ) {
+        public SerializerRecord(EventType type, String name, String value, CharSequence text, boolean disableEscaping) {
+            this(type, name, value, text, disableEscaping, 0);
+        }
+    }
 
     private final List<SerializerRecord> records = new ArrayList<>();
     private final List<Item> recordedItems = new ArrayList<>();
     private boolean hasContent = false;
+    private int elementDepth = 0;
+    private final XmlSerializer parentSerializer;
 
     public RecordingXmlSerializer() {
+        this(null);
+    }
+
+    public RecordingXmlSerializer(XmlSerializer parentSerializer) {
         super(new StringWriter());
+        this.parentSerializer = parentSerializer;
     }
 
     public boolean hasContent() {
@@ -76,7 +88,7 @@ public class RecordingXmlSerializer extends XmlSerializer {
                     previousWasAtomic = true;
                 }
             } else if (r.type() == EventType.ATTRIBUTE) {
-                if (r.value() != null) {
+                if (r.depth() == 0 && r.value() != null) {
                     if (hasPreviousItem) {
                         sb.append(sep);
                     }
@@ -282,23 +294,31 @@ public class RecordingXmlSerializer extends XmlSerializer {
     @Override
     public void startElement(String prefix, String localName, String uri) {
         hasContent = true;
-        records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false));
+        elementDepth++;
+        records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false, elementDepth));
     }
 
     @Override
     public void startElement(String prefix, String localName) {
         hasContent = true;
-        records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false));
+        elementDepth++;
+        records.add(new SerializerRecord(EventType.START_ELEMENT, prefix, localName, null, false, elementDepth));
     }
 
     @Override
     public void attribute(String name, String value) {
+        if (elementDepth == 0 && parentSerializer != null) {
+            parentSerializer.validateCanWriteAttributeOrNamespace("attribute");
+        }
         hasContent = true;
-        records.add(new SerializerRecord(EventType.ATTRIBUTE, name, value, null, false));
+        records.add(new SerializerRecord(EventType.ATTRIBUTE, name, value, null, false, elementDepth));
     }
 
     @Override
     public void namespace(String prefix, String uri) {
+        if (elementDepth == 0 && parentSerializer != null) {
+            parentSerializer.validateCanWriteAttributeOrNamespace("namespace declaration");
+        }
         records.add(new SerializerRecord(EventType.NAMESPACE, prefix, uri, null, false));
     }
 
@@ -312,12 +332,14 @@ public class RecordingXmlSerializer extends XmlSerializer {
 
     @Override
     public void endElement() {
-        records.add(new SerializerRecord(EventType.END_ELEMENT, null, null, null, false));
+        if (elementDepth > 0) elementDepth--;
+        records.add(new SerializerRecord(EventType.END_ELEMENT, null, null, null, false, elementDepth));
     }
 
     @Override
     public void endElement(String prefix, String localName) {
-        records.add(new SerializerRecord(EventType.END_ELEMENT, prefix, localName, null, false));
+        if (elementDepth > 0) elementDepth--;
+        records.add(new SerializerRecord(EventType.END_ELEMENT, prefix, localName, null, false, elementDepth));
     }
 
     @Override
