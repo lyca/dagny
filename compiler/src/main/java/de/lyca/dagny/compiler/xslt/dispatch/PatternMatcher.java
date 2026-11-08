@@ -160,6 +160,11 @@ public final class PatternMatcher {
                     res = XPathEvaluator.eval(pred, ctx);
                 } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
                     throw se;
+                } catch (de.lyca.dagny.runtime.error.XsltDynamicError de) {
+                    if ("XTDE0640".equals(de.errorCode())) {
+                        throw de;
+                    }
+                    return false;
                 } catch (Exception e) {
                     return false;
                 }
@@ -446,6 +451,11 @@ public final class PatternMatcher {
                     res = XPathEvaluator.eval(pred, ctx);
                 } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
                     throw se;
+                } catch (de.lyca.dagny.runtime.error.XsltDynamicError de) {
+                    if ("XTDE0640".equals(de.errorCode())) {
+                        throw de;
+                    }
+                    return false;
                 } catch (Exception e) {
                     return false;
                 }
@@ -477,6 +487,11 @@ public final class PatternMatcher {
                         cRes = XPathEvaluator.eval(pred, cCtx);
                     } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
                         throw se;
+                    } catch (de.lyca.dagny.runtime.error.XsltDynamicError de) {
+                        if ("XTDE0640".equals(de.errorCode())) {
+                            throw de;
+                        }
+                        continue;
                     } catch (Exception e) {
                         continue;
                     }
@@ -625,6 +640,11 @@ public final class PatternMatcher {
                     res = XPathEvaluator.eval(pred, ctx);
                 } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
                     throw se;
+                } catch (de.lyca.dagny.runtime.error.XsltDynamicError de) {
+                    if ("XTDE0640".equals(de.errorCode())) {
+                        throw de;
+                    }
+                    return false;
                 } catch (Exception e) {
                     return false;
                 }
@@ -766,6 +786,11 @@ public final class PatternMatcher {
                     res = XPathEvaluator.eval(pred, ctx);
                 } catch (de.lyca.dagny.runtime.error.XsltStaticError se) {
                     throw se;
+                } catch (de.lyca.dagny.runtime.error.XsltDynamicError de) {
+                    if ("XTDE0640".equals(de.errorCode())) {
+                        throw de;
+                    }
+                    return false;
                 } catch (Exception e) {
                     return false;
                 }

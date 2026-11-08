@@ -193,4 +193,30 @@ public class KeyTest {
         assertThat(res1).contains("<b1><name>Alice</name></b1>");
         assertThat(res1).contains("<b2><name>Charlie</name></b2>");
     }
+
+
+    @Test
+    void testCircularityKeyMatchThrowsXTDE0640() throws Exception {
+        String xslt = """
+                <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="2.0">
+                  <xsl:key name="k" match="a[@code=$p]" use="@code"/>
+                  <xsl:param name="p" select="key('k', '2')"/>
+                  <xsl:template match="/">
+                      <out total="{sum(key('k', '2')/@value)}"/>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <t04>
+                  <a id="a" code="1" value="10"/>
+                  <a id="b" code="2" value="20"/>
+                  <a id="c" code="2" value="30"/>
+                  <a id="d" code="1" value="40"/>
+                </t04>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, xml))
+                .isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
+                .hasMessageContaining("XTDE0640");
+    }
 }

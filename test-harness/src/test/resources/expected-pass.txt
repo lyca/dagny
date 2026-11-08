@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10199
+# Total passing test cases: 10210
 accept-001
 accept-001a
 accept-002
@@ -965,6 +965,8 @@ bug-6301
 bug-6401
 built-in-templates-0101
 built-in-templates-0102
+built-in-templates-0201
+built-in-templates-0202
 built-in-templates-0301
 call-template-0001
 call-template-0101
@@ -2178,6 +2180,7 @@ error-3085a
 error-3090a
 error-3125a
 error-3125b
+error-3130a
 error-3155a
 error-3160a
 error-3170a
@@ -2402,6 +2405,7 @@ expression-0922
 expression-0923
 expression-0924
 expression-0925
+expression-0926
 expression-0927
 expression-0928
 expression-0929
@@ -2458,6 +2462,7 @@ expression-4209
 expression-4210
 expression-4301
 expression-4302
+expression-4303
 expression-4401
 expression-4402
 extension-functions-0101
@@ -6450,6 +6455,7 @@ result-document-1134
 result-document-1135
 result-document-1136
 result-document-1138
+result-document-1139
 result-document-1140
 result-document-1142
 result-document-1201
@@ -8674,6 +8680,7 @@ sx-MapExpr-003
 sx-MapExpr-004
 sx-MapExpr-005
 sx-MapExpr-006
+sx-MapExpr-008
 sx-MapExpr-009
 sx-MapExpr-101
 sx-MapExpr-102
@@ -8850,6 +8857,7 @@ sx-gc-eq-022
 sx-gc-eq-023
 sx-gc-eq-024
 sx-gc-eq-025
+sx-gc-eq-026
 sx-gc-eq-027
 sx-gc-eq-028
 sx-gc-eq-103
@@ -8874,6 +8882,7 @@ sx-gc-eq-122
 sx-gc-eq-123
 sx-gc-eq-124
 sx-gc-eq-125
+sx-gc-eq-126
 sx-gc-eq-127
 sx-gc-eq-128
 sx-gc-eq-801

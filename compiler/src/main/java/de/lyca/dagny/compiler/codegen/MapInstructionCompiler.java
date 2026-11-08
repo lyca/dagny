@@ -298,7 +298,6 @@ final class MapInstructionCompiler {
                 cob.invokestatic(ctx.cdHelper(), "createCaptureSerializer",
                         MethodTypeDesc.of(ctx.cdXmlSerializer(), ConstantDescs.CD_boolean));
                 cob.astore(4);
-                cob.invokestatic(ctx.cdHelper(), "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 ctx.emitInstructions(cob, List.of(child));
 
@@ -344,7 +343,6 @@ final class MapInstructionCompiler {
             cob.invokestatic(ctx.cdHelper(), "createCaptureSerializer",
                     MethodTypeDesc.of(ctx.cdXmlSerializer(), ConstantDescs.CD_boolean));
             cob.astore(4);
-            cob.invokestatic(ctx.cdHelper(), "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
             ctx.emitInstructions(cob, entry.children());
             cob.invokestatic(ctx.cdHelper(), "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
             cob.aload(4);
