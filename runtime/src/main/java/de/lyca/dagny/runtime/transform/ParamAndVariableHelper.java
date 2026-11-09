@@ -1,8 +1,8 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
@@ -14,12 +14,8 @@ import java.util.Map;
 import java.util.function.BiFunction;
 
 import static de.lyca.dagny.runtime.transform.TransformRuntime.getController;
-import static de.lyca.dagny.runtime.transform.TransformRuntime.validateAndCoerce;
+import static de.lyca.dagny.runtime.transform.TypeValidator.validateAndCoerce;
 
-/**
- * Helper class handling parameter passing, tunnel parameters, and variable binding
- * for TransformRuntime and Controller.
- */
 public final class ParamAndVariableHelper {
 
     private ParamAndVariableHelper() {}
@@ -44,11 +40,27 @@ public final class ParamAndVariableHelper {
                     val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
                 }
                 ctrl.currentFrame().setVariable(name, val);
-            } catch (XsltDynamicError e) {
+            } catch (XsltException e) {
                 if ("XTDE0640".equals(e.errorCode())) {
                     throw e;
                 }
-                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
+                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
+                if (declaredOutsideTry) {
+                    e.setCatchable(false);
+                }
+                XsltDynamicError xde = (e instanceof XsltDynamicError err) ? err : new XsltDynamicError(e.errorCode(), e.getMessage(), e);
+                if (declaredOutsideTry) {
+                    xde.setCatchable(false);
+                }
+                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, xde);
+                ctrl.currentFrame().setVariable(name, errSeq);
+            } catch (Exception e) {
+                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
+                XsltDynamicError de = new XsltDynamicError("FOER0000", e.getMessage(), e);
+                if (declaredOutsideTry) {
+                    de.setCatchable(false);
+                }
+                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, de);
                 ctrl.currentFrame().setVariable(name, errSeq);
             } finally {
                 if (isGlobal) {
@@ -77,6 +89,10 @@ public final class ParamAndVariableHelper {
                 }
                 ctrl.currentFrame().setVariable(name, val);
             } catch (XsltDynamicError e) {
+                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
+                if (declaredOutsideTry) {
+                    e.setCatchable(false);
+                }
                 TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
                 ctrl.currentFrame().setVariable(name, errSeq);
             }

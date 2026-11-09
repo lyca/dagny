@@ -118,6 +118,17 @@ final class InstructionBytecodeCompiler {
         );
 
         for (XsltInstruction inst : instructions) {
+            if (inst.location() != null && inst.location().line() > 0) {
+                cob.lineNumber(inst.location().line());
+                if (inst.location().moduleUri() != null) {
+                    cob.loadConstant(inst.location().moduleUri());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.loadConstant(inst.location().line());
+                cob.loadConstant(inst.location().column());
+                cob.invokestatic(cdHelper, "setCurrentLocation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_int));
+            }
             if (inst instanceof VariableInstruction var) {
                 if (var.backwardsCompatible()) {
                     cob.iconst_1();
@@ -1278,6 +1289,20 @@ final class InstructionBytecodeCompiler {
                     // rollbackTryScope unwinds stacks, discards buffer & staged secondary docs, pushes catch scope, and returns original serializer
                     catchBlock.aload(throwableSlot).invokestatic(cdHelper, "rollbackTryScope",
                             MethodTypeDesc.of(cdXmlSerializer, ClassDesc.of("java.lang.Throwable"))).astore(4);
+
+                    catchBlock.aload(throwableSlot);
+                    catchBlock.invokestatic(cdHelper, "isCatchable",
+                            MethodTypeDesc.of(ConstantDescs.CD_boolean, ClassDesc.of("java.lang.Throwable")));
+                    Label catchableLabel = catchBlock.newLabel();
+                    catchBlock.ifne(catchableLabel);
+
+                    catchBlock.aload(1);
+                    catchBlock.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    catchBlock.aload(throwableSlot);
+                    catchBlock.athrow();
+
+                    catchBlock.labelBinding(catchableLabel);
+
                     // Bind error variables (:code, :description, etc.)
                     catchBlock.aload(throwableSlot).invokestatic(cdHelper, "bindErrorVariables",
                             MethodTypeDesc.of(ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable"))).astore(errorCodeSlot);

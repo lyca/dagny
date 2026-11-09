@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.util.List;
 
@@ -10,10 +11,15 @@ import java.util.List;
 public record SequenceInstruction(
         String select,
         XPathNode selectAst,
-        List<XsltInstruction> children
+        List<XsltInstruction> children,
+        SourceLocation location
 ) implements XsltInstruction {
 
     public SequenceInstruction(String select) {
-        this(select, null, List.of());
+        this(select, null, List.of(), SourceLocation.UNKNOWN);
+    }
+
+    public SequenceInstruction(String select, XPathNode selectAst, List<XsltInstruction> children) {
+        this(select, selectAst, children, SourceLocation.UNKNOWN);
     }
 }

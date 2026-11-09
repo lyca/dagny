@@ -104,18 +104,24 @@ final class TransformMethodCompiler {
                 isBc = Double.parseDouble(stylesheet.version()) < 3.0;
             } catch (Exception ignored) {}
 
-            Label hasInitTmpl = cob.newLabel();
-            Label doneInitNode = cob.newLabel();
-            cob.aload(4); // initialTemplate in slot 4
-            cob.ifnonnull(hasInitTmpl);
-            cob.aload(2); // store in slot 2
-            cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-            cob.istore(8); // initNode in slot 8
-            cob.goto_(doneInitNode);
-            cob.labelBinding(hasInitTmpl);
-            cob.iconst_m1();
-            cob.istore(8);
-            cob.labelBinding(doneInitNode);
+            if (isBc) {
+                Label hasInitTmpl = cob.newLabel();
+                Label doneInitNode = cob.newLabel();
+                cob.aload(4); // initialTemplate in slot 4
+                cob.ifnonnull(hasInitTmpl);
+                cob.aload(2); // store in slot 2
+                cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
+                cob.istore(8); // initNode in slot 8
+                cob.goto_(doneInitNode);
+                cob.labelBinding(hasInitTmpl);
+                cob.iconst_m1();
+                cob.istore(8);
+                cob.labelBinding(doneInitNode);
+            } else {
+                cob.aload(2); // store in slot 2
+                cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
+                cob.istore(8); // initNode in slot 8
+            }
 
             // Invoke batched global variable initializers
             for (int b = 0; b < globalBatches; b++) {

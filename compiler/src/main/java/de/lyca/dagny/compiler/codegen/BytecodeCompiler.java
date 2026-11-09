@@ -322,6 +322,14 @@ public final class BytecodeCompiler {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
             clb.withSuperclass(superClass);
             clb.withInterfaceSymbols(compiledStylesheetInterface);
+            String baseUri = stylesheet.baseUri();
+            if (baseUri != null && !baseUri.isEmpty()) {
+                int slash = Math.max(baseUri.lastIndexOf(47), baseUri.lastIndexOf(92));
+                String sourceFileName = slash >= 0 ? baseUri.substring(slash + 1) : baseUri;
+                if (!sourceFileName.isEmpty()) {
+                    clb.with(java.lang.classfile.attribute.SourceFileAttribute.of(clb.constantPool().utf8Entry(sourceFileName)));
+                }
+            }
 
             // Default constructor <init>()V
             clb.withMethodBody(ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void), ClassFile.ACC_PUBLIC, cob -> {

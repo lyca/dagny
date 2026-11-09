@@ -2,7 +2,9 @@ package de.lyca.dagny.runtime.xdm;
 
 import java.util.Objects;
 
-/**\n * Represents an xs:QName atomic value.\n */
+/**
+ * Represents an xs:QName atomic value.
+ */
 public record QNameValue(String prefix, String namespaceUri, String localName) implements AtomicItem {
 
     public QNameValue {
@@ -17,7 +19,8 @@ public record QNameValue(String prefix, String namespaceUri, String localName) i
             int closeIdx = localName.indexOf('}');
             String uri = localName.substring(2, closeIdx);
             String local = localName.substring(closeIdx + 1);
-            return new QNameValue("", uri, local);
+            String prefix = "http://www.w3.org/2005/xqt-errors".equals(uri) ? "err" : "";
+            return new QNameValue(prefix, uri, local);
         }
         if (localName.contains(":")) {
             int idx = localName.indexOf(':');
@@ -30,6 +33,7 @@ public record QNameValue(String prefix, String namespaceUri, String localName) i
                 case "map" -> "http://www.w3.org/2005/xpath-functions/map";
                 case "array" -> "http://www.w3.org/2005/xpath-functions/array";
                 case "xsl" -> "http://www.w3.org/1999/XSL/Transform";
+                case "err" -> "http://www.w3.org/2005/xqt-errors";
                 default -> "";
             };
             return new QNameValue(prefix, uri, local);

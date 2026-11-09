@@ -305,7 +305,7 @@ public class OutputInstructionBuilder {
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), inScopeNamespaces);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation, LoaderUtils.getSourceLocation(store, elemId));
     }
 
     public SequenceInstruction parseSequence(FlatNodeStore store, int elemId, ParseContext context) {
@@ -317,7 +317,7 @@ public class OutputInstructionBuilder {
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE3185", "xsl:sequence cannot have both a select attribute and non-empty content");
         }
-        return new SequenceInstruction(select, selectAst, children);
+        return new SequenceInstruction(select, selectAst, children, LoaderUtils.getSourceLocation(store, elemId));
     }
 
     public CopyInstruction parseCopy(FlatNodeStore store, int elemId, ParseContext context) {

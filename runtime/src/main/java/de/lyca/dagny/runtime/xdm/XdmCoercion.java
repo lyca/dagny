@@ -180,7 +180,11 @@ public final class XdmCoercion {
                     if ("INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
                     if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield DoubleValue.NaN;
-                    yield DoubleValue.of(Double.parseDouble(str));
+                    try {
+                        yield DoubleValue.of(Double.parseDouble(str));
+                    } catch (NumberFormatException e) {
+                        throw new XdmException("FORG0001", "Cannot cast to double: " + str);
+                    }
                 }
                 case FLOAT -> {
                     if (item.atomicType() == AtomicType.BOOLEAN) {
@@ -189,13 +193,21 @@ public final class XdmCoercion {
                     if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
                     if ("-INF".equals(str)) yield FloatValue.of(Float.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield FloatValue.NaN;
-                    yield FloatValue.of(Float.parseFloat(str));
+                    try {
+                        yield FloatValue.of(Float.parseFloat(str));
+                    } catch (NumberFormatException e) {
+                        throw new XdmException("FORG0001", "Cannot cast to float: " + str);
+                    }
                 }
                 case DECIMAL -> {
                     if (item.atomicType() == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? DecimalValue.ONE : DecimalValue.ZERO;
                     }
-                    yield DecimalValue.of(str);
+                    try {
+                        yield DecimalValue.of(str);
+                    } catch (Exception e) {
+                        throw new XdmException("FORG0001", "Cannot cast to decimal: " + str);
+                    }
                 }
                 case DATE -> {
                     if (item instanceof DateTimeValue dtv) {

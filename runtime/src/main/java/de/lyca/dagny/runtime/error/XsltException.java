@@ -12,6 +12,7 @@ public abstract class XsltException extends RuntimeException {
     protected final StructuredQName code;
     protected final SourceLocation location;
     protected final Sequence errorObject;
+    private boolean catchable = true;
 
     public XsltException(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
         super(formatMessage(resolveCode(code), location, message), cause);
@@ -26,6 +27,15 @@ public abstract class XsltException extends RuntimeException {
 
     public XsltException(String errorCode, String message, Throwable cause) {
         this(StructuredQName.fromErrorCode(errorCode), SourceLocation.UNKNOWN, message, EmptySequence.INSTANCE, cause);
+    }
+
+    public boolean isCatchable() {
+        return catchable;
+    }
+
+    public XsltException setCatchable(boolean catchable) {
+        this.catchable = catchable;
+        return this;
     }
 
     private static StructuredQName resolveCode(StructuredQName code) {

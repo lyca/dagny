@@ -803,6 +803,14 @@ public final class AstInstructionEvaluator {
                             resultItems.remove(resultItems.size() - 1);
                         }
                     }
+                    if (!TransformRuntime.isCatchable(t)) {
+                        if (ctrl != null) {
+                            ctrl.popScope();
+                        }
+                        if (t instanceof RuntimeException re) throw re;
+                        if (t instanceof Error err) throw err;
+                        throw new RuntimeException(t);
+                    }
                     String errCode = TransformRuntime.bindErrorVariables(t);
                     boolean handled = false;
                     for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {

@@ -846,6 +846,29 @@ public final class TransformRuntime {
         return TransformInstructionHelper.matchesErrorCode(errorCode, errorsPattern);
     }
 
+    public static boolean isCatchable(Throwable t) {
+        if (t instanceof de.lyca.dagny.runtime.error.XsltException xe && !xe.isCatchable()) {
+            return false;
+        }
+        return true;
+    }
+
+    public static void setCurrentLocation(int line, int col) {
+        Controller c = getController();
+        if (c != null) {
+            String mod = c.activeCompiledStylesheet() != null ? c.activeCompiledStylesheet().baseUri() : null;
+            c.setCurrentLocation(de.lyca.dagny.runtime.error.SourceLocation.of(mod, line, col));
+        }
+    }
+
+    public static void setCurrentLocation(String moduleUri, int line, int col) {
+        Controller c = getController();
+        if (c != null) {
+            String mod = moduleUri != null ? moduleUri : (c.activeCompiledStylesheet() != null ? c.activeCompiledStylesheet().baseUri() : null);
+            c.setCurrentLocation(de.lyca.dagny.runtime.error.SourceLocation.of(mod, line, col));
+        }
+    }
+
     // --- Output, Buffering & Serializers ---
 
     public static StringWriter createBufferingWriter() {

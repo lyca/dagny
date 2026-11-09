@@ -1113,7 +1113,7 @@ public class InstructionBuilder {
         }
 
         tryBody = wrapConditionals(tryBody);
-        return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses);
+        return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses, LoaderUtils.getSourceLocation(store, elemId));
     }
 
     public IterateInstruction parseIterate(FlatNodeStore store, int elemId, ParseContext context) {

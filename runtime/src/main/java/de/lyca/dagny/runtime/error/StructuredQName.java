@@ -55,8 +55,24 @@ public record StructuredQName(String prefix, String uri, String localName) imple
             String u = ERR_PREFIX.equals(p) ? ERR_NAMESPACE : "";
             return new StructuredQName(p, u, local);
         }
-        // Plain error code (standard error)
-        return new StructuredQName(ERR_PREFIX, ERR_NAMESPACE, code);
+        // Plain error code (standard error if standard 4-letter + 4-digit code)
+        if (isStandardErrorCode(code)) {
+            return new StructuredQName(ERR_PREFIX, ERR_NAMESPACE, code);
+        }
+        return new StructuredQName("", "", code);
+    }
+
+    private static boolean isStandardErrorCode(String code) {
+        if (code != null && code.length() == 8) {
+            for (int i = 0; i < 4; i++) {
+                if (!Character.isUpperCase(code.charAt(i))) return false;
+            }
+            for (int i = 4; i < 8; i++) {
+                if (!Character.isDigit(code.charAt(i))) return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     public static StructuredQName fromQName(QNameValue qname) {

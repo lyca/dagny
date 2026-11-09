@@ -1278,4 +1278,7 @@ public final class Controller {
      * Executes the given callable in a ScopedValue scope where {@link #CURRENT} is bound to this Controller.
      */
     public <T> T call(Callable<T> action) throws Exception { return ScopedValue.where(CURRENT, this).call(action::call); }
+    private de.lyca.dagny.runtime.error.SourceLocation currentLocation = de.lyca.dagny.runtime.error.SourceLocation.UNKNOWN;
+    public de.lyca.dagny.runtime.error.SourceLocation currentLocation() { return currentLocation; }
+    public void setCurrentLocation(de.lyca.dagny.runtime.error.SourceLocation loc) { this.currentLocation = loc != null ? loc : de.lyca.dagny.runtime.error.SourceLocation.UNKNOWN; }
 }

@@ -12,11 +12,16 @@ public record TryCatchInstruction(
         XPathNode selectAst,
         String rollbackOutput,
         List<XsltInstruction> tryBody,
-        List<CatchClause> catchClauses
+        List<CatchClause> catchClauses,
+        de.lyca.dagny.runtime.error.SourceLocation location
 ) implements XsltInstruction {
 
     public TryCatchInstruction(String select, String rollbackOutput, List<XsltInstruction> tryBody, List<CatchClause> catchClauses) {
-        this(select, null, rollbackOutput, tryBody, catchClauses);
+        this(select, null, rollbackOutput, tryBody, catchClauses, de.lyca.dagny.runtime.error.SourceLocation.UNKNOWN);
+    }
+
+    public TryCatchInstruction(String select, XPathNode selectAst, String rollbackOutput, List<XsltInstruction> tryBody, List<CatchClause> catchClauses) {
+        this(select, selectAst, rollbackOutput, tryBody, catchClauses, de.lyca.dagny.runtime.error.SourceLocation.UNKNOWN);
     }
 
     public record CatchClause(

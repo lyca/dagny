@@ -409,17 +409,15 @@ public final class TransformInstructionHelper {
     static String bindErrorVariables(Throwable t, Controller ctrl) {
         String msg = t != null ? t.getMessage() : "";
         if (msg == null) msg = "";
-        String code = "Q{http://www.w3.org/2005/xqt-errors}FOER0000";
         String desc = msg;
         Sequence errVal = Sequence.empty();
         Sequence errMod = Sequence.empty();
         Sequence errLine = Sequence.empty();
         Sequence errCol = Sequence.empty();
 
+        de.lyca.dagny.runtime.error.StructuredQName sqn;
         if (t instanceof de.lyca.dagny.runtime.error.XsltException xe) {
-            String rawCode = xe.errorCode();
-            if (rawCode == null && xe.code() != null) rawCode = xe.code().localName();
-            if (rawCode != null) code = rawCode;
+            sqn = xe.code() != null ? xe.code() : de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(xe.errorCode());
             if (xe.errorObject() != null && !xe.errorObject().isEmpty()) errVal = xe.errorObject();
             if (xe.location() != null && xe.location().isKnown()) {
                 if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
@@ -429,6 +427,7 @@ public final class TransformInstructionHelper {
                 if (xe.location().column() >= 0) errCol = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(xe.location().column()));
             }
             desc = t.getMessage();
+            String rawCode = sqn != null ? sqn.localName() : null;
             if (desc != null && rawCode != null) {
                 if (desc.startsWith("[" + rawCode + "] ")) {
                     desc = desc.substring(rawCode.length() + 3).trim();
@@ -440,9 +439,9 @@ public final class TransformInstructionHelper {
                 }
             }
         } else if (t instanceof de.lyca.dagny.runtime.error.XPathException xpe) {
-            String rawCode = xpe.errorCode();
-            if (rawCode != null) code = rawCode;
+            sqn = de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(xpe.errorCode());
             desc = t.getMessage();
+            String rawCode = sqn != null ? sqn.localName() : null;
             if (desc != null && rawCode != null) {
                 if (desc.startsWith("[" + rawCode + "] ")) {
                     desc = desc.substring(rawCode.length() + 3).trim();
@@ -454,26 +453,55 @@ public final class TransformInstructionHelper {
                 }
             }
         } else {
+            String candidateCode = null;
             int colonIdx = msg.indexOf(":");
             if (colonIdx > 0) {
-                String candidateCode = msg.substring(0, colonIdx).trim();
-                if (!candidateCode.contains(" ") && candidateCode.length() < 50) {
-                    code = candidateCode;
+                String c = msg.substring(0, colonIdx).trim();
+                if (!c.contains(" ") && c.length() < 50) {
+                    candidateCode = c;
                     desc = msg.substring(colonIdx + 1).trim();
                 }
             }
+            sqn = candidateCode != null ? de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(candidateCode) : de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode("FOER0000");
         }
-        de.lyca.dagny.runtime.xdm.QNameValue qname;
-        if (code.startsWith("Q{") && code.contains("}")) {
-            int closeIdx = code.indexOf("}");
-            qname = de.lyca.dagny.runtime.xdm.QNameValue.of("", code.substring(2, closeIdx), code.substring(closeIdx + 1));
-        } else if (code.contains(":")) {
-            int idx = code.indexOf(":");
-            String pfx = code.substring(0, idx);
-            qname = de.lyca.dagny.runtime.xdm.QNameValue.of(pfx, "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "", code.substring(idx + 1));
-        } else {
-            qname = de.lyca.dagny.runtime.xdm.QNameValue.of("", "", code);
+
+        if (errMod.isEmpty() || errLine.isEmpty()) {
+            Throwable cur = t;
+            while (cur != null) {
+                for (StackTraceElement ste : cur.getStackTrace()) {
+                                        String fn = ste.getFileName();
+                    int ln = ste.getLineNumber();
+                    if (fn != null && (fn.endsWith(".xsl") || fn.endsWith(".xslt") || fn.endsWith(".xml"))) {
+                        if (errMod.isEmpty()) {
+                            errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(fn));
+                        }
+                        if (errLine.isEmpty() && ln > 0) {
+                            errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ln));
+                        }
+                        if (!errLine.isEmpty()) break;
+                    }
+                }
+                if (!errMod.isEmpty() && !errLine.isEmpty()) break;
+                cur = cur.getCause();
+            }
         }
+        if (errLine.isEmpty() && ctrl != null && ctrl.currentLocation() != null && ctrl.currentLocation().line() > 0) {
+            errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ctrl.currentLocation().line()));
+            if (errCol.isEmpty() && ctrl.currentLocation().column() >= 0) {
+                errCol = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ctrl.currentLocation().column()));
+            }
+            if (errMod.isEmpty() && ctrl.currentLocation().moduleUri() != null && !ctrl.currentLocation().moduleUri().isEmpty()) {
+                errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(ctrl.currentLocation().moduleUri()));
+            }
+        }
+        if (errMod.isEmpty() && ctrl != null && ctrl.activeCompiledStylesheet() != null) {
+            String base = ctrl.activeCompiledStylesheet().baseUri();
+            if (base != null && !base.isEmpty()) {
+                errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(base));
+            }
+        }
+
+        de.lyca.dagny.runtime.xdm.QNameValue qname = sqn.toQNameValue();
         Sequence qnameSeq = Sequence.of(qname);
         Sequence descSeq = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(desc != null ? desc : ""));
         for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
@@ -485,7 +513,7 @@ public final class TransformInstructionHelper {
             ctrl.bindVariable(pfx + "column-number", errCol);
             ctrl.bindVariable(pfx + "additional", Sequence.empty());
         }
-        return code;
+        return qname.toEQName();
     }
     static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode,
                                    String className, int elementId, Object nameAvt, Object namespaceAvt) {
@@ -649,13 +677,43 @@ public final class TransformInstructionHelper {
 
     static boolean matchesErrorCode(String errorCode, String errorsPattern) {
         if (errorsPattern == null || errorsPattern.isEmpty() || "*".equals(errorsPattern.trim())) return true;
-        for (String pat : errorsPattern.split("\\s+")) {
-            if ("*".equals(pat) || pat.equals(errorCode)) return true;
-            if (errorCode != null) {
-                if (errorCode.endsWith("}" + pat) || errorCode.endsWith(":" + pat)) return true;
-                if (pat.endsWith("}" + errorCode) || pat.endsWith(":" + errorCode)) return true;
-                if (pat.startsWith("*:") && (errorCode.endsWith("}" + pat.substring(2)) || errorCode.endsWith(":" + pat.substring(2)) || errorCode.equals(pat.substring(2)))) return true;
-                if (pat.endsWith(":*") && (errorCode.startsWith(pat.substring(0, pat.length() - 2) + ":") || errorCode.startsWith("Q{" + pat.substring(0, pat.length() - 2) + "}"))) return true;
+        String errUri = "";
+        String errLocal = errorCode != null ? errorCode : "";
+        if (errorCode != null) {
+            if (errorCode.startsWith("Q{") && errorCode.contains("}")) {
+                int closeIdx = errorCode.indexOf('}');
+                errUri = errorCode.substring(2, closeIdx);
+                errLocal = errorCode.substring(closeIdx + 1);
+            } else if (errorCode.contains(":")) {
+                int colonIdx = errorCode.indexOf(':');
+                String pfx = errorCode.substring(0, colonIdx);
+                errLocal = errorCode.substring(colonIdx + 1);
+                errUri = "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "";
+            }
+        }
+
+        for (String pat : errorsPattern.split("\s+")) {
+            if ("*".equals(pat)) return true;
+            if (pat.startsWith("*:") && pat.substring(2).equals(errLocal)) return true;
+            if (pat.startsWith("Q{") && pat.contains("}")) {
+                int closeIdx = pat.indexOf('}');
+                String patUri = pat.substring(2, closeIdx);
+                String patLocal = pat.substring(closeIdx + 1);
+                if (patUri.equals(errUri) && ("*".equals(patLocal) || patLocal.equals(errLocal))) {
+                    return true;
+                }
+            } else if (pat.contains(":")) {
+                int colonIdx = pat.indexOf(':');
+                String patPfx = pat.substring(0, colonIdx);
+                String patLocal = pat.substring(colonIdx + 1);
+                String patUri = "err".equals(patPfx) ? "http://www.w3.org/2005/xqt-errors" : "";
+                if (patUri.equals(errUri) && ("*".equals(patLocal) || patLocal.equals(errLocal))) {
+                    return true;
+                }
+            } else {
+                if (errUri.isEmpty() && pat.equals(errLocal)) {
+                    return true;
+                }
             }
         }
         return false;

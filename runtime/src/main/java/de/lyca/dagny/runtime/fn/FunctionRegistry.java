@@ -818,16 +818,16 @@ public final class FunctionRegistry {
             return BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
         });
         register(XS_URI, "double", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return DoubleValue.of(BuiltInFunctions.toDouble(args[0]));
+            DoubleValue dv = toDoubleValue(args[0]);
+            return dv != null ? dv : Sequence.empty();
         });
         register(XS_URI, "float", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
+            FloatValue fv = toFloatValue(args[0]);
+            return fv != null ? fv : Sequence.empty();
         });
         register(XS_URI, "decimal", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return DecimalValue.of(new BigDecimal(args[0].head().stringValue().trim()));
+            DecimalValue dv = toDecimalValue(args[0]);
+            return dv != null ? dv : Sequence.empty();
         });
         register(XS_URI, "date", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
@@ -1024,6 +1024,81 @@ public final class FunctionRegistry {
             return IntegerValue.of(Long.parseLong(s));
         } catch (NumberFormatException e) {
             throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:integer");
+        }
+    }
+
+    private static DoubleValue toDoubleValue(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return null;
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:double");
+        }
+        Item item = seq.head();
+        if (item instanceof DoubleValue dv) return dv;
+        if (item instanceof FloatValue fv) return DoubleValue.of(fv.value());
+        if (item instanceof IntegerItem iv) return DoubleValue.of(iv.asDouble());
+        if (item instanceof DecimalValue dv) return DoubleValue.of(dv.asDouble());
+        if (item instanceof BooleanValue bv) return DoubleValue.of(bv.asBoolean() ? 1.0 : 0.0);
+        String s = item.stringValue().trim();
+        if ("INF".equals(s) || "+INF".equals(s)) return DoubleValue.of(Double.POSITIVE_INFINITY);
+        if ("-INF".equals(s)) return DoubleValue.of(Double.NEGATIVE_INFINITY);
+        if ("NaN".equals(s)) return DoubleValue.of(Double.NaN);
+        try {
+            return DoubleValue.of(Double.parseDouble(s));
+        } catch (NumberFormatException e) {
+            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:double");
+        }
+    }
+
+    private static FloatValue toFloatValue(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return null;
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:float");
+        }
+        Item item = seq.head();
+        if (item instanceof FloatValue fv) return fv;
+        if (item instanceof DoubleValue dv) return FloatValue.of((float) dv.value());
+        if (item instanceof IntegerItem iv) return FloatValue.of((float) iv.asDouble());
+        if (item instanceof DecimalValue dv) return FloatValue.of((float) dv.asDouble());
+        if (item instanceof BooleanValue bv) return FloatValue.of(bv.asBoolean() ? 1.0f : 0.0f);
+        String s = item.stringValue().trim();
+        if ("INF".equals(s) || "+INF".equals(s)) return FloatValue.of(Float.POSITIVE_INFINITY);
+        if ("-INF".equals(s)) return FloatValue.of(Float.NEGATIVE_INFINITY);
+        if ("NaN".equals(s)) return FloatValue.of(Float.NaN);
+        try {
+            return FloatValue.of(Float.parseFloat(s));
+        } catch (NumberFormatException e) {
+            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:float");
+        }
+    }
+
+    private static DecimalValue toDecimalValue(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return null;
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:decimal");
+        }
+        Item item = seq.head();
+        if (item instanceof DecimalValue dv) return dv;
+        if (item instanceof IntegerItem iv) return DecimalValue.of(iv.asBigDecimal());
+        if (item instanceof DoubleValue dv) {
+            double d = dv.value();
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:decimal");
+            }
+            return DecimalValue.of(BigDecimal.valueOf(d));
+        }
+        if (item instanceof FloatValue fv) {
+            float f = fv.value();
+            if (Float.isNaN(f) || Float.isInfinite(f)) {
+                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:decimal");
+            }
+            return DecimalValue.of(BigDecimal.valueOf(f));
+        }
+        if (item instanceof BooleanValue bv) return DecimalValue.of(bv.asBoolean() ? BigDecimal.ONE : BigDecimal.ZERO);
+        String s = item.stringValue().trim();
+        try {
+            return DecimalValue.of(new BigDecimal(s));
+        } catch (NumberFormatException e) {
+            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:decimal");
         }
     }
 }

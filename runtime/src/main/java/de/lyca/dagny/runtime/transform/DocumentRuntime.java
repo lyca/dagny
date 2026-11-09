@@ -324,7 +324,10 @@ public final class DocumentRuntime {
             }
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
-            return Sequence.empty();
+            if (e instanceof XsltDynamicError xde) {
+                throw xde;
+            }
+            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + uri, e);
         }
     }
 

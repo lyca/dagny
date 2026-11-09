@@ -27,8 +27,38 @@ public record ResultDocumentInstruction(
         List<XsltInstruction> children,
         AttributeValueTemplate hrefTemplate,
         String itemSeparator,
-        String suppressIndentation
+        String suppressIndentation,
+        de.lyca.dagny.runtime.error.SourceLocation location
 ) implements XsltInstruction {
+    public ResultDocumentInstruction(
+            String hrefAvt,
+            String format,
+            String method,
+            String indent,
+            String omitXmlDeclaration,
+            String encoding,
+            String byteOrderMark,
+            String cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String mediaType,
+            String standalone,
+            String outputVersion,
+            String useCharacterMaps,
+            java.util.Map<String, String> inScopeNamespaces,
+            String htmlVersion,
+            String allowDuplicateNames,
+            String undeclarePrefixes,
+            String normalizationForm,
+            String escapeUriAttributes,
+            String includeContentType,
+            List<XsltInstruction> children,
+            AttributeValueTemplate hrefTemplate,
+            String itemSeparator,
+            String suppressIndentation
+    ) {
+        this(hrefAvt, format, method, indent, omitXmlDeclaration, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUriAttributes, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation, de.lyca.dagny.runtime.error.SourceLocation.UNKNOWN);
+    }
     public ResultDocumentInstruction(
             String hrefAvt,
             String format,
