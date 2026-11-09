@@ -23,6 +23,7 @@ public final class StreamabilityChecker {
     private static final ThreadLocal<Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
     private static final ThreadLocal<String> STREAMED_VAR_NAME = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> INSIDE_FOR_EACH_GROUP = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<StreamabilityType> FOR_EACH_GROUP_POPULATION = new ThreadLocal<>();
 
     private static final Set<Axis> MULTI_PASS_AXES = Set.of(
             Axis.PRECEDING_SIBLING,
@@ -433,6 +434,9 @@ public final class StreamabilityChecker {
             if (selectType.isCrawling() && bodyConsuming > 0) {
                 throw new XsltStaticError("XTSE3430", "Crawling for-each cannot have consuming body on streamed input");
             }
+            if ((inStreamableContext || inStreamableMode) && bodyConsuming > 0 && selectType.isGrounded()) {
+                throw new XsltStaticError("XTSE3430", "for-each with grounded select cannot have consuming body on streamed input");
+            }
         }
     }
 
@@ -450,11 +454,13 @@ public final class StreamabilityChecker {
         boolean streamableIteration = (inStreamableContext || selectType.isStriding() || selectType.isCrawling()) && !selectType.isGrounded();
 
         boolean prevFeg = INSIDE_FOR_EACH_GROUP.get();
+        StreamabilityType prevPop = FOR_EACH_GROUP_POPULATION.get();
         try {
             INSIDE_FOR_EACH_GROUP.set(true);
+            FOR_EACH_GROUP_POPULATION.set(selectType);
             if (streamableIteration) {
-                if (selectType.isCrawling() || selectType.isRoaming()) {
-                    throw new XsltStaticError("XTSE3430", "Streamed xsl:for-each-group cannot have crawling or roaming population");
+                if (selectType.isRoaming()) {
+                    throw new XsltStaticError("XTSE3430", "Streamed xsl:for-each-group cannot have roaming population");
                 }
                 if (feg.sorts() != null && !feg.sorts().isEmpty()) {
                     throw new XsltStaticError("XTSE3430", "Sorting is not allowed on streamed xsl:for-each-group");
@@ -472,12 +478,16 @@ public final class StreamabilityChecker {
                     }
                 }
                 StreamabilityType itemType = StreamabilityType.STRIDING_MOTIONLESS;
-                checkInstructionList(feg.body(), itemType, true, inStreamableMode, false, insideNodeConstructor);
+                int bodyConsuming = checkInstructionList(feg.body(), itemType, true, inStreamableMode, false, insideNodeConstructor);
+                if (selectType.isCrawling() && bodyConsuming > 0) {
+                    throw new XsltStaticError("XTSE3430", "Crawling for-each-group cannot have consuming body on streamed input");
+                }
             } else if (feg.body() != null) {
-                checkInstructionList(feg.body(), StreamabilityType.GROUNDED_MOTIONLESS, inStreamableContext, inStreamableMode, false, insideNodeConstructor);
+                checkInstructionList(feg.body(), StreamabilityType.GROUNDED_MOTIONLESS, false, inStreamableMode, false, insideNodeConstructor);
             }
         } finally {
             INSIDE_FOR_EACH_GROUP.set(prevFeg);
+            FOR_EACH_GROUP_POPULATION.set(prevPop);
         }
     }
 
@@ -1253,6 +1263,10 @@ public final class StreamabilityChecker {
                         throw new XsltStaticError("XTSE3430", "fn:current-group() used outside xsl:for-each-group in streamable mode has free-ranging sweep");
                     }
                     return StreamabilityType.ROAMING;
+                }
+                StreamabilityType popType = FOR_EACH_GROUP_POPULATION.get();
+                if (popType != null && popType.isGrounded()) {
+                    return StreamabilityType.GROUNDED_MOTIONLESS;
                 }
                 return StreamabilityType.STRIDING_CONSUMING;
             }

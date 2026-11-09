@@ -1,11 +1,16 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.StructuredQName;
@@ -28,6 +33,7 @@ import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,7 +74,7 @@ class XPathBytecodeCompilerTest {
     }
 
     @Test
-    @DisplayName("tryEmitDirect returns true for slot-indexed variables, context items and empty sequence")
+    @DisplayName("tryEmitDirect returns true for slot-indexed variables, context items, path steps, arithmetic and comparisons")
     void testTryEmitDirectVariablesAndContext() {
         ClassFile cf = ClassFile.of();
         cf.build(ClassDesc.of("TestClass2"), clb -> {
@@ -83,8 +89,60 @@ class XPathBytecodeCompilerTest {
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new ContextItemExpr())).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new EmptySequenceExpr())).isTrue();
 
-                    BinaryExpr bin = new BinaryExpr(BinaryOp.PLUS, new LiteralExpr(IntegerValue.of(1)), new LiteralExpr(IntegerValue.of(2)));
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, bin)).isFalse();
+                    // Arithmetic expressions
+                    BinaryExpr add = new BinaryExpr(BinaryOp.PLUS, new LiteralExpr(IntegerValue.of(1)), new LiteralExpr(IntegerValue.of(2)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, add)).isTrue();
+
+                    BinaryExpr sub = new BinaryExpr(BinaryOp.MINUS, new LiteralExpr(IntegerValue.of(10)), slotVar);
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, sub)).isTrue();
+
+                    BinaryExpr mul = new BinaryExpr(BinaryOp.MULTIPLY, slotVar, new LiteralExpr(DoubleValue.of(2.5)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, mul)).isTrue();
+
+                    BinaryExpr div = new BinaryExpr(BinaryOp.DIV, slotVar, new LiteralExpr(IntegerValue.of(2)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, div)).isTrue();
+
+                    // Comparisons
+                    BinaryExpr eq = new BinaryExpr(BinaryOp.EQ, slotVar, new LiteralExpr(IntegerValue.of(42)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, eq)).isTrue();
+
+                    BinaryExpr ne = new BinaryExpr(BinaryOp.NE, new LiteralExpr(StringValue.of("a")), new LiteralExpr(StringValue.of("b")));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, ne)).isTrue();
+
+                    BinaryExpr valEq = new BinaryExpr(BinaryOp.EQ_V, slotVar, new LiteralExpr(IntegerValue.of(1)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, valEq)).isTrue();
+
+                    BinaryExpr valNe = new BinaryExpr(BinaryOp.NE_V, slotVar, new LiteralExpr(IntegerValue.of(2)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, valNe)).isTrue();
+
+                    // Unsupported binary op falls back
+                    BinaryExpr idiv = new BinaryExpr(BinaryOp.IDIV, slotVar, new LiteralExpr(IntegerValue.of(2)));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, idiv)).isFalse();
+
+                    // Simple path steps
+                    StepExpr childStar = new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, childStar)).isTrue();
+
+                    StepExpr childName = new StepExpr(Axis.CHILD, new NameTest(null, "foo"), List.of());
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, childName)).isTrue();
+
+                    StepExpr attrName = new StepExpr(Axis.ATTRIBUTE, new NameTest(null, "id"), List.of());
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, attrName)).isTrue();
+
+                    StepExpr attrStar = new StepExpr(Axis.ATTRIBUTE, new WildcardTest(null), List.of());
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, attrStar)).isTrue();
+
+                    // Step with predicates falls back
+                    StepExpr stepWithPred = new StepExpr(Axis.CHILD, new NameTest(null, "foo"), List.of(new LiteralExpr(IntegerValue.of(1))));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, stepWithPred)).isFalse();
+
+                    // PathExpr with single step
+                    PathExpr relPath = new PathExpr(false, List.of(childName));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, relPath)).isTrue();
+
+                    PathExpr contextPath = new PathExpr(false, new ContextItemExpr(), List.of(attrName));
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, contextPath)).isTrue();
+
                     cob.return_();
                 });
             });
@@ -92,7 +150,7 @@ class XPathBytecodeCompilerTest {
     }
 
     @Test
-    @DisplayName("Compiled stylesheet correctly evaluates literals, variables, and context items via XPathBytecodeCompiler")
+    @DisplayName("Compiled stylesheet correctly evaluates arithmetic, comparisons, and path steps")
     void testCompiledXPathExpressions() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -102,7 +160,7 @@ class XPathBytecodeCompilerTest {
                             <xsl:variable name="num" select="42"/>
                             <xsl:variable name="flag" select="true()"/>
                             <v1><xsl:value-of select="$msg"/></v1>
-                            <v2><xsl:value-of select="$num"/></v2>
+                            <v2><xsl:value-of select="$num + 8"/></v2>
                             <xsl:if test="$flag">
                                 <v3>Active</v3>
                             </xsl:if>
@@ -122,7 +180,7 @@ class XPathBytecodeCompilerTest {
         String xml = "<data>ContextContent</data>";
         String out = runTransform(xslt, xml);
         assertThat(out).contains("<v1>Hello World</v1>");
-        assertThat(out).contains("<v2>42</v2>");
+        assertThat(out).contains("<v2>50</v2>");
         assertThat(out).contains("<v3>Active</v3>");
         assertThat(out).contains("<v4>Answer</v4>");
         assertThat(out).contains("<v5>ContextContent</v5>");

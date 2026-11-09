@@ -144,7 +144,7 @@ final class InstructionBytecodeCompiler {
                     cob.iload(3); // contextNode
                     cob.loadConstant(var.name());
                     XPathNode selectAst = BytecodeCompiler.resolveAst(var.selectAst(), var.select(), stylesheet);
-                    if (selectAst instanceof LiteralExpr lit && XPathBytecodeCompiler.tryEmitDirect(cob, lit, 1, 2, 3)) {
+                    if (XPathBytecodeCompiler.tryEmitDirect(cob, selectAst, 1, 2, 3)) {
                         if (var.asType() != null) {
                             cob.loadConstant(var.asType().toString());
                             cob.invokevirtual(cdController, "bindVariable",
@@ -462,7 +462,7 @@ final class InstructionBytecodeCompiler {
                 if (seq.select() != null || seq.selectAst() != null) {
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
-                    BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(seq.selectAst(), seq.select(), stylesheet), cdXPathNode);
+                    XPathBytecodeCompiler.emitXPathEvaluation(cob, BytecodeCompiler.resolveAst(seq.selectAst(), seq.select(), stylesheet), constantPool, 1, 2, 3);
                     cob.aload(4); // serializer
                     cob.invokestatic(cdCopyRuntime, "sequence",
                             MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer));

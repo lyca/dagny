@@ -1494,4 +1494,51 @@ public final class TransformRuntime {
     }
 
     public static void resetStreamCursorIfStreaming() { TransformInstructionHelper.resetStreamCursorIfStreaming(); }
+
+    // --- Expression Bytecode Compiler Entry Points ---
+
+    public static Sequence selectChildElements(Controller controller, NodeStore store, int contextNode) {
+        return TransformExpressionHelper.selectChildElements(controller, store, contextNode);
+    }
+    public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName) {
+        return TransformExpressionHelper.selectChildByName(controller, store, contextNode, localName);
+    }
+    public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
+        return TransformExpressionHelper.selectChildByUriAndLocalName(controller, store, contextNode, uri, localName);
+    }
+    public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName) {
+        return TransformExpressionHelper.selectAttribute(controller, store, contextNode, localName);
+    }
+    public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
+        return TransformExpressionHelper.selectAttributeByUriAndLocalName(controller, store, contextNode, uri, localName);
+    }
+    public static Sequence selectAllAttributes(Controller controller, NodeStore store, int contextNode) {
+        return TransformExpressionHelper.selectAllAttributes(controller, store, contextNode);
+    }
+
+    public static Sequence add(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.add(ctrl, left, right);
+    }
+    public static Sequence subtract(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.subtract(ctrl, left, right);
+    }
+    public static Sequence multiply(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.multiply(ctrl, left, right);
+    }
+    public static Sequence divide(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.divide(ctrl, left, right);
+    }
+
+    public static Sequence generalEqual(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.generalEqual(ctrl, left, right);
+    }
+    public static Sequence generalNotEqual(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.generalNotEqual(ctrl, left, right);
+    }
+    public static Sequence valueEqual(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.valueEqual(ctrl, left, right);
+    }
+    public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) {
+        return TransformExpressionHelper.valueNotEqual(ctrl, left, right);
+    }
 }
