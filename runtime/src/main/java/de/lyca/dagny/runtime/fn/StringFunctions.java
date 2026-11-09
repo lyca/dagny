@@ -45,6 +45,9 @@ public final class StringFunctions {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
         }
+        if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:string called with sequence of more than one item in non-backwards-compatible mode");
+        }
         Item item = seq.head();
         if (item instanceof DoubleValue dv) {
             return StringValue.of(formatDoubleForXPath(dv.value()));

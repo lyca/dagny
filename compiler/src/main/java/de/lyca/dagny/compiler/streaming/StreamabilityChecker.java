@@ -22,6 +22,7 @@ public final class StreamabilityChecker {
     public static final ThreadLocal<Boolean> HAS_SOURCE_DOCUMENT = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<Stylesheet> CURRENT_STYLESHEET = new ThreadLocal<>();
     private static final ThreadLocal<String> STREAMED_VAR_NAME = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> INSIDE_FOR_EACH_GROUP = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static final Set<Axis> MULTI_PASS_AXES = Set.of(
             Axis.PRECEDING_SIBLING,
@@ -217,7 +218,7 @@ public final class StreamabilityChecker {
                         : (attr.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(attr.select()) : null);
                 if (ast != null) {
                     StreamabilityType type = analyze(ast, StreamabilityType.STRIDING_MOTIONLESS, true, true);
-                    if (type.isConsuming() || !type.isGrounded()) {
+                    if (!type.isMotionless() || !type.isGrounded()) {
                         throw new XsltStaticError("XTSE3430", "Attribute in streamable attribute-set must be motionless and grounded: " + attr.nameAvt());
                     }
                 }
@@ -435,6 +436,51 @@ public final class StreamabilityChecker {
         }
     }
 
+    private static boolean isUngroundedProng(XsltInstruction prong, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode) {
+        if (prong instanceof SequenceInstruction seq && seq.selectAst() != null) {
+            StreamabilityType st = analyze(seq.selectAst(), contextType, inStreamableContext, inStreamableMode);
+            return !st.isGrounded();
+        }
+        return false;
+    }
+
+    public static void checkForEachGroup(ForEachGroupInstruction feg, StreamabilityType contextType, boolean inStreamableContext, boolean inStreamableMode, boolean insideNodeConstructor) {
+        XPathNode selectAst = feg.selectAst() != null ? feg.selectAst() : (feg.select() != null ? de.lyca.dagny.compiler.xpath.XPathParser.parse(feg.select()) : null);
+        StreamabilityType selectType = analyze(selectAst, contextType, inStreamableContext, inStreamableMode);
+        boolean streamableIteration = (inStreamableContext || selectType.isStriding() || selectType.isCrawling()) && !selectType.isGrounded();
+
+        boolean prevFeg = INSIDE_FOR_EACH_GROUP.get();
+        try {
+            INSIDE_FOR_EACH_GROUP.set(true);
+            if (streamableIteration) {
+                if (selectType.isCrawling() || selectType.isRoaming()) {
+                    throw new XsltStaticError("XTSE3430", "Streamed xsl:for-each-group cannot have crawling or roaming population");
+                }
+                if (feg.sorts() != null && !feg.sorts().isEmpty()) {
+                    throw new XsltStaticError("XTSE3430", "Sorting is not allowed on streamed xsl:for-each-group");
+                }
+                if (feg.groupByAst() != null) {
+                    StreamabilityType gbType = analyze(feg.groupByAst(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode);
+                    if (!gbType.isMotionless()) {
+                        throw new XsltStaticError("XTSE3430", "xsl:for-each-group group-by expression must be motionless on streamed input");
+                    }
+                }
+                if (feg.groupAdjacentAst() != null) {
+                    StreamabilityType gaType = analyze(feg.groupAdjacentAst(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode);
+                    if (!gaType.isMotionless()) {
+                        throw new XsltStaticError("XTSE3430", "xsl:for-each-group group-adjacent expression must be motionless on streamed input");
+                    }
+                }
+                StreamabilityType itemType = StreamabilityType.STRIDING_MOTIONLESS;
+                checkInstructionList(feg.body(), itemType, true, inStreamableMode, false, insideNodeConstructor);
+            } else if (feg.body() != null) {
+                checkInstructionList(feg.body(), StreamabilityType.GROUNDED_MOTIONLESS, inStreamableContext, inStreamableMode, false, insideNodeConstructor);
+            }
+        } finally {
+            INSIDE_FOR_EACH_GROUP.set(prevFeg);
+        }
+    }
+
     public static void checkIterate(IterateInstruction iterate, StreamabilityType contextType, boolean inStreamableContext) {
         checkIterate(iterate, contextType, inStreamableContext, false, false);
     }
@@ -492,6 +538,15 @@ public final class StreamabilityChecker {
         if (pattern instanceof ContextItemExpr) {
             return;
         }
+        if (pattern instanceof FilterExpr filter) {
+            for (XPathNode pred : filter.predicates()) {
+                checkMotionlessPredicateOnStreamedNode(pred);
+            }
+            if (!(filter.expr() instanceof ContextItemExpr)) {
+                checkPatternStreamability(filter.expr());
+            }
+            return;
+        }
         if (pattern instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
             checkPatternStreamability(bin.left());
             checkPatternStreamability(bin.right());
@@ -501,11 +556,6 @@ public final class StreamabilityChecker {
             }
         } else if (pattern instanceof StepExpr step) {
             checkStepStreamability(step);
-        } else if (pattern instanceof FilterExpr filter) {
-            for (XPathNode pred : filter.predicates()) {
-                checkMotionlessPredicateOnStreamedNode(pred);
-            }
-            checkPatternStreamability(filter.expr());
         }
     }
 
@@ -650,6 +700,14 @@ public final class StreamabilityChecker {
                     }
                     checkForEach(fe, contextType, inStreamableContext, inStreamableMode, insideNodeConstructor);
                 }
+                case ForEachGroupInstruction feg -> {
+                    StreamabilityType fegSelect = analyze(feg.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                    if (fegSelect.isConsuming()) {
+                        consumingCount++;
+                        postDescent = true;
+                    }
+                    checkForEachGroup(feg, contextType, inStreamableContext, inStreamableMode, insideNodeConstructor);
+                }
                 case ValueOfInstruction val -> {
                     if (val.selectAst() != null) {
                         StreamabilityType valType = analyze(val.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
@@ -777,8 +835,8 @@ public final class StreamabilityChecker {
                             }
                         }
                     }
-                    if (inStreamableMode && !postDescent && lreConsuming > 1) {
-                        throw new XsltStaticError("XTSE3430", "Literal result element has multiple consuming attribute expressions without preceding consuming instruction: <" + lre.localName() + ">");
+                    if ((inStreamableMode || inStreamableContext) && lreConsuming > 1) {
+                        throw new XsltStaticError("XTSE3430", "Literal result element has multiple consuming attribute expressions on streamed input: <" + lre.localName() + ">");
                     }
                     if (lreConsuming > 0) {
                         consumingCount += lreConsuming;
@@ -898,12 +956,21 @@ public final class StreamabilityChecker {
                 }
                 case ForkInstruction fork -> {
                     if (fork.children() != null) {
-                        boolean anyConsuming = false;
+                        int consumingProngs = 0;
+                        boolean anyUngroundedConsumingProng = false;
                         for (XsltInstruction prong : fork.children()) {
                             int c = checkInstructionList(java.util.List.of(prong), contextType, inStreamableContext, inStreamableMode, postDescent, insideNodeConstructor);
-                            if (c > 0) anyConsuming = true;
+                            if (c > 0) {
+                                consumingProngs++;
+                                if (isUngroundedProng(prong, contextType, inStreamableContext, inStreamableMode)) {
+                                    anyUngroundedConsumingProng = true;
+                                }
+                            }
                         }
-                        if (anyConsuming) {
+                        if (inStreamableContext && consumingProngs > 1 && anyUngroundedConsumingProng) {
+                            throw new XsltStaticError("XTSE3430", "xsl:fork cannot have multiple consuming prongs when returning ungrounded streamed nodes");
+                        }
+                        if (consumingProngs > 0) {
                             consumingCount++;
                             postDescent = true;
                         }
@@ -1176,6 +1243,18 @@ public final class StreamabilityChecker {
             }
             if (("one-or-more".equals(name) || "exactly-one".equals(name) || "zero-or-one".equals(name) || "unordered".equals(name)) && fn.arguments().size() == 1) {
                 return analyze(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
+            }
+            if ("last".equals(name) && fn.arguments().isEmpty()) {
+                return new StreamabilityType(StreamingPosture.GROUNDED, StreamingSweep.FREE_RANGING);
+            }
+            if ("current-group".equals(name) && fn.arguments().isEmpty()) {
+                if (!INSIDE_FOR_EACH_GROUP.get()) {
+                    if (inStreamableMode || inStreamableContext) {
+                        throw new XsltStaticError("XTSE3430", "fn:current-group() used outside xsl:for-each-group in streamable mode has free-ranging sweep");
+                    }
+                    return StreamabilityType.ROAMING;
+                }
+                return StreamabilityType.STRIDING_CONSUMING;
             }
             if ("available-system-properties".equals(name) && fn.arguments().isEmpty()) {
                 return StreamabilityType.GROUNDED_MOTIONLESS;

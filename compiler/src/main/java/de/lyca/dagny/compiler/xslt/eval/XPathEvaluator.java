@@ -722,7 +722,7 @@ public final class XPathEvaluator {
             }
             MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
             if (builder.containsKey(ik)) {
-                throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
+                throw new XsltDynamicError("XTDE3365", "Duplicate key in map constructor (XQDY0137): " + keyItem);
             }
             Sequence valSeq = eval(entry.value(), ctx);
             builder.put(ik, valSeq != null ? valSeq : Sequence.empty());

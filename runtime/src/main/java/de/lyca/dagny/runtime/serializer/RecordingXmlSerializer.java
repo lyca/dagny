@@ -220,6 +220,11 @@ public class RecordingXmlSerializer extends XmlSerializer {
                             if (child.text() != null && child.text().length() > 0) {
                                 elemHasPopulatedChildren = true;
                             }
+                        } else if (child.type() == EventType.ATOMIC_VALUE && depth == 1) {
+                            if (child.value() != null && !child.value().isEmpty()) {
+                                elemHasPopulatedChildren = true;
+                            }
+
                         } else if ((child.type() == EventType.COMMENT || child.type() == EventType.PROCESSING_INSTRUCTION) && depth == 1) {
                             if (child.text() != null && child.text().length() > 0) {
                                 elemHasPopulatedChildren = true;

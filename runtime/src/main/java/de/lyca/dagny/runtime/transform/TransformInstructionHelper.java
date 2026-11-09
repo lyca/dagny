@@ -645,7 +645,7 @@ public final class TransformInstructionHelper {
         Controller ctrl = TransformRuntime.getController();
         if (ctrl != null && ctrl.hasStreamContext()) {
             de.lyca.dagny.runtime.streaming.StreamContext sc = ctrl.streamContext();
-            if (sc != null && sc.cursor() != null) {
+            if (sc != null && sc.cursor() != null && sc.depth() <= 1) {
                 try {
                     sc.cursor().reset();
                     sc.updateCurrentNode();
