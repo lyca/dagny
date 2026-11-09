@@ -786,7 +786,6 @@ public class XmlSerializer {
         if (isClosed) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
         }
-        hasWrittenContent = true;
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
@@ -799,6 +798,7 @@ public class XmlSerializer {
         try {
             closeCdataIfNeeded();
             ensureDocumentStarted(null, null);
+            hasWrittenContent = true;
             closeStartTagIfNeeded();
 
             if (elementStack.isEmpty()) {
@@ -829,7 +829,6 @@ public class XmlSerializer {
         if (isClosed) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE1490", "Primary result document is already closed");
         }
-        hasWrittenContent = true;
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
@@ -842,6 +841,7 @@ public class XmlSerializer {
         try {
             closeCdataIfNeeded();
             ensureDocumentStarted(null, null);
+            hasWrittenContent = true;
             closeStartTagIfNeeded();
 
             if (elementStack.isEmpty()) {

@@ -186,6 +186,9 @@ public final class StreamabilityChecker {
     }
 
     public static void checkTemplateRule(TemplateRule rule, boolean inStreamableMode) {
+        if (inStreamableMode && rule.backwardsCompatible()) {
+            throw new XsltStaticError("XTSE3430", "A template rule in 1.0 compatibility mode is roaming and free-ranging in a streamable mode");
+        }
         // 1. Check match pattern for non-motionless predicates
         if (rule.patternAst() != null) {
             checkPatternStreamability(rule.patternAst());
@@ -514,6 +517,9 @@ public final class StreamabilityChecker {
 
     private static void checkMotionlessPredicateOnStreamedNode(XPathNode node) {
         if (node == null) return;
+        if (node instanceof LiteralExpr lit && de.lyca.dagny.runtime.xdm.NumericOperations.isNumeric(lit.value())) {
+            throw new XsltStaticError("XTSE3430", "Positional predicate [" + node + "] is not motionless in streamed template match pattern");
+        }
         if (node instanceof StepExpr step) {
             if (step.axis() == Axis.CHILD || step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF
                     || MULTI_PASS_AXES.contains(step.axis())) {
@@ -536,6 +542,9 @@ public final class StreamabilityChecker {
             checkMotionlessPredicateOnStreamedNode(sme.right());
         }
         if (node instanceof FunctionCallExpr fn) {
+            if ("last".equals(fn.localName()) || "position".equals(fn.localName())) {
+                throw new XsltStaticError("XTSE3430", "Positional function " + fn.localName() + "() is not motionless in streamed template match pattern");
+            }
             if (Set.of("data", "string", "number", "boolean", "contains", "starts-with", "ends-with", "matches", "replace", "tokenize", "normalize-space", "string-length", "substring", "substring-before", "substring-after", "translate", "lower-case", "upper-case").contains(fn.localName())) {
                 for (XPathNode arg : fn.arguments()) {
                     if (arg instanceof ContextItemExpr || (arg instanceof FunctionCallExpr cfn && "current".equals(cfn.localName()))) {
@@ -644,7 +653,10 @@ public final class StreamabilityChecker {
                 case ValueOfInstruction val -> {
                     if (val.selectAst() != null) {
                         StreamabilityType valType = analyze(val.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                        if (valType.isConsuming() || (contextType.isCrawling() && val.selectAst() instanceof ContextItemExpr)) {
+                        if ((inStreamableMode || inStreamableContext) && valType.isRoaming()) {
+                            throw new XsltStaticError("XTSE3430", "xsl:value-of cannot select roaming nodes on streamed input: " + val.select());
+                        }
+                        if (valType.isConsuming() || !valType.isMotionless() || (contextType.isCrawling() && val.selectAst() instanceof ContextItemExpr)) {
                             consumingCount++;
                             postDescent = true;
                         }
@@ -663,7 +675,21 @@ public final class StreamabilityChecker {
                         }
                     }
                 }
+                case NumberInstruction num -> {
+                    if (inStreamableMode || inStreamableContext) {
+                        if (num.valueAst() == null) {
+                            throw new XsltStaticError("XTSE3430", "xsl:number without a motionless grounded value expression is not streamable");
+                        }
+                        StreamabilityType valType = analyze(num.valueAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
+                        if (!valType.isGrounded() || !valType.isMotionless()) {
+                            throw new XsltStaticError("XTSE3430", "xsl:number value expression must be grounded and motionless in streamable context: " + num.value());
+                        }
+                    }
+                }
                 case ApplyTemplatesInstruction at -> {
+                    if (at.backwardsCompatible() && (inStreamableMode || inStreamableContext)) {
+                        throw new XsltStaticError("XTSE3430", "An instruction processed in 1.0 compatibility mode is roaming and free-ranging in a streamable context");
+                    }
                     if (at.selectAst() != null) {
                         StreamabilityType atType = analyze(at.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if ((inStreamableMode || inStreamableContext) && (atType.isCrawling() || atType.isRoaming())) {
@@ -985,6 +1011,35 @@ public final class StreamabilityChecker {
 
         if (node instanceof TreatExpr treat) {
             return analyze(treat.expr(), contextType, inStreamableContext, inStreamableMode, postDescent);
+        }
+
+        if (node instanceof ForExpr forExpr) {
+            String prevVar = STREAMED_VAR_NAME.get();
+            try {
+                StreamabilityType currentCtx = contextType;
+                boolean anyConsuming = false;
+                for (var binding : forExpr.bindings()) {
+                    StreamabilityType inType = analyze(binding.inExpr(), currentCtx, inStreamableContext, inStreamableMode, postDescent);
+                    if ((inStreamableContext || inStreamableMode) && (inType.isCrawling() || inType.isRoaming())) {
+                        throw new XsltStaticError("XTSE3430", "for-expression cannot iterate over crawling or roaming sequence on streamed input");
+                    }
+                    if (inType.isConsuming()) {
+                        anyConsuming = true;
+                    }
+                    if (!inType.isGrounded()) {
+                        STREAMED_VAR_NAME.set(binding.varName());
+                        currentCtx = inType;
+                    }
+                }
+                StreamabilityType retType = analyze(forExpr.returnExpr(), currentCtx, inStreamableContext, inStreamableMode, postDescent);
+                if (anyConsuming && retType.isConsuming()) {
+                    throw new XsltStaticError("XTSE3430", "for-expression has multiple consuming operands on streamed input");
+                }
+                StreamingSweep sw = (anyConsuming || retType.isConsuming()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS;
+                return new StreamabilityType(retType.posture(), sw);
+            } finally {
+                STREAMED_VAR_NAME.set(prevVar);
+            }
         }
 
         if (node instanceof QuantifiedExpr quant) {

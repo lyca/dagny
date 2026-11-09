@@ -74,4 +74,36 @@ class StreamabilityCheckerTest {
 
         assertThat(loader.load(new StringReader(xslt))).isNotNull();
     }
+
+    @Test
+    void testPositionalPredicateInStreamablePatternThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode streamable="yes"/>
+                    <xsl:template match="p[1]"/>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
+    }
+
+    @Test
+    void testNumberOnStreamedNodeThrowsXTSE3430() {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode streamable="yes"/>
+                    <xsl:template match="v">
+                        <xsl:copy>
+                            <xsl:number/>
+                        </xsl:copy>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
+    }
 }

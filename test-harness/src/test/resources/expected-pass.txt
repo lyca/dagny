@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10344
+# Total passing test cases: 10397
 accept-001
 accept-001a
 accept-002
@@ -8580,6 +8580,7 @@ streamable-063
 streamable-064
 streamable-065
 streamable-066
+streamable-079
 streamable-094
 streamable-097
 streamable-098
@@ -8592,15 +8593,21 @@ streamable-106
 streamable-111
 streamable-112
 streamable-113
+streamable-114
 streamable-115
 streamable-130
 streamable-134
 streamable-135
+streamable-136
 streamable-137
 streamable-138
 streamable-139
 streamable-140
+streamable-141
 streamable-142
+streamable-143
+streamable-144
+streamable-145
 streamable-146
 streaming-fallback-001
 streaming-fallback-002

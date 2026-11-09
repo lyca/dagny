@@ -590,7 +590,8 @@ public class InstructionBuilder {
                 }
             }
         }
-        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts, LoaderUtils.getInScopeDefaultCollation(store, elemId));
+        boolean backwards = "1.0".equals(context.version());
+        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts, LoaderUtils.getInScopeDefaultCollation(store, elemId), backwards);
     }
 
     public ParamInstruction parseParam(FlatNodeStore store, int elemId, ParseContext context) {
