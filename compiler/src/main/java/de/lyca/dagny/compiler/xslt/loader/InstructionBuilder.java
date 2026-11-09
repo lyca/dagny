@@ -61,6 +61,7 @@ public class InstructionBuilder {
 
         boolean allowParam = LoaderUtils.XSLT_NS.equals(store.getUri(parent)) && "template".equals(store.getLocalName(parent));
         boolean seenInstruction = false;
+        Set<String> declaredParamNames = new HashSet<>();
         for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (childContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
@@ -74,7 +75,12 @@ public class InstructionBuilder {
                     if (!allowParam || seenInstruction) {
                         throw new XsltStaticError("XTSE0010", "xsl:param is not allowed in this position");
                     }
-                    instructions.add(parseParam(store, c, childContext));
+                    ParamInstruction pi = parseParam(store, c, childContext);
+                    String paramKey = (pi.tunnel() ? "tunnel:" : "non-tunnel:") + pi.name();
+                    if (!declaredParamNames.add(paramKey)) {
+                        throw new XsltStaticError("XTSE0580", LoaderUtils.getSourceLocation(store, c), "Duplicate parameter name: " + pi.name());
+                    }
+                    instructions.add(pi);
                 } else if (LoaderUtils.XSLT_NS.equals(uri) && "context-item".equals(local)) {
                     if (seenInstruction) {
                         throw new XsltStaticError("XTSE0010", "xsl:context-item must precede all instructions");
@@ -485,7 +491,7 @@ public class InstructionBuilder {
             if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c))) {
                     if ("with-param".equals(store.getLocalName(c))) {
-                        withParams.add(parseWithParam(store, c, context));
+                        addWithParam(withParams, store, c, context);
                     } else if ("fallback".equals(store.getLocalName(c))) {
                         fallbacks.addAll(parseInstructionList(store, c, context));
                     }
@@ -519,7 +525,7 @@ public class InstructionBuilder {
             if (context.isExcluded(c)) continue;
             if (store.getNodeKind(c) == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "with-param".equals(store.getLocalName(c))) {
-                    withParams.add(parseWithParam(store, c, context));
+                    addWithParam(withParams, store, c, context);
                 } else {
                     throw new XsltStaticError("XTSE0010", "xsl:apply-imports allows only xsl:with-param children, but found: " + store.getQName(c));
                 }
@@ -572,7 +578,7 @@ public class InstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "with-param".equals(store.getLocalName(c))) {
-                    withParams.add(parseWithParam(store, c, context));
+                    addWithParam(withParams, store, c, context);
                 } else if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
                     sorts.add(parseSort(store, c, sorts.isEmpty(), context));
                 } else {
@@ -627,6 +633,9 @@ public class InstructionBuilder {
             required = "yes".equals(req) || "true".equals(req) || "1".equals(req);
         }
         List<XsltInstruction> body = parseInstructionList(store, elemId, paramContext);
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "xsl:param cannot have both select attribute and non-empty content");
+        }
         if (required && (select != null || !body.isEmpty())) {
             throw new XsltStaticError("XTSE0010", "xsl:param with required='yes' cannot have a select attribute or content");
         }
@@ -672,6 +681,9 @@ public class InstructionBuilder {
             tunnel = "yes".equals(t) || "true".equals(t) || "1".equals(t);
         }
         List<XsltInstruction> body = parseInstructionList(store, elemId, withParamContext);
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "xsl:with-param cannot have both select attribute and non-empty content");
+        }
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, withParamContext.xpathDefaultNamespace(), withParamContext.namespaces());
@@ -700,8 +712,19 @@ public class InstructionBuilder {
                     sorts.add(parseSort(store, c, sorts.isEmpty(), context));
                     continue;
                 }
+                if (rawSelect != null) {
+                    if (!(LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "fallback".equals(store.getLocalName(c)))) {
+                        throw new XsltStaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain child elements other than xsl:sort and xsl:fallback");
+                    }
+                }
                 body.add(parseInstruction(store, c, context));
             } else if (kind == NodeKind.TEXT) {
+                if (rawSelect != null) {
+                    String text = store.getStringValue(c);
+                    if (text != null && !text.isBlank()) {
+                        throw new XsltStaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain non-whitespace text");
+                    }
+                }
                 outputBuilder.addTextNode(store, c, body, context);
             }
         }
@@ -940,7 +963,7 @@ public class InstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "with-param".equals(store.getLocalName(c))) {
-                    withParams.add(parseWithParam(store, c, context));
+                    addWithParam(withParams, store, c, context);
                 } else {
                     throw new XsltStaticError("XTSE0010", "Only xsl:with-param allowed inside xsl:call-template, found: <" + store.getQName(c) + ">");
                 }
@@ -995,6 +1018,9 @@ public class InstructionBuilder {
         String select = varContext.hasAttribute(store, elemId, "select") ? varContext.getAttribute(store, elemId, "select").trim() : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, varContext.xpathDefaultNamespace(), varContext.namespaces()) : null;
         List<XsltInstruction> body = parseInstructionList(store, elemId, varContext);
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "xsl:" + store.getLocalName(elemId) + " cannot have both select attribute and non-empty content");
+        }
         if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, varContext.xpathDefaultNamespace(), varContext.namespaces());
@@ -1094,6 +1120,9 @@ public class InstructionBuilder {
                     String catchSelect = context.hasAttribute(store, c, "select") ? context.getAttribute(store, c, "select").trim() : null;
                     XPathNode catchSelectAst = catchSelect != null ? LoaderUtils.parseXPath(catchSelect, context.xpathDefaultNamespace(), context.namespaces()) : null;
                     List<XsltInstruction> catchBody = parseInstructionList(store, c, context);
+                    if (catchSelect != null && !catchBody.isEmpty()) {
+                        throw new XsltStaticError("XTSE3150", LoaderUtils.getSourceLocation(store, c), "xsl:catch with select attribute must have empty content");
+                    }
                     catchClauses.add(new TryCatchInstruction.CatchClause(errors, catchSelect, catchSelectAst, catchBody));
                 } else if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "fallback".equals(store.getLocalName(c))) {
                     // xsl:fallback is permitted inside xsl:try (XSLT 3.0 §19.3)
@@ -1101,9 +1130,18 @@ public class InstructionBuilder {
                     if (inCatch) {
                         throw new XsltStaticError("XTSE3140", "Non-catch instruction cannot follow xsl:catch in xsl:try");
                     }
+                    if (select != null) {
+                        throw new XsltStaticError("XTSE3140", LoaderUtils.getSourceLocation(store, elemId), "xsl:try with select attribute must only contain xsl:catch and xsl:fallback");
+                    }
                     tryBody.add(parseInstruction(store, c, context));
                 }
             } else if (!inCatch && kind == NodeKind.TEXT) {
+                if (select != null) {
+                    String t = store.getStringValue(c);
+                    if (t != null && !t.isBlank()) {
+                        throw new XsltStaticError("XTSE3140", LoaderUtils.getSourceLocation(store, elemId), "xsl:try with select attribute must not contain non-whitespace text");
+                    }
+                }
                 outputBuilder.addTextNode(store, c, tryBody, context);
             }
         }
@@ -1284,7 +1322,7 @@ public class InstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "with-param".equals(store.getLocalName(c))) {
-                    withParams.add(parseWithParam(store, c, context));
+                    addWithParam(withParams, store, c, context);
                 } else if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "fallback".equals(store.getLocalName(c))) {
                     // xsl:fallback is allowed
                 } else {
@@ -1311,5 +1349,15 @@ public class InstructionBuilder {
                 defaultCollation
         );
         return inst;
+    }
+
+    private void addWithParam(List<WithParamInstruction> withParams, FlatNodeStore store, int c, ParseContext context) {
+        WithParamInstruction wp = parseWithParam(store, c, context);
+        for (WithParamInstruction existing : withParams) {
+            if (existing.name().equals(wp.name()) && existing.tunnel() == wp.tunnel()) {
+                throw new XsltStaticError("XTSE0670", LoaderUtils.getSourceLocation(store, c), "Duplicate xsl:with-param name: " + wp.name());
+            }
+        }
+        withParams.add(wp);
     }
 }

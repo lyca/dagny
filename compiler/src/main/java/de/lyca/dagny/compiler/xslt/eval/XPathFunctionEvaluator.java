@@ -338,13 +338,20 @@ final class XPathFunctionEvaluator {
                     while (it.hasNext()) {
                         Item item = it.next();
                         String itemBaseUri = baseUriStr;
-                        if (itemBaseUri == null && item instanceof NodeItem ni) {
-                            itemBaseUri = ni.nodeStore().getBaseUri(ni.nodeId());
-                            if (itemBaseUri == null || itemBaseUri.isEmpty()) {
-                                itemBaseUri = ni.nodeStore().getDocumentUri();
+                        if (arity == 1) {
+                            if (item instanceof NodeItem ni) {
+                                itemBaseUri = ni.nodeStore().getBaseUri(ni.nodeId());
+                                if (itemBaseUri == null || itemBaseUri.isEmpty()) {
+                                    itemBaseUri = ni.nodeStore().getDocumentUri();
+                                }
+                            } else {
+                                itemBaseUri = ctx.baseUri() != null ? ctx.baseUri() : TransformRuntime.currentBaseUri();
                             }
                         }
                         String uriStr = item.stringValue();
+                        if ((itemBaseUri == null || itemBaseUri.isEmpty()) && isRelativeUri(uriStr)) {
+                            throw new XsltDynamicError("XTDE1162", "No base URI available for document(): " + uriStr);
+                        }
                         Sequence docSeq = DocumentRuntime.doc(ctx.controller(), uriStr, ctx.store(), itemBaseUri);
                         if (docSeq != null && !docSeq.isEmpty() && docSeq.head() instanceof NodeItem docNode) {
                             String docUri = docNode.nodeStore().getDocumentUri();
@@ -1376,4 +1383,14 @@ final class XPathFunctionEvaluator {
     private static Sequence evalFunctionLookup(Sequence qnameArg, Sequence arityArg, DynamicContext ctx) {
         return XPathContextFunctionEvaluator.evalFunctionLookup(qnameArg, arityArg, ctx);
     }
+    private static boolean isRelativeUri(String uriStr) {
+        if (uriStr == null || uriStr.isEmpty()) return true;
+        try {
+            java.net.URI u = new java.net.URI(uriStr);
+            return !u.isAbsolute();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
 }

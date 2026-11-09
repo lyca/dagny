@@ -151,6 +151,9 @@ public final class ModuleReader {
             if (xslVersion != null && !xslVersion.isEmpty()) {
                 isSimplified = true;
                 version = xslVersion.trim();
+                if (!isValidVersionDecimal(version)) {
+                    throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
+                }
             } else {
                 throw new XsltStaticError("XTSE0150", LoaderUtils.getSourceLocation(store, rootId), "Simplified stylesheet module must have an xsl:version attribute");
             }
@@ -171,9 +174,7 @@ public final class ModuleReader {
             if (version == null || version.isEmpty()) {
                 version = "3.0";
             } else {
-                try {
-                    Double.parseDouble(version);
-                } catch (NumberFormatException e) {
+                if (!isValidVersionDecimal(version)) {
                     if (!store.hasAttribute(rootId, "", "_version")) {
                         throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
                     }
@@ -191,9 +192,7 @@ public final class ModuleReader {
             String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
             if (effectiveVersion != null && !effectiveVersion.isEmpty()) {
                 version = effectiveVersion.trim();
-                try {
-                    Double.parseDouble(version);
-                } catch (NumberFormatException e) {
+                if (!isValidVersionDecimal(version)) {
                     throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
                 }
             }
@@ -257,6 +256,18 @@ public final class ModuleReader {
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "default-validation")) {
             LoaderUtils.validateValidationAttribute(getEffectiveAttribute(store, rootId, attributeOverrides, "default-validation"), isPackage ? "xsl:package" : "xsl:stylesheet");
         }
+        if (hasEffectiveAttribute(store, rootId, attributeOverrides, "exclude-result-prefixes")) {
+            LoaderUtils.validateExcludeResultPrefixes(store, rootId, getEffectiveAttribute(store, rootId, attributeOverrides, "exclude-result-prefixes"));
+        }
+        if (isSimplified) {
+            String excl = getEffectiveAttributeNS(store, rootId, attributeOverrides, LoaderUtils.XSLT_NS, "exclude-result-prefixes");
+            if (excl == null) {
+                excl = getEffectiveAttribute(store, rootId, attributeOverrides, "xsl:exclude-result-prefixes");
+            }
+            if (excl != null) {
+                LoaderUtils.validateExcludeResultPrefixes(store, rootId, excl);
+            }
+        }
 
         boolean isDeclaredModesRequired = isPackage;
         if (hasEffectiveAttribute(store, rootId, attributeOverrides, "declared-modes")) {
@@ -297,7 +308,19 @@ public final class ModuleReader {
         if (!isSimplified) {
             for (int child = store.getFirstChild(rootId); child != -1; child = store.getNextSibling(child)) {
                 if (excludedElements.contains(child)) continue;
-                if (store.getNodeKind(child) != NodeKind.ELEMENT) continue;
+                byte kind = store.getNodeKind(child);
+                if (kind == NodeKind.TEXT) {
+                    String val = store.getStringValue(child);
+                    if (val != null && !val.isEmpty()) {
+                        boolean isWs = val.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
+                        if (!isWs || LoaderUtils.isXmlSpacePreserve(store, rootId)) {
+                            throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child),
+                                    "Non-whitespace text node is not permitted as a child of xsl:" + rootLocal);
+                        }
+                    }
+                    continue;
+                }
+                if (kind != NodeKind.ELEMENT) continue;
 
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(child))) {
                     String localName = store.getLocalName(child);
@@ -371,9 +394,7 @@ public final class ModuleReader {
         if (version == null || version.isEmpty()) {
             version = "3.0";
         } else {
-            try {
-                Double.parseDouble(version);
-            } catch (NumberFormatException e) {
+            if (!isValidVersionDecimal(version)) {
                 if (!store.hasAttribute(rootId, "", "_version")) {
                     throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
                 }
@@ -389,9 +410,7 @@ public final class ModuleReader {
             String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
             if (effectiveVersion != null && !effectiveVersion.isEmpty()) {
                 version = effectiveVersion.trim();
-                try {
-                    Double.parseDouble(version);
-                } catch (NumberFormatException e) {
+                if (!isValidVersionDecimal(version)) {
                     throw new XsltStaticError("XTSE0110", LoaderUtils.getSourceLocation(store, rootId), "Invalid version attribute value: " + version);
                 }
             }
@@ -445,7 +464,19 @@ public final class ModuleReader {
 
         for (int child = store.getFirstChild(rootId); child != -1; child = store.getNextSibling(child)) {
             if (excludedElements.contains(child)) continue;
-            if (store.getNodeKind(child) != NodeKind.ELEMENT) continue;
+            byte kind = store.getNodeKind(child);
+            if (kind == NodeKind.TEXT) {
+                String val = store.getStringValue(child);
+                if (val != null && !val.isEmpty()) {
+                    boolean isWs = val.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
+                    if (!isWs || LoaderUtils.isXmlSpacePreserve(store, rootId)) {
+                        throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child),
+                                "Non-whitespace text node is not permitted as a child of xsl:" + rootLocal);
+                    }
+                }
+                continue;
+            }
+            if (kind != NodeKind.ELEMENT) continue;
 
             if (LoaderUtils.XSLT_NS.equals(store.getUri(child))) {
                 String local = store.getLocalName(child);
@@ -853,5 +884,10 @@ public final class ModuleReader {
 
     private static void setAttributeOverride(Map<Integer, Map<String, String>> attributeOverrides, int elemId, String name, String value) {
         attributeOverrides.computeIfAbsent(elemId, k -> new HashMap<>()).put(name, value);
+    }
+
+    private static boolean isValidVersionDecimal(String version) {
+        if (version == null) return false;
+        return version.trim().matches("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$");
     }
 }

@@ -172,6 +172,53 @@ public final class StaticChecker {
         return declared.contains(local);
     }
 
+    public void validateOutputDeclarations(List<OutputDefinition> outputs) {
+        if (outputs == null || outputs.isEmpty()) return;
+        Map<String, List<OutputDefinition>> grouped = new HashMap<>();
+        for (OutputDefinition out : outputs) {
+            String key = out.name() != null ? out.name() : "";
+            grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(out);
+        }
+        for (List<OutputDefinition> list : grouped.values()) {
+            validateOutputConflict(list);
+        }
+    }
+
+    private void validateOutputConflict(List<OutputDefinition> list) {
+        if (list.size() < 2) return;
+        List<java.util.function.Function<OutputDefinition, String>> getters = List.of(
+                OutputDefinition::method, OutputDefinition::byteOrderMark, OutputDefinition::doctypePublic,
+                OutputDefinition::doctypeSystem, OutputDefinition::encoding, OutputDefinition::indent,
+                OutputDefinition::mediaType, OutputDefinition::omitXmlDeclaration, OutputDefinition::standalone,
+                OutputDefinition::version, OutputDefinition::escapeUriAttributes, OutputDefinition::includeContentType,
+                OutputDefinition::htmlVersion, OutputDefinition::allowDuplicateNames, OutputDefinition::undeclarePrefixes,
+                OutputDefinition::normalizationForm, OutputDefinition::itemSeparator
+        );
+        for (var getter : getters) {
+            int maxPrec = -1;
+            for (OutputDefinition d : list) {
+                if (getter.apply(d) != null && d.importPrecedence() > maxPrec) {
+                    maxPrec = d.importPrecedence();
+                }
+            }
+            if (maxPrec >= 0) {
+                String val = null;
+                for (OutputDefinition d : list) {
+                    if (d.importPrecedence() == maxPrec) {
+                        String v = getter.apply(d);
+                        if (v != null) {
+                            if (val == null) {
+                                val = v;
+                            } else if (!val.equals(v)) {
+                                throw new XsltStaticError("XTSE1560", "Conflicting values for attribute in xsl:output at same import precedence: '" + val + "' vs '" + v + "'");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public void validateWhitespaceRules(List<WhitespaceRule> rules) {
         for (int i = 0; i < rules.size(); i++) {
             WhitespaceRule r1 = rules.get(i);
@@ -603,6 +650,45 @@ public final class StaticChecker {
     }
 
     public static void validateMatchPatternAst(XPathNode patternAst, boolean isXslt30) {
+        if (patternAst == null) return;
+        if (patternAst instanceof LiteralExpr || patternAst instanceof SimpleMapExpr || patternAst instanceof UnaryExpr
+                || patternAst instanceof IfExpr || patternAst instanceof ForExpr || patternAst instanceof LetExpr
+                || patternAst instanceof QuantifiedExpr || patternAst instanceof MapConstructorExpr
+                || patternAst instanceof ArrayConstructorExpr || patternAst instanceof SequenceConstructorExpr) {
+            throw new XsltStaticError("XTSE0340", "Invalid expression in match pattern: " + patternAst);
+        }
+        if (patternAst instanceof BinaryExpr bin) {
+            boolean allowed = bin.op() == BinaryOp.UNION || (isXslt30 && (bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT));
+            if (!allowed) {
+                throw new XsltStaticError("XTSE0340", "Operator " + bin.op() + " is not permitted in match pattern: " + patternAst);
+            }
+            validateMatchPatternAst(bin.left(), isXslt30);
+            validateMatchPatternAst(bin.right(), isXslt30);
+            return;
+        }
+        if (patternAst instanceof PathExpr path) {
+            if (path.initialExpr() != null) {
+                validateMatchPatternAst(path.initialExpr(), isXslt30);
+            }
+            for (StepExpr step : path.steps()) {
+                Axis axis = step.axis();
+                if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
+                        || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
+                        || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING
+                        || axis == Axis.NAMESPACE) {
+                    throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
+                }
+            }
+        }
+        if (patternAst instanceof StepExpr step) {
+            Axis axis = step.axis();
+            if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
+                    || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
+                    || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING
+                    || axis == Axis.NAMESPACE) {
+                throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
+            }
+        }
         FunctionCallExpr fnCall = null;
         if (patternAst instanceof FunctionCallExpr fn) {
             fnCall = fn;

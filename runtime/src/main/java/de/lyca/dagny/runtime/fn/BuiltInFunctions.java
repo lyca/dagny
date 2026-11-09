@@ -1,6 +1,8 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TypeValidator;
+
 
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 
@@ -728,6 +730,9 @@ public final class BuiltInFunctions {
             uri = qnv.namespaceUri();
         } else {
             String prop = head.stringValue().trim();
+            if (!TypeValidator.isValidEQNameOrQName(prop)) {
+                throw new XsltDynamicError("XTDE1390", "Invalid QName or EQName for system-property: " + prop);
+            }
             local = prop;
             if (local.startsWith("Q{") && local.contains("}")) {
                 int end = local.indexOf('}');
@@ -740,6 +745,8 @@ public final class BuiltInFunctions {
                 local = local.substring(local.indexOf(':') + 1);
                 if ("xsl".equals(prefix)) {
                     uri = "http://www.w3.org/1999/XSL/Transform";
+                } else {
+                    throw new XsltDynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
                 }
             }
         }
@@ -775,6 +782,9 @@ public final class BuiltInFunctions {
             return BooleanValue.FALSE;
         }
         String name = nameSeq.head().stringValue().trim();
+        if (!TypeValidator.isValidEQNameOrQName(name)) {
+            throw new XsltDynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
+        }
         int arity = aritySeq != null && !aritySeq.isEmpty() ? (int) Math.round(toDouble(aritySeq)) : -1;
         String local = name;
         String uri = null;
@@ -791,7 +801,7 @@ public final class BuiltInFunctions {
             else if ("math".equals(prefix)) uri = FunctionRegistry.MATH_URI;
             else if ("xs".equals(prefix)) uri = FunctionRegistry.XS_URI;
             else {
-                return BooleanValue.FALSE;
+                throw new XsltDynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
             }
         }
         if (uri == null || uri.isEmpty()) uri = FunctionRegistry.FN_URI;

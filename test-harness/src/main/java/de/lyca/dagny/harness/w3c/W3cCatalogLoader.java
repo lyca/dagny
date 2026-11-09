@@ -275,6 +275,18 @@ public final class W3cCatalogLoader {
             }
             if (!ycvSupported) continue;
 
+            NodeList idfNodes = tcElem.getElementsByTagName("ignore_doc_failure");
+            boolean idfSupported = true;
+            for (int d = 0; d < idfNodes.getLength(); d++) {
+                Element ie = (Element) idfNodes.item(d);
+                String sat = ie.getAttribute("satisfied");
+                if ("true".equals(sat) || "yes".equals(sat) || "1".equals(sat)) {
+                    idfSupported = false;
+                    break;
+                }
+            }
+            if (!idfSupported) continue;
+
             boolean isCatalogSelfTest = false;
             NodeList keywordNodes = tcElem.getElementsByTagName("keywords");
             for (int k = 0; k < keywordNodes.getLength(); k++) {

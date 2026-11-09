@@ -123,6 +123,7 @@ public final class PrecedenceResolver {
         int minImportPrecedence = precedenceCounter.get() + 1;
         for (int importElemId : loaded.importElements()) {
             LoaderUtils.validateAllowedAttributes(loaded.store(), importElemId, Set.of("href"), loaded.version(), loaded.attributeOverrides());
+            LoaderUtils.validateEmptyElement(loaded.store(), importElemId, "xsl:import");
             String href = LoaderUtils.getAttribute(loaded.store(), importElemId, "href", loaded.attributeOverrides());
             href = href != null ? href.trim() : "";
             if (href.isEmpty()) {
@@ -233,6 +234,7 @@ public final class PrecedenceResolver {
                 String localName = loaded.store().getLocalName(elemId);
                 if ("include".equals(localName)) {
                     LoaderUtils.validateAllowedAttributes(loaded.store(), elemId, Set.of("href"), loaded.version(), loaded.attributeOverrides());
+                    LoaderUtils.validateEmptyElement(loaded.store(), elemId, "xsl:include");
                     String href = LoaderUtils.getAttribute(loaded.store(), elemId, "href", loaded.attributeOverrides());
                     href = href != null ? href.trim() : "";
                     if (href.isEmpty()) {
@@ -391,9 +393,7 @@ public final class PrecedenceResolver {
                     }
                     exposeDeclarations.add(new ExposeDeclaration(comp, tokens, vis));
                 } else if ("stylesheet".equals(localName) || "transform".equals(localName)) {
-                    if (loaded.isPackage()) {
-                        throw new XsltStaticError("XTSE0010", "xsl:" + localName + " is not allowed inside xsl:package");
-                    }
+                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:" + localName + " is not allowed inside xsl:" + (loaded.isPackage() ? "package" : "stylesheet"));
                 } else if ("template".equals(localName)) {
                     List<TemplateRule> parsedRules = modelBuilder.parseTemplate(loaded.store(), elemId, loaded.defaultMode(), thisPrecedence, minImportPrecedence, context);
                     if (context.hasAttribute(loaded.store(), elemId, "name")) {
@@ -466,7 +466,9 @@ public final class PrecedenceResolver {
                     if (acceptedVariables.contains(vName)) {
                         throw new XsltStaticError("XTSE3050", "Declared variable collides with accepted variable from used package: " + vName);
                     }
-                    declaredVariables.add(vName);
+                    if (!declaredVariables.add(vName)) {
+                        throw new XsltStaticError("XTSE0630", LoaderUtils.getSourceLocation(loaded.store(), elemId), "Duplicate global variable or parameter declaration with same name and precedence: " + vName);
+                    }
                     VariableInstruction parsedVi = modelBuilder.parseVariable(loaded.store(), elemId, context);
                     globalVariables.add(parsedVi);
                     localModuleInstructions.add(parsedVi);
@@ -522,6 +524,7 @@ public final class PrecedenceResolver {
             staticChecker.validateNoCircularCharacterMaps(characterMaps);
             staticChecker.validateDuplicateCharacterMaps(characterMaps);
             staticChecker.validateCharacterMapReferences(characterMaps, outputs);
+            staticChecker.validateOutputDeclarations(outputs);
             staticChecker.validateCallTemplates(templates, functions, loaded.isPackage());
         }
         staticChecker.validateWhitespaceRules(whitespaceRules);
@@ -679,6 +682,7 @@ public final class PrecedenceResolver {
             }
 
             for (int impElemId : loadedMod.importElements()) {
+                LoaderUtils.validateEmptyElement(loadedMod.store(), impElemId, "xsl:import");
                 String impHref = LoaderUtils.getAttribute(loadedMod.store(), impElemId, "href", loadedMod.attributeOverrides());
                 impHref = impHref != null ? impHref.trim() : "";
                 if (impHref.isEmpty()) {
@@ -838,6 +842,17 @@ public final class PrecedenceResolver {
                 } else if ("template".equals(localName)) {
                     templates.addAll(modelBuilder.parseTemplate(loaded.store(), elemId, loaded.defaultMode(), precedence, minImportPrecedence, incContext));
                 } else if ("variable".equals(localName) || "param".equals(localName)) {
+                    String rawVName = incContext.getAttribute(loaded.store(), elemId, "name");
+                    if (rawVName == null || rawVName.isBlank()) {
+                        throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:" + localName + " must have a 'name' attribute");
+                    }
+                    String vName = LoaderUtils.resolveQName(loaded.store(), elemId, rawVName.trim());
+                    if (acceptedVariables.contains(vName)) {
+                        throw new XsltStaticError("XTSE3050", "Declared variable collides with accepted variable from used package: " + vName);
+                    }
+                    if (!declaredVariables.add(vName)) {
+                        throw new XsltStaticError("XTSE0630", LoaderUtils.getSourceLocation(loaded.store(), elemId), "Duplicate global variable or parameter declaration with same name and precedence: " + vName);
+                    }
                     globalVariables.add(modelBuilder.parseVariable(loaded.store(), elemId, incContext));
                 } else if ("function".equals(localName)) {
                     FunctionDefinition func = modelBuilder.parseFunction(loaded.store(), elemId, incContext);
@@ -945,6 +960,7 @@ public final class PrecedenceResolver {
         staticChecker.validateNoCircularAttributeSets(attributeSets);
         staticChecker.validateNoCircularCharacterMaps(characterMaps);
         staticChecker.validateDuplicateCharacterMaps(characterMaps);
+        staticChecker.validateOutputDeclarations(outputs);
         staticChecker.validateCallTemplates(templates, functions, false);
         staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, declaredFunctions);
 

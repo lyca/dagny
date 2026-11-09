@@ -443,6 +443,17 @@ public final class TypeValidator {
         return item;
     }
 
+    public static boolean isValidEQNameOrQName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf("}");
+            if (close < 0) return false;
+            String local = name.substring(close + 1);
+            return isValidNCName(local);
+        }
+        return isValidQName(name);
+    }
+
     public static boolean isValidQName(String name) {
         if (name == null || name.isEmpty()) return false;
         String[] parts = name.split(":", -1);

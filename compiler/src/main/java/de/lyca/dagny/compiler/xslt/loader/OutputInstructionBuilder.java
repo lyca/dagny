@@ -480,6 +480,7 @@ public class OutputInstructionBuilder {
                     }
                 }
                 if (excl != null) {
+                    LoaderUtils.validateExcludeResultPrefixes(store, curr, excl);
                     for (String p : excl.trim().split("\\s+")) {
                         if ("#all".equals(p)) {
                             Map<String, String> currInScope = store.getInScopeNamespaces(curr);
@@ -614,23 +615,43 @@ public class OutputInstructionBuilder {
             backwardsCompatible = Double.parseDouble(context.version()) < 2.0;
         } catch (Exception ignored) {}
 
+        boolean isXslt30 = true;
+        if (context.version() != null) {
+            try {
+                isXslt30 = Double.parseDouble(context.version()) >= 3.0;
+            } catch (Exception ignored) {}
+        }
         XPathNode countAst = null;
         if (count != null) {
+            StaticChecker.validatePatternStaticWhole(count, isXslt30);
             try {
                 countAst = XPathParser.parse(count, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
-                StaticChecker.checkPatternVariables(countAst, Set.of(), Set.of());
             } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in count attribute: " + count, e);
+                }
                 throw e;
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in count attribute: " + count, e);
+            }
+            StaticChecker.validateMatchPatternAst(countAst, isXslt30);
+            StaticChecker.checkPatternVariables(countAst, Set.of(), Set.of());
         }
         XPathNode fromAst = null;
         if (from != null) {
+            StaticChecker.validatePatternStaticWhole(from, isXslt30);
             try {
                 fromAst = XPathParser.parse(from, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
-                StaticChecker.checkPatternVariables(fromAst, Set.of(), Set.of());
             } catch (XsltStaticError e) {
+                if ("XPST0003".equals(e.getErrorCode())) {
+                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in from attribute: " + from, e);
+                }
                 throw e;
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in from attribute: " + from, e);
+            }
+            StaticChecker.validateMatchPatternAst(fromAst, isXslt30);
+            StaticChecker.checkPatternVariables(fromAst, Set.of(), Set.of());
         }
         XPathNode valueAst = value != null ? LoaderUtils.parseXPath(value, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
@@ -869,6 +890,9 @@ public class OutputInstructionBuilder {
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
         AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, context.xpathDefaultNamespace(), inScopeNs);
+        if (select != null && !children.isEmpty()) {
+            throw new XsltStaticError("XTSE0840", LoaderUtils.getSourceLocation(store, elemId), "xsl:attribute cannot have both select attribute and non-empty content");
+        }
         AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, context.xpathDefaultNamespace(), inScopeNs);
         return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator, nameTemplate, nsTemplate, separatorTemplate);
     }
@@ -961,9 +985,13 @@ public class OutputInstructionBuilder {
                     LoaderUtils.parseBooleanAttribute(attr.value().trim(), "xsl:inherit-namespaces");
                     continue;
                 }
+                if ("exclude-result-prefixes".equals(local)) {
+                    LoaderUtils.validateExcludeResultPrefixes(store, elemId, attr.value());
+                    continue;
+                }
                 if ("expand-text".equals(local) || "xpath-default-namespace".equals(local) ||
                         "default-mode".equals(local) || "default-collation".equals(local) ||
-                        "version".equals(local) || "exclude-result-prefixes".equals(local) ||
+                        "version".equals(local) ||
                         "extension-element-prefixes".equals(local) || "use-when".equals(local) ||
                         "on-empty".equals(local)) {
                     continue;

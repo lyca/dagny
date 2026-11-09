@@ -78,6 +78,14 @@ public class ModelBuilder {
         if (!context.hasAttribute(store, elemId, "name") && !context.hasAttribute(store, elemId, "match")) {
             throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
         }
+        if (!context.hasAttribute(store, elemId, "match")) {
+            if (context.hasAttribute(store, elemId, "mode")) {
+                throw new XsltStaticError("XTSE0500", "xsl:template without match attribute cannot have mode attribute");
+            }
+            if (context.hasAttribute(store, elemId, "priority")) {
+                throw new XsltStaticError("XTSE0500", "xsl:template without match attribute cannot have priority attribute");
+            }
+        }
         if (!context.hasAttribute(store, elemId, "name") && context.hasAttribute(store, elemId, "visibility")) {
             throw new XsltStaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
         }
@@ -257,7 +265,11 @@ public class ModelBuilder {
             for (XPathNode patternAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
                 double priority;
                 if (hasExplicitPriority) {
-                    priority = Double.parseDouble(context.getAttribute(store, elemId, "priority").trim());
+                    String pStr = context.getAttribute(store, elemId, "priority").trim();
+                    if (pStr.indexOf('e') >= 0 || pStr.indexOf('E') >= 0 || !pStr.matches("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$")) {
+                        throw new XsltStaticError("XTSE0530", LoaderUtils.getSourceLocation(store, elemId), "Invalid decimal value for priority attribute: " + pStr);
+                    }
+                    priority = Double.parseDouble(pStr);
                 } else {
                     priority = PriorityCalculator.calculateDefaultPriority(patternAst);
                 }
@@ -697,6 +709,7 @@ public class ModelBuilder {
     }
 
     public OutputDefinition parseOutput(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
+        LoaderUtils.validateEmptyElement(store, elemId, "xsl:output");
         String name = context.hasAttribute(store, elemId, "name") ? context.getAttribute(store, elemId, "name").trim() : null;
         if (name != null && !name.isEmpty()) {
             if (name.contains(":") && !name.startsWith("Q{")) {
@@ -709,6 +722,18 @@ public class ModelBuilder {
             }
         }
         String method = context.hasAttribute(store, elemId, "method") ? context.getAttribute(store, elemId, "method").trim() : null;
+        if (method != null) {
+            if (!LoaderUtils.isValidQName(method) && !method.startsWith("Q{")) {
+                throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Invalid QName for method attribute on xsl:output: " + method);
+            }
+            if (method.contains(":") && !method.startsWith("Q{")) {
+                String pfx = method.substring(0, method.indexOf(':'));
+                Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+                if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
+                    throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + pfx + "' in method attribute is not declared: " + method);
+                }
+            }
+        }
         String byteOrderMark = context.hasAttribute(store, elemId, "byte-order-mark") ? context.getAttribute(store, elemId, "byte-order-mark").trim() : null;
         Set<String> cdata = new HashSet<>();
         if (context.hasAttribute(store, elemId, "cdata-section-elements")) {
@@ -841,17 +866,37 @@ public class ModelBuilder {
     }
 
     public NamespaceAliasDefinition parseNamespaceAlias(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
+        LoaderUtils.validateEmptyElement(store, elemId, "xsl:namespace-alias");
         String stylesheetPrefix = context.getAttribute(store, elemId, "stylesheet-prefix");
         stylesheetPrefix = stylesheetPrefix != null ? stylesheetPrefix.trim() : "";
         String resultPrefix = context.getAttribute(store, elemId, "result-prefix");
         resultPrefix = resultPrefix != null ? resultPrefix.trim() : "";
+
+        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+        validateNamespaceAliasPrefix(store, elemId, stylesheetPrefix, inScope, "stylesheet-prefix");
+        validateNamespaceAliasPrefix(store, elemId, resultPrefix, inScope, "result-prefix");
+
         if ("#default".equals(stylesheetPrefix)) stylesheetPrefix = "";
         if ("#default".equals(resultPrefix)) resultPrefix = "";
 
-        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
-        String stylesheetUri = inScope.get(stylesheetPrefix.isEmpty() ? "" : stylesheetPrefix);
-        String resultUri = inScope.get(resultPrefix.isEmpty() ? "" : resultPrefix);
+        String stylesheetUri = inScope != null ? inScope.get(stylesheetPrefix.isEmpty() ? "" : stylesheetPrefix) : null;
+        String resultUri = inScope != null ? inScope.get(resultPrefix.isEmpty() ? "" : resultPrefix) : null;
+        if ("xml".equals(stylesheetPrefix) && stylesheetUri == null) stylesheetUri = "http://www.w3.org/XML/1998/namespace";
+        if ("xml".equals(resultPrefix) && resultUri == null) resultUri = "http://www.w3.org/XML/1998/namespace";
         return new NamespaceAliasDefinition(stylesheetPrefix, resultPrefix, stylesheetUri, resultUri, precedence);
+    }
+
+    private void validateNamespaceAliasPrefix(FlatNodeStore store, int elemId, String prefix, Map<String, String> inScope, String attrName) {
+        if ("#default".equals(prefix)) {
+            String defNs = inScope != null ? inScope.get("") : null;
+            if (defNs == null || defNs.isEmpty()) {
+                throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "#default specified for " + attrName + " but no default namespace in scope");
+            }
+        } else if (!"xml".equals(prefix)) {
+            if (prefix.isEmpty() || !LoaderUtils.isValidNCName(prefix) || inScope == null || !inScope.containsKey(prefix) || inScope.get(prefix) == null) {
+                throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + prefix + "' specified for " + attrName + " is not declared in scope");
+            }
+        }
     }
 
     public RawModeDeclaration parseRawMode(FlatNodeStore store, int elemId, int importPrecedence, ParseContext context) {
@@ -1175,6 +1220,7 @@ public class ModelBuilder {
     }
 
     public void parseStripOrPreserveSpace(FlatNodeStore store, int elemId, boolean strip, List<WhitespaceRule> whitespaceRules, int precedence, int declOrder, ParseContext context) {
+        LoaderUtils.validateEmptyElement(store, elemId, "xsl:" + store.getLocalName(elemId));
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("elements"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "elements")) {
             throw new XsltStaticError("XTSE0010", "Missing required attribute 'elements' on <xsl:" + store.getLocalName(elemId) + ">");

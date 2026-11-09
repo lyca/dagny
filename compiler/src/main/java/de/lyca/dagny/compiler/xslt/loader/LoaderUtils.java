@@ -1189,4 +1189,51 @@ public final class LoaderUtils {
         }
         return sb.toString();
     }
+
+    public static boolean isXmlSpacePreserve(FlatNodeStore store, int elemId) {
+        int cur = elemId;
+        while (cur >= 0) {
+            String xmlSpace = getAttribute(store, cur, "http://www.w3.org/XML/1998/namespace", "space");
+            if (xmlSpace == null) xmlSpace = getAttribute(store, cur, "xml:space");
+            if (xmlSpace != null) return "preserve".equals(xmlSpace.trim());
+            cur = store.getParent(cur);
+        }
+        return false;
+    }
+
+    public static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal) {
+        if (exclVal == null || exclVal.isBlank()) return;
+        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+        for (String token : exclVal.trim().split("\\s+")) {
+            if (token.isEmpty()) continue;
+            if ("#all".equals(token) || "#unnamed".equals(token)) continue;
+            if ("#default".equals(token)) {
+                String defNs = inScope != null ? inScope.get("") : null;
+                if (defNs == null || defNs.isEmpty()) {
+                    throw new XsltStaticError("XTSE0809", getSourceLocation(store, elemId), "#default used in exclude-result-prefixes but no default namespace in scope");
+                }
+            } else {
+                if (!"xml".equals(token) && (inScope == null || !inScope.containsKey(token) || inScope.get(token) == null)) {
+                    throw new XsltStaticError("XTSE0808", getSourceLocation(store, elemId), "Prefix '" + token + "' in exclude-result-prefixes is not declared in scope");
+                }
+            }
+        }
+    }
+
+    public static void validateEmptyElement(FlatNodeStore store, int elemId, String elementName) {
+        for (int child = store.getFirstChild(elemId); child != -1; child = store.getNextSibling(child)) {
+            byte kind = store.getNodeKind(child);
+            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) continue;
+            if (kind == NodeKind.TEXT) {
+                String text = store.getStringValue(child);
+                if (text == null || text.isEmpty()) continue;
+                boolean isWs = text.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
+                if (!isWs || isXmlSpacePreserve(store, elemId)) {
+                    throw new XsltStaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
+                }
+                continue;
+            }
+            throw new XsltStaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
+        }
+    }
 }
