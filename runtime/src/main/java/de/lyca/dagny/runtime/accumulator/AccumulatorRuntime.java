@@ -148,14 +148,18 @@ public final class AccumulatorRuntime {
                 throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
             }
 
-            if (controller.currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
-            }
-
             AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());
             if (cached != null) {
-                Sequence res = isAfter ? cached.after().get(contextNode) : cached.before().get(contextNode);
-                return res != null ? res : Sequence.empty();
+                if (isAfter && cached.after().containsKey(contextNode)) {
+                    return cached.after().get(contextNode);
+                }
+                if (!isAfter && cached.before().containsKey(contextNode)) {
+                    return cached.before().get(contextNode);
+                }
+            }
+
+            if (controller.currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
+                throw new XsltDynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
             }
 
             controller.currentlyEvaluatingAccumulators().add(matchedDef.qnameKey());
@@ -164,6 +168,10 @@ public final class AccumulatorRuntime {
         try {
             Map<Integer, Sequence> before = new HashMap<>();
             Map<Integer, Sequence> after = new HashMap<>();
+            AccumulatorValues av = new AccumulatorValues(before, after);
+            if (controller != null) {
+                controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
+            }
 
             int docNode = store.getDocumentNode();
             int root = docNode >= 0 ? docNode : contextNode;
@@ -174,11 +182,6 @@ public final class AccumulatorRuntime {
             Sequence initialVal = matchedDef.evaluateInitialValue(store, root, controller);
             Sequence[] currentHolder = new Sequence[]{initialVal};
             traverseAccumulator(controller, store, root, matchedDef, currentHolder, before, after);
-
-            AccumulatorValues av = new AccumulatorValues(before, after);
-            if (controller != null) {
-                controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
-            }
 
             Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
             return res != null ? res : Sequence.empty();
