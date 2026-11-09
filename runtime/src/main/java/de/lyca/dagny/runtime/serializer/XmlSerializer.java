@@ -73,6 +73,19 @@ public class XmlSerializer {
     private boolean startTagEmitted = false;
     private int indentLevel = 0;
     private int rootElementCount = 0;
+    private int topLevelItemCount = 0;
+
+    private boolean isSuppressIndentation() {
+        if (properties.suppressIndentation() == null || properties.suppressIndentation().isEmpty()) {
+            return false;
+        }
+        for (String elem : elementStack) {
+            if (properties.suppressIndentation().contains(elem)) return true;
+            String local = elem != null && elem.contains(":") ? elem.substring(elem.indexOf(":") + 1) : elem;
+            if (properties.suppressIndentation().contains(local)) return true;
+        }
+        return false;
+    }
     private boolean lastWasStartTag = false;
     private boolean lastWasEndTag = false;
     private boolean lastWasText = false;
@@ -435,8 +448,11 @@ public class XmlSerializer {
             return;
         }
         if (!xmlDeclWritten) {
+            if (rootLocal == null && (hasWrittenContent || topLevelItemCount > 0)) {
+                return;
+            }
             xmlDeclWritten = true;
-                if ("xml".equalsIgnoreCase(properties.method())) {
+                if ("xml".equalsIgnoreCase(properties.method()) || "xhtml".equalsIgnoreCase(properties.method())) {
                     if (!properties.omitXmlDeclaration()) {
                         out.append("<?xml version=\"").append(properties.version()).append("\" encoding=\"").append(properties.encoding()).append("\"");
                         if (properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) {
@@ -475,6 +491,12 @@ public class XmlSerializer {
             closeCdataIfNeeded();
             ensureDocumentStarted(prefix, localName);
             if (elementStack.isEmpty()) {
+                String itemSep = properties.itemSeparator();
+                if ("#absent".equals(itemSep)) itemSep = null;
+                if (topLevelItemCount > 0 && itemSep != null) {
+                    out.append(itemSep);
+                }
+                topLevelItemCount++;
                 rootElementCount++;
                 if (rootElementCount > 1) {
                     if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone())) || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
@@ -779,7 +801,15 @@ public class XmlSerializer {
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
 
-            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+            if (elementStack.isEmpty()) {
+                String itemSep = properties.itemSeparator();
+                if ("#absent".equals(itemSep)) itemSep = null;
+                if (topLevelItemCount > 0 && itemSep != null) {
+                    out.append(itemSep);
+                }
+                topLevelItemCount++;
+            }
+            if (properties.indent() && !isSuppressIndentation() && (lastWasStartTag || lastWasEndTag)) {
                 out.append('\n');
                 for (int i = 0; i < indentLevel; i++) {
                     out.append("  ");
@@ -814,7 +844,15 @@ public class XmlSerializer {
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
 
-            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+            if (elementStack.isEmpty()) {
+                String itemSep = properties.itemSeparator();
+                if ("#absent".equals(itemSep)) itemSep = null;
+                if (topLevelItemCount > 0 && itemSep != null) {
+                    out.append(itemSep);
+                }
+                topLevelItemCount++;
+            }
+            if (properties.indent() && !isSuppressIndentation() && (lastWasStartTag || lastWasEndTag)) {
                 out.append('\n');
                 for (int i = 0; i < indentLevel; i++) {
                     out.append("  ");
@@ -937,7 +975,7 @@ public class XmlSerializer {
                 return;
             }
 
-            if (properties.indent() && lastWasEndTag && !lastWasText) {
+            if (properties.indent() && !isSuppressIndentation() && lastWasEndTag && !lastWasText) {
                 out.append('\n');
                 for (int i = 0; i < indentLevel; i++) {
                     out.append("  ");
@@ -973,7 +1011,15 @@ public class XmlSerializer {
 
     public void item(Item item) {
         if (item != null) {
-            if (item instanceof de.lyca.dagny.runtime.xdm.AtomicItem) {
+            if (item instanceof de.lyca.dagny.runtime.xdm.FunctionItem) {
+                if (hasAsType()) {
+                    recordItem(item);
+                } else if (isInsideElement()) {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+                } else {
+                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("SENR0001", "Cannot serialize function or map item with output method " + properties.method());
+                }
+            } else if (item instanceof de.lyca.dagny.runtime.xdm.AtomicItem) {
                 atomicValue(item.stringValue());
             } else {
                 characters(item.stringValue(), false);
@@ -990,8 +1036,21 @@ public class XmlSerializer {
             hasWrittenContent = true;
             contentMutationCount++;
         }
-        if (lastWasAtomic) {
-            characters(" ", false);
+        String itemSep = properties.itemSeparator();
+        if ("#absent".equals(itemSep)) itemSep = null;
+        if (!elementStack.isEmpty()) {
+            if (lastWasAtomic) {
+                characters(" ", false);
+            }
+        } else {
+            if (topLevelItemCount > 0) {
+                if (itemSep != null) {
+                    characters(itemSep, false);
+                } else if (lastWasAtomic) {
+                    characters(" ", false);
+                }
+            }
+            topLevelItemCount++;
         }
         characters(val, false);
         lastWasAtomic = true;
@@ -1022,7 +1081,7 @@ public class XmlSerializer {
                 startTagEmitted = true;
                 return;
             }
-            if (properties.indent() && (lastWasStartTag || lastWasEndTag)) {
+            if (properties.indent() && !isSuppressIndentation() && (lastWasStartTag || lastWasEndTag)) {
                 out.append('\n');
                 for (int i = 0; i < indentLevel - 1; i++) {
                     out.append("  ");

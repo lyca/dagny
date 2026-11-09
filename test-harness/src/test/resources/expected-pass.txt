@@ -1,6 +1,6 @@
 # ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10291
+# Total passing test cases: 10333
 accept-001
 accept-001a
 accept-002
@@ -1810,6 +1810,9 @@ doe-0186
 doe-0190
 doe-0191
 doe-0201
+doe-0401
+doe-0403
+doe-0404
 doe-0405
 doe-0406
 doe-0407
@@ -4575,11 +4578,14 @@ output-0105
 output-0106
 output-0106a
 output-0106b
+output-0107
+output-0108
 output-0109
 output-0110
 output-0110a
 output-0110b
 output-0111
+output-0112
 output-0113
 output-0114
 output-0115
@@ -4593,6 +4599,8 @@ output-0116b
 output-0117
 output-0118
 output-0119
+output-0120
+output-0121
 output-0122
 output-0123
 output-0124
@@ -4619,6 +4627,7 @@ output-0137a
 output-0137b
 output-0138
 output-0139
+output-0140
 output-0141
 output-0141a
 output-0141b
@@ -4628,7 +4637,17 @@ output-0144
 output-0145
 output-0146
 output-0147
+output-0148
+output-0148a
+output-0148b
+output-0149
+output-0149a
+output-0149b
+output-0150
+output-0150a
+output-0150b
 output-0151
+output-0152
 output-0153
 output-0154
 output-0155a
@@ -4718,6 +4737,7 @@ output-0308
 output-0309
 output-0310
 output-0311
+output-0501
 output-0601
 output-0602c
 output-0603a
@@ -4729,6 +4749,9 @@ output-0702
 output-0704
 output-0705
 output-0708
+output-0710
+output-0711
+output-0712
 output-0714
 output-0723
 output-0724
@@ -6492,6 +6515,7 @@ result-document-0285
 result-document-0286
 result-document-0287
 result-document-0301
+result-document-0302
 result-document-0303
 result-document-0305
 result-document-0401
@@ -6518,6 +6542,8 @@ result-document-1138
 result-document-1139
 result-document-1140
 result-document-1142
+result-document-1143
+result-document-1144
 result-document-1201
 result-document-1202
 result-document-1203
@@ -6526,8 +6552,11 @@ result-document-1205
 result-document-1206
 result-document-1301
 result-document-1401
+result-document-1403
 result-document-1404
 result-document-1405
+result-document-1408
+result-document-1409
 result-document-1501
 result-document-1502
 root-0101

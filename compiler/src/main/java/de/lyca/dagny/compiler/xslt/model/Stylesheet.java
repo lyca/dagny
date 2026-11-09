@@ -364,6 +364,8 @@ public record Stylesheet(
         String allowDuplicateNames = null;
         String undeclarePrefixes = null;
         String normalizationForm = null;
+        String itemSeparator = null;
+        Set<String> suppressIndentation = new HashSet<>();
 
         for (OutputDefinition def : matching) {
             if (def.cdataSectionElements() != null) {
@@ -371,6 +373,9 @@ public record Stylesheet(
             }
             if (def.useCharacterMaps() != null) {
                 useCharMaps.addAll(def.useCharacterMaps());
+            }
+            if (def.suppressIndentation() != null) {
+                suppressIndentation.addAll(def.suppressIndentation());
             }
             if (method == null && def.method() != null) method = def.method();
             if (byteOrderMark == null && def.byteOrderMark() != null) byteOrderMark = def.byteOrderMark();
@@ -388,6 +393,7 @@ public record Stylesheet(
             if (allowDuplicateNames == null && def.allowDuplicateNames() != null) allowDuplicateNames = def.allowDuplicateNames();
             if (undeclarePrefixes == null && def.undeclarePrefixes() != null) undeclarePrefixes = def.undeclarePrefixes();
             if (normalizationForm == null && def.normalizationForm() != null) normalizationForm = def.normalizationForm();
+            if (itemSeparator == null && def.itemSeparator() != null) itemSeparator = def.itemSeparator();
         }
 
         Map<String, String> resolvedCharMap = resolveCharacterMaps(useCharMaps);
@@ -450,7 +456,9 @@ public record Stylesheet(
                 htmlVersion,
                 allowDup,
                 undecl,
-                normalizationForm
+                normalizationForm,
+                itemSeparator,
+                suppressIndentation
         );
     }
 

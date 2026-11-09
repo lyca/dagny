@@ -879,6 +879,36 @@ public final class AstInstructionEvaluator {
                         resultItems.add(it.next());
                     }
                 }
+            } else if (inst instanceof ResultDocumentInstruction rd) {
+                Controller ctrl = TransformRuntime.getController();
+                if (DocumentRuntime.isTemporaryOutputState(ctrl)) {
+                    throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
+                }
+                XmlSerializer rdocSerializer = DocumentRuntime.pushResultDocument(
+                        ctrl, null, store, contextNode,
+                        rd.hrefAvt(), rd.format(), rd.method(), rd.indent(),
+                        rd.omitXmlDeclaration(), rd.encoding(), rd.byteOrderMark(),
+                        rd.cdataSectionElements(), rd.doctypePublic(), rd.doctypeSystem(),
+                        rd.mediaType(), rd.standalone(), rd.outputVersion(),
+                        rd.useCharacterMaps(),
+                        rd.inScopeNamespaces() != null && !rd.inScopeNamespaces().isEmpty()
+                                ? String.join(" ", rd.inScopeNamespaces().entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList())
+                                : null,
+                        rd.htmlVersion(), rd.allowDuplicateNames(), rd.undeclarePrefixes(),
+                        rd.normalizationForm(), rd.escapeUriAttributes(), rd.includeContentType(),
+                        rd.itemSeparator(), rd.suppressIndentation()
+                );
+                try {
+                    if (rd.children() != null && !rd.children().isEmpty()) {
+                        List<Item> rdocItems = new ArrayList<>();
+                        evaluateFunctionInstructions(store, contextNode, rd.children(), rdocItems);
+                        for (Item itm : rdocItems) {
+                            rdocSerializer.recordItem(itm);
+                        }
+                    }
+                } finally {
+                    DocumentRuntime.popResultDocument(ctrl, rdocSerializer, store, contextNode, rd.hrefAvt());
+                }
             }
         }
     }
@@ -1367,7 +1397,7 @@ public final class AstInstructionEvaluator {
     }
 
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes,
-                                  XPathNode[] selectAsts, String[] orders, String[] dataTypes,
+                                  Object[] selectAsts, String[] orders, String[] dataTypes,
                                   String[] langs, String[] caseOrders, String[] collations,
                                   String defaultCollation) {
         return TransformRuntime.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
@@ -1378,7 +1408,7 @@ public final class AstInstructionEvaluator {
                                                          XPathNode groupStartingWithAst, XPathNode groupEndingWithAst,
                                                          String collationUri, String defaultCollation,
                                                          boolean composite,
-                                                         XPathNode[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
+                                                         Object[] sortSelectAsts, String[] sortOrders, String[] sortDataTypes) {
         return GroupingRuntime.prepareForEachGroup(TransformRuntime.getController(), store, contextNode, selectAst, groupByAst, groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation, composite, sortSelectAsts, sortOrders, sortDataTypes);
     }
 

@@ -435,7 +435,7 @@ public class ModelBuilder {
         if (collation != null && !CollationRegistry.isRecognized(collation)) {
             throw new XsltStaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
         }
-        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty());
+        return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty(), body);
     }
 
     public AccumulatorDefinition parseAccumulator(FlatNodeStore store, int elemId, int importPrecedence, ParseContext context) {
@@ -778,7 +778,17 @@ public class ModelBuilder {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
         }
 
-        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames, undecl, nf);
+        String itemSeparator = context.hasAttribute(store, elemId, "item-separator") ? context.getAttribute(store, elemId, "item-separator") : null;
+        Set<String> suppressIndentation = new HashSet<>();
+        if (context.hasAttribute(store, elemId, "suppress-indentation")) {
+            for (String s : context.getAttribute(store, elemId, "suppress-indentation").trim().split("\\s+")) {
+                if (!s.isEmpty()) {
+                    suppressIndentation.add(LoaderUtils.resolveQName(store, elemId, s));
+                }
+            }
+        }
+
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames, undecl, nf, itemSeparator, suppressIndentation);
     }
 
     public CharacterMapDefinition parseCharacterMap(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
@@ -786,7 +796,7 @@ public class ModelBuilder {
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
         if (rawName.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Missing name attribute on xsl:character-map");
+            throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:character-map");
         }
         String name = LoaderUtils.resolveQName(store, elemId, rawName);
         if (name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
@@ -816,10 +826,10 @@ public class ModelBuilder {
                 String character = context.getAttribute(store, child, "character");
                 String string = context.getAttribute(store, child, "string");
                 if (character == null) {
-                    throw new XsltStaticError("XTSE0020", "Missing character attribute on xsl:output-character");
+                    throw new XsltStaticError("XTSE0010", "Missing character attribute on xsl:output-character");
                 }
                 if (string == null) {
-                    throw new XsltStaticError("XTSE0020", "Missing string attribute on xsl:output-character");
+                    throw new XsltStaticError("XTSE0010", "Missing string attribute on xsl:output-character");
                 }
                 if (character.isEmpty() || character.codePointCount(0, character.length()) != 1) {
                     throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character must be exactly one character");

@@ -245,38 +245,35 @@ public final class KeyRuntime {
                                             List<Integer> matchedNodes) {
         for (KeyDefinition def : keyDefs) {
             if (def.matches(store, node, ctrl)) {
-                if (def.hasSequenceConstructor()) {
-                    continue;
-                }
-                Collation collation = CollationRegistry.getCollation(def.collation());
-                Sequence useSeq = def.evaluateUse(store, node, ctrl);
-                if (useSeq != null && !useSeq.isEmpty()) {
-                    if (def.composite()) {
-                        List<Object> nodeCompKey = new ArrayList<>();
-                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                        while (it.hasNext()) {
-                            nodeCompKey.add(toKeyItem(it.next(), collation));
-                        }
-                        if (compositeSearchKeys.contains(nodeCompKey)) {
-                            if (!matchedNodes.contains(node)) {
-                                matchedNodes.add(node);
+                    Collation collation = CollationRegistry.getCollation(def.collation());
+                    Sequence useSeq = def.evaluateUse(store, node, ctrl);
+                    if (useSeq != null && !useSeq.isEmpty()) {
+                        if (def.composite()) {
+                            List<Object> nodeCompKey = new ArrayList<>();
+                            SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                            while (it.hasNext()) {
+                                nodeCompKey.add(toKeyItem(it.next(), collation));
                             }
-                        }
-                    } else {
-                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                        while (it.hasNext()) {
-                            Object k = toKeyItem(it.next(), collation);
-                            if (searchKeys.contains(k)) {
+                            if (compositeSearchKeys.contains(nodeCompKey)) {
                                 if (!matchedNodes.contains(node)) {
                                     matchedNodes.add(node);
                                 }
-                                break;
+                            }
+                        } else {
+                            SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                            while (it.hasNext()) {
+                                Object k = toKeyItem(it.next(), collation);
+                                if (searchKeys.contains(k)) {
+                                    if (!matchedNodes.contains(node)) {
+                                        matchedNodes.add(node);
+                                    }
+                                    break;
+                                }
                             }
                         }
                     }
                 }
             }
-        }
     }
 
     public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {

@@ -298,10 +298,14 @@ public class OutputInstructionBuilder {
                 }
             }
         }
+        String itemSeparator = context.getAttribute(store, elemId, "item-separator");
+        if (itemSeparator != null) itemSeparator = itemSeparator.trim();
+        String suppressIndentation = context.getAttribute(store, elemId, "suppress-indentation");
+        if (suppressIndentation != null) suppressIndentation = suppressIndentation.trim();
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), inScopeNamespaces);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation);
     }
 
     public SequenceInstruction parseSequence(FlatNodeStore store, int elemId, ParseContext context) {

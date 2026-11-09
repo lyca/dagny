@@ -13,6 +13,9 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
@@ -33,7 +36,6 @@ import java.io.File;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.net.URI;
-import java.util.Collections;
 
 public final class CompilerRuntimeBridge {
     private static volatile boolean initialized = false;
@@ -43,11 +45,23 @@ public final class CompilerRuntimeBridge {
         Controller.setDefaultXPathEvaluatorBridge(new Controller.XPathEvaluatorBridge() {
             @Override
             public Sequence evaluate(Object ast, NodeStore store, int node, int pos, int last, Map<String, Sequence> vars) {
+                if (ast instanceof List<?> instructions) {
+                    List<Item> items = new ArrayList<>();
+                    de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, node, (List<de.lyca.dagny.compiler.xslt.model.XsltInstruction>) instructions, items);
+                    return Sequence.of(items.toArray(Item[]::new));
+                }
                 return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : Collections.emptyMap()));
             }
 
             @Override
             public Sequence evaluateItem(Controller controller, Object ast, Item item, int pos, int last, Map<String, Sequence> vars) {
+                if (ast instanceof List<?> instructions) {
+                    NodeStore store = item instanceof de.lyca.dagny.runtime.xdm.NodeItem ni ? ni.nodeStore() : null;
+                    int node = item instanceof de.lyca.dagny.runtime.xdm.NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE;
+                    List<Item> items = new ArrayList<>();
+                    de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, node, (List<de.lyca.dagny.compiler.xslt.model.XsltInstruction>) instructions, items);
+                    return Sequence.of(items.toArray(Item[]::new));
+                }
                 return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, pos, last, vars != null ? vars : Collections.emptyMap()));
             }
         });

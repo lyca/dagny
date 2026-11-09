@@ -82,33 +82,38 @@ final class NodeSorter {
         Object[][] keys = new Object[n][numKeys];
         Controller ctrl = TransformRuntime.getController();
 
-        for (int i = 0; i < n; i++) {
-            int nodeId = nodes[i];
-            for (int k = 0; k < numKeys; k++) {
-                Object ast = selectAsts[k];
-                Sequence seq = ast != null ? ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast) : Sequence.empty();
-                Item head = seq.head();
-                String rawStr = head != null ? head.stringValue() : "";
+        TransformRuntime.enterTemporaryOutputState();
+        try {
+            for (int i = 0; i < n; i++) {
+                int nodeId = nodes[i];
+                for (int k = 0; k < numKeys; k++) {
+                    Object ast = selectAsts[k];
+                    Sequence seq = ast != null ? ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast) : Sequence.empty();
+                    Item head = seq.head();
+                    String rawStr = head != null ? head.stringValue() : "";
 
-                String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : null;
-                if (dataType != null && dataType.contains("{")) {
-                    dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
-                }
-
-                if ("number".equalsIgnoreCase(dataType)) {
-                    try {
-                        keys[i][k] = Double.parseDouble(rawStr.trim());
-                    } catch (Exception e) {
-                        keys[i][k] = Double.NaN;
+                    String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : null;
+                    if (dataType != null && dataType.contains("{")) {
+                        dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
                     }
-                } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
-                    keys[i][k] = head;
-                } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
-                    keys[i][k] = ((AtomicItem) head).asDouble();
-                } else {
-                    keys[i][k] = rawStr;
+
+                    if ("number".equalsIgnoreCase(dataType)) {
+                        try {
+                            keys[i][k] = Double.parseDouble(rawStr.trim());
+                        } catch (Exception e) {
+                            keys[i][k] = Double.NaN;
+                        }
+                    } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
+                        keys[i][k] = head;
+                    } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
+                        keys[i][k] = ((AtomicItem) head).asDouble();
+                    } else {
+                        keys[i][k] = rawStr;
+                    }
                 }
             }
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
         }
 
         Integer[] indices = new Integer[n];

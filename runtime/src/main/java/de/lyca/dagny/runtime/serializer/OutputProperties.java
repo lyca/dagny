@@ -26,8 +26,36 @@ public record OutputProperties(
         String htmlVersion,
         boolean allowDuplicateNames,
         boolean undeclarePrefixes,
-        String normalizationForm
+        String normalizationForm,
+        String itemSeparator,
+        Set<String> suppressIndentation
 ) {
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes,
+            boolean isMethodExplicit,
+            boolean includeContentType,
+            String htmlVersion,
+            boolean allowDuplicateNames,
+            boolean undeclarePrefixes,
+            String normalizationForm
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, isMethodExplicit, includeContentType, htmlVersion,
+                allowDuplicateNames, undeclarePrefixes, normalizationForm, null, Set.of());
+    }
     public OutputProperties(
             String method,
             boolean byteOrderMark,
@@ -134,7 +162,28 @@ public record OutputProperties(
                 method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
-                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation
+        );
+    }
+
+    public OutputProperties withItemSeparator(String itemSeparator) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation
+        );
+    }
+
+    public OutputProperties withSuppressIndentation(Set<String> suppressIndentation) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation != null ? suppressIndentation : Set.of()
         );
     }
 
@@ -163,6 +212,7 @@ public record OutputProperties(
     public OutputProperties {
         if (method == null) method = "xml";
         if (cdataSectionElements == null) cdataSectionElements = Collections.emptySet();
+        if (suppressIndentation == null) suppressIndentation = Collections.emptySet();
         if (characterMaps == null) characterMaps = Collections.emptyMap();
         if (encoding == null) encoding = "UTF-8";
         if (doctypePublic != null && doctypePublic.isEmpty()) doctypePublic = null;

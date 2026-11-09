@@ -23,8 +23,37 @@ public record OutputDefinition(
         String htmlVersion,
         String allowDuplicateNames,
         String undeclarePrefixes,
-        String normalizationForm
+        String normalizationForm,
+        String itemSeparator,
+        Set<String> suppressIndentation
 ) {
+    public OutputDefinition(
+            String name,
+            String method,
+            String byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            String indent,
+            String mediaType,
+            String omitXmlDeclaration,
+            String standalone,
+            String version,
+            List<String> useCharacterMaps,
+            int importPrecedence,
+            String escapeUriAttributes,
+            String includeContentType,
+            String htmlVersion,
+            String allowDuplicateNames,
+            String undeclarePrefixes,
+            String normalizationForm
+    ) {
+        this(name, method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                useCharacterMaps, importPrecedence, escapeUriAttributes, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, null, Set.of());
+    }
     public OutputDefinition(
             String name,
             String method,
@@ -118,7 +147,7 @@ public record OutputDefinition(
 
     public static OutputDefinition defaultDefinition() {
         return new OutputDefinition(
-                null, "xml", "no", Set.of(), null, null, "UTF-8", "no", null, "yes", null, "1.0", List.of(), 0, null, null, null, null, null, null
+                null, "xml", "no", Set.of(), null, null, "UTF-8", "no", null, "yes", null, "1.0", List.of(), 0, null, null, null, null, null, null, null, Set.of()
         );
     }
 }

@@ -63,7 +63,7 @@ final class TemplateDispatchCompiler {
                 cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
                         ConstantDescs.CD_int.arrayType(),
                         cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
-                        cdXPathNode.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_Object.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
                         ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
                         ConstantDescs.CD_String
                 ));

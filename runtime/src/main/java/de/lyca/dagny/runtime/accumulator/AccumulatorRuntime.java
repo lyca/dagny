@@ -195,7 +195,12 @@ public final class AccumulatorRuntime {
         if (node < 0) return;
 
         // 1. Start-tag phase
-        currentHolder[0] = def.evaluateStartTag(store, node, currentHolder[0], controller);
+        de.lyca.dagny.runtime.transform.TransformRuntime.enterTemporaryOutputState();
+        try {
+            currentHolder[0] = def.evaluateStartTag(store, node, currentHolder[0], controller);
+        } finally {
+            de.lyca.dagny.runtime.transform.TransformRuntime.exitTemporaryOutputState();
+        }
         before.put(node, currentHolder[0]);
 
         // Per XSLT 3.0 §19.1: Attribute and namespace nodes are not visited during accumulator traversal.
@@ -211,9 +216,11 @@ public final class AccumulatorRuntime {
         if (controller != null) {
             controller.setCurrentlyEvaluatingPostDescentAccumulator(def.name());
         }
+        de.lyca.dagny.runtime.transform.TransformRuntime.enterTemporaryOutputState();
         try {
             currentHolder[0] = def.evaluateEndTag(store, node, currentHolder[0], controller);
         } finally {
+            de.lyca.dagny.runtime.transform.TransformRuntime.exitTemporaryOutputState();
             if (controller != null) {
                 controller.setCurrentlyEvaluatingPostDescentAccumulator(null);
             }

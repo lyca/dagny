@@ -553,7 +553,11 @@ public final class XPathEvaluator {
     private static Sequence evalVariableRef(StructuredQName qname, int slotIndex, SourceLocation loc, DynamicContext ctx) {
         String varName = qname.prefix().isEmpty() ? qname.localName() : qname.prefix() + ":" + qname.localName();
         String localName = qname.localName();
-        if (TransformRuntime.isVariableEvaluating(varName) || (localName != null && TransformRuntime.isVariableEvaluating(localName))) {
+        Controller ctrl = ctx.controller() != null ? ctx.controller() : Controller.current();
+        boolean isEval = (ctrl != null && (ctrl.currentlyEvaluatingVariables().contains(varName) || (localName != null && ctrl.currentlyEvaluatingVariables().contains(localName))))
+                || TransformRuntime.isVariableEvaluating(varName)
+                || (localName != null && TransformRuntime.isVariableEvaluating(localName));
+        if (isEval) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 
@@ -575,7 +579,13 @@ public final class XPathEvaluator {
         }
 
 
-        if (AstInstructionEvaluator.getCurrentStylesheet() != null && AstInstructionEvaluator.getCurrentStylesheet().globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName))) {
+        de.lyca.dagny.compiler.xslt.model.Stylesheet activeStylesheet = null;
+        if (ctx.controller() != null && ctx.controller().getAttachment("stylesheet") instanceof de.lyca.dagny.compiler.xslt.model.Stylesheet ss) {
+            activeStylesheet = ss;
+        } else {
+            activeStylesheet = AstInstructionEvaluator.getCurrentStylesheet();
+        }
+        if (activeStylesheet != null && activeStylesheet.globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName))) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 

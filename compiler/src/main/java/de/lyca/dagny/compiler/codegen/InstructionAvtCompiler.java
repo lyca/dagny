@@ -451,6 +451,8 @@ final class InstructionAvtCompiler {
         if (rd.normalizationForm() != null) cob.loadConstant(rd.normalizationForm()); else cob.aconst_null();
         if (rd.escapeUriAttributes() != null) cob.loadConstant(rd.escapeUriAttributes()); else cob.aconst_null();
         if (rd.includeContentType() != null) cob.loadConstant(rd.includeContentType()); else cob.aconst_null();
+        if (rd.itemSeparator() != null) cob.loadConstant(rd.itemSeparator()); else cob.aconst_null();
+        if (rd.suppressIndentation() != null) cob.loadConstant(rd.suppressIndentation()); else cob.aconst_null();
 
         cob.invokestatic(cdDocumentRuntime, "pushResultDocument",
                 MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
@@ -460,7 +462,8 @@ final class InstructionAvtCompiler {
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
-                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                        ConstantDescs.CD_String, ConstantDescs.CD_String));
         cob.astore(4); // replace slot 4 with target serializer
 
         if (rd.children() != null && !rd.children().isEmpty()) {

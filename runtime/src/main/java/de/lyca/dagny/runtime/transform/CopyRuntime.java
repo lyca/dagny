@@ -512,14 +512,18 @@ public final class CopyRuntime {
                 serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
             } else if (serializer.hasAsType()) {
                 serializer.recordItem(mapItem);
-            } else {
+            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            } else {
+                throw new XsltDynamicError("SENR0001", "Cannot serialize map item with output method " + serializer.getProperties().method());
             }
         } else if (item instanceof FunctionItem fi) {
             if (serializer.hasAsType()) {
                 serializer.recordItem(fi);
-            } else {
+            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            } else {
+                throw new XsltDynamicError("SENR0001", "Cannot serialize function item with output method " + serializer.getProperties().method());
             }
         } else if (item instanceof de.lyca.dagny.runtime.xdm.DoeStringValue doe) {
             serializer.characters(doe.stringValue(), true);
@@ -587,14 +591,18 @@ public final class CopyRuntime {
                 serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
             } else if (serializer.hasAsType()) {
                 serializer.recordItem(mapItem);
-            } else {
+            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            } else {
+                throw new XsltDynamicError("SENR0001", "Cannot serialize map item with output method " + serializer.getProperties().method());
             }
         } else if (item instanceof FunctionItem fi) {
             if (serializer.hasAsType()) {
                 serializer.recordItem(fi);
-            } else {
+            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+            } else {
+                throw new XsltDynamicError("SENR0001", "Cannot serialize function item with output method " + serializer.getProperties().method());
             }
         } else {
             serializer.atomicValue(item.stringValue());

@@ -850,14 +850,21 @@ public class InstructionBuilder {
                 throw new XsltStaticError("XTSE0020", "invalid value for stable attribute: " + stable);
             }
         }
-        String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : ".";
-        XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
+        List<XsltInstruction> body = parseInstructionList(store, elemId, context);
+        String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
+        if (select != null && !body.isEmpty()) {
+            throw new XsltStaticError("XTSE1015", "xsl:sort must not have both select attribute and a non-empty sequence constructor");
+        }
+        if (select == null && body.isEmpty()) {
+            select = ".";
+        }
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         String order = context.hasAttribute(store, elemId, "order") ? context.getAttribute(store, elemId, "order").trim() : "ascending";
         String dataType = context.hasAttribute(store, elemId, "data-type") ? context.getAttribute(store, elemId, "data-type").trim() : "text";
         String caseOrder = context.hasAttribute(store, elemId, "case-order") ? context.getAttribute(store, elemId, "case-order").trim() : null;
         String lang = context.hasAttribute(store, elemId, "lang") ? context.getAttribute(store, elemId, "lang").trim() : null;
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;
-        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation);
+        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, body);
     }
 
     public IfInstruction parseIf(FlatNodeStore store, int elemId, ParseContext context) {

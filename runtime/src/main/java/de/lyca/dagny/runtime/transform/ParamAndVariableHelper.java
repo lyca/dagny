@@ -45,6 +45,9 @@ public final class ParamAndVariableHelper {
                 }
                 ctrl.currentFrame().setVariable(name, val);
             } catch (XsltDynamicError e) {
+                if ("XTDE0640".equals(e.errorCode())) {
+                    throw e;
+                }
                 TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
                 ctrl.currentFrame().setVariable(name, errSeq);
             } finally {

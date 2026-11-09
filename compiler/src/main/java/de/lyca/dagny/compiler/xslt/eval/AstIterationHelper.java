@@ -39,7 +39,7 @@ final class AstIterationHelper {
         if (fe.sorts() != null && !fe.sorts().isEmpty()) {
             int[] nodes = TransformRuntime.selectNodes(store, contextNode, feSelectAst);
             nodes = AstInstructionEvaluator.sortNodes(store, contextNode, nodes,
-                    fe.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new),
+                    fe.sorts().stream().map(s -> s.body() != null && !s.body().isEmpty() ? (Object) s.body() : (Object) s.selectAst()).toArray(Object[]::new),
                     fe.sorts().stream().map(SortInstruction::order).toArray(String[]::new),
                     fe.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new),
                     fe.sorts().stream().map(SortInstruction::lang).toArray(String[]::new),
@@ -97,7 +97,7 @@ final class AstIterationHelper {
                 store, contextNode, fegSelectAst, groupByAst, groupAdjacentAst,
                 groupStartingWithAst, groupEndingWithAst,
                 feg.collation(), feg.defaultCollation(), feg.composite(),
-                feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::selectAst).toArray(XPathNode[]::new) : null,
+                feg.sorts() != null ? feg.sorts().stream().map(s -> s.body() != null && !s.body().isEmpty() ? (Object) s.body() : (Object) s.selectAst()).toArray(Object[]::new) : null,
                 feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::order).toArray(String[]::new) : null,
                 feg.sorts() != null ? feg.sorts().stream().map(SortInstruction::dataType).toArray(String[]::new) : null
         );

@@ -551,7 +551,42 @@ public final class DocumentRuntime {
         return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
                 omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
                 mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
-                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt);
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt, null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            Object hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt,
+            String escapeUriAttributesAvt,
+            String includeContentTypeAvt,
+            String itemSeparatorAvt,
+            String suppressIndentationAvt
+    ) {
+        return pushResultDocument(Controller.current(), currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt,
+                itemSeparatorAvt, suppressIndentationAvt);
     }
 
     public static XmlSerializer pushResultDocument(
@@ -639,6 +674,42 @@ public final class DocumentRuntime {
             String normalizationFormAvt,
             String escapeUriAttributesAvt,
             String includeContentTypeAvt
+    ) {
+        return pushResultDocument(ctrl, currentSerializer, store, contextNode, hrefAvt, formatAvt, methodAvt, indentAvt,
+                omitXmlDeclAvt, encodingAvt, byteOrderMarkAvt, cdataSectionElementsAvt, doctypePublicAvt, doctypeSystemAvt,
+                mediaTypeAvt, standaloneAvt, outputVersionAvt, useCharacterMaps, inScopeNsStr, htmlVersionAvt,
+                allowDuplicateNamesAvt, undeclarePrefixesAvt, normalizationFormAvt, escapeUriAttributesAvt, includeContentTypeAvt,
+                null, null);
+    }
+
+    public static XmlSerializer pushResultDocument(
+            Controller ctrl,
+            XmlSerializer currentSerializer,
+            NodeStore store,
+            int contextNode,
+            Object hrefAvt,
+            String formatAvt,
+            String methodAvt,
+            String indentAvt,
+            String omitXmlDeclAvt,
+            String encodingAvt,
+            String byteOrderMarkAvt,
+            String cdataSectionElementsAvt,
+            String doctypePublicAvt,
+            String doctypeSystemAvt,
+            String mediaTypeAvt,
+            String standaloneAvt,
+            String outputVersionAvt,
+            String useCharacterMaps,
+            String inScopeNsStr,
+            String htmlVersionAvt,
+            String allowDuplicateNamesAvt,
+            String undeclarePrefixesAvt,
+            String normalizationFormAvt,
+            String escapeUriAttributesAvt,
+            String includeContentTypeAvt,
+            String itemSeparatorAvt,
+            String suppressIndentationAvt
     ) {
         if (ctrl == null) {
             ctrl = Controller.current();
@@ -778,6 +849,22 @@ public final class DocumentRuntime {
             throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
         }
 
+        String effItemSeparator = itemSeparatorAvt != null ? evalAvtOpt(ctrl, store, contextNode, itemSeparatorAvt) : baseProps.itemSeparator();
+        Set<String> effSuppressIndentation = baseProps.suppressIndentation();
+        String suppressIndentationStr = suppressIndentationAvt != null ? evalAvtOpt(ctrl, store, contextNode, suppressIndentationAvt) : null;
+        if (suppressIndentationStr != null && !suppressIndentationStr.isBlank()) {
+            effSuppressIndentation = new HashSet<>(effSuppressIndentation);
+            for (String qn : suppressIndentationStr.trim().split("\\s+")) {
+                if (!qn.isEmpty()) {
+                    String resolved = resolveCdataQNameRuntime(qn, inScopeNs);
+                    effSuppressIndentation.add(resolved);
+                    if (qn.contains(":")) {
+                        effSuppressIndentation.add(qn);
+                    }
+                }
+            }
+        }
+
         OutputProperties effectiveProps = new OutputProperties(
                 effMethod,
                 byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
@@ -797,7 +884,9 @@ public final class DocumentRuntime {
                 htmlVersion,
                 allowDup,
                 undecl,
-                normalizationForm
+                normalizationForm,
+                effItemSeparator,
+                effSuppressIndentation
         );
 
         if (ctrl != null) {
