@@ -36,9 +36,6 @@ public final class AstInstructionEvaluator {
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
     public static Stylesheet getCurrentStylesheet() {
         Controller ctrl = Controller.current();
-        if (ctrl == null) {
-            ctrl = TransformRuntime.getController();
-        }
         if (ctrl != null) {
             if (ctrl.getExecutable() != null && ctrl.getExecutable().stylesheet() instanceof Stylesheet ss) {
                 return ss;

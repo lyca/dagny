@@ -639,15 +639,18 @@ public final class TransformRuntime {
     }
 
     public static int currentPosition() {
-        return getController().currentPosition();
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.currentPosition() : 0;
     }
 
     public static int currentSize() {
-        return getController().currentSize();
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.currentSize() : 0;
     }
 
     public static Item currentIterationItem() {
-        return getController().currentIterationItem();
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.currentIterationItem() : null;
     }
 
     public static ForEachExecutionState prepareForEach(Controller ctrl, NodeStore store, int contextNode, Object selectAst) {
@@ -1310,7 +1313,7 @@ public final class TransformRuntime {
     }
 
     public static FlatNodeStore getCurrentStylesheetStore() {
-        Controller ctrl = getController();
+        Controller ctrl = Controller.current();
         return ctrl != null && ctrl.stylesheetStore() instanceof FlatNodeStore fns ? fns : null;
     }
 
@@ -1319,7 +1322,8 @@ public final class TransformRuntime {
     }
 
     public static Object getCurrentStylesheet() {
-        return getController().getAttachment("stylesheet");
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.getAttachment("stylesheet") : null;
     }
 
     // --- Delegation to Domain Runtimes ---
@@ -1390,11 +1394,22 @@ public final class TransformRuntime {
 
     // --- Function Execution ---
 
-    public static FunctionDefinition getFunction(String name, int arity) { return getController().activeFunctions().get(name + "#" + arity); }
-    public static boolean hasFunction(String name, int arity) { return getController().activeFunctions().containsKey(name + "#" + arity); }
+    public static FunctionDefinition getFunction(String name, int arity) {
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.activeFunctions().get(name + "#" + arity) : null;
+    }
+
+    public static boolean hasFunction(String name, int arity) {
+        Controller ctrl = Controller.current();
+        return ctrl != null && ctrl.activeFunctions().containsKey(name + "#" + arity);
+    }
 
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
-        for (FunctionDefinition f : getController().activeFunctions().values()) {
+        Controller ctrl = Controller.current();
+        if (ctrl == null) {
+            return null;
+        }
+        for (FunctionDefinition f : ctrl.activeFunctions().values()) {
             if (f.arity() == arity && Objects.equals(f.namespaceUri(), uri) && f.name().endsWith(local)) {
                 return f;
             }
