@@ -17,6 +17,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
@@ -29,8 +30,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Runtime execution logic for keys and IDs (xsl:key, key(), id(), idref(), element-with-id()).
@@ -38,6 +39,61 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class KeyRuntime {
 
     private KeyRuntime() {}
+
+    private record KeyMatcher(
+            Set<Object> exactKeys,
+            List<NumericItem> numericKeys,
+            Set<List<Object>> compositeKeys) {
+
+        boolean matchesSingle(Object keyItem) {
+            if (keyItem instanceof NumericItem ni) {
+                if (NumericOperations.isNaN(ni)) {
+                    return false;
+                }
+                for (NumericItem searchKey : numericKeys) {
+                    if (NumericOperations.compare(searchKey, ni) == 0) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return exactKeys.contains(keyItem);
+        }
+
+        boolean matchesComposite(List<Object> nodeCompKey) {
+            for (List<Object> searchCompKey : compositeKeys) {
+                if (compositeEquals(searchCompKey, nodeCompKey)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean compositeEquals(List<Object> a, List<Object> b) {
+            int size = a.size();
+            if (size != b.size()) {
+                return false;
+            }
+            for (int i = 0; i < size; i++) {
+                if (!keyComponentMatches(a.get(i), b.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean keyComponentMatches(Object a, Object b) {
+            if (a instanceof NumericItem na && b instanceof NumericItem nb) {
+                return !NumericOperations.isNaN(na)
+                        && !NumericOperations.isNaN(nb)
+                        && NumericOperations.compare(na, nb) == 0;
+            }
+            if (a instanceof NumericItem || b instanceof NumericItem) {
+                return false;
+            }
+            return Objects.equals(a, b);
+        }
+    }
 
     public static void registerStylesheetKeys(String className, List<? extends KeyDefinition> keys) {
         // No-op: keys are encapsulated in Executable
@@ -170,6 +226,7 @@ public final class KeyRuntime {
         try {
             boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
             Set<Object> searchKeys = new LinkedHashSet<>();
+            List<NumericItem> numericSearchKeys = new ArrayList<>();
             Set<List<Object>> compositeSearchKeys = new LinkedHashSet<>();
             Collation collation = CollationRegistry.getCollation(matchingDefs.get(0).collation());
 
@@ -183,12 +240,20 @@ public final class KeyRuntime {
             } else {
                 SequenceIterator valIt = XdmCoercion.atomize(keyValSeq).iterate();
                 while (valIt.hasNext()) {
-                    searchKeys.add(toKeyItem(valIt.next(), collation));
+                    Object keyItem = toKeyItem(valIt.next(), collation);
+                    if (keyItem instanceof NumericItem ni) {
+                        if (!NumericOperations.isNaN(ni)) {
+                            numericSearchKeys.add(ni);
+                        }
+                    } else {
+                        searchKeys.add(keyItem);
+                    }
                 }
             }
 
+            KeyMatcher matcher = new KeyMatcher(searchKeys, numericSearchKeys, compositeSearchKeys);
             List<Integer> matchedNodes = new ArrayList<>();
-            collectKeyMatches(ctrl, targetStore, rootNode, matchingDefs, searchKeys, compositeSearchKeys, matchedNodes);
+            collectKeyMatches(ctrl, targetStore, rootNode, matchingDefs, matcher, matchedNodes);
 
             int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
             return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
@@ -222,58 +287,59 @@ public final class KeyRuntime {
         if (itm instanceof StringValue || itm instanceof UntypedAtomic || itm instanceof AnyUriValue) {
             return CollationKeyWrapper.of(itm.stringValue(), collation);
         }
+        if (itm instanceof NumericItem ni) {
+            return ni;
+        }
         return new MapItem.ItemKey(itm);
     }
 
     private static void collectKeyMatches(Controller ctrl, NodeStore store, int currentNode, List<KeyDefinition> keyDefs,
-                                          Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
-                                          List<Integer> matchedNodes) {
+                                          KeyMatcher matcher, List<Integer> matchedNodes) {
         if (store.getNodeKind(currentNode) == NodeKind.ELEMENT) {
             for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                checkKeyMatchOnNode(ctrl, store, a, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+                checkKeyMatchOnNode(ctrl, store, a, keyDefs, matcher, matchedNodes);
             }
         }
-        checkKeyMatchOnNode(ctrl, store, currentNode, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+        checkKeyMatchOnNode(ctrl, store, currentNode, keyDefs, matcher, matchedNodes);
 
         for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectKeyMatches(ctrl, store, child, keyDefs, searchKeys, compositeSearchKeys, matchedNodes);
+            collectKeyMatches(ctrl, store, child, keyDefs, matcher, matchedNodes);
         }
     }
 
     private static void checkKeyMatchOnNode(Controller ctrl, NodeStore store, int node, List<KeyDefinition> keyDefs,
-                                            Set<Object> searchKeys, Set<List<Object>> compositeSearchKeys,
-                                            List<Integer> matchedNodes) {
+                                            KeyMatcher matcher, List<Integer> matchedNodes) {
         for (KeyDefinition def : keyDefs) {
             if (def.matches(store, node, ctrl)) {
-                    Collation collation = CollationRegistry.getCollation(def.collation());
-                    Sequence useSeq = def.evaluateUse(store, node, ctrl);
-                    if (useSeq != null && !useSeq.isEmpty()) {
-                        if (def.composite()) {
-                            List<Object> nodeCompKey = new ArrayList<>();
-                            SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                            while (it.hasNext()) {
-                                nodeCompKey.add(toKeyItem(it.next(), collation));
+                Collation collation = CollationRegistry.getCollation(def.collation());
+                Sequence useSeq = def.evaluateUse(store, node, ctrl);
+                if (useSeq != null && !useSeq.isEmpty()) {
+                    if (def.composite()) {
+                        List<Object> nodeCompKey = new ArrayList<>();
+                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                        while (it.hasNext()) {
+                            nodeCompKey.add(toKeyItem(it.next(), collation));
+                        }
+                        if (matcher.matchesComposite(nodeCompKey)) {
+                            if (!matchedNodes.contains(node)) {
+                                matchedNodes.add(node);
                             }
-                            if (compositeSearchKeys.contains(nodeCompKey)) {
+                        }
+                    } else {
+                        SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
+                        while (it.hasNext()) {
+                            Object k = toKeyItem(it.next(), collation);
+                            if (matcher.matchesSingle(k)) {
                                 if (!matchedNodes.contains(node)) {
                                     matchedNodes.add(node);
                                 }
-                            }
-                        } else {
-                            SequenceIterator it = XdmCoercion.atomize(useSeq).iterate();
-                            while (it.hasNext()) {
-                                Object k = toKeyItem(it.next(), collation);
-                                if (searchKeys.contains(k)) {
-                                    if (!matchedNodes.contains(node)) {
-                                        matchedNodes.add(node);
-                                    }
-                                    break;
-                                }
+                                break;
                             }
                         }
                     }
                 }
             }
+        }
     }
 
     public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {

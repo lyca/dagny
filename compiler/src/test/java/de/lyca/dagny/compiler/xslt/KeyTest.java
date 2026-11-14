@@ -219,4 +219,41 @@ public class KeyTest {
                 .isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
                 .hasMessageContaining("XTDE0640");
     }
+
+    @Test
+    void testNumericKeyUsesXPathEqPromotionAndNaNIsNeverEqual() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs">
+                    <xsl:key name="num" match="item" use="number(@n)"/>
+                    <xsl:key name="flt" match="fitem" use="xs:float(@n)"/>
+                    <xsl:key name="comp" match="citem" use="(string(@k), number(@n))" composite="yes"/>
+                    <xsl:template match="/">
+                        <out>
+                            <dbl-dec><xsl:value-of select="key('num', 3.7)/@id"/></dbl-dec>
+                            <flt-dec><xsl:value-of select="key('flt', 1.1)/@id"/></flt-dec>
+                            <flt-dbl><xsl:value-of select="key('flt', xs:double('1.1'))/@id"/></flt-dbl>
+                            <nan-hit><xsl:value-of select="count(key('num', number('NaN')))"/></nan-hit>
+                            <comp-hit><xsl:value-of select="key('comp', ('x', 3.7))/@id"/></comp-hit>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <root>
+                    <item id="d37" n="3.7"/>
+                    <item id="bad" n="not-a-number"/>
+                    <fitem id="f11" n="1.1"/>
+                    <citem id="c37" k="x" n="3.7"/>
+                </root>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<dbl-dec>d37</dbl-dec>");
+        assertThat(res).contains("<flt-dec>f11</flt-dec>");
+        assertThat(res).contains("<flt-dbl></flt-dbl>");
+        assertThat(res).contains("<nan-hit>0</nan-hit>");
+        assertThat(res).contains("<comp-hit>c37</comp-hit>");
+    }
 }
