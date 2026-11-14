@@ -211,7 +211,8 @@ final class XPathFunctionEvaluator {
             if (builtin == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
                 builtin = XPathEvaluator.FUNCTIONS.lookup(fn.prefix(), fn.localName(), totalArity);
             }
-            if (builtin == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
+            if (builtin == null && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri))
+                    && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix()))) {
                 builtin = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), totalArity);
             }
             FunctionDefinition fDef = uri != null ? AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), totalArity) : null;

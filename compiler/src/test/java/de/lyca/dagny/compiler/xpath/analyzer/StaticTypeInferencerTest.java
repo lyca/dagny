@@ -327,4 +327,11 @@ class StaticTypeInferencerTest {
         XPathNode resolved2 = new StaticNameResolver(bcCtx).resolve(XPathParser.parse("true() < false()"), new StaticVariableScope());
         assertThat(inferencer.infer(resolved2).staticType()).isEqualTo(SequenceType.BOOLEAN);
     }
+
+    @Test
+    void testComparisonAndConcatWithFunctionOrMapDefersAtomizationError() {
+        assertThat(parseAndInfer("upper-case#1 eq 3").staticType()).isEqualTo(SequenceType.BOOLEAN);
+        assertThat(parseAndInfer("map { 'a': 1 } eq 3").staticType()).isEqualTo(SequenceType.BOOLEAN);
+        assertThat(parseAndInfer("upper-case#1 || 'x'").staticType()).isEqualTo(SequenceType.STRING);
+    }
 }

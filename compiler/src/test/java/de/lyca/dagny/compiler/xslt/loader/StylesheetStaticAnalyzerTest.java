@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StylesheetStaticAnalyzerTest {
 
@@ -149,6 +150,61 @@ class StylesheetStaticAnalyzerTest {
         StringWriter sw = new StringWriter();
         compiled.transform(store, new XmlSerializer(sw, stylesheet.effectiveOutputProperties()));
         assertThat(sw.toString()).contains("<out>caught:err:XPTY0004</out>");
+    }
+
+    @Test
+    void testNamedFunctionRefAndPartialAppPreserveCustomAndSchemaNamespaces() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:local="http://local/"
+                                exclude-result-prefixes="xs local">
+                    <xsl:function name="local:lower-case" as="xs:string">
+                        <xsl:param name="x" as="xs:string"/>
+                        <xsl:sequence select="concat('[', lower-case($x), ']')"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <xsl:variable name="ctor" select="xs:dateTime#1"/>
+                        <xsl:variable name="q" select="function-name($ctor)"/>
+                        <xsl:variable name="userRef" select="local:lower-case#1"/>
+                        <xsl:variable name="partial" select="local:lower-case(?)"/>
+                        <out><xsl:value-of select="namespace-uri-from-QName($q)"/>|<xsl:value-of select="$userRef('ABC')"/>|<xsl:value-of select="$partial('XYZ')"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw, stylesheet.effectiveOutputProperties()));
+        assertThat(sw.toString()).contains("<out>http://www.w3.org/2001/XMLSchema|[abc]|[xyz]</out>");
+    }
+
+    @Test
+    void testFunctionItemComparisonRaisesFOTY0013AtRuntime() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:local="http://local/"
+                                exclude-result-prefixes="xs local">
+                    <xsl:function name="local:f" as="xs:integer">
+                        <xsl:param name="x" as="xs:integer"/>
+                        <xsl:sequence select="$x + 1"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="local:f#1 eq 3"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        assertThatThrownBy(() -> compiled.transform(store, new XmlSerializer(new StringWriter(), stylesheet.effectiveOutputProperties())))
+                .hasMessageContaining("FOTY0013");
     }
 
     private static <T extends XPathNode> T findFirst(XPathNode root, Class<T> type) {

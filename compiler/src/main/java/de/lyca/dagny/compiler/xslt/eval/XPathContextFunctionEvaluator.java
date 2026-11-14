@@ -433,8 +433,12 @@ final class XPathContextFunctionEvaluator {
         final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : (uri != null && !uri.isEmpty() ? "" : "fn");
         final String fLocal = local;
         final String fUri = uri;
+        boolean isFnNs = FunctionRegistry.FN_URI.equals(uri)
+                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix)));
+        boolean isFnOrXpathNs = FunctionRegistry.FN_URI.equals(uri)
+                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)));
 
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current".equals(local) && arity == 0) {
+        if (isFnNs && "current".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -452,7 +456,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-group".equals(local) && arity == 0) {
+        if (isFnNs && "current-group".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -470,7 +474,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-grouping-key".equals(local) && arity == 0) {
+        if (isFnNs && "current-grouping-key".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -488,7 +492,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "current-output-uri".equals(local) && arity == 0) {
+        if (isFnNs && "current-output-uri".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -507,7 +511,7 @@ final class XPathContextFunctionEvaluator {
             };
         }
 
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "regex-group".equals(local) && arity == 1) {
+        if (isFnNs && "regex-group".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -555,9 +559,7 @@ final class XPathContextFunctionEvaluator {
             };
         }
 
-        boolean isFnRef = FunctionRegistry.FN_URI.equals(uri)
-                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)));
-        if (isFnRef && "system-property".equals(local) && arity == 1) {
+        if (isFnOrXpathNs && "system-property".equals(local) && arity == 1) {
             final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
             return new FunctionItem() {
                 @Override
@@ -576,7 +578,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if (isFnRef && "function-available".equals(local) && (arity == 1 || arity == 2)) {
+        if (isFnOrXpathNs && "function-available".equals(local) && (arity == 1 || arity == 2)) {
             final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
             final int finalArity = arity;
             return new FunctionItem() {
@@ -607,7 +609,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "base-uri".equals(local) && arity == 1) {
+        if (isFnOrXpathNs && "base-uri".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -625,7 +627,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "static-base-uri".equals(local) && arity == 0) {
+        if (isFnOrXpathNs && "static-base-uri".equals(local) && arity == 0) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -643,7 +645,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "node-name".equals(local) && arity == 1) {
+        if (isFnOrXpathNs && "node-name".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -661,7 +663,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "document-uri".equals(local) && arity == 1) {
+        if (isFnOrXpathNs && "document-uri".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -679,7 +681,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "nilled".equals(local) && arity == 1) {
+        if (isFnOrXpathNs && "nilled".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -697,7 +699,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "root".equals(local) && arity == 1) {
+        if (isFnNs && "root".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -723,7 +725,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "path".equals(local) && arity == 1) {
+        if (isFnNs && "path".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -747,7 +749,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text".equals(local) && (arity == 1 || arity == 2)) {
+        if (isFnNs && "unparsed-text".equals(local) && (arity == 1 || arity == 2)) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -773,7 +775,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text-lines".equals(local) && (arity == 1 || arity == 2)) {
+        if (isFnNs && "unparsed-text-lines".equals(local) && (arity == 1 || arity == 2)) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -799,7 +801,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "unparsed-text-available".equals(local) && (arity == 1 || arity == 2)) {
+        if (isFnNs && "unparsed-text-available".equals(local) && (arity == 1 || arity == 2)) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -825,7 +827,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "json-doc".equals(local) && (arity == 1 || arity == 2)) {
+        if (isFnNs && "json-doc".equals(local) && (arity == 1 || arity == 2)) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -850,7 +852,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && "stream-available".equals(local) && arity == 1) {
+        if (isFnNs && "stream-available".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -872,7 +874,7 @@ final class XPathContextFunctionEvaluator {
                 }
             };
         }
-        if ("concat".equals(local) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix)) && arity >= 2) {
+        if ("concat".equals(local) && isFnNs && arity >= 2) {
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> args) {
@@ -891,19 +893,21 @@ final class XPathContextFunctionEvaluator {
             };
         }
         XPathFunction builtin = uri != null ? XPathEvaluator.FUNCTIONS.lookup(uri, local, arity) : null;
-        if (builtin == null) {
+        if (builtin == null && prefix != null && !prefix.isEmpty()) {
             builtin = XPathEvaluator.FUNCTIONS.lookup(prefix, local, arity);
         }
-        if (builtin == null && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix))) {
+        if (builtin == null && isFnOrXpathNs) {
             builtin = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, local, arity);
         }
         if (builtin != null) {
             final XPathFunction finalBuiltin = builtin;
-            String bUri = "http://www.w3.org/2005/xpath-functions";
-            if ("math".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/math";
-            else if ("map".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/map";
-            else if ("array".equals(prefix)) bUri = "http://www.w3.org/2005/xpath-functions/array";
-            else if ("xs".equals(prefix)) bUri = "http://www.w3.org/2001/XMLSchema";
+            String bUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
+            if (uri == null || uri.isEmpty()) {
+                if ("math".equals(prefix)) bUri = FunctionRegistry.MATH_URI;
+                else if ("map".equals(prefix)) bUri = FunctionRegistry.MAP_URI;
+                else if ("array".equals(prefix)) bUri = FunctionRegistry.ARRAY_URI;
+                else if ("xs".equals(prefix)) bUri = FunctionRegistry.XS_URI;
+            }
             final String finalUri = bUri;
 
             return new FunctionItem() {

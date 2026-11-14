@@ -201,13 +201,7 @@ public final class StaticTypeInferencer {
                 }
                 yield SequenceType.NODE_STAR;
             }
-            case CONCAT -> {
-                if (isFunctionOrMap(lt) || isFunctionOrMap(rt)) {
-                    throw new TypeError(TypeError.XPTY0004, bin.location(),
-                            "Cannot concatenate function or map: " + (isFunctionOrMap(lt) ? lt : rt));
-                }
-                yield SequenceType.STRING;
-            }
+            case CONCAT -> SequenceType.STRING;
             case TO -> {
                 if (isStaticallyNonInteger(lt) || isStaticallyNonInteger(rt)) {
                     throw new TypeError(TypeError.XPTY0004, bin.location(),
@@ -226,10 +220,6 @@ public final class StaticTypeInferencer {
     }
 
     private void validateEqualityComparison(SequenceType lt, SequenceType rt, SourceLocation loc) {
-        if (isFunctionOrMap(lt) || isFunctionOrMap(rt)) {
-            throw new TypeError(TypeError.XPTY0004, loc,
-                    "Cannot compare function or map: " + (isFunctionOrMap(lt) ? lt : rt));
-        }
         if (backwardsCompatible) {
             return;
         }
@@ -828,12 +818,6 @@ public final class StaticTypeInferencer {
                     && atomic != AtomicItemType.ANY_ATOMIC_TYPE;
         }
         return false;
-    }
-
-    private static boolean isFunctionOrMap(SequenceType st) {
-        if (st == null) return false;
-        ItemType it = st.itemType();
-        return it instanceof MapTest || it instanceof FunctionTest || it instanceof TypedFunctionTest;
     }
 
     private static boolean isFunctionOrMapOrArray(SequenceType st) {
