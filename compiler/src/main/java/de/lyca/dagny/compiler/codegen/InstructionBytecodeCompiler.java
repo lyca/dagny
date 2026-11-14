@@ -254,36 +254,44 @@ final class InstructionBytecodeCompiler {
                             cob.invokestatic(cdHelper, "bindTunnelParam",
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                         }
+                    } else if (param.body() == null || param.body().isEmpty()) {
+                        if (param.asType() != null) {
+                            cob.aload(2); // store
+                            cob.iload(3); // contextNode
+                            cob.loadConstant(param.name());
+                            cob.aconst_null();
+                            cob.loadConstant(param.asType().toString());
+                            cob.invokestatic(cdHelper, "bindTunnelParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
+                        } else {
+                            cob.loadConstant(param.name());
+                            cob.loadConstant("");
+                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        }
                     } else {
-                        boolean allText = param.asType() == null && (param.body() == null || param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
+                        boolean allText = param.asType() == null && param.body().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                         if (allText) {
                             StringBuilder sb = new StringBuilder();
-                            if (param.body() != null) {
-                                boolean allPureText = param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
-                                for (XsltInstruction child : param.body()) {
-                                    if (allPureText) {
-                                        if (child instanceof LiteralText lt) sb.append(lt.text());
-                                        else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                                    } else {
-                                        StaticContentSerializer.serializeStaticContent(child, sb);
-                                    }
+                            boolean allPureText = param.body().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
+                            for (XsltInstruction child : param.body()) {
+                                if (allPureText) {
+                                    if (child instanceof LiteralText lt) sb.append(lt.text());
+                                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
+                                } else {
+                                    StaticContentSerializer.serializeStaticContent(child, sb);
                                 }
                             }
                             cob.loadConstant(param.name());
                             cob.loadConstant(sb.toString());
-                            if (param.asType() != null) {
-                                cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            } else {
-                                cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            }
+                            cob.invokestatic(cdHelper, "bindTunnelParamLiteral",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                         } else {
-                            Label skipTunnelDefault = cob.newLabel();
+                            Label tunnelBound = cob.newLabel();
+                            Label doneTunnel = cob.newLabel();
                             cob.loadConstant(param.name());
                             cob.invokestatic(cdHelper, "isTunnelParamBound", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String));
-                            cob.ifne(skipTunnelDefault);
+                            cob.ifne(tunnelBound);
 
                             int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                             cob.aload(4);
@@ -304,7 +312,22 @@ final class InstructionBytecodeCompiler {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
                             cob.aload(oldSer);
                             cob.astore(4);
-                            cob.labelBinding(skipTunnelDefault);
+                            cob.goto_(doneTunnel);
+
+                            cob.labelBinding(tunnelBound);
+                            cob.aload(2); // store
+                            cob.iload(3); // contextNode
+                            cob.loadConstant(param.name());
+                            cob.aconst_null();
+                            if (param.asType() != null) {
+                                cob.loadConstant(param.asType().toString());
+                                cob.invokestatic(cdHelper, "bindTunnelParam",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
+                            } else {
+                                cob.invokestatic(cdHelper, "bindTunnelParam",
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
+                            }
+                            cob.labelBinding(doneTunnel);
                         }
                     }
                 } else {
@@ -380,13 +403,15 @@ final class InstructionBytecodeCompiler {
                             cob.goto_(doneParam);
 
                             cob.labelBinding(paramBound);
+                            cob.loadConstant(param.name());
+                            cob.aconst_null();
                             if (param.asType() != null) {
-                                cob.loadConstant(param.name());
-                                cob.aconst_null();
                                 cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindCapturedParam",
-                                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                            } else {
+                                cob.aconst_null();
                             }
+                            cob.invokestatic(cdHelper, "bindCapturedParam",
+                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
                             cob.labelBinding(doneParam);
                         }
                     }

@@ -213,6 +213,7 @@ public final class Controller {
     private final Map<String, NodeStore> documentCache = new HashMap<>();
     private NodeStore initialDocument;
     private int initialContextNode = -1;
+    private boolean initialContextNodeSet;
     private NodeStore stylesheetStore;
 
     // --- Accumulator & Variable State ---
@@ -579,7 +580,9 @@ public final class Controller {
 
     public int initialContextNode() { return initialContextNode; }
 
-    public void setInitialContextNode(int node) { this.initialContextNode = node; }
+    public boolean isInitialContextNodeSet() { return initialContextNodeSet; }
+
+    public void setInitialContextNode(int node) { this.initialContextNode = node; this.initialContextNodeSet = true; }
 
     public NodeStore stylesheetStore() { return stylesheetStore; }
 
@@ -1262,6 +1265,8 @@ public final class Controller {
         iterateStack.clear();
         attachments.clear();
         streamCopyElementStack.clear();
+        initialContextNode = -1;
+        initialContextNodeSet = false;
         if (this.exec != null && !this.exec.isEmpty()) {
             bindExecutableInternal(this.exec);
         }

@@ -65,6 +65,6 @@ class StripSpaceTest {
         transformer.setParameter("initial-template", "main");
         StringWriter out = new StringWriter();
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () ->
-                transformer.transform(new StreamSource(new StringReader("<a><b> </b><c> </c></a>")), new StreamResult(out)));
+                transformer.transform(null, new StreamResult(out)));
     }
 }

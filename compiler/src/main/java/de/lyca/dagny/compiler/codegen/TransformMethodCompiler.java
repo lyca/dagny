@@ -99,29 +99,9 @@ final class TransformMethodCompiler {
             cob.aload(0);
             cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
 
-            boolean isBc = false;
-            try {
-                isBc = Double.parseDouble(stylesheet.version()) < 3.0;
-            } catch (Exception ignored) {}
-
-            if (isBc) {
-                Label hasInitTmpl = cob.newLabel();
-                Label doneInitNode = cob.newLabel();
-                cob.aload(4); // initialTemplate in slot 4
-                cob.ifnonnull(hasInitTmpl);
-                cob.aload(2); // store in slot 2
-                cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-                cob.istore(8); // initNode in slot 8
-                cob.goto_(doneInitNode);
-                cob.labelBinding(hasInitTmpl);
-                cob.iconst_m1();
-                cob.istore(8);
-                cob.labelBinding(doneInitNode);
-            } else {
-                cob.aload(2); // store in slot 2
-                cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-                cob.istore(8); // initNode in slot 8
-            }
+            cob.aload(2); // store in slot 2
+            cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
+            cob.istore(8); // initNode in slot 8
 
             // Invoke batched global variable initializers
             for (int b = 0; b < globalBatches; b++) {
@@ -346,7 +326,11 @@ final class TransformMethodCompiler {
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
-                cob.iload(3); // initNode in slot 3
+                if (gv.contextItemAbsent()) {
+                    cob.iconst_m1();
+                } else {
+                    cob.iload(3); // initNode in slot 3
+                }
                 cob.loadConstant(gv.asType() != null ? 1 : 0);
                 cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean)); // serializer
                 int origGvIdx = stylesheet.globalVariables().indexOf(gv);

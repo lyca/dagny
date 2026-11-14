@@ -148,7 +148,7 @@ public final class TransformRuntime {
         if (target == null) return;
         Controller ambient = UNMANAGED_CONTROLLER.get();
         if (ambient != null && ambient != target) {
-            if (ambient.initialContextNode() != -1) {
+            if (ambient.isInitialContextNodeSet()) {
                 target.setInitialContextNode(ambient.initialContextNode());
             }
             target.setAssertionsEnabled(ambient.assertionsEnabled());
@@ -1347,7 +1347,7 @@ public final class TransformRuntime {
 
     public static int getInitialContextNode(NodeStore store) {
         Controller ctrl = getController();
-        if (ctrl.initialContextNode() >= 0) {
+        if (ctrl.isInitialContextNodeSet()) {
             return ctrl.initialContextNode();
         }
         return store != null ? store.getDocumentNode() : -1;

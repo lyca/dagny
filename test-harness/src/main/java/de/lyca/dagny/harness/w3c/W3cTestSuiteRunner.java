@@ -214,16 +214,25 @@ public final class W3cTestSuiteRunner {
             if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
                 try {
                     FlatNodeStore docStore = null;
+                    XmlTreeLoader loader = (transformer instanceof DagnyTransformer dt)
+                            ? new XmlTreeLoader(dt.namePool())
+                            : new XmlTreeLoader();
+                    de.lyca.dagny.runtime.loader.WhitespaceFilter filter =
+                            (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null)
+                                    ? dt.compiledStylesheet().getWhitespaceFilter()
+                                    : null;
                     if (tc.inputFile() != null) {
-                        docStore = new XmlTreeLoader().load(tc.inputFile().toPath());
+                        docStore = loader.load(tc.inputFile().toPath(), filter);
                     } else if (tc.inputXml() != null) {
-                        docStore = new XmlTreeLoader().load(new StringReader(tc.inputXml()));
+                        docStore = loader.load(new StringReader(tc.inputXml()), filter, tc.inputSystemId());
                     }
                     if (docStore != null) {
                         var selAst = XPathParser.parse(tc.sourceSelect());
                         Sequence selSeq = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
                         if (selSeq != null && !selSeq.isEmpty() && selSeq.head() instanceof NodeItem ni) {
                             TransformRuntime.setInitialContextNode(ni.nodeId());
+                        } else {
+                            TransformRuntime.setInitialContextNode(-1);
                         }
                     }
                 } catch (Exception ignored) {}
