@@ -71,6 +71,20 @@ public record FunctionDefinition(
         this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null, visibility);
     }
 
+    private record FunctionIdentityKey(FunctionDefinition fn) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof FunctionIdentityKey other && this.fn == other.fn;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(fn);
+        }
+    }
+
+    private record FunctionCacheKey(FunctionIdentityKey fn, List<List<Item>> args) {}
+
     @Override
     public int arity() {
         return params.size();
@@ -88,9 +102,10 @@ public record FunctionDefinition(
             }
         }
 
-        AstInstructionEvaluator.FunctionCacheKey cacheKey = null;
-        if (cached) {
-            List<List<Item>> argItems = new ArrayList<>();
+        Controller cacheCtrl = ctrl != null ? ctrl : (Controller.CURRENT.isBound() ? Controller.CURRENT.get() : null);
+        FunctionCacheKey cacheKey = null;
+        if (cached && cacheCtrl != null) {
+            List<List<Item>> argItems = new ArrayList<>(args != null ? args.size() : 0);
             if (args != null) {
                 for (Sequence arg : args) {
                     List<Item> items = new ArrayList<>(arg.size());
@@ -100,8 +115,8 @@ public record FunctionDefinition(
                     argItems.add(items);
                 }
             }
-            cacheKey = new AstInstructionEvaluator.FunctionCacheKey(name, arity(), argItems);
-            Sequence cachedSeq = AstInstructionEvaluator.getFunctionCache().get(cacheKey);
+            cacheKey = new FunctionCacheKey(new FunctionIdentityKey(this), argItems);
+            Sequence cachedSeq = cacheCtrl.getCachedFunctionResult(cacheKey);
             if (cachedSeq != null) {
                 return cachedSeq;
             }
@@ -165,8 +180,8 @@ public record FunctionDefinition(
                 result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, SequenceTypeParser.parse(asType));
             }
 
-            if (cached && cacheKey != null) {
-                AstInstructionEvaluator.getFunctionCache().put(cacheKey, result);
+            if (cached && cacheKey != null && cacheCtrl != null) {
+                cacheCtrl.putCachedFunctionResult(cacheKey, result);
             }
             return result;
         } finally {

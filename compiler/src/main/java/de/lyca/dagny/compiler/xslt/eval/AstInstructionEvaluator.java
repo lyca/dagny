@@ -34,15 +34,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class AstInstructionEvaluator {
 
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
-    private static final ThreadLocal<Map<FunctionCacheKey, Sequence>> FUNCTION_CACHE =
-            ThreadLocal.withInitial(HashMap::new);
-
-    public record FunctionCacheKey(String name, int arity, List<List<Item>> args) {}
-
-    public static Map<FunctionCacheKey, Sequence> getFunctionCache() {
-        return FUNCTION_CACHE.get();
-    }
-
     public static Stylesheet getCurrentStylesheet() {
         Controller ctrl = Controller.current();
         if (ctrl == null) {

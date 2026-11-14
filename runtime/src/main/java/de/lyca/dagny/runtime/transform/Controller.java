@@ -651,6 +651,14 @@ public final class Controller {
 
     public Map<Object, Sequence> functionCache() { return functionCache; }
 
+    public Sequence getCachedFunctionResult(Object key) {
+        return functionCache.get(key);
+    }
+
+    public void putCachedFunctionResult(Object key, Sequence result) {
+        functionCache.put(key, result);
+    }
+
     // --- Messages & Assertions ---
 
     public boolean assertionsEnabled() { return assertionsEnabled; }
