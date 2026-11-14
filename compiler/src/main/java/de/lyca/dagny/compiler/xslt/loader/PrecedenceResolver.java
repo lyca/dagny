@@ -962,7 +962,6 @@ public final class PrecedenceResolver {
         staticChecker.validateDuplicateCharacterMaps(characterMaps);
         staticChecker.validateOutputDeclarations(outputs);
         staticChecker.validateCallTemplates(templates, functions, false);
-        staticChecker.validatePatternVariables(templates, keys, accumulators, globalVariables, declaredFunctions);
 
         Stylesheet included = new Stylesheet(
                 loaded.version(),

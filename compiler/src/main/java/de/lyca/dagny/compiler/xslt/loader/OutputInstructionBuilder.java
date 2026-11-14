@@ -635,7 +635,7 @@ public class OutputInstructionBuilder {
                 throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in count attribute: " + count, e);
             }
             StaticChecker.validateMatchPatternAst(countAst, isXslt30);
-            StaticChecker.checkPatternVariables(countAst, Set.of(), Set.of());
+            StaticChecker.checkPatternFunctionsOnly(countAst);
         }
         XPathNode fromAst = null;
         if (from != null) {
@@ -651,7 +651,7 @@ public class OutputInstructionBuilder {
                 throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax in from attribute: " + from, e);
             }
             StaticChecker.validateMatchPatternAst(fromAst, isXslt30);
-            StaticChecker.checkPatternVariables(fromAst, Set.of(), Set.of());
+            StaticChecker.checkPatternFunctionsOnly(fromAst);
         }
         XPathNode valueAst = value != null ? LoaderUtils.parseXPath(value, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;

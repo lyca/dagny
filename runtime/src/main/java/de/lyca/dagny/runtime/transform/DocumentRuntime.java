@@ -265,6 +265,13 @@ public final class DocumentRuntime {
                 }
             } else {
                 targetUri = baseUri != null ? baseUri.resolve(uri) : new URI(uri);
+                if (targetUri.getRawFragment() != null) {
+                    String s = targetUri.toString();
+                    int hashIdx = s.indexOf('#');
+                    if (hashIdx >= 0) {
+                        targetUri = new URI(s.substring(0, hashIdx));
+                    }
+                }
             }
             if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
                 if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {
@@ -312,9 +319,29 @@ public final class DocumentRuntime {
             XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
             if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = Path.of(targetUri);
+                if (!Files.exists(path)) {
+                    String raw = targetUri.toString();
+                    int pctHashIdx = raw.indexOf("%23");
+                    if (pctHashIdx >= 0) {
+                        Path altPath = Path.of(new URI(raw.substring(0, pctHashIdx)));
+                        if (Files.exists(altPath)) {
+                            path = altPath;
+                        }
+                    }
+                }
                 loaded = loader.load(path, filter);
             } else if (targetUri.getScheme() == null) {
                 path = Path.of(targetUri.getPath());
+                if (!Files.exists(path)) {
+                    String p = targetUri.getPath();
+                    int hashIdx = p.indexOf('#');
+                    if (hashIdx >= 0) {
+                        Path altPath = Path.of(p.substring(0, hashIdx));
+                        if (Files.exists(altPath)) {
+                            path = altPath;
+                        }
+                    }
+                }
                 loaded = loader.load(path, filter);
             } else {
                 loaded = loader.load(targetUri.toURL().openStream(), filter, targetUri.toString());

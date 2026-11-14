@@ -1069,9 +1069,18 @@ public final class StaticChecker {
         }
     }
 
+    public static void checkPatternFunctionsOnly(XPathNode node) {
+        checkPatternVariables(node, Set.of(), Set.of(), false);
+    }
+
     public static void checkPatternVariables(XPathNode node, Set<String> declaredGlobals, Set<String> localScope) {
+        checkPatternVariables(node, declaredGlobals, localScope, true);
+    }
+
+    private static void checkPatternVariables(XPathNode node, Set<String> declaredGlobals, Set<String> localScope, boolean checkVariableRefs) {
         if (node == null) return;
         if (node instanceof VariableRefExpr varRef) {
+            if (!checkVariableRefs) return;
             String name = varRef.name();
             String local = varRef.localName();
             if (!localScope.contains(name) && !localScope.contains(local) &&
@@ -1083,64 +1092,64 @@ public final class StaticChecker {
         if (node instanceof ForExpr forExpr) {
             Set<String> currentScope = new HashSet<>(localScope);
             for (ForExpr.ForBinding b : forExpr.bindings()) {
-                checkPatternVariables(b.inExpr(), declaredGlobals, currentScope);
+                checkPatternVariables(b.inExpr(), declaredGlobals, currentScope, checkVariableRefs);
                 currentScope.add(b.varName());
                 int c = b.varName().indexOf(":");
                 if (c > 0) currentScope.add(b.varName().substring(c + 1));
             }
-            checkPatternVariables(forExpr.returnExpr(), declaredGlobals, currentScope);
+            checkPatternVariables(forExpr.returnExpr(), declaredGlobals, currentScope, checkVariableRefs);
             return;
         }
         if (node instanceof LetExpr letExpr) {
             Set<String> currentScope = new HashSet<>(localScope);
             for (LetExpr.LetBinding b : letExpr.bindings()) {
-                checkPatternVariables(b.assignExpr(), declaredGlobals, currentScope);
+                checkPatternVariables(b.assignExpr(), declaredGlobals, currentScope, checkVariableRefs);
                 currentScope.add(b.varName());
                 int c = b.varName().indexOf(":");
                 if (c > 0) currentScope.add(b.varName().substring(c + 1));
             }
-            checkPatternVariables(letExpr.returnExpr(), declaredGlobals, currentScope);
+            checkPatternVariables(letExpr.returnExpr(), declaredGlobals, currentScope, checkVariableRefs);
             return;
         }
         if (node instanceof QuantifiedExpr quantExpr) {
             Set<String> currentScope = new HashSet<>(localScope);
             for (QuantifiedExpr.QuantBinding b : quantExpr.bindings()) {
-                checkPatternVariables(b.inExpr(), declaredGlobals, currentScope);
+                checkPatternVariables(b.inExpr(), declaredGlobals, currentScope, checkVariableRefs);
                 currentScope.add(b.varName());
                 int c = b.varName().indexOf(":");
                 if (c > 0) currentScope.add(b.varName().substring(c + 1));
             }
-            checkPatternVariables(quantExpr.satisfiesExpr(), declaredGlobals, currentScope);
+            checkPatternVariables(quantExpr.satisfiesExpr(), declaredGlobals, currentScope, checkVariableRefs);
             return;
         }
         if (node instanceof BinaryExpr bin) {
-            checkPatternVariables(bin.left(), declaredGlobals, localScope);
-            checkPatternVariables(bin.right(), declaredGlobals, localScope);
+            checkPatternVariables(bin.left(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(bin.right(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof UnaryExpr unary) {
-            checkPatternVariables(unary.operand(), declaredGlobals, localScope);
+            checkPatternVariables(unary.operand(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof FilterExpr filter) {
-            checkPatternVariables(filter.expr(), declaredGlobals, localScope);
+            checkPatternVariables(filter.expr(), declaredGlobals, localScope, checkVariableRefs);
             for (XPathNode p : filter.predicates()) {
-                checkPatternVariables(p, declaredGlobals, localScope);
+                checkPatternVariables(p, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
         if (node instanceof StepExpr step) {
             for (XPathNode p : step.predicates()) {
-                checkPatternVariables(p, declaredGlobals, localScope);
+                checkPatternVariables(p, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
         if (node instanceof PathExpr path) {
             if (path.initialExpr() != null) {
-                checkPatternVariables(path.initialExpr(), declaredGlobals, localScope);
+                checkPatternVariables(path.initialExpr(), declaredGlobals, localScope, checkVariableRefs);
             }
             for (StepExpr s : path.steps()) {
-                checkPatternVariables(s, declaredGlobals, localScope);
+                checkPatternVariables(s, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
@@ -1159,63 +1168,63 @@ public final class StaticChecker {
                 throw new XsltStaticError("XTSE1070", "current-grouping-key() cannot be used within a pattern");
             }
             for (XPathNode arg : fn.arguments()) {
-                checkPatternVariables(arg, declaredGlobals, localScope);
+                checkPatternVariables(arg, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
         if (node instanceof IfExpr ifExpr) {
-            checkPatternVariables(ifExpr.condition(), declaredGlobals, localScope);
-            checkPatternVariables(ifExpr.thenExpr(), declaredGlobals, localScope);
-            checkPatternVariables(ifExpr.elseExpr(), declaredGlobals, localScope);
+            checkPatternVariables(ifExpr.condition(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(ifExpr.thenExpr(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(ifExpr.elseExpr(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof SequenceConstructorExpr seq) {
             for (XPathNode itm : seq.items()) {
-                checkPatternVariables(itm, declaredGlobals, localScope);
+                checkPatternVariables(itm, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
         if (node instanceof CastExpr c) {
-            checkPatternVariables(c.expr(), declaredGlobals, localScope);
+            checkPatternVariables(c.expr(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof CastableExpr c) {
-            checkPatternVariables(c.expr(), declaredGlobals, localScope);
+            checkPatternVariables(c.expr(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof TreatExpr t) {
-            checkPatternVariables(t.expr(), declaredGlobals, localScope);
+            checkPatternVariables(t.expr(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof InstanceOfExpr inst) {
-            checkPatternVariables(inst.expr(), declaredGlobals, localScope);
+            checkPatternVariables(inst.expr(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof ArrowExpr arrow) {
-            checkPatternVariables(arrow.target(), declaredGlobals, localScope);
-            checkPatternVariables(arrow.functionCall(), declaredGlobals, localScope);
+            checkPatternVariables(arrow.target(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(arrow.functionCall(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof SimpleMapExpr sm) {
-            checkPatternVariables(sm.left(), declaredGlobals, localScope);
-            checkPatternVariables(sm.right(), declaredGlobals, localScope);
+            checkPatternVariables(sm.left(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(sm.right(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof LookupExpr lk) {
-            checkPatternVariables(lk.target(), declaredGlobals, localScope);
-            checkPatternVariables(lk.keySpecifier(), declaredGlobals, localScope);
+            checkPatternVariables(lk.target(), declaredGlobals, localScope, checkVariableRefs);
+            checkPatternVariables(lk.keySpecifier(), declaredGlobals, localScope, checkVariableRefs);
             return;
         }
         if (node instanceof MapConstructorExpr map) {
             for (MapEntry entry : map.entries()) {
-                checkPatternVariables(entry.key(), declaredGlobals, localScope);
-                checkPatternVariables(entry.value(), declaredGlobals, localScope);
+                checkPatternVariables(entry.key(), declaredGlobals, localScope, checkVariableRefs);
+                checkPatternVariables(entry.value(), declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
         if (node instanceof ArrayConstructorExpr arr) {
             for (XPathNode item : arr.items()) {
-                checkPatternVariables(item, declaredGlobals, localScope);
+                checkPatternVariables(item, declaredGlobals, localScope, checkVariableRefs);
             }
             return;
         }
