@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -40,6 +41,26 @@ public final class DagnyTransformer extends Transformer {
     private final XmlTreeLoader xmlLoader;
     private Sequence lastRawResult;
     private final Controller controller;
+    private ResultDocumentHandler configuredResultDocumentHandler;
+    private Boolean configuredAssertionsEnabled;
+    private Boolean configuredDynamicEvaluationEnabled;
+    private Integer configuredInitialContextNode;
+
+    public void setResultDocumentHandler(ResultDocumentHandler handler) {
+        this.configuredResultDocumentHandler = handler;
+    }
+
+    public void setAssertionsEnabled(boolean enabled) {
+        this.configuredAssertionsEnabled = enabled;
+    }
+
+    public void setDynamicEvaluationEnabled(boolean enabled) {
+        this.configuredDynamicEvaluationEnabled = enabled;
+    }
+
+    public void setInitialContextNode(int nodeId) {
+        this.configuredInitialContextNode = nodeId;
+    }
 
     public Sequence getLastRawResult() {
         return lastRawResult;
@@ -104,15 +125,12 @@ public final class DagnyTransformer extends Transformer {
 
     @Override
     public void transform(Source xmlSource, Result xmlResult) throws TransformerException {
-        boolean hasOuterUnmanaged = TransformRuntime.hasUnmanagedController();
         try {
             ScopedValue.where(Controller.CURRENT, controller).run(() -> {
                 try {
                     transformInternal(xmlSource, xmlResult);
                 } catch (Exception e) {
                     throw new RuntimeException(e);
-                } finally {
-                    TransformRuntime.exportAmbientState(controller);
                 }
             });
         } catch (RuntimeException e) {
@@ -129,10 +147,6 @@ public final class DagnyTransformer extends Transformer {
                 errorListener.fatalError(new TransformerException(e));
             }
             throw new TransformerException("Transformation failed: " + e.getMessage(), e);
-        } finally {
-            if (!hasOuterUnmanaged) {
-                TransformRuntime.resetUnmanagedController();
-            }
         }
     }
 
@@ -143,8 +157,16 @@ public final class DagnyTransformer extends Transformer {
         FlatNodeStore store = loadSourceToStore(xmlSource);
         controller.setInitialDocument(store);
         int defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
-        controller.setInitialContextNode(defaultInitNode);
-        TransformRuntime.inheritAmbientState(controller);
+        controller.setInitialContextNode(configuredInitialContextNode != null ? configuredInitialContextNode : defaultInitNode);
+        if (configuredResultDocumentHandler != null) {
+            controller.setResultDocumentHandler(configuredResultDocumentHandler);
+        }
+        if (configuredAssertionsEnabled != null) {
+            controller.setAssertionsEnabled(configuredAssertionsEnabled);
+        }
+        if (configuredDynamicEvaluationEnabled != null) {
+            controller.setDynamicEvaluationEnabled(configuredDynamicEvaluationEnabled);
+        }
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);

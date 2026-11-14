@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ControllerTest {
 
@@ -492,15 +493,20 @@ class ControllerTest {
     }
 
     @Test
-    @DisplayName("CollationContext.getDefaultCollation reads from active Controller without ThreadLocal mutation")
+    @DisplayName("CollationContext reads and pushes/pops default collation on active Controller without ThreadLocal")
     void testCollationContextReadsFromController() throws Exception {
-        de.lyca.dagny.runtime.collation.CollationContext.clear();
         assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
                 .isEqualTo(de.lyca.dagny.runtime.collation.CollationRegistry.CODEPOINT_URI);
 
         Controller c = new Controller();
         c.setDefaultCollation("http://www.w3.org/2013/collation/UCA?lang=de");
         c.run(() -> {
+            assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
+                    .isEqualTo("http://www.w3.org/2013/collation/UCA?lang=de");
+            de.lyca.dagny.runtime.collation.CollationContext.pushDefaultCollation("http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive");
+            assertThat(de.lyca.dagny.runtime.collation.CollationContext.currentDefaultCollation())
+                    .isEqualTo("http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive");
+            de.lyca.dagny.runtime.collation.CollationContext.popDefaultCollation();
             assertThat(de.lyca.dagny.runtime.collation.CollationContext.getDefaultCollation())
                     .isEqualTo("http://www.w3.org/2013/collation/UCA?lang=de");
         });
@@ -510,16 +516,16 @@ class ControllerTest {
     }
 
     @Test
-    @DisplayName("TransformRuntime manages UNMANAGED_CONTROLLER lifecycle properly")
-    void testUnmanagedControllerLifecycle() {
-        TransformRuntime.resetUnmanagedController();
-        assertThat(TransformRuntime.hasUnmanagedController()).isFalse();
+    @DisplayName("TransformRuntime.getController requires bound ScopedValue scope")
+    void testGetControllerRequiresScopedBinding() {
+        assertThat(Controller.current()).isNull();
+        assertThatThrownBy(TransformRuntime::getController)
+                .isInstanceOf(IllegalStateException.class);
 
-        Controller ctrl = TransformRuntime.getController();
-        assertThat(ctrl).isNotNull();
-        assertThat(TransformRuntime.hasUnmanagedController()).isTrue();
-
-        TransformRuntime.resetUnmanagedController();
-        assertThat(TransformRuntime.hasUnmanagedController()).isFalse();
+        Controller ctrl = new Controller();
+        ctrl.run(() -> {
+            assertThat(TransformRuntime.getController()).isSameAs(ctrl);
+        });
+        assertThat(Controller.current()).isNull();
     }
 }

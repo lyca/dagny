@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -13,6 +12,7 @@ import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.Map;
@@ -29,12 +29,12 @@ public class ResultDocumentTest {
         XmlSerializer serializer = new XmlSerializer(principalWriter, props);
 
         InMemoryResultDocumentHandler handler = new InMemoryResultDocumentHandler();
-        TransformRuntime.setCurrentResultDocumentHandler(handler);
-        TransformRuntime.setCurrentStylesheet(stylesheet);
+        Controller controller = new Controller();
+        controller.setResultDocumentHandler(handler);
 
         BytecodeCompiler compiler = new BytecodeCompiler();
         CompiledStylesheet compiled = compiler.compile(stylesheet);
-        compiled.transform(store, serializer);
+        controller.run(() -> compiled.transform(controller, store, serializer));
 
         return new TransformResult(principalWriter.toString(), handler.getResults());
     }

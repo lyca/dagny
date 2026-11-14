@@ -238,7 +238,8 @@ public final class ParamAndVariableHelper {
     }
 
     public static boolean isVariableEvaluating(String name) {
-        return getController().currentlyEvaluatingVariables().contains(name);
+        Controller ctrl = Controller.current();
+        return ctrl != null && ctrl.currentlyEvaluatingVariables().contains(name);
     }
 
     public static String currentlyEvaluatingVariable() {

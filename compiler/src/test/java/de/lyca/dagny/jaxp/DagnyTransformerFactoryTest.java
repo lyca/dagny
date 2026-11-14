@@ -162,10 +162,9 @@ class DagnyTransformerFactoryTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("Verify UNMANAGED_CONTROLLER is cleaned up after transform when no outer unmanaged context was active")
-    void testUnmanagedControllerCleanedUpAfterTransform() throws Exception {
-        de.lyca.dagny.runtime.transform.TransformRuntime.resetUnmanagedController();
-        assertThat(de.lyca.dagny.runtime.transform.TransformRuntime.hasUnmanagedController()).isFalse();
+    @org.junit.jupiter.api.DisplayName("Verify Controller.current() remains unbound outside transform scope")
+    void testNoControllerLeakAfterTransform() throws Exception {
+        assertThat(de.lyca.dagny.runtime.transform.Controller.current()).isNull();
 
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -180,6 +179,41 @@ class DagnyTransformerFactoryTest {
         transformer.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(writer));
 
         assertThat(writer.toString()).contains("<out>test</out>");
-        assertThat(de.lyca.dagny.runtime.transform.TransformRuntime.hasUnmanagedController()).isFalse();
+        assertThat(de.lyca.dagny.runtime.transform.Controller.current()).isNull();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Default collation stack is popped symmetrically on normal completion and exception")
+    void testDefaultCollationPoppedSymmetrically() throws Exception {
+        String okXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                default-collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">
+                    <xsl:template match="/">
+                        <eq><xsl:value-of select="'A' = 'a'"/></eq>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String errXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                default-collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">
+                    <xsl:template match="/">
+                        <out>ok</out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        DagnyTransformerFactory factory = new DagnyTransformerFactory();
+        DagnyTransformer okTr = (DagnyTransformer) factory.newTransformer(new StreamSource(new StringReader(okXslt)));
+        StringWriter writer = new StringWriter();
+        okTr.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(writer));
+        assertThat(writer.toString()).contains("<eq>true</eq>");
+        assertThat(okTr.controller().defaultCollationStack()).isEmpty();
+
+        DagnyTransformer errTr = (DagnyTransformer) factory.newTransformer(new StreamSource(new StringReader(errXslt)));
+        errTr.setParameter("initial-mode", "missing-mode");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                errTr.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(new StringWriter())))
+                .isInstanceOf(TransformerException.class);
+        assertThat(errTr.controller().defaultCollationStack()).isEmpty();
     }
 }

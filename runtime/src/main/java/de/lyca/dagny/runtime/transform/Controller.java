@@ -46,10 +46,6 @@ public final class Controller {
      */
     public static final ScopedValue<Controller> CURRENT = ScopedValue.newInstance();
 
-    private static volatile Supplier<Controller> fallbackSupplier;
-
-    public static void setFallbackSupplier(Supplier<Controller> supplier) { fallbackSupplier = supplier; }
-
     private static volatile VariableBinder defaultVariableBinder;
 
     public static void setDefaultVariableBinder(VariableBinder binder) { defaultVariableBinder = binder; }
@@ -138,13 +134,7 @@ public final class Controller {
      * Returns the currently active Controller bound to this execution scope, or null if none is bound.
      */
     public static Controller current() {
-        if (CURRENT.isBound()) {
-            return CURRENT.get();
-        }
-        if (fallbackSupplier != null) {
-            return fallbackSupplier.get();
-        }
-        return null;
+        return CURRENT.isBound() ? CURRENT.get() : null;
     }
 
     private Executable exec;
@@ -692,6 +682,22 @@ public final class Controller {
             return defaultCollationStack.peek();
         }
         return defaultCollation;
+    }
+
+    public void pushDefaultCollation(String uri) {
+        if (uri != null) {
+            defaultCollationStack.push(uri);
+        }
+    }
+
+    public void popDefaultCollation() {
+        if (!defaultCollationStack.isEmpty()) {
+            defaultCollationStack.pop();
+        }
+    }
+
+    public String currentDefaultCollation() {
+        return defaultCollation();
     }
 
     public void setDefaultCollation(String defaultCollation) { this.defaultCollation = defaultCollation; }

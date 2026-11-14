@@ -10,6 +10,7 @@ import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -18,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Compiles the primary transform entry points, batched global variable initializers,
@@ -87,105 +89,122 @@ final class TransformMethodCompiler {
             cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(cdController, cdController));
             cob.astore(1); // ensure slot 1 has active controller
 
-            if (stylesheet.defaultCollation() != null) {
+            boolean hasDefaultCollation = stylesheet.defaultCollation() != null;
+            if (hasDefaultCollation) {
                 cob.loadConstant(stylesheet.defaultCollation());
                 cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
             }
-            ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
-            cob.aload(1); // controller
-            BytecodeCompiler.emitLoadConstant(cob, execIdx, cdExecutable);
-            cob.invokevirtual(cdController, "bindExecutableIfAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdExecutable));
 
-            cob.aload(0);
-            cob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
+            Consumer<CodeBuilder> emitBody = bodyCob -> {
+                ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
+                bodyCob.aload(1); // controller
+                BytecodeCompiler.emitLoadConstant(bodyCob, execIdx, cdExecutable);
+                bodyCob.invokevirtual(cdController, "bindExecutableIfAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdExecutable));
 
-            cob.aload(2); // store in slot 2
-            cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-            cob.istore(8); // initNode in slot 8
+                bodyCob.aload(0);
+                bodyCob.invokestatic(cdHelper, "setActiveStylesheet", MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface));
 
-            // Invoke batched global variable initializers
-            for (int b = 0; b < globalBatches; b++) {
-                cob.aload(0);
-                cob.aload(1);
-                cob.aload(2);
-                cob.iload(8);
-                cob.invokevirtual(thisClass, "initGlobalVariables_batch_" + b, initBatchType);
-            }
+                bodyCob.aload(2); // store in slot 2
+                bodyCob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
+                bodyCob.istore(8); // initNode in slot 8
 
-            // Resolve effective initial mode in slot 6
-            cob.aload(0);
-            cob.aload(3); // initialMode in slot 3
-            cob.invokevirtual(thisClass, "resolveEffectiveInitialMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
-            cob.astore(6);
+                // Invoke batched global variable initializers
+                for (int b = 0; b < globalBatches; b++) {
+                    bodyCob.aload(0);
+                    bodyCob.aload(1);
+                    bodyCob.aload(2);
+                    bodyCob.iload(8);
+                    bodyCob.invokevirtual(thisClass, "initGlobalVariables_batch_" + b, initBatchType);
+                }
 
-            cob.aload(1); // controller
-            cob.aload(2); // store
-            cob.loadConstant(className);
-            cob.aload(6); // initial mode
-            cob.aload(4); // initial template
-            cob.invokestatic(cdHelper, "initInitialDocumentAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                // Resolve effective initial mode in slot 6
+                bodyCob.aload(0);
+                bodyCob.aload(3); // initialMode in slot 3
+                bodyCob.invokevirtual(thisClass, "resolveEffectiveInitialMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+                bodyCob.astore(6);
 
-            cob.loadConstant(className);
-            cob.aload(6); // initial mode
-            cob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                bodyCob.aload(1); // controller
+                bodyCob.aload(2); // store
+                bodyCob.loadConstant(className);
+                bodyCob.aload(6); // initial mode
+                bodyCob.aload(4); // initial template
+                bodyCob.invokestatic(cdHelper, "initInitialDocumentAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
-            // Validate initial mode
-            cob.aload(0);
-            cob.aload(3); // initialMode
-            cob.invokevirtual(thisClass, "validateInitialMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                bodyCob.loadConstant(className);
+                bodyCob.aload(6); // initial mode
+                bodyCob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
-            Label tryDefaultTemplate = cob.newLabel();
-            cob.aload(4); // initialTemplate in slot 4
-            cob.ifnull(tryDefaultTemplate);
+                // Validate initial mode
+                bodyCob.aload(0);
+                bodyCob.aload(3); // initialMode
+                bodyCob.invokevirtual(thisClass, "validateInitialMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
-            // Dispatch explicit initial template
-            cob.aload(0);
-            cob.aload(1);
-            cob.aload(2);
-            cob.aload(4);
-            cob.aload(5);
-            cob.invokevirtual(thisClass, "dispatchInitialTemplate", dispatchInitialTemplateType);
-            cob.return_();
+                Label tryDefaultTemplate = bodyCob.newLabel();
+                Label doneLabel = bodyCob.newLabel();
+                bodyCob.aload(4); // initialTemplate in slot 4
+                bodyCob.ifnull(tryDefaultTemplate);
 
-            cob.labelBinding(tryDefaultTemplate);
-            String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
-            String defInitialKey = "xsl:initial-template";
-            if (defInitial == null) {
-                for (String k : namedTemplateMethodMap.keySet()) {
-                    if ("xsl:initial-template".equals(k) || "Q{http://www.w3.org/1999/XSL/Transform}initial-template".equals(k)
-                            || k.endsWith(":initial-template")) {
-                        defInitial = namedTemplateMethodMap.get(k);
-                        defInitialKey = k;
-                        break;
+                // Dispatch explicit initial template
+                bodyCob.aload(0);
+                bodyCob.aload(1);
+                bodyCob.aload(2);
+                bodyCob.aload(4);
+                bodyCob.aload(5);
+                bodyCob.invokevirtual(thisClass, "dispatchInitialTemplate", dispatchInitialTemplateType);
+                bodyCob.goto_(doneLabel);
+
+                bodyCob.labelBinding(tryDefaultTemplate);
+                String defInitial = namedTemplateMethodMap.get("xsl:initial-template");
+                String defInitialKey = "xsl:initial-template";
+                if (defInitial == null) {
+                    for (String k : namedTemplateMethodMap.keySet()) {
+                        if ("xsl:initial-template".equals(k) || "Q{http://www.w3.org/1999/XSL/Transform}initial-template".equals(k)
+                                || k.endsWith(":initial-template")) {
+                            defInitial = namedTemplateMethodMap.get(k);
+                            defInitialKey = k;
+                            break;
+                        }
                     }
                 }
-            }
-            if (defInitial != null) {
-                if (stylesheet.isPackage() && "private".equals(namedTemplateVisibilityMap.get(defInitialKey))) {
-                    cob.loadConstant(defInitialKey);
-                    cob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    cob.return_();
+                if (defInitial != null) {
+                    if (stylesheet.isPackage() && "private".equals(namedTemplateVisibilityMap.get(defInitialKey))) {
+                        bodyCob.loadConstant(defInitialKey);
+                        bodyCob.invokestatic(cdHelper, "throwInitialTemplatePrivate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    } else {
+                        bodyCob.aload(0);
+                        bodyCob.aload(1);
+                        bodyCob.aload(2);
+                        bodyCob.aload(1); // controller
+                        bodyCob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        bodyCob.aload(5); // serializer
+                        bodyCob.invokevirtual(thisClass, defInitial, templateType);
+                    }
                 } else {
-                    cob.aload(0);
-                    cob.aload(1);
-                    cob.aload(2);
-                    cob.aload(1); // controller
-                    cob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, defInitial, templateType);
-                    cob.return_();
+                    bodyCob.aload(0); // this
+                    bodyCob.aload(1); // controller
+                    bodyCob.aload(2); // store
+                    bodyCob.aload(2); // store
+                    bodyCob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
+                    bodyCob.aload(6); // effective initial mode in slot 6
+                    bodyCob.aload(5); // serializer in slot 5
+                    bodyCob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
                 }
+                bodyCob.labelBinding(doneLabel);
+            };
+
+            if (hasDefaultCollation) {
+                cob.trying(tryBlock -> emitBody.accept(tryBlock), catches -> catches.catchingAll(catchBlock -> {
+                    int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
+                    catchBlock.astore(exSlot);
+                    catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    catchBlock.aload(exSlot);
+                    catchBlock.athrow();
+                }));
+                cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
             } else {
-                cob.aload(0); // this
-                cob.aload(1); // controller
-                cob.aload(2); // store
-                cob.aload(2); // store
-                cob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-                cob.aload(6); // effective initial mode in slot 6
-                cob.aload(5); // serializer in slot 5
-                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
-                cob.return_();
+                emitBody.accept(cob);
             }
+            cob.return_();
         });
 
         // Overloaded entry points for transform

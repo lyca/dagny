@@ -63,28 +63,32 @@ public final class AstInstructionEvaluator {
     private AstInstructionEvaluator() {}
 
     public static boolean hasFunction(String name, int arity) {
-        if (TransformRuntime.getController().activeFunctions().containsKey(name + "#" + arity)) return true;
+        Controller ctrl = Controller.current();
+        if (ctrl == null) return false;
+        if (ctrl.activeFunctions().containsKey(name + "#" + arity)) return true;
         if (name.startsWith("Q{")) {
             int close = name.indexOf('}');
             if (close != -1) {
-                return TransformRuntime.getController().activeFunctions().containsKey(name.substring(close + 1) + "#" + arity);
+                return ctrl.activeFunctions().containsKey(name.substring(close + 1) + "#" + arity);
             }
         } else if (name.contains(":")) {
-            return TransformRuntime.getController().activeFunctions().containsKey(name.substring(name.indexOf(':') + 1) + "#" + arity);
+            return ctrl.activeFunctions().containsKey(name.substring(name.indexOf(':') + 1) + "#" + arity);
         }
         return false;
     }
 
     public static FunctionDefinition getFunction(String name, int arity) {
-        FunctionDefinition f = (FunctionDefinition) TransformRuntime.getController().activeFunctions().get(name + "#" + arity);
+        Controller ctrl = Controller.current();
+        if (ctrl == null) return null;
+        FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get(name + "#" + arity);
         if (f != null) return f;
         if (name.startsWith("Q{")) {
             int close = name.indexOf('}');
             if (close != -1) {
-                return (FunctionDefinition) TransformRuntime.getController().activeFunctions().get(name.substring(close + 1) + "#" + arity);
+                return (FunctionDefinition) ctrl.activeFunctions().get(name.substring(close + 1) + "#" + arity);
             }
         } else if (name.contains(":")) {
-            return (FunctionDefinition) TransformRuntime.getController().activeFunctions().get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+            return (FunctionDefinition) ctrl.activeFunctions().get(name.substring(name.indexOf(':') + 1) + "#" + arity);
         }
         return null;
     }
@@ -92,18 +96,20 @@ public final class AstInstructionEvaluator {
     
 
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
+        Controller ctrl = Controller.current();
+        if (ctrl == null) return null;
         if (uri != null && !uri.isEmpty()) {
-            FunctionDefinition f = (FunctionDefinition) TransformRuntime.getController().activeFunctions().get("Q{" + uri + "}" + local + "#" + arity);
+            FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get("Q{" + uri + "}" + local + "#" + arity);
             if (f != null) {
                 return f;
             }
         } else {
-            FunctionDefinition f = (FunctionDefinition) TransformRuntime.getController().activeFunctions().get("Q{}" + local + "#" + arity);
+            FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get("Q{}" + local + "#" + arity);
             if (f != null) {
                 return f;
             }
         }
-        FunctionDefinition f = (FunctionDefinition) TransformRuntime.getController().activeFunctions().get(local + "#" + arity);
+        FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get(local + "#" + arity);
         if (f != null) {
             String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
             String targetUri = uri != null ? uri : "";

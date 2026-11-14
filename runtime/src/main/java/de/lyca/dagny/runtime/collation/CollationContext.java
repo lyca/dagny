@@ -3,28 +3,49 @@ package de.lyca.dagny.runtime.collation;
 import de.lyca.dagny.runtime.transform.Controller;
 
 public final class CollationContext {
-    private static final ThreadLocal<String> DEFAULT_COLLATION = new ThreadLocal<>();
-
     private CollationContext() {}
 
     public static String getDefaultCollation() {
         Controller ctrl = Controller.current();
-        if (ctrl != null && ctrl.defaultCollation() != null && !ctrl.defaultCollation().isBlank()) {
-            return ctrl.defaultCollation();
+        if (ctrl != null) {
+            String coll = ctrl.currentDefaultCollation();
+            if (coll != null && !coll.isBlank()) {
+                return coll;
+            }
         }
-        String coll = DEFAULT_COLLATION.get();
-        return (coll != null && !coll.isBlank()) ? coll : CollationRegistry.CODEPOINT_URI;
+        return CollationRegistry.CODEPOINT_URI;
+    }
+
+    public static String currentDefaultCollation() {
+        return getDefaultCollation();
+    }
+
+    public static void pushDefaultCollation(String uri) {
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            ctrl.pushDefaultCollation(uri);
+        }
+    }
+
+    public static void popDefaultCollation() {
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            ctrl.popDefaultCollation();
+        }
     }
 
     public static void setDefaultCollation(String uri) {
-        if (uri == null || uri.isBlank()) {
-            DEFAULT_COLLATION.remove();
-        } else {
-            DEFAULT_COLLATION.set(uri);
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            ctrl.setDefaultCollation((uri == null || uri.isBlank()) ? null : uri);
         }
     }
 
     public static void clear() {
-        DEFAULT_COLLATION.remove();
+        Controller ctrl = Controller.current();
+        if (ctrl != null) {
+            ctrl.defaultCollationStack().clear();
+            ctrl.setDefaultCollation(null);
+        }
     }
 }

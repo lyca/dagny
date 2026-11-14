@@ -110,70 +110,16 @@ public final class TransformRuntime {
 
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
-    // --- Ambient / Fallback Controller for unmanaged threads ---
-
-    private static final ThreadLocal<Controller> UNMANAGED_CONTROLLER = new ThreadLocal<>();
-
     static {
-        Controller.setFallbackSupplier(UNMANAGED_CONTROLLER::get);
         Controller.setDefaultVariableBinder(ParamAndVariableHelper.VARIABLE_BINDER);
-    }
-
-    public static boolean hasUnmanagedController() {
-        return UNMANAGED_CONTROLLER.get() != null;
     }
 
     public static Controller getController() {
         Controller ctrl = Controller.current();
-        if (ctrl != null) {
-            return ctrl;
+        if (ctrl == null) {
+            throw new IllegalStateException("No Controller bound to current ScopedValue scope (Controller.CURRENT)");
         }
-        Controller unmanaged = UNMANAGED_CONTROLLER.get();
-        if (unmanaged == null) {
-            unmanaged = new Controller();
-            UNMANAGED_CONTROLLER.set(unmanaged);
-        }
-        return unmanaged;
-    }
-
-    public static void resetUnmanagedController() {
-        UNMANAGED_CONTROLLER.remove();
-    }
-
-    public static void clearUnboundController() {
-        resetUnmanagedController();
-    }
-
-    public static void inheritAmbientState(Controller target) {
-        if (target == null) return;
-        Controller ambient = UNMANAGED_CONTROLLER.get();
-        if (ambient != null && ambient != target) {
-            if (ambient.isInitialContextNodeSet()) {
-                target.setInitialContextNode(ambient.initialContextNode());
-            }
-            target.setAssertionsEnabled(ambient.assertionsEnabled());
-            target.setDynamicEvaluationEnabled(ambient.dynamicEvaluationEnabled());
-            if (ambient.initialDocument() != null) {
-                target.setInitialDocument(ambient.initialDocument());
-            }
-            if (ambient.baseOutputUri() != null) {
-                target.setBaseOutputUri(ambient.baseOutputUri());
-            }
-            if (ambient.resultDocumentHandler() != null) {
-                target.setResultDocumentHandler(ambient.resultDocumentHandler());
-            }
-        }
-    }
-
-    public static void exportAmbientState(Controller source) {
-        if (source == null) return;
-        Controller ambient = UNMANAGED_CONTROLLER.get();
-        if (ambient != null && ambient != source) {
-            ambient.setRawResultSequence(source.rawResultSequence());
-            ambient.setPrimaryWrittenByResultDoc(source.primaryWrittenByResultDoc());
-            ambient.recordedMessages().clear();
-            ambient.recordedMessages().addAll(source.recordedMessages());
-        }
+        return ctrl;
     }
 
     public static void setupControllerHooks(Controller controller) {
@@ -186,8 +132,6 @@ public final class TransformRuntime {
     public static Controller initTransform(Controller controller) {
         if (controller == null) {
             controller = getController();
-        } else if (!Controller.CURRENT.isBound()) {
-            UNMANAGED_CONTROLLER.set(controller);
         }
         setupControllerHooks(controller);
         while (controller.frameCount() > 1) {
@@ -218,11 +162,6 @@ public final class TransformRuntime {
         Controller ctrl = Controller.current();
         if (ctrl != null) {
             ctrl.reset();
-        } else {
-            Controller unmanaged = UNMANAGED_CONTROLLER.get();
-            if (unmanaged != null) {
-                unmanaged.reset();
-            }
         }
     }
 
@@ -239,21 +178,22 @@ public final class TransformRuntime {
     }
 
     public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) {
-        Controller ctrl = getController();
-        ctrl.setActiveCompiledStylesheet(stylesheet);
-        if (stylesheet != null) {
-            ctrl.bindExecutableIfAbsent(stylesheet.getExecutable());
-        }
         if (Controller.CURRENT.isBound()) {
+            Controller ctrl = Controller.CURRENT.get();
+            ctrl.setActiveCompiledStylesheet(stylesheet);
+            if (stylesheet != null) {
+                ctrl.bindExecutableIfAbsent(stylesheet.getExecutable());
+            }
             stylesheet.transform(ctrl, store, mode, template, serializer);
         } else {
-            try {
-                ScopedValue.where(Controller.CURRENT, ctrl).run(() -> {
-                    stylesheet.transform(ctrl, store, mode, template, serializer);
-                });
-            } finally {
-                clearUnboundController();
+            Controller fresh = new Controller();
+            fresh.setActiveCompiledStylesheet(stylesheet);
+            if (stylesheet != null) {
+                fresh.bindExecutableIfAbsent(stylesheet.getExecutable());
             }
+            ScopedValue.where(Controller.CURRENT, fresh).run(() -> {
+                stylesheet.transform(fresh, store, mode, template, serializer);
+            });
         }
     }
 
@@ -1173,7 +1113,8 @@ public final class TransformRuntime {
     }
 
     public static Item getSyntheticItem(int id) {
-        return getController().getSyntheticItem(id);
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.getSyntheticItem(id) : null;
     }
 
     public static Item removeSyntheticItem(int id) {
@@ -1243,15 +1184,11 @@ public final class TransformRuntime {
     // --- Collation, Base URI, Backwards Compatibility ---
 
     public static void pushDefaultCollation(String uri) {
-        getController().defaultCollationStack().push(uri);
-        de.lyca.dagny.runtime.collation.CollationContext.setDefaultCollation(uri);
+        getController().pushDefaultCollation(uri);
     }
 
     public static void popDefaultCollation() {
-        if (!getController().defaultCollationStack().isEmpty()) {
-            getController().defaultCollationStack().pop();
-        }
-        de.lyca.dagny.runtime.collation.CollationContext.setDefaultCollation(getController().defaultCollation());
+        getController().popDefaultCollation();
     }
 
     public static void pushBackwardsCompatible(boolean bc) {
@@ -1273,7 +1210,9 @@ public final class TransformRuntime {
     }
 
     public static boolean isCurrentBackwardsCompatible() {
-        java.util.Deque<Boolean> stack = getController().backwardsCompatibleStack();
+        Controller ctrl = Controller.current();
+        if (ctrl == null) return false;
+        java.util.Deque<Boolean> stack = ctrl.backwardsCompatibleStack();
         return !stack.isEmpty() && stack.peek();
     }
 
@@ -1286,7 +1225,8 @@ public final class TransformRuntime {
     }
 
     public static String currentBaseUri() {
-        return getController().baseUri();
+        Controller ctrl = Controller.current();
+        return ctrl != null ? ctrl.baseUri() : null;
     }
 
     public static void setBaseOutputUri(String uri) {
@@ -1381,15 +1321,15 @@ public final class TransformRuntime {
     // --- Delegation to Domain Runtimes ---
 
     public static Sequence unparsedText(String href, String encoding) {
-        return DocumentRuntime.unparsedText(getController(), href, encoding);
+        return DocumentRuntime.unparsedText(Controller.current(), href, encoding);
     }
 
     public static Sequence unparsedTextLines(String href, String encoding) {
-        return DocumentRuntime.unparsedTextLines(getController(), href, encoding);
+        return DocumentRuntime.unparsedTextLines(Controller.current(), href, encoding);
     }
 
     public static Sequence unparsedTextAvailable(String href, String encoding) {
-        return DocumentRuntime.unparsedTextAvailable(getController(), href, encoding);
+        return DocumentRuntime.unparsedTextAvailable(Controller.current(), href, encoding);
     }
 
     public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore, String explicitBaseUri) {
@@ -1397,7 +1337,7 @@ public final class TransformRuntime {
     }
 
     public static Sequence doc(String uri, NodeStore currentStore) {
-        return DocumentRuntime.doc(getController(), uri, currentStore);
+        return DocumentRuntime.doc(Controller.current(), uri, currentStore);
     }
 
     public static Sequence currentResultDocument() {
