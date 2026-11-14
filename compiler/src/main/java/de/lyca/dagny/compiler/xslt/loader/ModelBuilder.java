@@ -887,15 +887,11 @@ public class ModelBuilder {
     }
 
     private void validateNamespaceAliasPrefix(FlatNodeStore store, int elemId, String prefix, Map<String, String> inScope, String attrName) {
-        if ("#default".equals(prefix)) {
-            String defNs = inScope != null ? inScope.get("") : null;
-            if (defNs == null || defNs.isEmpty()) {
-                throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "#default specified for " + attrName + " but no default namespace in scope");
-            }
-        } else if (!"xml".equals(prefix)) {
-            if (prefix.isEmpty() || !LoaderUtils.isValidNCName(prefix) || inScope == null || !inScope.containsKey(prefix) || inScope.get(prefix) == null) {
-                throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + prefix + "' specified for " + attrName + " is not declared in scope");
-            }
+        if ("#default".equals(prefix) || "xml".equals(prefix)) {
+            return;
+        }
+        if (prefix.isEmpty() || !LoaderUtils.isValidNCName(prefix) || inScope == null || !inScope.containsKey(prefix) || inScope.get(prefix) == null) {
+            throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + prefix + "' specified for " + attrName + " is not declared in scope");
         }
     }
 

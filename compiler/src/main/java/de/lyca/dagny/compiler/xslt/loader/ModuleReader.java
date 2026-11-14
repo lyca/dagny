@@ -313,7 +313,7 @@ public final class ModuleReader {
                     String val = store.getStringValue(child);
                     if (val != null && !val.isEmpty()) {
                         boolean isWs = val.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
-                        if (!isWs || LoaderUtils.isXmlSpacePreserve(store, rootId)) {
+                        if (!isWs) {
                             throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child),
                                     "Non-whitespace text node is not permitted as a child of xsl:" + rootLocal);
                         }
@@ -469,7 +469,7 @@ public final class ModuleReader {
                 String val = store.getStringValue(child);
                 if (val != null && !val.isEmpty()) {
                     boolean isWs = val.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
-                    if (!isWs || LoaderUtils.isXmlSpacePreserve(store, rootId)) {
+                    if (!isWs) {
                         throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child),
                                 "Non-whitespace text node is not permitted as a child of xsl:" + rootLocal);
                     }
@@ -582,7 +582,7 @@ public final class ModuleReader {
             }
 
             if (shadowUseWhenVal != null) {
-                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, store, staticVars, activeXpathNs);
+                String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId));
                 String targetAttr = (LoaderUtils.XSLT_NS.equals(store.getUri(elemId)) || shadowUseWhenPrefix == null || shadowUseWhenPrefix.isEmpty()) ? "use-when" : shadowUseWhenPrefix + ":use-when";
                 setAttributeOverride(attributeOverrides, elemId, targetAttr, expanded);
                 setAttributeOverride(attributeOverrides, elemId, shadowUseWhenName, null);
@@ -702,7 +702,7 @@ public final class ModuleReader {
                 String prefix = store.getPrefix(a);
                 if ((name != null && name.startsWith("_") && !name.startsWith("__")) ||
                         (local != null && local.startsWith("_") && !local.startsWith("__"))) {
-                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), store, staticVars, activeXpathNs);
+                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId));
                     String target;
                     if (prefix != null && !prefix.isEmpty()) {
                         target = prefix + ":" + (local != null && local.startsWith("_") ? local.substring(1) : local);

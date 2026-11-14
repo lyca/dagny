@@ -651,11 +651,16 @@ public final class StaticChecker {
 
     public static void validateMatchPatternAst(XPathNode patternAst, boolean isXslt30) {
         if (patternAst == null) return;
-        if (patternAst instanceof LiteralExpr || patternAst instanceof SimpleMapExpr || patternAst instanceof UnaryExpr
+        if (patternAst instanceof LiteralExpr || patternAst instanceof UnaryExpr
                 || patternAst instanceof IfExpr || patternAst instanceof ForExpr || patternAst instanceof LetExpr
                 || patternAst instanceof QuantifiedExpr || patternAst instanceof MapConstructorExpr
                 || patternAst instanceof ArrayConstructorExpr || patternAst instanceof SequenceConstructorExpr) {
             throw new XsltStaticError("XTSE0340", "Invalid expression in match pattern: " + patternAst);
+        }
+        if (patternAst instanceof SimpleMapExpr map) {
+            validateMatchPatternAst(map.left(), isXslt30);
+            validateMatchPatternAst(map.right(), isXslt30);
+            return;
         }
         if (patternAst instanceof BinaryExpr bin) {
             boolean allowed = bin.op() == BinaryOp.UNION || (isXslt30 && (bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT));
@@ -674,8 +679,7 @@ public final class StaticChecker {
                 Axis axis = step.axis();
                 if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
                         || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
-                        || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING
-                        || axis == Axis.NAMESPACE) {
+                        || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING) {
                     throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
                 }
             }
@@ -684,8 +688,7 @@ public final class StaticChecker {
             Axis axis = step.axis();
             if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
                     || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
-                    || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING
-                    || axis == Axis.NAMESPACE) {
+                    || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING) {
                 throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
             }
         }

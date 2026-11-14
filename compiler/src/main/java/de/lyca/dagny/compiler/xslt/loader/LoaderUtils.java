@@ -1155,14 +1155,18 @@ public final class LoaderUtils {
     }
 
     public static String evaluateStaticAvt(String avtPattern, Map<String, Sequence> staticVars, String defaultNamespace) {
-        return evaluateStaticAvt(avtPattern, null, staticVars, defaultNamespace);
+        return evaluateStaticAvt(avtPattern, null, staticVars, defaultNamespace, null);
     }
 
     public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace) {
+        return evaluateStaticAvt(avtPattern, store, staticVars, defaultNamespace, null);
+    }
+
+    public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace, Map<String, String> inScopeNamespaces) {
         if (avtPattern == null || !avtPattern.contains("{")) {
             return avtPattern != null ? avtPattern : "";
         }
-        AttributeValueTemplate avt = AttributeValueTemplate.parse(avtPattern, defaultNamespace);
+        AttributeValueTemplate avt = AttributeValueTemplate.parse(avtPattern, defaultNamespace, inScopeNamespaces);
         StringBuilder sb = new StringBuilder();
         for (var part : avt.parts()) {
             if (part instanceof AttributeValueTemplate.LiteralPart lit) {
@@ -1172,7 +1176,7 @@ public final class LoaderUtils {
                     continue;
                 }
                 try {
-                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars);
+                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars, inScopeNamespaces);
                     res = XdmCoercion.atomize(res);
                     var it = res.iterate();
                     boolean first = true;

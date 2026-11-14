@@ -160,7 +160,7 @@ final class XPathFunctionEvaluator {
         return fnItem.invoke(evalArgs, ctx);
     }
     static Map<String, String> resolveInScopeNamespaces(Map<String, String> exprNamespaces, DynamicContext ctx) {
-        if (exprNamespaces != null) {
+        if (exprNamespaces != null && !exprNamespaces.isEmpty()) {
             return exprNamespaces;
         }
         if (ctx != null && ctx.inScopeNamespaces() != null) {
