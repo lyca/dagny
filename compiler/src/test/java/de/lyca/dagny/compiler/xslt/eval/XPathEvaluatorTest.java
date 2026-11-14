@@ -418,4 +418,42 @@ class XPathEvaluatorTest {
         assertThat(XPathEvaluator.eval(XPathParser.parse("neverPresentElement"), ctx).isEmpty()).isTrue();
         assertThat(nsStore.getNamePool().findLocalNameCode("neverPresentElement")).isEqualTo(-1);
     }
+
+    @Test
+    void testSetOperationsUseNodeSequenceFastPathAndPreserveTypeSafety() {
+        Sequence unionRes = XPathEvaluator.eval(
+                XPathParser.parse("catalog/item[3] | catalog/item[1]"),
+                store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(unionRes).isInstanceOf(NodeSequence.class);
+        assertThat(unionRes.size()).isEqualTo(2);
+        assertThat(unionRes.itemAt(0).stringValue()).isEqualTo("First Item");
+        assertThat(unionRes.itemAt(1).stringValue()).isEqualTo("Third");
+
+        Sequence intersectRes = XPathEvaluator.eval(
+                XPathParser.parse("catalog/item[@id != '3'] intersect catalog/item[@id != '1']"),
+                store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(intersectRes).isInstanceOf(NodeSequence.class);
+        assertThat(intersectRes.size()).isEqualTo(1);
+        assertThat(intersectRes.head().stringValue()).isEqualTo("Second Item Long Name");
+
+        Sequence exceptRes = XPathEvaluator.eval(
+                XPathParser.parse("catalog/item except catalog/item[@id = '2']"),
+                store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(exceptRes).isInstanceOf(NodeSequence.class);
+        assertThat(exceptRes.size()).isEqualTo(2);
+        assertThat(exceptRes.itemAt(0).stringValue()).isEqualTo("First Item");
+        assertThat(exceptRes.itemAt(1).stringValue()).isEqualTo("Third");
+
+        Sequence unionWithEmpty = XPathEvaluator.eval(
+                XPathParser.parse("() | catalog/item[2]"),
+                store, store.getDocumentNode(), Collections.emptyMap());
+        assertThat(unionWithEmpty.size()).isEqualTo(1);
+        assertThat(unionWithEmpty.head().stringValue()).isEqualTo("Second Item Long Name");
+
+        assertThatThrownBy(() -> XPathEvaluator.eval(
+                XPathParser.parse("() | 1"),
+                store, store.getDocumentNode(), Collections.emptyMap()))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XPTY0004");
+    }
 }

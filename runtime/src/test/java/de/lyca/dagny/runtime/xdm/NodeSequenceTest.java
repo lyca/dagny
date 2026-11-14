@@ -1,11 +1,18 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.axis.AxisKind;
+import de.lyca.dagny.runtime.axis.AxisNavigator;
+import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
 
+import java.io.StringReader;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -102,5 +109,75 @@ class NodeSequenceTest {
                 .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("not-a-float", "xs:float"))
                 .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+    }
+
+    @Test
+    void testCanonicalizationAndPrimitiveSetOperations() throws Exception {
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(
+                "<root xmlns:n=\"urn:n\"><a/><b/><c/><d/><e/></root>"));
+        int root = store.getFirstChild(0);
+        int a = store.getFirstChild(root);
+        int b = store.getNextSibling(a);
+        int c = store.getNextSibling(b);
+        int d = store.getNextSibling(c);
+        int e = store.getNextSibling(d);
+
+        NodeSequence sorted = NodeSequence.of(store, new int[]{a, c, e}, 3);
+        NodeSequence unsortedWithDupes = NodeSequence.of(store, new int[]{d, b, d, a}, 4);
+        assertThat(sorted.isSortedAndDeduplicated()).isTrue();
+        assertThat(unsortedWithDupes.isSortedAndDeduplicated()).isFalse();
+
+        NodeSequence canonical = unsortedWithDupes.toCanonicalNodeSequence();
+        assertThat(canonical.isSortedAndDeduplicated()).isTrue();
+        assertThat(toIdList(canonical)).containsExactly(a, b, d);
+        // Original unsorted array must remain untouched
+        assertThat(toIdList(unsortedWithDupes)).containsExactly(d, b, d, a);
+
+        NodeSequence union = unsortedWithDupes.union(sorted);
+        assertThat(union.isSortedAndDeduplicated()).isTrue();
+        assertThat(toIdList(union)).containsExactly(a, b, c, d, e);
+
+        NodeSequence intersect = unsortedWithDupes.intersect(sorted);
+        assertThat(intersect.isSortedAndDeduplicated()).isTrue();
+        assertThat(toIdList(intersect)).containsExactly(a);
+
+        NodeSequence disjoint = sorted.intersect(NodeSequence.of(store, new int[]{b, d}, 2));
+        assertThat(disjoint.isEmpty()).isTrue();
+
+        NodeSequence except = unsortedWithDupes.except(sorted);
+        assertThat(except.isSortedAndDeduplicated()).isTrue();
+        assertThat(toIdList(except)).containsExactly(b, d);
+
+        // Empty operand edge cases
+        NodeSequence empty = NodeSequence.empty(store);
+        assertThat(toIdList(empty.union(sorted))).containsExactly(a, c, e);
+        assertThat(toIdList(sorted.union(empty))).containsExactly(a, c, e);
+        assertThat(empty.intersect(sorted).isEmpty()).isTrue();
+        assertThat(sorted.intersect(empty).isEmpty()).isTrue();
+        assertThat(empty.except(sorted).isEmpty()).isTrue();
+        assertThat(toIdList(sorted.except(empty))).containsExactly(a, c, e);
+
+        // Cross-store guard
+        FlatNodeStore otherStore = new XmlTreeLoader().load(new StringReader("<other/>"));
+        NodeSequence otherSeq = NodeSequence.of(otherStore, new int[]{otherStore.getFirstChild(0)}, 1);
+        assertThatThrownBy(() -> sorted.union(otherSeq)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> sorted.intersect(otherSeq)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> sorted.except(otherSeq)).isInstanceOf(IllegalArgumentException.class);
+
+        // Virtual namespace nodes document ordering during merge
+        NodeSequence nsNodes = AxisNavigator.select(AxisKind.NAMESPACE, store, root, NodeFilters.anyNode());
+        NodeSequence mergedWithNs = nsNodes.union(NodeSequence.of(store, new int[]{root, a}, 2));
+        assertThat(mergedWithNs.isSortedAndDeduplicated()).isTrue();
+        // In document order: <root> precedes its namespace nodes, which precede child <a>
+        assertThat(mergedWithNs.nodeIds()[0]).isEqualTo(root);
+        assertThat(mergedWithNs.nodeIds()[mergedWithNs.size() - 1]).isEqualTo(a);
+        assertThat(toIdList(mergedWithNs.except(nsNodes))).containsExactly(root, a);
+        assertThat(toIdList(mergedWithNs.intersect(nsNodes))).isEqualTo(toIdList(nsNodes.toCanonicalNodeSequence()));
+    }
+
+    private static List<Integer> toIdList(NodeSequence seq) {
+        List<Integer> ids = new ArrayList<>(seq.size());
+        seq.forEachNodeId(ids::add);
+        return ids;
     }
 }

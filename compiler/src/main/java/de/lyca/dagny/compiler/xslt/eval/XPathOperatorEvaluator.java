@@ -154,6 +154,16 @@ final class XPathOperatorEvaluator {
             }
             case UNION -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
+                if (left instanceof NodeSequence nsLeft && right instanceof NodeSequence nsRight
+                        && nsLeft.nodeStore() == nsRight.nodeStore()) {
+                    yield nsLeft.union(nsRight);
+                }
+                if (left instanceof NodeSequence nsLeft && right.isEmpty()) {
+                    yield nsLeft.toCanonicalNodeSequence();
+                }
+                if (left.isEmpty() && right instanceof NodeSequence nsRight) {
+                    yield nsRight.toCanonicalNodeSequence();
+                }
                 List<XdmNode> leftNodes = toNodeList(left);
                 List<XdmNode> rightNodes = toNodeList(right);
                 List<XdmNode> combined = new ArrayList<>(leftNodes.size() + rightNodes.size());
@@ -163,6 +173,13 @@ final class XPathOperatorEvaluator {
             }
             case INTERSECT -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
+                if (left instanceof NodeSequence nsLeft && right instanceof NodeSequence nsRight
+                        && nsLeft.nodeStore() == nsRight.nodeStore()) {
+                    yield nsLeft.intersect(nsRight);
+                }
+                if ((left instanceof NodeSequence && right.isEmpty()) || (left.isEmpty() && right instanceof NodeSequence)) {
+                    yield Sequence.empty();
+                }
                 List<XdmNode> leftNodes = toNodeList(left);
                 List<XdmNode> rightNodes = toNodeList(right);
                 List<XdmNode> common = new ArrayList<>();
@@ -178,6 +195,16 @@ final class XPathOperatorEvaluator {
             }
             case EXCEPT -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
+                if (left instanceof NodeSequence nsLeft && right instanceof NodeSequence nsRight
+                        && nsLeft.nodeStore() == nsRight.nodeStore()) {
+                    yield nsLeft.except(nsRight);
+                }
+                if (left instanceof NodeSequence nsLeft && right.isEmpty()) {
+                    yield nsLeft.toCanonicalNodeSequence();
+                }
+                if (left.isEmpty() && right instanceof NodeSequence) {
+                    yield Sequence.empty();
+                }
                 List<XdmNode> leftNodes = toNodeList(left);
                 List<XdmNode> rightNodes = toNodeList(right);
                 List<XdmNode> diff = new ArrayList<>();

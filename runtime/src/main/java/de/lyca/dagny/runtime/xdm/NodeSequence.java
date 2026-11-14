@@ -24,18 +24,28 @@ public final class NodeSequence implements Sequence {
     private final NodeStore nodeStore;
     private final int[] nodeIds;
     private final int count;
+    private final boolean canonical;
 
     public NodeSequence(NodeStore nodeStore, int[] nodeIds, int count) {
+        this(nodeStore, nodeIds, count, count <= 1);
+    }
+
+    private NodeSequence(NodeStore nodeStore, int[] nodeIds, int count, boolean canonical) {
         this.nodeStore = Objects.requireNonNull(nodeStore, "nodeStore must not be null");
         this.nodeIds = Objects.requireNonNull(nodeIds, "nodeIds must not be null");
         if (count < 0 || count > nodeIds.length) {
             throw new IllegalArgumentException("Invalid count: " + count + ", array length: " + nodeIds.length);
         }
         this.count = count;
+        this.canonical = canonical || count <= 1;
     }
 
     public static NodeSequence of(NodeStore nodeStore, int[] nodeIds, int count) {
-        return new NodeSequence(nodeStore, nodeIds, count);
+        return new NodeSequence(nodeStore, nodeIds, count, count <= 1);
+    }
+
+    public static NodeSequence empty(NodeStore nodeStore) {
+        return new NodeSequence(nodeStore, EMPTY_INT_ARRAY, 0, true);
     }
 
     /**
@@ -43,21 +53,13 @@ public final class NodeSequence implements Sequence {
      */
     public static NodeSequence sortAndDeduplicate(NodeStore store, int[] ids, int length) {
         if (length <= 0) {
-            return new NodeSequence(store, EMPTY_INT_ARRAY, 0);
+            return empty(store);
         }
         if (length == 1) {
-            return new NodeSequence(store, ids.length == 1 ? ids : new int[]{ids[0]}, 1);
+            return new NodeSequence(store, ids.length == 1 ? ids : new int[]{ids[0]}, 1, true);
         }
 
-        boolean hasVirtual = false;
-        for (int i = 0; i < length; i++) {
-            if (FlatNodeStore.isVirtualNamespace(ids[i])) {
-                hasVirtual = true;
-                break;
-            }
-        }
-
-        if (!hasVirtual) {
+        if (!hasVirtualNamespace(ids, length)) {
             Arrays.sort(ids, 0, length);
         } else {
             primitiveSort(ids, 0, length - 1, store);
@@ -70,7 +72,26 @@ public final class NodeSequence implements Sequence {
             }
         }
         int[] trimmed = uniqueCount == ids.length ? ids : Arrays.copyOf(ids, uniqueCount);
-        return new NodeSequence(store, trimmed, uniqueCount);
+        return new NodeSequence(store, trimmed, uniqueCount, true);
+    }
+
+    private static boolean hasVirtualNamespace(int[] ids, int length) {
+        for (int i = 0; i < length; i++) {
+            if (FlatNodeStore.isVirtualNamespace(ids[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int compareOrder(NodeStore store, int a, int b) {
+        if (a == b) {
+            return 0;
+        }
+        if (!FlatNodeStore.isVirtualNamespace(a) && !FlatNodeStore.isVirtualNamespace(b)) {
+            return Integer.compare(a, b);
+        }
+        return store.compareDocumentOrder(a, b);
     }
 
     private static void primitiveSort(int[] arr, int low, int high, NodeStore store) {
@@ -111,6 +132,217 @@ public final class NodeSequence implements Sequence {
 
     public int[] nodeIds() {
         return nodeIds;
+    }
+
+    public boolean isSortedAndDeduplicated() {
+        if (canonical || count <= 1) {
+            return true;
+        }
+        for (int i = 0; i < count - 1; i++) {
+            int a = nodeIds[i];
+            int b = nodeIds[i + 1];
+            if (FlatNodeStore.isVirtualNamespace(a) || FlatNodeStore.isVirtualNamespace(b)) {
+                if (nodeStore.compareDocumentOrder(a, b) >= 0) {
+                    return false;
+                }
+            } else if (a >= b) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public NodeSequence toCanonicalNodeSequence() {
+        if (isSortedAndDeduplicated()) {
+            return canonical ? this : new NodeSequence(nodeStore, nodeIds, count, true);
+        }
+        return sortAndDeduplicate(nodeStore, Arrays.copyOf(nodeIds, count), count);
+    }
+
+    public NodeSequence union(NodeSequence other) {
+        Objects.requireNonNull(other, "other must not be null");
+        if (this.nodeStore != other.nodeStore) {
+            throw new IllegalArgumentException("Cannot compute union across different NodeStores");
+        }
+        if (this.count == 0) {
+            return other.toCanonicalNodeSequence();
+        }
+        if (other.count == 0) {
+            return this.toCanonicalNodeSequence();
+        }
+        NodeSequence left = this.toCanonicalNodeSequence();
+        NodeSequence right = other.toCanonicalNodeSequence();
+        int[] a = left.nodeIds;
+        int[] b = right.nodeIds;
+        int lenA = left.count;
+        int lenB = right.count;
+        int[] out = new int[lenA + lenB];
+        int i = 0, j = 0, k = 0;
+
+        if (!hasVirtualNamespace(a, lenA) && !hasVirtualNamespace(b, lenB)) {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                if (va < vb) {
+                    out[k++] = va;
+                    i++;
+                } else if (vb < va) {
+                    out[k++] = vb;
+                    j++;
+                } else {
+                    out[k++] = va;
+                    i++;
+                    j++;
+                }
+            }
+        } else {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                int cmp = compareOrder(nodeStore, va, vb);
+                if (cmp < 0) {
+                    out[k++] = va;
+                    i++;
+                } else if (cmp > 0) {
+                    out[k++] = vb;
+                    j++;
+                } else {
+                    out[k++] = va;
+                    i++;
+                    j++;
+                }
+            }
+        }
+
+        if (i < lenA) {
+            int rem = lenA - i;
+            System.arraycopy(a, i, out, k, rem);
+            k += rem;
+        } else if (j < lenB) {
+            int rem = lenB - j;
+            System.arraycopy(b, j, out, k, rem);
+            k += rem;
+        }
+        int[] trimmed = k == out.length ? out : Arrays.copyOf(out, k);
+        return new NodeSequence(nodeStore, trimmed, k, true);
+    }
+
+    public NodeSequence intersect(NodeSequence other) {
+        Objects.requireNonNull(other, "other must not be null");
+        if (this.nodeStore != other.nodeStore) {
+            throw new IllegalArgumentException("Cannot compute intersect across different NodeStores");
+        }
+        if (this.count == 0 || other.count == 0) {
+            return empty(nodeStore);
+        }
+        NodeSequence left = this.toCanonicalNodeSequence();
+        NodeSequence right = other.toCanonicalNodeSequence();
+        int[] a = left.nodeIds;
+        int[] b = right.nodeIds;
+        int lenA = left.count;
+        int lenB = right.count;
+        int[] out = new int[Math.min(lenA, lenB)];
+        int i = 0, j = 0, k = 0;
+
+        if (!hasVirtualNamespace(a, lenA) && !hasVirtualNamespace(b, lenB)) {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                if (va < vb) {
+                    i++;
+                } else if (vb < va) {
+                    j++;
+                } else {
+                    out[k++] = va;
+                    i++;
+                    j++;
+                }
+            }
+        } else {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                int cmp = compareOrder(nodeStore, va, vb);
+                if (cmp < 0) {
+                    i++;
+                } else if (cmp > 0) {
+                    j++;
+                } else {
+                    out[k++] = va;
+                    i++;
+                    j++;
+                }
+            }
+        }
+
+        if (k == 0) {
+            return empty(nodeStore);
+        }
+        int[] trimmed = k == out.length ? out : Arrays.copyOf(out, k);
+        return new NodeSequence(nodeStore, trimmed, k, true);
+    }
+
+    public NodeSequence except(NodeSequence other) {
+        Objects.requireNonNull(other, "other must not be null");
+        if (this.nodeStore != other.nodeStore) {
+            throw new IllegalArgumentException("Cannot compute except across different NodeStores");
+        }
+        if (this.count == 0) {
+            return empty(nodeStore);
+        }
+        if (other.count == 0) {
+            return this.toCanonicalNodeSequence();
+        }
+        NodeSequence left = this.toCanonicalNodeSequence();
+        NodeSequence right = other.toCanonicalNodeSequence();
+        int[] a = left.nodeIds;
+        int[] b = right.nodeIds;
+        int lenA = left.count;
+        int lenB = right.count;
+        int[] out = new int[lenA];
+        int i = 0, j = 0, k = 0;
+
+        if (!hasVirtualNamespace(a, lenA) && !hasVirtualNamespace(b, lenB)) {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                if (va < vb) {
+                    out[k++] = va;
+                    i++;
+                } else if (vb < va) {
+                    j++;
+                } else {
+                    i++;
+                    j++;
+                }
+            }
+        } else {
+            while (i < lenA && j < lenB) {
+                int va = a[i];
+                int vb = b[j];
+                int cmp = compareOrder(nodeStore, va, vb);
+                if (cmp < 0) {
+                    out[k++] = va;
+                    i++;
+                } else if (cmp > 0) {
+                    j++;
+                } else {
+                    i++;
+                    j++;
+                }
+            }
+        }
+
+        if (i < lenA) {
+            int rem = lenA - i;
+            System.arraycopy(a, i, out, k, rem);
+            k += rem;
+        }
+        if (k == 0) {
+            return empty(nodeStore);
+        }
+        int[] trimmed = k == out.length ? out : Arrays.copyOf(out, k);
+        return new NodeSequence(nodeStore, trimmed, k, true);
     }
 
     public void forEachNodeId(IntConsumer consumer) {
