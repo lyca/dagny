@@ -42,14 +42,7 @@ public final class TryScopeManager {
                 current,
                 sw,
                 bufferSer,
-                ctrl.frameCount(),
-                ctrl.serializerStack().size(),
-                ctrl.resultDocUriStack().size(),
-                ctrl.baseUriStack().size(),
-                ctrl.defaultCollationStack().size(),
-                ctrl.temporaryOutputDepth(),
-                ctrl.messageDepth(),
-                ctrl.primaryWrittenByResultDoc(),
+                ctrl.captureStackSnapshot(),
                 mutations
         );
         ctrl.tryScopeStack().push(scope);
@@ -102,24 +95,7 @@ public final class TryScopeManager {
                     "Cannot recover state of result tree in xsl:try because rollback-output is disabled and output was written");
         }
 
-        while (ctrl.frameCount() > scope.frameDepth()) {
-            ctrl.popFrame();
-        }
-        while (ctrl.serializerStack().size() > scope.serializerStackDepth()) {
-            ctrl.serializerStack().pop();
-        }
-        while (ctrl.resultDocUriStack().size() > scope.resultDocUriStackDepth()) {
-            ctrl.resultDocUriStack().pop();
-        }
-        while (ctrl.baseUriStack().size() > scope.baseUriStackDepth()) {
-            ctrl.baseUriStack().pop();
-        }
-        while (ctrl.defaultCollationStack().size() > scope.defaultCollationStackDepth()) {
-            ctrl.defaultCollationStack().pop();
-        }
-        ctrl.setTemporaryOutputDepth(scope.temporaryOutputDepth());
-        ctrl.setMessageDepth(scope.messageDepth());
-        ctrl.setPrimaryWrittenByResultDoc(scope.primaryWrittenByResultDoc());
+        ctrl.restoreStackSnapshot(scope.stackSnapshot());
 
         if (scope.rollbackOutput()) {
             ResultDocumentHandler handler = ctrl.resultDocumentHandler();

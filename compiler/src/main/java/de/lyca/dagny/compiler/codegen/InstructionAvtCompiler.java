@@ -314,103 +314,137 @@ final class InstructionAvtCompiler {
     static void emitMessage(CodeBuilder cob, MessageInstruction msg, InstructionAvtContext ctx) {
         cob.invokestatic(ctx.cdHelper(), "enterMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
 
-        // Evaluate select string
-        if (msg.select() != null || msg.selectAst() != null) {
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(msg.selectAst(), msg.select(), ctx.stylesheet()), ctx.cdXPathNode());
-            cob.invokestatic(ctx.cdHelper(), "evaluateMessage",
-                    MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
-        } else {
-            cob.aconst_null();
-        }
+        cob.trying(tryBlock -> {
+            boolean hasSelect = msg.select() != null || msg.selectAst() != null;
+            boolean hasBody = msg.body() != null && !msg.body().isEmpty();
+            int msgContentSlot = tryBlock.allocateLocal(TypeKind.REFERENCE);
 
-        // Evaluate body string
-        if (msg.body() != null && !msg.body().isEmpty()) {
-            boolean simpleText = msg.body().stream().allMatch(child ->
-                    BytecodeCompiler.isTrulyStatic(child) || child instanceof ValueOfInstruction);
-            if (simpleText) {
-                cob.new_(ClassDesc.of("java.lang.StringBuilder"));
-                cob.dup();
-                cob.invokespecial(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
-                for (XsltInstruction child : msg.body()) {
-                    if (child instanceof LiteralText lt) {
-                        cob.loadConstant(lt.text());
-                        cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
-                    } else if (child instanceof TextInstruction ti) {
-                        cob.loadConstant(ti.text());
-                        cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
-                    } else if (child instanceof ValueOfInstruction val) {
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", ctx.stylesheet()), ctx.cdXPathNode());
-                        cob.invokestatic(ctx.cdHelper(), "evaluateMessage",
+            if (hasSelect || hasBody) {
+                int savedSerSlot = tryBlock.allocateLocal(TypeKind.REFERENCE);
+                tryBlock.aload(4);
+                tryBlock.astore(savedSerSlot);
+
+                tryBlock.trying(contentTry -> {
+                    int selectStrSlot = contentTry.allocateLocal(TypeKind.REFERENCE);
+                    int bodyStrSlot = contentTry.allocateLocal(TypeKind.REFERENCE);
+                    // Evaluate select string
+                    if (hasSelect) {
+                        contentTry.aload(2); // store
+                        contentTry.iload(3); // contextNode
+                        BytecodeCompiler.emitXPathNode(contentTry, ctx.constantPool(), BytecodeCompiler.resolveAst(msg.selectAst(), msg.select(), ctx.stylesheet()), ctx.cdXPathNode());
+                        contentTry.invokestatic(ctx.cdHelper(), "evaluateMessage",
                                 MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
-                        cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
-                                MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                    } else {
+                        contentTry.aconst_null();
                     }
-                }
-                cob.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "toString",
-                        MethodTypeDesc.of(ConstantDescs.CD_String));
+                    contentTry.astore(selectStrSlot);
+
+                    // Evaluate body string
+                    if (hasBody) {
+                        boolean simpleText = msg.body().stream().allMatch(child ->
+                                BytecodeCompiler.isTrulyStatic(child) || child instanceof ValueOfInstruction);
+                        if (simpleText) {
+                            contentTry.new_(ClassDesc.of("java.lang.StringBuilder"));
+                            contentTry.dup();
+                            contentTry.invokespecial(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
+                            for (XsltInstruction child : msg.body()) {
+                                if (child instanceof LiteralText lt) {
+                                    contentTry.loadConstant(lt.text());
+                                    contentTry.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                            MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                                } else if (child instanceof TextInstruction ti) {
+                                    contentTry.loadConstant(ti.text());
+                                    contentTry.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                            MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                                } else if (child instanceof ValueOfInstruction val) {
+                                    contentTry.aload(2); // store
+                                    contentTry.iload(3); // contextNode
+                                    BytecodeCompiler.emitXPathNode(contentTry, ctx.constantPool(), BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", ctx.stylesheet()), ctx.cdXPathNode());
+                                    contentTry.invokestatic(ctx.cdHelper(), "evaluateMessage",
+                                            MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
+                                    contentTry.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",
+                                            MethodTypeDesc.of(ClassDesc.of("java.lang.StringBuilder"), ConstantDescs.CD_String));
+                                }
+                            }
+                            contentTry.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "toString",
+                                    MethodTypeDesc.of(ConstantDescs.CD_String));
+                        } else {
+                            int recorderSlot = contentTry.allocateLocal(TypeKind.REFERENCE);
+
+                            ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
+                            contentTry.new_(cdRecorder);
+                            contentTry.dup();
+                            contentTry.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            contentTry.dup();
+                            contentTry.astore(recorderSlot);
+                            contentTry.astore(4);
+
+                            ctx.emitChildren(contentTry, msg.body());
+
+                            contentTry.aload(savedSerSlot);
+                            contentTry.astore(4);
+
+                            contentTry.aload(recorderSlot);
+                            contentTry.invokevirtual(cdRecorder, "recordedMessageContent", MethodTypeDesc.of(ConstantDescs.CD_String));
+                        }
+                    } else {
+                        contentTry.aconst_null();
+                    }
+                    contentTry.astore(bodyStrSlot);
+
+                    contentTry.aload(selectStrSlot);
+                    contentTry.aload(bodyStrSlot);
+                    contentTry.invokestatic(ctx.cdHelper(), "combineMessage",
+                            MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    contentTry.astore(msgContentSlot);
+                }, contentCatches -> contentCatches.catching(ClassDesc.of("de.lyca.dagny.runtime.error.XsltException"), contentCatch -> {
+                    contentCatch.pop();
+                    contentCatch.aload(savedSerSlot);
+                    contentCatch.astore(4);
+                    contentCatch.loadConstant("");
+                    contentCatch.astore(msgContentSlot);
+                }));
             } else {
-                int savedSer = cob.allocateLocal(TypeKind.REFERENCE);
-                int recorderSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                cob.aload(4);
-                cob.astore(savedSer);
-
-                ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
-                cob.new_(cdRecorder);
-                cob.dup();
-                cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.dup();
-                cob.astore(recorderSlot);
-                cob.astore(4);
-
-                ctx.emitChildren(cob, msg.body());
-
-                cob.aload(savedSer);
-                cob.astore(4);
-
-                cob.aload(recorderSlot);
-                cob.invokevirtual(cdRecorder, "recordedMessageContent", MethodTypeDesc.of(ConstantDescs.CD_String));
+                tryBlock.loadConstant("");
+                tryBlock.astore(msgContentSlot);
             }
-        } else {
-            cob.aconst_null();
-        }
+            tryBlock.aload(msgContentSlot);
 
-        cob.invokestatic(ctx.cdHelper(), "combineMessage",
-                MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            // Evaluate terminate AVT
+            if (msg.terminateTemplate() != null && msg.terminateTemplate().hasExpressions()) {
+                tryBlock.aload(2); // store
+                tryBlock.iload(3); // contextNode
+                BytecodeCompiler.emitLoadConstant(tryBlock, ctx.constantPool().registerAvt(msg.terminateTemplate()), ctx.cdAvt());
+                tryBlock.invokestatic(ctx.cdHelper(), "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
+            } else {
+                String term = msg.terminateTemplate() != null ? msg.terminateTemplate().evaluateStatic() : msg.terminateAvt();
+                tryBlock.loadConstant(term != null ? term : "no");
+            }
 
-        // Evaluate terminate AVT
-        if (msg.terminateTemplate() != null && msg.terminateTemplate().hasExpressions()) {
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitLoadConstant(cob, ctx.constantPool().registerAvt(msg.terminateTemplate()), ctx.cdAvt());
-            cob.invokestatic(ctx.cdHelper(), "evaluateAvt",
-                    MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-        } else {
-            String term = msg.terminateTemplate() != null ? msg.terminateTemplate().evaluateStatic() : msg.terminateAvt();
-            cob.loadConstant(term != null ? term : "no");
-        }
+            // Evaluate error-code AVT
+            if (msg.errorCodeTemplate() != null && msg.errorCodeTemplate().hasExpressions()) {
+                tryBlock.aload(2); // store
+                tryBlock.iload(3); // contextNode
+                BytecodeCompiler.emitLoadConstant(tryBlock, ctx.constantPool().registerAvt(msg.errorCodeTemplate()), ctx.cdAvt());
+                tryBlock.invokestatic(ctx.cdHelper(), "evaluateAvt",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
+            } else if (msg.errorCodeAvt() != null) {
+                String err = msg.errorCodeTemplate() != null ? msg.errorCodeTemplate().evaluateStatic() : msg.errorCodeAvt();
+                tryBlock.loadConstant(err != null ? err : "");
+            } else {
+                tryBlock.aconst_null();
+            }
 
-        // Evaluate error-code AVT
-        if (msg.errorCodeTemplate() != null && msg.errorCodeTemplate().hasExpressions()) {
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitLoadConstant(cob, ctx.constantPool().registerAvt(msg.errorCodeTemplate()), ctx.cdAvt());
-            cob.invokestatic(ctx.cdHelper(), "evaluateAvt",
-                    MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-        } else if (msg.errorCodeAvt() != null) {
-            String err = msg.errorCodeTemplate() != null ? msg.errorCodeTemplate().evaluateStatic() : msg.errorCodeAvt();
-            cob.loadConstant(err != null ? err : "");
-        } else {
-            cob.aconst_null();
-        }
-
-        cob.invokestatic(ctx.cdHelper(), "emitMessage",
-                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            tryBlock.invokestatic(ctx.cdHelper(), "emitMessage",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+        }, catches -> catches.catchingAll(catchBlock -> {
+            int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
+            catchBlock.astore(exSlot);
+            catchBlock.invokestatic(ctx.cdHelper(), "exitMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
+            catchBlock.aload(exSlot);
+            catchBlock.athrow();
+        }));
         cob.invokestatic(ctx.cdHelper(), "exitMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
     }
 

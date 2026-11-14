@@ -303,6 +303,10 @@ public final class TransformRuntime {
         RuntimeTemplateHelper.exitTemplate(controller, serializer);
     }
 
+    public static void abortTemplate(Controller controller) {
+        RuntimeTemplateHelper.abortTemplate(controller);
+    }
+
     public static void validateRequiredGlobalParam(Controller ctrl, String name) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name); }
     public static void validateRequiredGlobalParam(Controller ctrl, String name, String version) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name, version); }
     public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) { TransformInstructionHelper.captureTemplateSequence(controller, captureSerializer); }

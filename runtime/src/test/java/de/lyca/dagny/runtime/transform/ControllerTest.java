@@ -528,4 +528,103 @@ class ControllerTest {
         });
         assertThat(Controller.current()).isNull();
     }
+
+    @Test
+    @DisplayName("TryScope rollback restores all Controller stack depths and active mode/rule state")
+    void testTryScopeRollbackRestoresAllStacks() {
+        Controller c = new Controller();
+        c.setCurrentMode("initial-mode");
+        TemplateRule baseRule = new TemplateRule() {
+            @Override public String name() { return "base"; }
+            @Override public String mode() { return "initial-mode"; }
+            @Override public double priority() { return 0.0; }
+            @Override public int importPrecedence() { return 0; }
+            @Override public int minImportPrecedence() { return 0; }
+            @Override public int declarationId() { return 0; }
+        };
+        c.pushRule(baseRule);
+        c.pushIteration(1, 3);
+
+        int initialFrames = c.frameCount();
+        int initialPendingParams = c.pendingParamsStack().size();
+        XmlSerializer origSer = new XmlSerializer(new StringWriter());
+
+        c.enterTryScope(origSer, true);
+
+        c.pushFrame(2);
+        c.templateFrameStack().push(new TemplateFrame(null, List.of()));
+        c.templateContextNodeStack().push(42);
+        c.backwardsCompatibleStack().push(true);
+        c.pushPackageStylesheet("pkg");
+        c.pushMode("inner-mode");
+        c.pushRule(new TemplateRule() {
+            @Override public String name() { return "inner"; }
+            @Override public String mode() { return "inner-mode"; }
+            @Override public double priority() { return 1.0; }
+            @Override public int importPrecedence() { return 1; }
+            @Override public int minImportPrecedence() { return 0; }
+            @Override public int declarationId() { return 1; }
+        });
+        c.tunnelStack().push(Map.of("t", StringValue.of("v")));
+        c.pushPendingParams();
+        c.pendingTunnelParamsStack().push(Map.of("pt", StringValue.of("pv")));
+        c.pushRegexGroups(new String[]{"all", "g1"});
+        c.pushGroupingContext(new int[]{1, 2}, StringValue.of("key"));
+        c.pushMergeContext(new Controller.MergeGroup(List.of(), Map.of(), StringValue.of("mk"), java.util.Set.of()));
+        c.pushIteration(2, 5);
+        c.iterateStack().push("iter-state");
+        c.enterFocusReset();
+        c.precedenceStack().push(9);
+        c.minPrecedenceStack().push(8);
+        c.ruleRankStack().push(7);
+        c.declarationIdStack().push(6);
+        c.priorityStack().push(3.5);
+        c.pushDefaultCollation("http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive");
+        c.pushBaseUri("http://example.com/inner.xsl");
+        c.serializerStack().push(origSer);
+        c.resultDocUriStack().push("http://example.com/out.xml");
+        c.pushStreamCopyElement(true);
+        c.setTemporaryOutputDepth(2);
+        c.setMessageDepth(2);
+        c.setPrimaryWrittenByResultDoc(true);
+
+        XmlSerializer restored = c.rollbackTryScope(new RuntimeException("boom"));
+        assertThat(restored).isSameAs(origSer);
+        assertThat(c.frameCount()).isEqualTo(initialFrames + 1);
+        assertThat(c.templateFrameStack()).isEmpty();
+        assertThat(c.templateContextNodeStack()).isEmpty();
+        assertThat(c.backwardsCompatibleStack()).isEmpty();
+        assertThat(c.currentPackageStylesheet()).isNull();
+        assertThat(c.modeStack()).isEmpty();
+        assertThat(c.currentMode()).isEqualTo("initial-mode");
+        assertThat(c.ruleStack()).hasSize(1);
+        assertThat(c.currentRule()).isSameAs(baseRule);
+        assertThat(c.tunnelStack()).hasSize(1);
+        assertThat(c.pendingParamsStack()).hasSize(initialPendingParams);
+        assertThat(c.pendingTunnelParamsStack()).isEmpty();
+        assertThat(c.regexGroup(0)).isEmpty();
+        assertThat(c.captureStackSnapshot().groupingDepth()).isZero();
+        assertThat(c.captureStackSnapshot().mergeDepth()).isZero();
+        assertThatThrownBy(c::getCurrentGroup).hasMessageContaining("XTDE1061");
+        assertThat(c.iterationStack()).hasSize(1);
+        assertThat(c.currentPosition()).isEqualTo(1);
+        assertThat(c.currentSize()).isEqualTo(3);
+        assertThat(c.iterateStack()).isEmpty();
+        assertThat(c.focusResetStack()).isEmpty();
+        assertThat(c.precedenceStack()).isEmpty();
+        assertThat(c.minPrecedenceStack()).isEmpty();
+        assertThat(c.ruleRankStack()).isEmpty();
+        assertThat(c.declarationIdStack()).isEmpty();
+        assertThat(c.priorityStack()).isEmpty();
+        assertThat(c.defaultCollationStack()).isEmpty();
+        assertThat(c.baseUriStack()).isEmpty();
+        assertThat(c.serializerStack()).isEmpty();
+        assertThat(c.resultDocUriStack()).isEmpty();
+        assertThat(c.popStreamCopyKind()).isNull();
+        assertThat(c.temporaryOutputDepth()).isZero();
+        assertThat(c.messageDepth()).isZero();
+        assertThat(c.primaryWrittenByResultDoc()).isFalse();
+        c.popScope();
+        assertThat(c.frameCount()).isEqualTo(initialFrames);
+    }
 }

@@ -216,4 +216,58 @@ class DagnyTransformerFactoryTest {
                 .isInstanceOf(TransformerException.class);
         assertThat(errTr.controller().defaultCollationStack()).isEmpty();
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Template-level bytecode unwinds stacks on exception inside xsl:try and uncaught template errors")
+    void testTemplateStackUnwindingOnTryCatchAndUncaughtError() throws Exception {
+        String tryXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:try>
+                                <xsl:call-template name="fail-template">
+                                    <xsl:with-param name="p" select="'val'" tunnel="yes"/>
+                                </xsl:call-template>
+                                <xsl:catch>recovered</xsl:catch>
+                            </xsl:try>
+                        </out>
+                    </xsl:template>
+                    <xsl:template name="fail-template" as="xs:string"
+                                  default-collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">
+                        <xsl:param name="p" tunnel="yes"/>
+                        <xsl:message terminate="yes">abort:<xsl:value-of select="$p"/></xsl:message>
+                        <xsl:sequence select="'unreachable'"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        DagnyTransformerFactory factory = new DagnyTransformerFactory();
+        DagnyTransformer tr = (DagnyTransformer) factory.newTransformer(new StreamSource(new StringReader(tryXslt)));
+        StringWriter writer = new StringWriter();
+        tr.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(writer));
+        assertThat(writer.toString()).contains("<out>recovered</out>");
+        assertThat(tr.controller().defaultCollationStack()).isEmpty();
+        assertThat(tr.controller().templateFrameStack()).isEmpty();
+        assertThat(tr.controller().messageDepth()).isZero();
+        assertThat(tr.controller().temporaryOutputDepth()).isZero();
+        assertThat(tr.controller().modeStack()).containsExactly("#default");
+
+        String uncaughtXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"
+                                  default-collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">
+                        <xsl:message terminate="yes">boom</xsl:message>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        DagnyTransformer uncaughtTr = (DagnyTransformer) factory.newTransformer(new StreamSource(new StringReader(uncaughtXslt)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                uncaughtTr.transform(new StreamSource(new StringReader("<root/>")), new StreamResult(new StringWriter())))
+                .isInstanceOf(TransformerException.class);
+        assertThat(uncaughtTr.controller().defaultCollationStack()).isEmpty();
+        assertThat(uncaughtTr.controller().templateFrameStack()).isEmpty();
+        assertThat(uncaughtTr.controller().messageDepth()).isZero();
+        assertThat(uncaughtTr.controller().temporaryOutputDepth()).isZero();
+    }
 }

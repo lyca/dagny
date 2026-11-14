@@ -35,12 +35,7 @@ public final class ControllerEvaluationHelper {
         }
         Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
         if (bridge != null) {
-            try {
-                return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
-            } catch (Exception e) {
-                if (ctrl.messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
+            return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
         }
         return Sequence.empty();
     }
@@ -57,12 +52,7 @@ public final class ControllerEvaluationHelper {
         }
         Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
         if (bridge != null) {
-            try {
-                return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
-            } catch (Exception e) {
-                if (ctrl.messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
+            return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
         }
         return Sequence.empty();
     }
@@ -74,12 +64,7 @@ public final class ControllerEvaluationHelper {
         }
         Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
         if (bridge != null) {
-            try {
-                return bridge.evaluateItem(ctrl, ast, item, position, last, Collections.emptyMap());
-            } catch (Exception e) {
-                if (ctrl.messageDepth() > 0) return Sequence.empty();
-                throw e;
-            }
+            return bridge.evaluateItem(ctrl, ast, item, position, last, Collections.emptyMap());
         }
         return Sequence.empty();
     }
@@ -137,12 +122,7 @@ public final class ControllerEvaluationHelper {
         }
         Controller.AvtEvaluator eval = ctrl.avtEvaluator();
         if (eval != null) {
-            try {
-                return eval.evaluate(store, contextNode, avt);
-            } catch (Exception e) {
-                if (ctrl.messageDepth() > 0) return "";
-                throw e;
-            }
+            return eval.evaluate(store, contextNode, avt);
         }
         return avt.toString();
     }
@@ -155,12 +135,7 @@ public final class ControllerEvaluationHelper {
         }
         Controller.AvtEvaluator eval = ctrl.avtEvaluator();
         if (eval != null) {
-            try {
-                return eval.evaluateItem(ctrl, item, avt);
-            } catch (Exception e) {
-                if (ctrl.messageDepth() > 0) return "";
-                throw e;
-            }
+            return eval.evaluateItem(ctrl, item, avt);
         }
         return avt.toString();
     }

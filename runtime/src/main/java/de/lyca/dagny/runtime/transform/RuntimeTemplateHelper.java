@@ -161,6 +161,21 @@ public final class RuntimeTemplateHelper {
         }
     }
 
+    public static void abortTemplate(Controller controller) {
+        Controller ctrl = controller != null ? controller : getController();
+        if (!ctrl.templateContextNodeStack().isEmpty()) ctrl.templateContextNodeStack().pop();
+        if (!ctrl.focusResetStack().isEmpty()) ctrl.focusResetStack().pop();
+        if (!ctrl.templateFrameStack().isEmpty()) ctrl.templateFrameStack().pop();
+        if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
+        if (!ctrl.minPrecedenceStack().isEmpty()) ctrl.minPrecedenceStack().pop();
+        if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
+        if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
+        if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
+        ctrl.popMergeContext();
+        ctrl.popFrame();
+        if (!ctrl.pendingParamsStack().isEmpty()) ctrl.pendingParamsStack().pop();
+    }
+
     public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) {
         Controller ctrl = getController();
         int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;

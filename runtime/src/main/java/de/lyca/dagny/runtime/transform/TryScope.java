@@ -11,15 +11,7 @@ public final class TryScope {
     private final XmlSerializer origSerializer;
     private final StringWriter bufferWriter;
     private final XmlSerializer bufferSerializer;
-
-    private final int frameDepth;
-    private final int serializerStackDepth;
-    private final int resultDocUriStackDepth;
-    private final int baseUriStackDepth;
-    private final int defaultCollationStackDepth;
-    private final int temporaryOutputDepth;
-    private final int messageDepth;
-    private final boolean primaryWrittenByResultDoc;
+    private final Controller.StackSnapshot stackSnapshot;
     private final int mutationCountSnapshot;
 
     private final List<String> openedResultDocuments = new ArrayList<>();
@@ -29,28 +21,14 @@ public final class TryScope {
             XmlSerializer origSerializer,
             StringWriter bufferWriter,
             XmlSerializer bufferSerializer,
-            int frameDepth,
-            int serializerStackDepth,
-            int resultDocUriStackDepth,
-            int baseUriStackDepth,
-            int defaultCollationStackDepth,
-            int temporaryOutputDepth,
-            int messageDepth,
-            boolean primaryWrittenByResultDoc,
+            Controller.StackSnapshot stackSnapshot,
             int mutationCountSnapshot
     ) {
         this.rollbackOutput = rollbackOutput;
         this.origSerializer = origSerializer;
         this.bufferWriter = bufferWriter;
         this.bufferSerializer = bufferSerializer;
-        this.frameDepth = frameDepth;
-        this.serializerStackDepth = serializerStackDepth;
-        this.resultDocUriStackDepth = resultDocUriStackDepth;
-        this.baseUriStackDepth = baseUriStackDepth;
-        this.defaultCollationStackDepth = defaultCollationStackDepth;
-        this.temporaryOutputDepth = temporaryOutputDepth;
-        this.messageDepth = messageDepth;
-        this.primaryWrittenByResultDoc = primaryWrittenByResultDoc;
+        this.stackSnapshot = stackSnapshot;
         this.mutationCountSnapshot = mutationCountSnapshot;
     }
 
@@ -70,36 +48,40 @@ public final class TryScope {
         return bufferSerializer;
     }
 
+    public Controller.StackSnapshot stackSnapshot() {
+        return stackSnapshot;
+    }
+
     public int frameDepth() {
-        return frameDepth;
+        return stackSnapshot.frameDepth();
     }
 
     public int serializerStackDepth() {
-        return serializerStackDepth;
+        return stackSnapshot.serializerDepth();
     }
 
     public int resultDocUriStackDepth() {
-        return resultDocUriStackDepth;
+        return stackSnapshot.resultDocUriDepth();
     }
 
     public int baseUriStackDepth() {
-        return baseUriStackDepth;
+        return stackSnapshot.baseUriDepth();
     }
 
     public int defaultCollationStackDepth() {
-        return defaultCollationStackDepth;
+        return stackSnapshot.defaultCollationDepth();
     }
 
     public int temporaryOutputDepth() {
-        return temporaryOutputDepth;
+        return stackSnapshot.temporaryOutputDepth();
     }
 
     public int messageDepth() {
-        return messageDepth;
+        return stackSnapshot.messageDepth();
     }
 
     public boolean primaryWrittenByResultDoc() {
-        return primaryWrittenByResultDoc;
+        return stackSnapshot.primaryWrittenByResultDoc();
     }
 
     public int mutationCountSnapshot() {

@@ -283,6 +283,172 @@ public final class Controller {
         void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
     }
 
+    /**
+     * Immutable snapshot of all mutable runtime stack depths and scalar flags on this Controller,
+     * captured on entry to an xsl:try scope and restored transactionally on rollback.
+     */
+    public record StackSnapshot(
+            int frameDepth,
+            int templateFrameDepth,
+            int templateContextNodeDepth,
+            int backwardsCompatibleDepth,
+            int packageStylesheetDepth,
+            int modeDepth,
+            String currentMode,
+            int ruleDepth,
+            TemplateRule currentRule,
+            int tunnelDepth,
+            int pendingParamsDepth,
+            int pendingTunnelParamsDepth,
+            int regexGroupDepth,
+            int groupingDepth,
+            int mergeDepth,
+            int iterationDepth,
+            int iterateDepth,
+            int focusResetDepth,
+            int precedenceDepth,
+            int minPrecedenceDepth,
+            int ruleRankDepth,
+            int declarationIdDepth,
+            int priorityDepth,
+            int defaultCollationDepth,
+            int baseUriDepth,
+            int serializerDepth,
+            int resultDocUriDepth,
+            int streamContextDepth,
+            int streamCopyElementDepth,
+            int temporaryOutputDepth,
+            int messageDepth,
+            boolean primaryWrittenByResultDoc
+    ) {}
+
+    public StackSnapshot captureStackSnapshot() {
+        return new StackSnapshot(
+                frames.size(),
+                templateFrameStack.size(),
+                templateContextNodeStack.size(),
+                backwardsCompatibleStack.size(),
+                packageStylesheetStack.size(),
+                modeStack.size(),
+                currentMode,
+                ruleStack.size(),
+                currentRule,
+                tunnelStack.size(),
+                pendingParamsStack.size(),
+                pendingTunnelParamsStack.size(),
+                regexGroupStack.size(),
+                groupingStack.size(),
+                mergeStack.size(),
+                iterationStack.size(),
+                iterateStack.size(),
+                focusResetStack.size(),
+                precedenceStack.size(),
+                minPrecedenceStack.size(),
+                ruleRankStack.size(),
+                declarationIdStack.size(),
+                priorityStack.size(),
+                defaultCollationStack.size(),
+                baseUriStack.size(),
+                serializerStack.size(),
+                resultDocUriStack.size(),
+                streamContextStack.size(),
+                streamCopyElementStack.size(),
+                temporaryOutputDepth,
+                messageDepth,
+                primaryWrittenByResultDoc
+        );
+    }
+
+    public void restoreStackSnapshot(StackSnapshot snapshot) {
+        if (snapshot == null) return;
+        while (frames.size() > snapshot.frameDepth() && frames.size() > 1) {
+            popFrame();
+        }
+        while (templateFrameStack.size() > snapshot.templateFrameDepth()) {
+            templateFrameStack.pop();
+        }
+        while (templateContextNodeStack.size() > snapshot.templateContextNodeDepth()) {
+            templateContextNodeStack.pop();
+        }
+        while (backwardsCompatibleStack.size() > snapshot.backwardsCompatibleDepth()) {
+            backwardsCompatibleStack.pop();
+        }
+        while (packageStylesheetStack.size() > snapshot.packageStylesheetDepth()) {
+            popPackageStylesheet();
+        }
+        while (modeStack.size() > snapshot.modeDepth()) {
+            popMode();
+        }
+        this.currentMode = snapshot.currentMode();
+        while (ruleStack.size() > snapshot.ruleDepth()) {
+            popRule();
+        }
+        this.currentRule = snapshot.currentRule();
+        while (tunnelStack.size() > snapshot.tunnelDepth()) {
+            tunnelStack.pop();
+        }
+        while (pendingParamsStack.size() > snapshot.pendingParamsDepth()) {
+            pendingParamsStack.pop();
+        }
+        while (pendingTunnelParamsStack.size() > snapshot.pendingTunnelParamsDepth()) {
+            pendingTunnelParamsStack.pop();
+        }
+        while (regexGroupStack.size() > snapshot.regexGroupDepth()) {
+            popRegexGroups();
+        }
+        while (groupingStack.size() > snapshot.groupingDepth()) {
+            popGroupingContext();
+        }
+        while (mergeStack.size() > snapshot.mergeDepth()) {
+            popMergeContext();
+        }
+        while (iterationStack.size() > snapshot.iterationDepth()) {
+            popIteration();
+        }
+        while (iterateStack.size() > snapshot.iterateDepth()) {
+            iterateStack.pop();
+        }
+        while (focusResetStack.size() > snapshot.focusResetDepth()) {
+            exitFocusReset();
+        }
+        while (precedenceStack.size() > snapshot.precedenceDepth()) {
+            precedenceStack.pop();
+        }
+        while (minPrecedenceStack.size() > snapshot.minPrecedenceDepth()) {
+            minPrecedenceStack.pop();
+        }
+        while (ruleRankStack.size() > snapshot.ruleRankDepth()) {
+            ruleRankStack.pop();
+        }
+        while (declarationIdStack.size() > snapshot.declarationIdDepth()) {
+            declarationIdStack.pop();
+        }
+        while (priorityStack.size() > snapshot.priorityDepth()) {
+            priorityStack.pop();
+        }
+        while (defaultCollationStack.size() > snapshot.defaultCollationDepth()) {
+            popDefaultCollation();
+        }
+        while (baseUriStack.size() > snapshot.baseUriDepth()) {
+            baseUriStack.pop();
+        }
+        while (serializerStack.size() > snapshot.serializerDepth()) {
+            serializerStack.pop();
+        }
+        while (resultDocUriStack.size() > snapshot.resultDocUriDepth()) {
+            resultDocUriStack.pop();
+        }
+        while (streamContextStack.size() > snapshot.streamContextDepth()) {
+            popStreamContext();
+        }
+        while (streamCopyElementStack.size() > snapshot.streamCopyElementDepth()) {
+            streamCopyElementStack.pop();
+        }
+        this.temporaryOutputDepth = snapshot.temporaryOutputDepth();
+        this.messageDepth = snapshot.messageDepth();
+        this.primaryWrittenByResultDoc = snapshot.primaryWrittenByResultDoc();
+    }
+
     // --- TryScope Transaction Lifecycle ---
 
     public XmlSerializer enterTryScope(XmlSerializer current, boolean rollbackOutput) { return TryScopeManager.enterTryScope(this, current, rollbackOutput); }

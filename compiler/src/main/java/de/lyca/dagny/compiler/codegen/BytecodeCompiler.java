@@ -352,10 +352,6 @@ public final class BytecodeCompiler {
                         cob.return_();
                         return;
                     }
-                    if (rule.backwardsCompatible()) {
-                        cob.iconst_1();
-                        cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
-                    }
                     cob.aload(1);
                     cob.iload(3);
                     cob.loadConstant(rule.importPrecedence());
@@ -369,20 +365,12 @@ public final class BytecodeCompiler {
                         cob.aconst_null();
                     }
                     cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, ConstantDescs.CD_String));
+                    if (rule.backwardsCompatible()) {
+                        cob.iconst_1();
+                        cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                    }
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    if (rule.contextItemAs() != null || "required".equals(rule.contextItemUse())) {
-                        cob.aload(1); // controller
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        if (rule.contextItemAs() != null) {
-                            cob.loadConstant(rule.contextItemAs());
-                        } else {
-                            cob.aconst_null();
-                        }
-                        cob.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
-                        cob.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
                     if (rule.defaultCollation() != null) {
                         cob.loadConstant(rule.defaultCollation());
@@ -406,16 +394,63 @@ public final class BytecodeCompiler {
                         cob.loadConstant(1);
                         cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
                         cob.astore(4);
-                        cob.invokestatic(cdHelper, "enterTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
-                    emitInstructions(cob, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
-                    if (rule.asType() != null) {
-                        cob.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                        cob.aload(1);
-                        cob.aload(4);
-                        cob.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
-                        cob.aload(oldTmplSer);
-                        cob.astore(4);
+                    boolean needsContextValidation = rule.contextItemAs() != null || "required".equals(rule.contextItemUse());
+                    boolean hasBody = rule.body() != null && !rule.body().isEmpty();
+                    if (needsContextValidation || rule.asType() != null || hasBody) {
+                        final int finalOldTmplSer = oldTmplSer;
+                        cob.trying(tryBlock -> {
+                            if (needsContextValidation) {
+                                tryBlock.aload(1); // controller
+                                tryBlock.aload(2); // store
+                                tryBlock.iload(3); // contextNode
+                                if (rule.contextItemAs() != null) {
+                                    tryBlock.loadConstant(rule.contextItemAs());
+                                } else {
+                                    tryBlock.aconst_null();
+                                }
+                                tryBlock.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
+                                tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
+                                tryBlock.nop();
+                            }
+                            emitInstructions(tryBlock, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                            if (rule.asType() != null) {
+                                tryBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                                tryBlock.aload(1);
+                                tryBlock.aload(4);
+                                tryBlock.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                                tryBlock.aload(finalOldTmplSer);
+                                tryBlock.astore(4);
+                            }
+                        }, catches -> catches.catchingAll(catchBlock -> {
+                            int exSlot = catchBlock.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
+                            catchBlock.astore(exSlot);
+                            if (rule.asType() != null) {
+                                catchBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            }
+                            if (rule.baseUri() != null) {
+                                catchBlock.loadConstant(rule.baseUri());
+                                catchBlock.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                            }
+                            if (rule.defaultCollation() != null) {
+                                catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            }
+                            if (rule.contextItemAbsent()) {
+                                catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            }
+                            if (rule.backwardsCompatible()) {
+                                catchBlock.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            }
+                            if (rule.declaringStylesheet() != null) {
+                                catchBlock.aload(1);
+                                catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                            }
+                            catchBlock.aload(1);
+                            catchBlock.invokestatic(cdHelper, "abortTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                            catchBlock.aload(exSlot);
+                            catchBlock.athrow();
+                        }));
                     }
                     if (rule.baseUri() != null) {
                         cob.loadConstant(rule.baseUri());
@@ -427,9 +462,6 @@ public final class BytecodeCompiler {
                     if (rule.contextItemAbsent()) {
                         cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
-                    cob.aload(1);
-                    cob.aload(4);
-                    cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
                     if (rule.backwardsCompatible()) {
                         cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
@@ -437,6 +469,9 @@ public final class BytecodeCompiler {
                         cob.aload(1);
                         cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     }
+                    cob.aload(1);
+                    cob.aload(4);
+                    cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
                     cob.return_();
                 });
             }
@@ -461,7 +496,24 @@ public final class BytecodeCompiler {
                         cob.invokestatic(cdHelper, "pushFunctionPackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
                     }
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    emitInstructions(cob, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                    if (fn.body() != null && !fn.body().isEmpty()) {
+                        cob.trying(tryBlock -> {
+                            if (!definitelyEmitsBytecode(fn.body())) {
+                                tryBlock.nop();
+                            }
+                            emitInstructions(tryBlock, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                        }, catches -> catches.catchingAll(catchBlock -> {
+                            int exSlot = catchBlock.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
+                            catchBlock.astore(exSlot);
+                            catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            if (fn.declaringStylesheet() != null) {
+                                catchBlock.aload(1);
+                                catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                            }
+                            catchBlock.aload(exSlot);
+                            catchBlock.athrow();
+                        }));
+                    }
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     if (fn.declaringStylesheet() != null) {
                         cob.aload(1);
@@ -1165,6 +1217,21 @@ public final class BytecodeCompiler {
         }
         if (inst instanceof TextInstruction ti) {
             return ti.avt() == null || !ti.avt().hasExpressions();
+        }
+        return false;
+    }
+
+    private static boolean definitelyEmitsBytecode(List<XsltInstruction> instructions) {
+        if (instructions == null || instructions.isEmpty()) {
+            return false;
+        }
+        for (XsltInstruction inst : instructions) {
+            if (!(inst instanceof IfInstruction
+                    || inst instanceof FallbackInstruction
+                    || inst instanceof SourceDocumentInstruction
+                    || inst instanceof ForkInstruction)) {
+                return true;
+            }
         }
         return false;
     }

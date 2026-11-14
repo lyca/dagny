@@ -147,137 +147,107 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildElements(Controller controller, NodeStore store, int contextNode) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    return selectStreamedChildElements(sni, null, null);
-                }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                return selectStreamedChildElements(sni, null, null);
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elements());
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elements());
     }
 
     public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    return selectStreamedChildElements(sni, localName, null);
-                }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                return selectStreamedChildElements(sni, localName, null);
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                    st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                    localName.equals(st.getLocalName(curr)) &&
-                    (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
+                st.getNodeKind(curr) == NodeKind.ELEMENT &&
+                localName.equals(st.getLocalName(curr)) &&
+                (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
     }
 
     public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    return selectStreamedChildElements(sni, localName, uri);
-                }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                return selectStreamedChildElements(sni, localName, uri);
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                    st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                    localName.equals(st.getLocalName(curr)) &&
-                    Objects.equals(uri, st.getUri(curr)));
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
+                st.getNodeKind(curr) == NodeKind.ELEMENT &&
+                localName.equals(st.getLocalName(curr)) &&
+                Objects.equals(uri, st.getUri(curr)));
     }
 
     public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    for (StreamedNodeItem attr : sni.attributes()) {
-                        if (localName.equals(attr.localName()) && (attr.uri() == null || attr.uri().isEmpty())) {
-                            return attr;
-                        }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                for (StreamedNodeItem attr : sni.attributes()) {
+                    if (localName.equals(attr.localName()) && (attr.uri() == null || attr.uri().isEmpty())) {
+                        return attr;
                     }
-                    return Sequence.empty();
                 }
+                return Sequence.empty();
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            int attr = s.getFirstAttribute(id);
-            while (attr != -1) {
-                if (localName.equals(s.getLocalName(attr)) && (s.getUri(attr) == null || s.getUri(attr).isEmpty())) {
-                    return NodeSequence.of(s, new int[]{attr}, 1);
-                }
-                attr = s.getNextAttribute(attr);
-            }
-            return Sequence.empty();
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        int attr = s.getFirstAttribute(id);
+        while (attr != -1) {
+            if (localName.equals(s.getLocalName(attr)) && (s.getUri(attr) == null || s.getUri(attr).isEmpty())) {
+                return NodeSequence.of(s, new int[]{attr}, 1);
+            }
+            attr = s.getNextAttribute(attr);
+        }
+        return Sequence.empty();
     }
 
     public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    for (StreamedNodeItem attr : sni.attributes()) {
-                        if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
-                            return attr;
-                        }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                for (StreamedNodeItem attr : sni.attributes()) {
+                    if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
+                        return attr;
                     }
-                    return Sequence.empty();
                 }
+                return Sequence.empty();
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            int attr = s.getFirstAttribute(id);
-            while (attr != -1) {
-                if (localName.equals(s.getLocalName(attr)) && Objects.equals(uri, s.getUri(attr))) {
-                    return NodeSequence.of(s, new int[]{attr}, 1);
-                }
-                attr = s.getNextAttribute(attr);
-            }
-            return Sequence.empty();
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        int attr = s.getFirstAttribute(id);
+        while (attr != -1) {
+            if (localName.equals(s.getLocalName(attr)) && Objects.equals(uri, s.getUri(attr))) {
+                return NodeSequence.of(s, new int[]{attr}, 1);
+            }
+            attr = s.getNextAttribute(attr);
+        }
+        return Sequence.empty();
     }
 
     public static Sequence selectAllAttributes(Controller controller, NodeStore store, int contextNode) {
-        try {
-            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-                StreamedNodeItem sni = controller.currentStreamedNode();
-                if (sni != null) {
-                    List<StreamedNodeItem> attrs = sni.attributes();
-                    if (attrs.isEmpty()) return Sequence.empty();
-                    return Sequence.of(attrs.toArray(Item[]::new));
-                }
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            StreamedNodeItem sni = controller.currentStreamedNode();
+            if (sni != null) {
+                List<StreamedNodeItem> attrs = sni.attributes();
+                if (attrs.isEmpty()) return Sequence.empty();
+                return Sequence.of(attrs.toArray(Item[]::new));
             }
-            NodeStore s = resolveStore(controller, store, contextNode);
-            int id = resolveNodeId(controller, store, contextNode);
-            return AxisNavigator.select(AxisKind.ATTRIBUTE, s, id, NodeFilters.attributes());
-        } catch (XsltException e) {
-            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
-            throw e;
         }
+        NodeStore s = resolveStore(controller, store, contextNode);
+        int id = resolveNodeId(controller, store, contextNode);
+        return AxisNavigator.select(AxisKind.ATTRIBUTE, s, id, NodeFilters.attributes());
     }
 
     // --- Arithmetic (+, -, *, div, idiv, mod) ---
@@ -285,39 +255,19 @@ public final class TransformExpressionHelper {
     public enum ArithmeticOp { PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD }
 
     public static Sequence add(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return arithmetic(ctrl, left, right, ArithmeticOp.PLUS);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return arithmetic(ctrl, left, right, ArithmeticOp.PLUS);
     }
 
     public static Sequence subtract(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return arithmetic(ctrl, left, right, ArithmeticOp.MINUS);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return arithmetic(ctrl, left, right, ArithmeticOp.MINUS);
     }
 
     public static Sequence multiply(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return arithmetic(ctrl, left, right, ArithmeticOp.MULTIPLY);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return arithmetic(ctrl, left, right, ArithmeticOp.MULTIPLY);
     }
 
     public static Sequence divide(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return arithmetic(ctrl, left, right, ArithmeticOp.DIV);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return arithmetic(ctrl, left, right, ArithmeticOp.DIV);
     }
 
     public static Sequence arithmetic(Controller ctrl, Sequence left, Sequence right, ArithmeticOp op) {
@@ -481,39 +431,19 @@ public final class TransformExpressionHelper {
     public enum CompareOp { EQ, NE, LT, LE, GT, GE }
 
     public static Sequence generalEqual(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return compare(ctrl, left, right, CompareOp.EQ, false);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return compare(ctrl, left, right, CompareOp.EQ, false);
     }
 
     public static Sequence generalNotEqual(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return compare(ctrl, left, right, CompareOp.NE, false);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return compare(ctrl, left, right, CompareOp.NE, false);
     }
 
     public static Sequence valueEqual(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return compare(ctrl, left, right, CompareOp.EQ, true);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return compare(ctrl, left, right, CompareOp.EQ, true);
     }
 
     public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) {
-        try {
-            return compare(ctrl, left, right, CompareOp.NE, true);
-        } catch (XsltException e) {
-            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
-            throw e;
-        }
+        return compare(ctrl, left, right, CompareOp.NE, true);
     }
 
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
