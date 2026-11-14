@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.axis;
 
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import org.junit.jupiter.api.BeforeEach;
@@ -144,6 +145,7 @@ class AxisNavigatorTest {
         seq.forEachNodeId(list::add);
         return list;
     }
+
     @Test
     void testNamespaceAxis() {
         // Test selecting all namespaces from b2
@@ -176,5 +178,44 @@ class AxisNavigatorTest {
         // Test PRECEDING axis from namespace node on b2: should visit elements before b2
         NodeSequence precedingSeq = AxisNavigator.select(AxisKind.PRECEDING, store, xmlNs, NodeFilters.elements());
         assertThat(toList(precedingSeq)).contains(a1Id);
+    }
+
+    @Test
+    void testFingerprintAndCodeFiltersDistinguishNodeKinds() throws Exception {
+        String xml = """
+                <root xmlns:p="urn:one">
+                  <?item pi-data?>
+                  <p:item>ns</p:item>
+                  <item>plain</item>
+                </root>
+                """;
+        FlatNodeStore nsStore = new XmlTreeLoader().load(new StringReader(xml));
+        NamePool pool = nsStore.getNamePool();
+        int rId = nsStore.getFirstChild(0);
+
+        int plainFp = pool.findFingerprint("", "item");
+        int uriFp = pool.findFingerprint("urn:one", "item");
+        int localCode = pool.findLocalNameCode("item");
+        int uriCode = pool.findUriCode("urn:one");
+
+        // elementByFingerprint("", "item") must match only <item>, NOT <?item?> PI or <p:item>
+        NodeSequence plainElems = AxisNavigator.select(AxisKind.CHILD, nsStore, rId, NodeFilters.elementByFingerprint(plainFp));
+        assertThat(plainElems.size()).isEqualTo(1);
+        assertThat(plainElems.head().stringValue()).isEqualTo("plain");
+
+        NodeSequence piNodes = AxisNavigator.select(AxisKind.CHILD, nsStore, rId, NodeFilters.byFingerprint(NodeKind.PROCESSING_INSTRUCTION, plainFp));
+        assertThat(piNodes.size()).isEqualTo(1);
+        assertThat(piNodes.head().stringValue()).isEqualTo("pi-data");
+
+        NodeSequence uriElems = AxisNavigator.select(AxisKind.CHILD, nsStore, rId, NodeFilters.byFingerprint(NodeKind.ELEMENT, uriFp));
+        assertThat(uriElems.size()).isEqualTo(1);
+        assertThat(uriElems.head().stringValue()).isEqualTo("ns");
+
+        NodeSequence allItemElems = AxisNavigator.select(AxisKind.CHILD, nsStore, rId, NodeFilters.byLocalNameCode(NodeKind.ELEMENT, localCode));
+        assertThat(allItemElems.size()).isEqualTo(2);
+
+        NodeSequence uriCodeElems = AxisNavigator.select(AxisKind.CHILD, nsStore, rId, NodeFilters.byUriCode(NodeKind.ELEMENT, uriCode));
+        assertThat(uriCodeElems.size()).isEqualTo(1);
+        assertThat(uriCodeElems.head().stringValue()).isEqualTo("ns");
     }
 }

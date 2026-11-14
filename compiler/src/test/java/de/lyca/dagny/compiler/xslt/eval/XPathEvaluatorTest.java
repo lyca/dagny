@@ -1,12 +1,14 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.analyzer.XPathStaticAnalyzer;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
@@ -361,5 +363,59 @@ class XPathEvaluatorTest {
         Sequence seqFilterRes = XPathEvaluator.eval(seqFilterAst, store, store.getDocumentNode(), Collections.emptyMap());
         assertThat(seqFilterRes.size()).isEqualTo(1);
         assertThat(seqFilterRes.head().stringValue()).isEqualTo("20");
+    }
+
+    @Test
+    void testStepMatchingUsesUriAndLocalNameNeverDocumentPrefix() throws Exception {
+        String xml = """
+                <root xmlns:a="urn:alpha" xmlns:b="urn:beta">
+                  <?item pi?>
+                  <a:item>alpha</a:item>
+                  <b:item>beta</b:item>
+                  <item>plain</item>
+                </root>
+                """;
+        FlatNodeStore nsStore = new XmlTreeLoader().load(new StringReader(xml));
+        int rootId = nsStore.getFirstChild(0);
+
+        // Bind prefix "b" in stylesheet context to urn:alpha (NOT urn:beta!).
+        // Same document prefix "b" on <b:item> MUST NOT match; <a:item> MUST match!
+        Map<String, String> namespaces = Map.of("b", "urn:alpha");
+        DynamicContext ctx = new DynamicContext(
+                null, nsStore, rootId, 1, 1, Map.of(), null, rootId, null, false, false, false,
+                null, false, null, false, new Sequence[0], false, namespaces
+        );
+
+        XPathNode rawAst = XPathParser.parse("b:item");
+        Sequence rawRes = XPathEvaluator.eval(rawAst, ctx);
+        assertThat(rawRes.size()).isEqualTo(1);
+        assertThat(rawRes.head().stringValue()).isEqualTo("alpha");
+
+        XPathNode analyzedAst = XPathStaticAnalyzer.analyzeExpression(
+                rawAst,
+                new StaticContext(null, namespaces)
+        );
+        Sequence analyzedRes = XPathEvaluator.eval(analyzedAst, ctx);
+        assertThat(analyzedRes.size()).isEqualTo(1);
+        assertThat(analyzedRes.head().stringValue()).isEqualTo("alpha");
+
+        // Unbound prefix with same name as document prefix "b" must NOT match anything
+        DynamicContext emptyNsCtx = new DynamicContext(
+                null, nsStore, rootId, 1, 1, Map.of(), null, rootId, null, false, false, false,
+                null, false, null, false, new Sequence[0], false, Map.of()
+        );
+        assertThat(XPathEvaluator.eval(rawAst, emptyNsCtx).isEmpty()).isTrue();
+
+        // Wildcard tests: *:item matches all 3 <item> elements (and not PI), b:* matches <a:item>
+        Sequence starLocal = XPathEvaluator.eval(XPathParser.parse("*:item"), ctx);
+        assertThat(starLocal.size()).isEqualTo(3);
+
+        Sequence prefixStar = XPathEvaluator.eval(XPathParser.parse("b:*"), ctx);
+        assertThat(prefixStar.size()).isEqualTo(1);
+        assertThat(prefixStar.head().stringValue()).isEqualTo("alpha");
+
+        // Missing name short-circuits without mutating NamePool
+        assertThat(XPathEvaluator.eval(XPathParser.parse("neverPresentElement"), ctx).isEmpty()).isTrue();
+        assertThat(nsStore.getNamePool().findLocalNameCode("neverPresentElement")).isEqualTo(-1);
     }
 }

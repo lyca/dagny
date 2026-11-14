@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.axis.NodeFilters;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -22,15 +23,20 @@ import java.util.function.IntConsumer;
 
 final class XPathStepEvaluator {
 
+    private static final int[] EMPTY_IDS = new int[0];
+
     private XPathStepEvaluator() {}
 
     static NodeSequence evalStep(NodeSequence contextNodes, StepExpr step, DynamicContext ctx) {
         if (contextNodes.isEmpty()) {
             return contextNodes;
         }
-        AxisKind axis = toRuntimeAxis(step.axis());
-        NodeFilter filter = toRuntimeFilter(step);
         NodeStore store = contextNodes.nodeStore();
+        NodeFilter filter = resolveFilterForStore(step, store, ctx);
+        if (filter == null) {
+            return NodeSequence.of(store, EMPTY_IDS, 0);
+        }
+        AxisKind axis = toRuntimeAxis(step.axis());
         int contextCount = contextNodes.size();
         int[] cIds = contextNodes.nodeIds();
 
@@ -120,11 +126,13 @@ final class XPathStepEvaluator {
         }
 
         AxisKind axis = toRuntimeAxis(step.axis());
-        NodeFilter filter = toRuntimeFilter(step);
-
         List<NodeItem> result = new ArrayList<>();
         for (NodeItem c : contextNodes) {
             NodeStore store = c.nodeStore();
+            NodeFilter filter = resolveFilterForStore(step, store, ctx);
+            if (filter == null) {
+                continue;
+            }
             NodeSequence matches = AxisNavigator.select(axis, store, c.nodeId(), filter);
             int matchSize = matches.size();
             int[] matchIds = matches.nodeIds();
@@ -175,25 +183,163 @@ final class XPathStepEvaluator {
         };
     }
 
-    static NodeFilter toRuntimeFilter(StepExpr step) {
+    /**
+     * Resolves a {@link NodeFilter} bound to integer {@link NamePool} codes for {@code store}.
+     * Returns {@code null} when the requested name/URI/local-name cannot exist in {@code store},
+     * allowing callers to short-circuit to an empty result without traversing any nodes.
+     */
+    static NodeFilter resolveFilterForStore(StepExpr step, NodeStore store, DynamicContext ctx) {
         if (step.resolvedName() != null && step.nodeTest() instanceof NameTest) {
             var qname = step.resolvedName();
             if (step.axis() == Axis.NAMESPACE) {
                 if (!qname.prefix().isEmpty() || !qname.uri().isEmpty()) {
-                    return (s, id) -> false;
+                    return null;
                 }
                 final String local = qname.localName();
                 return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(local, s.getLocalName(id));
             }
             final byte expectedKind = step.axis() == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
-            final String uri = qname.uri();
+            final String uri = qname.uri() != null ? qname.uri() : "";
             final String local = qname.localName();
-            if (uri.isEmpty()) {
-                return (s, id) -> s.getNodeKind(id) == expectedKind && local.equals(s.getLocalName(id)) && (s.getUri(id) == null || s.getUri(id).isEmpty());
+            int fp = store.getNamePool().findFingerprint(uri, local);
+            if (fp < 0) {
+                return null;
             }
-            return (s, id) -> s.getNodeKind(id) == expectedKind && local.equals(s.getLocalName(id)) && uri.equals(s.getUri(id));
+            return expectedKind == NodeKind.ELEMENT
+                    ? NodeFilters.elementByFingerprint(fp)
+                    : NodeFilters.byFingerprint(expectedKind, fp);
         }
-        return toRuntimeFilter(step.nodeTest(), step.axis());
+        return resolveFilterForStore(step.nodeTest(), step.axis(), store, ctx);
+    }
+
+    static NodeFilter resolveFilterForStore(NodeTest test, Axis axis, NodeStore store, DynamicContext ctx) {
+        NamePool pool = store.getNamePool();
+        if (test instanceof NameTest nt) {
+            if (axis == Axis.NAMESPACE) {
+                if (nt.prefix() != null && !nt.prefix().isEmpty()) {
+                    return null;
+                }
+                final String local = nt.localName();
+                return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(local, s.getLocalName(id));
+            }
+            final byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
+            final String uri;
+            if (nt.uri() != null) {
+                uri = nt.uri();
+            } else if (nt.prefix() != null && !nt.prefix().isEmpty()) {
+                uri = resolvePrefixUri(nt.prefix(), ctx);
+                if (uri == null) {
+                    return null;
+                }
+            } else {
+                uri = "";
+            }
+            int fp = pool.findFingerprint(uri, nt.localName());
+            if (fp < 0) {
+                return null;
+            }
+            return expectedKind == NodeKind.ELEMENT
+                    ? NodeFilters.elementByFingerprint(fp)
+                    : NodeFilters.byFingerprint(expectedKind, fp);
+        }
+        if (test instanceof WildcardTest wt) {
+            byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : (axis == Axis.NAMESPACE ? NodeKind.NAMESPACE : NodeKind.ELEMENT);
+            if (wt.localName() != null) {
+                if (axis == Axis.NAMESPACE) {
+                    final String local = wt.localName();
+                    return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(local, s.getLocalName(id));
+                }
+                int lCode = pool.findLocalNameCode(wt.localName());
+                if (lCode < 0) {
+                    return null;
+                }
+                return NodeFilters.byLocalNameCode(expectedKind, lCode);
+            }
+            if (wt.uri() != null) {
+                int uCode = pool.findUriCode(wt.uri());
+                if (uCode < 0) {
+                    return null;
+                }
+                return NodeFilters.byUriCode(expectedKind, uCode);
+            }
+            if (wt.prefix() != null) {
+                String uri = resolvePrefixUri(wt.prefix(), ctx);
+                if (uri == null) {
+                    return null;
+                }
+                int uCode = pool.findUriCode(uri);
+                if (uCode < 0) {
+                    return null;
+                }
+                return NodeFilters.byUriCode(expectedKind, uCode);
+            }
+            return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : (axis == Axis.NAMESPACE ? NodeFilters.namespaces() : NodeFilters.elements());
+        }
+        if (test instanceof KindTest kt) {
+            if (kt.kind() == NodeKind.ANY) return NodeFilters.anyNode();
+            if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
+                NodeFilter subFilter = resolveFilterForStore(kt.elementTest(), Axis.CHILD, store, ctx);
+                if (subFilter == null) {
+                    return null;
+                }
+                return (s, id) -> {
+                    if (s.getNodeKind(id) != NodeKind.DOCUMENT) return false;
+                    int elemChild = NodeStore.NULL_NODE;
+                    for (int c = s.getFirstChild(id); c != NodeStore.NULL_NODE; c = s.getNextSibling(c)) {
+                        byte ck = s.getNodeKind(c);
+                        if (ck == NodeKind.ELEMENT) {
+                            if (elemChild != NodeStore.NULL_NODE) return false;
+                            elemChild = c;
+                        } else if (ck == NodeKind.TEXT) {
+                            String txt = s.getStringValue(c);
+                            if (txt != null && !txt.isBlank()) return false;
+                        }
+                    }
+                    return elemChild != NodeStore.NULL_NODE && subFilter.test(s, elemChild);
+                };
+            }
+            if (kt.name() != null && !kt.name().equals("*")) {
+                String mn = kt.name();
+                if (kt.kind() == NodeKind.PROCESSING_INSTRUCTION) {
+                    int fp = pool.findFingerprint("", mn);
+                    return fp >= 0 ? NodeFilters.byFingerprint(NodeKind.PROCESSING_INSTRUCTION, fp) : null;
+                }
+                if (mn.startsWith("Q{")) {
+                    int close = mn.indexOf('}');
+                    if (close > 0) {
+                        String uri = mn.substring(2, close);
+                        String local = mn.substring(close + 1);
+                        int fp = pool.findFingerprint(uri, local);
+                        return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
+                    }
+                }
+                int colon = mn.indexOf(':');
+                if (colon > 0) {
+                    String prefix = mn.substring(0, colon);
+                    String local = mn.substring(colon + 1);
+                    String uri = resolvePrefixUri(prefix, ctx);
+                    if (uri != null) {
+                        int fp = pool.findFingerprint(uri, local);
+                        return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
+                    }
+                    mn = local;
+                }
+                int lCode = pool.findLocalNameCode(mn);
+                return lCode >= 0 ? NodeFilters.byLocalNameCode(kt.kind(), lCode) : null;
+            }
+            return NodeFilters.byKind(kt.kind());
+        }
+        return NodeFilters.anyNode();
+    }
+
+    private static String resolvePrefixUri(String prefix, DynamicContext ctx) {
+        if (ctx != null && ctx.inScopeNamespaces() != null) {
+            String uri = ctx.inScopeNamespaces().get(prefix);
+            if (uri != null) {
+                return uri;
+            }
+        }
+        return "xml".equals(prefix) ? NamePool.NS_XML : null;
     }
 
     static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {
@@ -204,14 +350,23 @@ final class XPathStepEvaluator {
                 }
                 return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(nt.localName(), s.getLocalName(id));
             }
+            final byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
             if (nt.uri() != null) {
-                return NodeFilters.byUriAndLocalName(nt.uri(), nt.localName());
+                return (s, id) -> s.getNodeKind(id) == expectedKind
+                        && Objects.equals(nt.localName(), s.getLocalName(id))
+                        && Objects.equals(nt.uri(), s.getUri(id));
             }
             if (nt.prefix() != null && !nt.prefix().isEmpty()) {
-                return (s, id) -> Objects.equals(nt.localName(), s.getLocalName(id)) &&
-                        (Objects.equals(nt.prefix(), s.getPrefix(id)) || (s.getUri(id) != null && !s.getUri(id).isEmpty()));
+                if ("xml".equals(nt.prefix())) {
+                    return (s, id) -> s.getNodeKind(id) == expectedKind
+                            && Objects.equals(nt.localName(), s.getLocalName(id))
+                            && NamePool.NS_XML.equals(s.getUri(id));
+                }
+                return (s, id) -> false;
             }
-            return (s, id) -> Objects.equals(nt.localName(), s.getLocalName(id)) && (s.getUri(id) == null || s.getUri(id).isEmpty());
+            return (s, id) -> s.getNodeKind(id) == expectedKind
+                    && Objects.equals(nt.localName(), s.getLocalName(id))
+                    && (s.getUri(id) == null || s.getUri(id).isEmpty());
         }
         if (test instanceof WildcardTest wt) {
             byte expectedKind = axis == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : (axis == Axis.NAMESPACE ? NodeKind.NAMESPACE : NodeKind.ELEMENT);
@@ -224,10 +379,13 @@ final class XPathStepEvaluator {
                         Objects.equals(wt.uri(), s.getNamePool().getUri(s.getNameCode(id)));
             }
             if (wt.prefix() != null) {
-                return (s, id) -> s.getNodeKind(id) == expectedKind &&
-                        Objects.equals(wt.prefix(), s.getNamePool().getPrefix(s.getNameCode(id)));
+                if ("xml".equals(wt.prefix())) {
+                    return (s, id) -> s.getNodeKind(id) == expectedKind
+                            && NamePool.NS_XML.equals(s.getUri(id));
+                }
+                return (s, id) -> false;
             }
-            return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : (axis == Axis.NAMESPACE ? NodeFilters.byKind(NodeKind.NAMESPACE) : NodeFilters.elements());
+            return axis == Axis.ATTRIBUTE ? NodeFilters.attributes() : (axis == Axis.NAMESPACE ? NodeFilters.namespaces() : NodeFilters.elements());
         }
         if (test instanceof KindTest kt) {
             if (kt.kind() == NodeKind.ANY) return NodeFilters.anyNode();

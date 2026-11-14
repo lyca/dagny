@@ -358,40 +358,67 @@ public final class NamePool {
         return (((long) prefixCode) << 42) | (((long) uriCode) << 24) | (localNameCode & 0xFFFFFFL);
     }
 
-    Integer findUriCode(String uri) {
+    public int findUriCode(String uri) {
+        if (uri == null || uri.isEmpty()) {
+            return URI_NONE;
+        }
         Integer code = uriToCode.get(uri);
         if (code != null) {
             return code;
         }
         if (parent != null) {
-            Integer parentCode = parent.findUriCode(uri);
-            return (parentCode != null && parentCode < parentUriBound) ? parentCode : null;
+            int parentCode = parent.findUriCode(uri);
+            return (parentCode >= 0 && parentCode < parentUriBound) ? parentCode : -1;
         }
-        return null;
+        return -1;
     }
 
-    Integer findPrefixCode(String prefix) {
+    int findPrefixCode(String prefix) {
+        if (prefix == null || prefix.isEmpty()) {
+            return 0;
+        }
         Integer code = prefixToCode.get(prefix);
         if (code != null) {
             return code;
         }
         if (parent != null) {
-            Integer parentCode = parent.findPrefixCode(prefix);
-            return (parentCode != null && parentCode < parentPrefixBound) ? parentCode : null;
+            int parentCode = parent.findPrefixCode(prefix);
+            return (parentCode >= 0 && parentCode < parentPrefixBound) ? parentCode : -1;
         }
-        return null;
+        return -1;
     }
 
-    Integer findLocalNameCode(String localName) {
+    public int findLocalNameCode(String localName) {
+        if (localName == null) {
+            return -1;
+        }
         Integer code = localNameToCode.get(localName);
         if (code != null) {
             return code;
         }
         if (parent != null) {
-            Integer parentCode = parent.findLocalNameCode(localName);
-            return (parentCode != null && parentCode < parentLocalNameBound) ? parentCode : null;
+            int parentCode = parent.findLocalNameCode(localName);
+            return (parentCode >= 0 && parentCode < parentLocalNameBound) ? parentCode : -1;
         }
-        return null;
+        return -1;
+    }
+
+    public int findFingerprint(String uri, String localName) {
+        if (localName == null) {
+            return -1;
+        }
+        int uCode = findUriCode(uri);
+        if (uCode < 0) {
+            return -1;
+        }
+        int lCode = findLocalNameCode(localName);
+        if (lCode < 0) {
+            return -1;
+        }
+        if (lCode > MAX_LOCAL_NAME_CODE || uCode > MAX_URI_CODE) {
+            return -1;
+        }
+        return (uCode << 20) | (lCode & 0xFFFFF);
     }
 
     Integer findQNameCode(long key) {
@@ -410,13 +437,13 @@ public final class NamePool {
         if (uri == null || uri.isEmpty()) {
             return URI_NONE;
         }
-        Integer existing = findUriCode(uri);
-        if (existing != null) {
+        int existing = findUriCode(uri);
+        if (existing >= 0) {
             return existing;
         }
         return uriToCode.computeIfAbsent(uri, u -> {
-            Integer parentCode = parent != null ? parent.findUriCode(u) : null;
-            if (parentCode != null && parentCode < parentUriBound) {
+            int parentCode = parent != null ? parent.findUriCode(u) : -1;
+            if (parentCode >= 0 && parentCode < parentUriBound) {
                 return parentCode;
             }
             int c = nextUriCode.getAndIncrement();
@@ -432,13 +459,13 @@ public final class NamePool {
         if (prefix == null || prefix.isEmpty()) {
             return 0;
         }
-        Integer existing = findPrefixCode(prefix);
-        if (existing != null) {
+        int existing = findPrefixCode(prefix);
+        if (existing >= 0) {
             return existing;
         }
         return prefixToCode.computeIfAbsent(prefix, p -> {
-            Integer parentCode = parent != null ? parent.findPrefixCode(p) : null;
-            if (parentCode != null && parentCode < parentPrefixBound) {
+            int parentCode = parent != null ? parent.findPrefixCode(p) : -1;
+            if (parentCode >= 0 && parentCode < parentPrefixBound) {
                 return parentCode;
             }
             int c = nextPrefixCode.getAndIncrement();
@@ -454,13 +481,13 @@ public final class NamePool {
         if (localName == null) {
             throw new IllegalArgumentException("localName cannot be null");
         }
-        Integer existing = findLocalNameCode(localName);
-        if (existing != null) {
+        int existing = findLocalNameCode(localName);
+        if (existing >= 0) {
             return existing;
         }
         return localNameToCode.computeIfAbsent(localName, l -> {
-            Integer parentCode = parent != null ? parent.findLocalNameCode(l) : null;
-            if (parentCode != null && parentCode < parentLocalNameBound) {
+            int parentCode = parent != null ? parent.findLocalNameCode(l) : -1;
+            if (parentCode >= 0 && parentCode < parentLocalNameBound) {
                 return parentCode;
             }
             int c = nextLocalNameCode.getAndIncrement();

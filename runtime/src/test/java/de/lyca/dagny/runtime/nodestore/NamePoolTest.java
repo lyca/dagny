@@ -281,4 +281,38 @@ class NamePoolTest {
         assertThat(childFp).isEqualTo(parentFp);
         assertThat(child.getFingerprint(NamePool.XSL_TEMPLATE)).isEqualTo(parent.getFingerprint(NamePool.XSL_TEMPLATE));
     }
+
+    @Test
+    void testReadOnlyFindLookupsDoNotMutatePool() {
+        NamePool parent = new NamePool();
+        int parentNameCode = parent.allocate("p", "http://example.com/parent", "shared");
+        NamePool child = parent.createChildPool();
+        int childNameCode = child.allocate("c", "http://example.com/child", "localOnly");
+
+        assertThat(child.findUriCode("")).isEqualTo(NamePool.URI_NONE);
+        assertThat(child.findUriCode(null)).isEqualTo(NamePool.URI_NONE);
+        assertThat(child.findUriCode("http://example.com/missing")).isEqualTo(-1);
+        assertThat(child.findLocalNameCode(null)).isEqualTo(-1);
+        assertThat(child.findLocalNameCode("neverAllocated")).isEqualTo(-1);
+        assertThat(child.findFingerprint("http://example.com/missing", "neverAllocated")).isEqualTo(-1);
+        assertThat(child.findFingerprint("http://example.com/child", "neverAllocated")).isEqualTo(-1);
+        assertThat(child.findFingerprint("http://example.com/missing", "localOnly")).isEqualTo(-1);
+        assertThat(child.findFingerprint("", null)).isEqualTo(-1);
+
+        // Parent must not see child-only entries, child sees both parent and own entries
+        assertThat(parent.findUriCode("http://example.com/child")).isEqualTo(-1);
+        assertThat(parent.findLocalNameCode("localOnly")).isEqualTo(-1);
+        assertThat(child.findFingerprint("http://example.com/parent", "shared"))
+                .isEqualTo(parent.getFingerprint(parentNameCode));
+        assertThat(child.findFingerprint("http://example.com/child", "localOnly"))
+                .isEqualTo(child.getFingerprint(childNameCode));
+        assertThat(child.findUriCode("http://example.com/child"))
+                .isEqualTo(child.getUriCode(childNameCode));
+        assertThat(child.findLocalNameCode("localOnly"))
+                .isEqualTo(child.getLocalNameCode(childNameCode));
+
+        // Subsequent queries still return -1 (nothing was allocated by find*)
+        assertThat(child.findUriCode("http://example.com/missing")).isEqualTo(-1);
+        assertThat(child.findLocalNameCode("neverAllocated")).isEqualTo(-1);
+    }
 }

@@ -131,16 +131,11 @@ public final class TransformExpressionHelper {
                 if (localName == null) {
                     return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elements());
                 }
-                if (uri != null && !uri.isEmpty()) {
-                    return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                            st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                            localName.equals(st.getLocalName(curr)) &&
-                            Objects.equals(uri, st.getUri(curr)));
+                int fp = s.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+                if (fp < 0) {
+                    return Sequence.empty();
                 }
-                return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                        st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                        localName.equals(st.getLocalName(curr)) &&
-                        (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
+                return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elementByFingerprint(fp));
             }
         }
         return Sequence.empty();
@@ -167,10 +162,11 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                localName.equals(st.getLocalName(curr)) &&
-                (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
+        int fp = s.getNamePool().findFingerprint("", localName);
+        if (fp < 0) {
+            return Sequence.empty();
+        }
+        return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elementByFingerprint(fp));
     }
 
     public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
@@ -182,10 +178,11 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                localName.equals(st.getLocalName(curr)) &&
-                Objects.equals(uri, st.getUri(curr)));
+        int fp = s.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        if (fp < 0) {
+            return Sequence.empty();
+        }
+        return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elementByFingerprint(fp));
     }
 
     public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName) {
@@ -202,9 +199,13 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
+        int fp = s.getNamePool().findFingerprint("", localName);
+        if (fp < 0) {
+            return Sequence.empty();
+        }
         int attr = s.getFirstAttribute(id);
         while (attr != -1) {
-            if (localName.equals(s.getLocalName(attr)) && (s.getUri(attr) == null || s.getUri(attr).isEmpty())) {
+            if (s.getFingerprint(attr) == fp) {
                 return NodeSequence.of(s, new int[]{attr}, 1);
             }
             attr = s.getNextAttribute(attr);
@@ -226,9 +227,13 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
+        int fp = s.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        if (fp < 0) {
+            return Sequence.empty();
+        }
         int attr = s.getFirstAttribute(id);
         while (attr != -1) {
-            if (localName.equals(s.getLocalName(attr)) && Objects.equals(uri, s.getUri(attr))) {
+            if (s.getFingerprint(attr) == fp) {
                 return NodeSequence.of(s, new int[]{attr}, 1);
             }
             attr = s.getNextAttribute(attr);

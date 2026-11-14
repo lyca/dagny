@@ -1,7 +1,6 @@
 package de.lyca.dagny.runtime.axis;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.util.Objects;
 
@@ -54,6 +53,26 @@ public final class NodeFilters {
 
     public static NodeFilter byNameCode(int nameCode) {
         return (store, nodeId) -> store.getNameCode(nodeId) == nameCode;
+    }
+
+    public static NodeFilter elementByFingerprint(int expectedFp) {
+        return (store, nodeId) -> store.getNodeKind(nodeId) == NodeKind.ELEMENT
+                && store.getFingerprint(nodeId) == expectedFp;
+    }
+
+    public static NodeFilter byFingerprint(byte expectedKind, int expectedFp) {
+        return (store, nodeId) -> store.getNodeKind(nodeId) == expectedKind
+                && store.getFingerprint(nodeId) == expectedFp;
+    }
+
+    public static NodeFilter byLocalNameCode(byte expectedKind, int expectedLocalCode) {
+        return (store, nodeId) -> store.getNodeKind(nodeId) == expectedKind
+                && store.getLocalNameCode(nodeId) == expectedLocalCode;
+    }
+
+    public static NodeFilter byUriCode(byte expectedKind, int expectedUriCode) {
+        return (store, nodeId) -> store.getNodeKind(nodeId) == expectedKind
+                && store.getUriCode(nodeId) == expectedUriCode;
     }
 
     public static NodeFilter byLocalName(String localName) {
