@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-14T15:55:24.399665465Z
-# Total passing test cases: 10474
+# Generated: 2026-11-14T19:14:36.528481883Z
+# Total passing test cases: 10476
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -3278,6 +3278,7 @@ key-066
 key-067
 key-068
 key-069
+key-070
 key-071
 key-072
 key-073
@@ -6902,6 +6903,7 @@ sequence-0127
 sequence-0129
 sequence-0130
 sequence-0131
+sequence-0132
 sequence-0133
 sequence-0134
 sequence-0137a
