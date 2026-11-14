@@ -150,7 +150,7 @@ final class XPathOperatorEvaluator {
             }
             case TO -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
-                yield evalRange(left, right);
+                yield evalRange(left, right, isBackwardsCompatible(ctx));
             }
             case UNION -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
@@ -268,9 +268,9 @@ final class XPathOperatorEvaluator {
         return atomized.isEmpty() ? "" : atomized.head().stringValue();
     }
 
-    private static Sequence evalRange(Sequence left, Sequence right) {
-        IntegerItem startItem = toRangeOperand(left);
-        IntegerItem endItem = toRangeOperand(right);
+    private static Sequence evalRange(Sequence left, Sequence right, boolean backwardsCompatible) {
+        IntegerItem startItem = toRangeOperand(left, backwardsCompatible);
+        IntegerItem endItem = toRangeOperand(right, backwardsCompatible);
         if (startItem == null || endItem == null) {
             return Sequence.empty();
         }
@@ -297,12 +297,12 @@ final class XPathOperatorEvaluator {
         };
     }
 
-    private static IntegerItem toRangeOperand(Sequence seq) {
+    private static IntegerItem toRangeOperand(Sequence seq, boolean backwardsCompatible) {
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.isEmpty()) {
             return null;
         }
-        if (atomized.size() > 1) {
+        if (atomized.size() > 1 && !backwardsCompatible) {
             throw new XsltTypeError("XPTY0004",
                     "Operands to 'to' must contain at most one item (got " + atomized.size() + ")");
         }

@@ -167,4 +167,18 @@ public class ArrayTest {
         assertThat(res).contains("<untyped-range>2 3 4</untyped-range>");
         assertThat(res).contains("<concat-arr>xy</concat-arr>");
     }
+
+    @Test
+    void testRangeOperatorInBackwardsCompatibleModeUsesFirstItem() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="(1 to 5) to (3, 4)" separator=","/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, "<root/>");
+        assertThat(res).contains("<out>1,2,3</out>");
+    }
 }
