@@ -7,7 +7,7 @@ import java.util.Objects;
 /**
  * An XDM xs:decimal atomic value backed by {@link BigDecimal}.
  */
-public record DecimalValue(BigDecimal value) implements AtomicItem {
+public record DecimalValue(BigDecimal value) implements NumericItem {
 
     public static final DecimalValue ZERO = new DecimalValue(BigDecimal.ZERO);
     public static final DecimalValue ONE = new DecimalValue(BigDecimal.ONE);

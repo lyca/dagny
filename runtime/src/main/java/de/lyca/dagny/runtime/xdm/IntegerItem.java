@@ -7,7 +7,7 @@ import java.math.BigInteger;
  * Sealed interface implemented by {@link IntegerValue} (fast 64-bit long)
  * and {@link BigIntegerValue} (arbitrary-precision integer).
  */
-public sealed interface IntegerItem extends AtomicItem permits IntegerValue, BigIntegerValue {
+public sealed interface IntegerItem extends NumericItem permits IntegerValue, BigIntegerValue {
 
     BigInteger asBigInteger();
 

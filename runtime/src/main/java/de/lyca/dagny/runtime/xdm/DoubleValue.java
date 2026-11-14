@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 /**
  * An XDM xs:double atomic value backed by a 64-bit IEEE 754 floating point number.
  */
-public record DoubleValue(double value) implements AtomicItem {
+public record DoubleValue(double value) implements NumericItem {
 
     public static final DoubleValue ZERO = new DoubleValue(0.0);
     public static final DoubleValue NaN = new DoubleValue(Double.NaN);

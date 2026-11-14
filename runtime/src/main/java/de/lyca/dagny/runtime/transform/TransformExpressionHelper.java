@@ -29,6 +29,7 @@ import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.RangeSequence;
@@ -789,15 +790,14 @@ public final class TransformExpressionHelper {
             return testInt(op, compareDuration(dur1, dur2, op), 0);
         }
 
+        if (l instanceof NumericItem ln && r instanceof NumericItem rn) {
+            if (NumericOperations.isNaN(ln) || NumericOperations.isNaN(rn)) {
+                return op == CompareOp.NE;
+            }
+            return testInt(op, NumericOperations.compare(ln, rn), 0);
+        }
         boolean lIsNum = NumericOperations.isNumeric(l);
         boolean rIsNum = NumericOperations.isNumeric(r);
-
-        if (lIsNum && rIsNum) {
-            if (l instanceof DoubleValue || r instanceof DoubleValue || l instanceof FloatValue || r instanceof FloatValue) {
-                return testDouble(op, ((AtomicItem) l).asDouble(), ((AtomicItem) r).asDouble());
-            }
-            return testInt(op, NumericOperations.compare((AtomicItem) l, (AtomicItem) r), 0);
-        }
         if (lIsNum && r instanceof UntypedAtomic) {
             try {
                 return testDouble(op, ((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));

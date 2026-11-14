@@ -19,11 +19,15 @@ public final class NumericOperations {
     private NumericOperations() {}
 
     public static boolean isNumeric(Item item) {
-        if (item instanceof AtomicItem ai) {
-            AtomicType t = ai.atomicType();
-            return t == AtomicType.INTEGER || t == AtomicType.DECIMAL || t == AtomicType.FLOAT || t == AtomicType.DOUBLE;
-        }
-        return false;
+        return item instanceof NumericItem;
+    }
+
+    public static boolean isNaN(NumericItem item) {
+        return switch (item) {
+            case DoubleValue d -> Double.isNaN(d.value());
+            case FloatValue f -> Float.isNaN(f.value());
+            case DecimalValue _, IntegerItem _ -> false;
+        };
     }
 
     public static boolean isBackwardsCompatible() {
@@ -32,11 +36,11 @@ public final class NumericOperations {
     }
 
     public static boolean isNumericOrUntyped(Item item) {
+        if (item instanceof NumericItem || item instanceof UntypedAtomic) {
+            return true;
+        }
         if (item instanceof AtomicItem ai) {
             AtomicType t = ai.atomicType();
-            if (t == AtomicType.INTEGER || t == AtomicType.DECIMAL || t == AtomicType.FLOAT || t == AtomicType.DOUBLE || t == AtomicType.UNTYPED_ATOMIC) {
-                return true;
-            }
             if ((t == AtomicType.STRING || t == AtomicType.ANY_URI || t == AtomicType.BOOLEAN) && isBackwardsCompatible()) {
                 return true;
             }
@@ -57,12 +61,31 @@ public final class NumericOperations {
         return BigIntegerValue.of(value);
     }
 
+    private static double numericToDouble(NumericItem item) {
+        return switch (item) {
+            case DoubleValue d -> d.value();
+            case FloatValue f -> f.value();
+            case DecimalValue dec -> dec.asDouble();
+            case IntegerItem i -> i.asDouble();
+        };
+    }
+
+    private static float numericToFloat(NumericItem item) {
+        return switch (item) {
+            case DoubleValue d -> (float) d.value();
+            case FloatValue f -> f.value();
+            case DecimalValue dec -> dec.asFloat();
+            case IntegerItem i -> i.asFloat();
+        };
+    }
+
     public static double toPrecisionDouble(AtomicItem item) {
+        if (item instanceof NumericItem ni) {
+            return numericToDouble(ni);
+        }
         if (item instanceof BooleanValue bv && isBackwardsCompatible()) {
             return bv.asBoolean() ? 1.0 : 0.0;
         }
-        if (item instanceof DoubleValue dv) return dv.value();
-        if (item instanceof FloatValue fv) return fv.value();
         if (item instanceof UntypedAtomic ua) {
             try {
                 return Double.parseDouble(ua.stringValue().trim());
@@ -80,14 +103,16 @@ public final class NumericOperations {
                 return Double.NaN;
             }
         }
-        if (item instanceof IntegerItem || item instanceof DecimalValue) {
-            return item.asDouble();
-        }
         throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
     }
 
     public static float toPrecisionFloat(AtomicItem item) {
-        if (item instanceof FloatValue fv) return fv.value();
+        if (item instanceof NumericItem ni) {
+            if (ni instanceof DoubleValue) {
+                throw new XsltTypeError("XPTY0004", "Cannot demote xs:double to xs:float: " + item);
+            }
+            return numericToFloat(ni);
+        }
         if (item instanceof UntypedAtomic ua) {
             try {
                 return Float.parseFloat(ua.stringValue().trim());
@@ -104,9 +129,6 @@ public final class NumericOperations {
             } catch (Exception e) {
                 return Float.NaN;
             }
-        }
-        if (item instanceof IntegerItem || item instanceof DecimalValue) {
-            return item.asFloat();
         }
         throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
     }
@@ -310,23 +332,16 @@ public final class NumericOperations {
         if (isBackwardsCompatible()) {
             return DoubleValue.of(-toPrecisionDouble(a));
         }
-        if (a instanceof IntegerValue(long x)) {
-            if (x == Long.MIN_VALUE) {
-                return BigIntegerValue.of(BigInteger.valueOf(x).negate());
-            }
-            return IntegerValue.of(-x);
-        }
-        if (a instanceof BigIntegerValue bv) {
-            return toIntegerItem(bv.value().negate());
-        }
-        if (a instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.value().negate());
-        }
-        if (a instanceof FloatValue fv) {
-            return FloatValue.of(-fv.value());
-        }
-        if (a instanceof DoubleValue dv) {
-            return DoubleValue.of(-dv.value());
+        if (a instanceof NumericItem ni) {
+            return switch (ni) {
+                case IntegerValue(long x) -> x == Long.MIN_VALUE
+                        ? BigIntegerValue.of(BigInteger.valueOf(x).negate())
+                        : IntegerValue.of(-x);
+                case BigIntegerValue bv -> toIntegerItem(bv.value().negate());
+                case DecimalValue dv -> DecimalValue.of(dv.value().negate());
+                case FloatValue fv -> FloatValue.of(-fv.value());
+                case DoubleValue dv -> DoubleValue.of(-dv.value());
+            };
         }
         if (a instanceof UntypedAtomic ua) {
             try {
@@ -344,33 +359,52 @@ public final class NumericOperations {
     public static boolean matchesPosition(AtomicItem ai, long pos) {
         if (ai instanceof IntegerValue iv) return iv.asLong() == pos;
         if (ai instanceof DoubleValue || ai instanceof FloatValue) return ai.asDouble() == (double) pos;
+        if (ai instanceof NumericItem ni) {
+            return !isNaN(ni) && compare(ni, IntegerValue.of(pos)) == 0;
+        }
         return compare(ai, IntegerValue.of(pos)) == 0;
     }
 
-    public static int compare(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
-                a instanceof DoubleValue || b instanceof DoubleValue ||
-                a instanceof StringValue || b instanceof StringValue ||
-                a instanceof AnyUriValue || b instanceof AnyUriValue) {
-            double d1 = toPrecisionDouble(a);
-            double d2 = toPrecisionDouble(b);
+    /**
+     * Compares two {@link NumericItem}s following W3C XPath 3.1 numeric type promotion rules:
+     * {@code xs:double} > {@code xs:float} > {@code xs:decimal} > {@code xs:integer}.
+     * Note: callers evaluating relational operators must check {@link #isNaN(NumericItem)} first.
+     */
+    public static int compare(NumericItem a, NumericItem b) {
+        if (a instanceof DoubleValue || b instanceof DoubleValue) {
+            double d1 = numericToDouble(a);
+            double d2 = numericToDouble(b);
             if (d1 == 0.0 && d2 == 0.0) return 0;
             return Double.compare(d1, d2);
         }
         if (a instanceof FloatValue || b instanceof FloatValue) {
-            float f1 = toPrecisionFloat(a);
-            float f2 = toPrecisionFloat(b);
+            float f1 = numericToFloat(a);
+            float f2 = numericToFloat(b);
             if (f1 == 0.0f && f2 == 0.0f) return 0;
             return Float.compare(f1, f2);
         }
         if (a instanceof DecimalValue || b instanceof DecimalValue) {
             return a.asBigDecimal().compareTo(b.asBigDecimal());
         }
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
-            return Long.compare(x, y);
+        return compareIntegers((IntegerItem) a, (IntegerItem) b);
+    }
+
+    private static int compareIntegers(IntegerItem a, IntegerItem b) {
+        return switch (a) {
+            case IntegerValue(long x) when b instanceof IntegerValue(long y) -> Long.compare(x, y);
+            case IntegerValue _, BigIntegerValue _ -> a.asBigInteger().compareTo(b.asBigInteger());
+        };
+    }
+
+    public static int compare(AtomicItem a, AtomicItem b) {
+        if (a instanceof NumericItem na && b instanceof NumericItem nb) {
+            return compare(na, nb);
         }
-        return a.asBigInteger().compareTo(b.asBigInteger());
+        checkNumericOrUntyped(a);
+        checkNumericOrUntyped(b);
+        double d1 = toPrecisionDouble(a);
+        double d2 = toPrecisionDouble(b);
+        if (d1 == 0.0 && d2 == 0.0) return 0;
+        return Double.compare(d1, d2);
     }
 }
