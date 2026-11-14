@@ -3,6 +3,8 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collections;
@@ -300,22 +302,8 @@ public final class MapItem implements FunctionItem {
             if (i1 == null || i2 == null) return false;
 
             if (i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
-                if (NumericOperations.isNumeric(a1) && NumericOperations.isNumeric(a2)) {
-                    boolean nan1 = isNaN(a1);
-                    boolean nan2 = isNaN(a2);
-                    if (nan1 && nan2) return true;
-                    if (nan1 || nan2) return false;
-
-                    if (isZero(a1) && isZero(a2)) return true;
-                    if (isZero(a1) || isZero(a2)) return false;
-
-                    if (isExactNumeric(a1) && isExactNumeric(a2)) {
-                        return exactNumericCompare(a1, a2) == 0;
-                    }
-
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    return d1 == d2;
+                if (a1 instanceof NumericItem n1 && a2 instanceof NumericItem n2) {
+                    return numericSameKey(n1, n2);
                 }
 
                 if (isStringLike(a1) && isStringLike(a2)) {
@@ -370,33 +358,60 @@ public final class MapItem implements FunctionItem {
             return i1.equals(i2);
         }
 
-        private static boolean isNaN(AtomicItem a) {
-            if (a instanceof DoubleValue dv) return Double.isNaN(dv.value());
-            if (a instanceof FloatValue fv) return Float.isNaN(fv.value());
-            return false;
-        }
-
-        private static boolean isZero(AtomicItem a) {
-            if (a instanceof IntegerValue(long x)) return x == 0;
-            if (a instanceof BigIntegerValue bv) return bv.value().signum() == 0;
-            if (a instanceof DecimalValue dv) return dv.value().signum() == 0;
-            if (a instanceof DoubleValue dv) return dv.value() == 0.0;
-            if (a instanceof FloatValue fv) return fv.value() == 0.0f;
-            return false;
-        }
-
-        private static boolean isExactNumeric(AtomicItem a) {
-            return a instanceof IntegerItem || a instanceof DecimalValue;
-        }
-
-        private static int exactNumericCompare(AtomicItem a1, AtomicItem a2) {
-            if (a1 instanceof IntegerValue(long x) && a2 instanceof IntegerValue(long y)) {
-                return Long.compare(x, y);
+        private static boolean numericSameKey(NumericItem n1, NumericItem n2) {
+            boolean nan1 = NumericOperations.isNaN(n1);
+            boolean nan2 = NumericOperations.isNaN(n2);
+            if (nan1 || nan2) {
+                return nan1 && nan2;
             }
-            if (a1 instanceof IntegerItem && a2 instanceof IntegerItem) {
-                return a1.asBigInteger().compareTo(a2.asBigInteger());
+            boolean posInf1 = isPositiveInfinity(n1);
+            boolean posInf2 = isPositiveInfinity(n2);
+            if (posInf1 || posInf2) {
+                return posInf1 && posInf2;
             }
-            return a1.asBigDecimal().compareTo(a2.asBigDecimal());
+            boolean negInf1 = isNegativeInfinity(n1);
+            boolean negInf2 = isNegativeInfinity(n2);
+            if (negInf1 || negInf2) {
+                return negInf1 && negInf2;
+            }
+            if (n1 instanceof IntegerValue(long x) && n2 instanceof IntegerValue(long y)) {
+                return x == y;
+            }
+            return toExactBigDecimal(n1).compareTo(toExactBigDecimal(n2)) == 0;
+        }
+
+        private static boolean isPositiveInfinity(NumericItem n) {
+            return switch (n) {
+                case DoubleValue d -> d.value() == Double.POSITIVE_INFINITY;
+                case FloatValue f -> f.value() == Float.POSITIVE_INFINITY;
+                case DecimalValue _, IntegerItem _ -> false;
+            };
+        }
+
+        private static boolean isNegativeInfinity(NumericItem n) {
+            return switch (n) {
+                case DoubleValue d -> d.value() == Double.NEGATIVE_INFINITY;
+                case FloatValue f -> f.value() == Float.NEGATIVE_INFINITY;
+                case DecimalValue _, IntegerItem _ -> false;
+            };
+        }
+
+        private static BigDecimal toExactBigDecimal(NumericItem n) {
+            return switch (n) {
+                case IntegerValue(long v) -> BigDecimal.valueOf(v);
+                case BigIntegerValue(BigInteger bi) -> new BigDecimal(bi);
+                case DecimalValue(BigDecimal d) -> d;
+                case DoubleValue(double d) -> new BigDecimal(d);
+                case FloatValue(float f) -> new BigDecimal((double) f);
+            };
+        }
+
+        private static BigDecimal toCanonicalBigDecimal(NumericItem n) {
+            BigDecimal bd = toExactBigDecimal(n);
+            if (bd.compareTo(BigDecimal.ZERO) == 0) {
+                return BigDecimal.ZERO;
+            }
+            return bd.stripTrailingZeros();
         }
 
         private static boolean isStringLike(Item item) {
@@ -409,14 +424,11 @@ public final class MapItem implements FunctionItem {
 
         private static int computeHash(Item item) {
             if (item instanceof AtomicItem a) {
-                if (NumericOperations.isNumeric(a)) {
-                    if (isNaN(a)) return 0x7fc00000;
-                    if (isZero(a)) return 0;
-                    double d = NumericOperations.toPrecisionDouble(a);
-                    if (!Double.isInfinite(d)) {
-                        return Double.hashCode(d);
-                    }
-                    return a.asBigDecimal().stripTrailingZeros().hashCode();
+                if (a instanceof NumericItem n) {
+                    if (NumericOperations.isNaN(n)) return 0x7fc00000;
+                    if (isPositiveInfinity(n)) return 0x7f800000;
+                    if (isNegativeInfinity(n)) return 0xff800000;
+                    return toCanonicalBigDecimal(n).hashCode();
                 }
 
                 if (isStringLike(a)) {

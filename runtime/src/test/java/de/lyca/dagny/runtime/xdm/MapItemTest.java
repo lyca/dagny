@@ -90,30 +90,29 @@ public class MapItemTest {
         // +0.0 eq -0.0 eq 0
         DoubleValue posZero = DoubleValue.of(0.0);
         DoubleValue negZero = DoubleValue.of(-0.0);
+        FloatValue negZeroF = FloatValue.of(-0.0f);
         IntegerValue intZero = IntegerValue.of(0);
         DecimalValue decZero = DecimalValue.of("0.0");
         MapItem.ItemKey kPz = new MapItem.ItemKey(posZero);
         MapItem.ItemKey kNz = new MapItem.ItemKey(negZero);
+        MapItem.ItemKey kNzf = new MapItem.ItemKey(negZeroF);
         MapItem.ItemKey kIz = new MapItem.ItemKey(intZero);
         MapItem.ItemKey kDz = new MapItem.ItemKey(decZero);
-        assertThat(kPz).isEqualTo(kNz);
-        assertThat(kPz).isEqualTo(kIz);
-        assertThat(kPz).isEqualTo(kDz);
-        assertThat(kPz.hashCode()).isEqualTo(kNz.hashCode());
-        assertThat(kPz.hashCode()).isEqualTo(kIz.hashCode());
-        assertThat(kPz.hashCode()).isEqualTo(kDz.hashCode());
+        assertThat(kPz).isEqualTo(kNz).isEqualTo(kNzf).isEqualTo(kIz).isEqualTo(kDz);
+        assertThat(kPz.hashCode()).isEqualTo(kNz.hashCode()).isEqualTo(kNzf.hashCode())
+                .isEqualTo(kIz.hashCode()).isEqualTo(kDz.hashCode());
 
-        // 3 eq 3.0 (decimal) eq 3.0e0 (double)
+        // 3 eq 3.0 (decimal) eq 3.0e0 (double) eq 3.0f (float)
         IntegerValue i3 = IntegerValue.of(3);
         DecimalValue d3 = DecimalValue.of("3.0");
         DoubleValue dbl3 = DoubleValue.of(3.0);
+        FloatValue flt3 = FloatValue.of(3.0f);
         MapItem.ItemKey ki3 = new MapItem.ItemKey(i3);
         MapItem.ItemKey kd3 = new MapItem.ItemKey(d3);
         MapItem.ItemKey kdbl3 = new MapItem.ItemKey(dbl3);
-        assertThat(ki3).isEqualTo(kd3);
-        assertThat(ki3).isEqualTo(kdbl3);
-        assertThat(ki3.hashCode()).isEqualTo(kd3.hashCode());
-        assertThat(ki3.hashCode()).isEqualTo(kdbl3.hashCode());
+        MapItem.ItemKey kflt3 = new MapItem.ItemKey(flt3);
+        assertThat(ki3).isEqualTo(kd3).isEqualTo(kdbl3).isEqualTo(kflt3);
+        assertThat(ki3.hashCode()).isEqualTo(kd3.hashCode()).isEqualTo(kdbl3.hashCode()).isEqualTo(kflt3.hashCode());
 
         // Exact comparison for large integers > 2^53
         BigInteger big1 = new BigInteger("9007199254740993"); // 2^53 + 1
@@ -123,6 +122,65 @@ public class MapItemTest {
         MapItem.ItemKey kb1 = new MapItem.ItemKey(b1);
         MapItem.ItemKey kb2 = new MapItem.ItemKey(b2);
         assertThat(kb1).isNotEqualTo(kb2);
+    }
+
+    @Test
+    void sameKeyTransitivityAndCanonicalMathematicalEquality() {
+        // 2^53 (integer), 2^53 (double), 2^53 + 1 (integer)
+        IntegerValue int2_53 = IntegerValue.of(9007199254740992L);
+        DoubleValue dbl2_53 = DoubleValue.of(9007199254740992e0);
+        IntegerValue int2_53Plus1 = IntegerValue.of(9007199254740993L);
+
+        MapItem.ItemKey k2_53 = new MapItem.ItemKey(int2_53);
+        MapItem.ItemKey kDbl2_53 = new MapItem.ItemKey(dbl2_53);
+        MapItem.ItemKey k2_53Plus1 = new MapItem.ItemKey(int2_53Plus1);
+
+        // 2^53 == 9007199254740992e0 with aligned hashCode
+        assertThat(k2_53).isEqualTo(kDbl2_53);
+        assertThat(k2_53.hashCode()).isEqualTo(kDbl2_53.hashCode());
+        // 2^53 + 1 != 9007199254740992e0 and != 2^53 (transitivity holds!)
+        assertThat(k2_53Plus1).isNotEqualTo(kDbl2_53);
+        assertThat(k2_53Plus1).isNotEqualTo(k2_53);
+
+        // Map operations distinguish 2^53 and 2^53 + 1, while matching double 2^53
+        MapItem map = MapItem.EMPTY
+                .put(int2_53, StringValue.of("exact-2^53"))
+                .put(int2_53Plus1, StringValue.of("exact-2^53+1"));
+        assertThat(map.mapSize()).isEqualTo(2);
+        assertThat(map.contains(dbl2_53)).isTrue();
+        assertThat(map.get(dbl2_53).head().stringValue()).isEqualTo("exact-2^53");
+        assertThat(map.get(int2_53Plus1).head().stringValue()).isEqualTo("exact-2^53+1");
+
+        // NaN as map key: map:get and map:contains with Double.NaN or Float.NaN
+        MapItem nanMap = MapItem.EMPTY.put(DoubleValue.NaN, StringValue.of("nan-val"));
+        assertThat(nanMap.contains(DoubleValue.NaN)).isTrue();
+        assertThat(nanMap.contains(FloatValue.NaN)).isTrue();
+        assertThat(nanMap.get(FloatValue.NaN).head().stringValue()).isEqualTo("nan-val");
+
+        // Exact mathematical binary floating-point vs decimal: 0.5 matches, 1.1 does NOT match
+        MapItem.ItemKey kDecHalf = new MapItem.ItemKey(DecimalValue.of("0.50"));
+        MapItem.ItemKey kDblHalf = new MapItem.ItemKey(DoubleValue.of(0.5));
+        MapItem.ItemKey kFltHalf = new MapItem.ItemKey(FloatValue.of(0.5f));
+        assertThat(kDecHalf).isEqualTo(kDblHalf).isEqualTo(kFltHalf);
+        assertThat(kDecHalf.hashCode()).isEqualTo(kDblHalf.hashCode()).isEqualTo(kFltHalf.hashCode());
+
+        MapItem.ItemKey kDec11 = new MapItem.ItemKey(DecimalValue.of("1.1"));
+        MapItem.ItemKey kDbl11 = new MapItem.ItemKey(DoubleValue.of(1.1));
+        MapItem.ItemKey kFlt11 = new MapItem.ItemKey(FloatValue.of(1.1f));
+        assertThat(kDec11).isNotEqualTo(kDbl11);
+        assertThat(kDec11).isNotEqualTo(kFlt11);
+        assertThat(kDbl11).isNotEqualTo(kFlt11);
+
+        // +INF and -INF across float/double
+        MapItem.ItemKey kPosInfD = new MapItem.ItemKey(DoubleValue.of(Double.POSITIVE_INFINITY));
+        MapItem.ItemKey kPosInfF = new MapItem.ItemKey(FloatValue.of(Float.POSITIVE_INFINITY));
+        MapItem.ItemKey kNegInfD = new MapItem.ItemKey(DoubleValue.of(Double.NEGATIVE_INFINITY));
+        MapItem.ItemKey kNegInfF = new MapItem.ItemKey(FloatValue.of(Float.NEGATIVE_INFINITY));
+        assertThat(kPosInfD).isEqualTo(kPosInfF);
+        assertThat(kPosInfD.hashCode()).isEqualTo(kPosInfF.hashCode());
+        assertThat(kNegInfD).isEqualTo(kNegInfF);
+        assertThat(kNegInfD.hashCode()).isEqualTo(kNegInfF.hashCode());
+        assertThat(kPosInfD).isNotEqualTo(kNegInfD);
     }
 
     @Test

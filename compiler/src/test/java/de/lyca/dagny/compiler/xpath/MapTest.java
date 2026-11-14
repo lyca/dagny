@@ -172,4 +172,33 @@ public class MapTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
                 .hasMessageContaining("XPTY0004");
     }
+
+    @Test
+    void testMapConstructorDuplicateNaNAndExactLargeIntegerKeys() throws Exception {
+        String xsltNanDup = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:variable name="m" select="map { xs:double('NaN'): 1, xs:float('NaN'): 2 }"/>
+                        <out><xsl:value-of select="$m"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet sNan = new XsltLoader().load(new StringReader(xsltNanDup));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(sNan, "<root/>"))
+                .hasMessageContaining("XQDY0137");
+
+        String xsltLargeDistinct = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:map="http://www.w3.org/2005/xpath-functions/map" exclude-result-prefixes="map">
+                    <xsl:template match="/">
+                        <xsl:variable name="m" select="map { 9007199254740992: 'exact', 9007199254740993: 'plus1' }"/>
+                        <out><xsl:value-of select="map:get($m, 9007199254740992e0)"/>|<xsl:value-of select="map:get($m, 9007199254740993)"/>|<xsl:value-of select="map:contains($m, 9007199254740992e0)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet sLarge = new XsltLoader().load(new StringReader(xsltLargeDistinct));
+        String res = runTransform(sLarge, "<root/>");
+        assertThat(res).contains("<out>exact|plus1|true</out>");
+    }
 }
