@@ -61,6 +61,18 @@ public final class RuntimeCopyAndAttributeHelper {
             throw new XsltDynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
         }
 
+        if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
+            try {
+                de.lyca.dagny.runtime.nodestore.NamePool pool = store != null ? store.getNamePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
+                de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder(pool);
+                int nid = b.addRootNamespace(prefix, uri);
+                de.lyca.dagny.runtime.nodestore.FlatNodeStore nsStore = b.build();
+                TransformRuntime.recordTemplateItem(de.lyca.dagny.runtime.xdm.NodeItem.of(nsStore, nid));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+
         if (serializer != null && (!isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.namespace(prefix, uri);
         }

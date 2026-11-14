@@ -1160,8 +1160,11 @@ public final class BytecodeCompiler {
     }
 
     static boolean isTrulyStatic(XsltInstruction inst) {
-        if (inst instanceof LiteralText || inst instanceof TextInstruction) {
+        if (inst instanceof LiteralText) {
             return true;
+        }
+        if (inst instanceof TextInstruction ti) {
+            return ti.avt() == null || !ti.avt().hasExpressions();
         }
         return false;
     }

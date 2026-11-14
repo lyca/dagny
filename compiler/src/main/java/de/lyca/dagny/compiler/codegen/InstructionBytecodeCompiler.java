@@ -717,7 +717,8 @@ final class InstructionBytecodeCompiler {
                     ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
                     cob.new_(cdRecorder);
                     cob.dup();
-                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.iconst_1();
+                    cob.invokespecial(cdRecorder, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
                     cob.dup();
                     cob.astore(recorderSlot);
                     cob.astore(4);
@@ -1012,7 +1013,7 @@ final class InstructionBytecodeCompiler {
                     cob.invokestatic(cdHelper, "comment",
                             MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                 } else if (commentInst.children() != null && !commentInst.children().isEmpty()) {
-                    boolean allStatic = commentInst.children().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
+                    boolean allStatic = commentInst.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
                     if (allStatic) {
                         StringBuilder sb = new StringBuilder();
                         for (XsltInstruction c : commentInst.children()) {

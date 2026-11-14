@@ -226,7 +226,7 @@ final class InstructionAvtCompiler {
             cob.invokestatic(ctx.cdHelper(), "processingInstruction",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
         } else if (piInst.children() != null && !piInst.children().isEmpty()) {
-            boolean allStatic = piInst.children().stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
+            boolean allStatic = piInst.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
             if (allStatic) {
                 StringBuilder sb = new StringBuilder();
                 for (XsltInstruction c : piInst.children()) {
@@ -328,7 +328,7 @@ final class InstructionAvtCompiler {
         // Evaluate body string
         if (msg.body() != null && !msg.body().isEmpty()) {
             boolean simpleText = msg.body().stream().allMatch(child ->
-                    child instanceof LiteralText || child instanceof TextInstruction || child instanceof ValueOfInstruction);
+                    BytecodeCompiler.isTrulyStatic(child) || child instanceof ValueOfInstruction);
             if (simpleText) {
                 cob.new_(ClassDesc.of("java.lang.StringBuilder"));
                 cob.dup();

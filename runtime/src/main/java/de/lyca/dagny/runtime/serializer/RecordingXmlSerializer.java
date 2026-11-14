@@ -47,14 +47,28 @@ public class RecordingXmlSerializer extends XmlSerializer {
     private boolean hasContent = false;
     private int elementDepth = 0;
     private final XmlSerializer parentSerializer;
+    private final boolean valueOfCapture;
 
     public RecordingXmlSerializer() {
-        this(null);
+        this(null, false);
+    }
+
+    public RecordingXmlSerializer(boolean valueOfCapture) {
+        this(null, valueOfCapture);
     }
 
     public RecordingXmlSerializer(XmlSerializer parentSerializer) {
+        this(parentSerializer, false);
+    }
+
+    public RecordingXmlSerializer(XmlSerializer parentSerializer, boolean valueOfCapture) {
         super(new StringWriter());
         this.parentSerializer = parentSerializer;
+        this.valueOfCapture = valueOfCapture;
+    }
+
+    public boolean isValueOfCapture() {
+        return valueOfCapture;
     }
 
     public boolean hasContent() {

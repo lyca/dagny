@@ -957,6 +957,10 @@ public final class TransformRuntime {
 
     public static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
+        if (serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer rec && !rec.isValueOfCapture()) {
+            rec.characters(text, disableOutputEscaping);
+            return;
+        }
         recordTemplateText(text, disableOutputEscaping);
         if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) return;
         if (serializer != null) {
