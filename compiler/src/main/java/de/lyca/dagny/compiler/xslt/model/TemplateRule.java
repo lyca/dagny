@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.List;
+import java.util.Map;
 
 public record TemplateRule(
         String matchPattern,
@@ -25,10 +26,17 @@ public record TemplateRule(
         String baseUri,
         boolean backwardsCompatible,
         Object declaringStylesheet,
-        boolean explicitPriority
+        boolean explicitPriority,
+        Map<String, String> inScopeNamespaces
 ) implements de.lyca.dagny.runtime.transform.TemplateRule {
+    public TemplateRule {
+        inScopeNamespaces = inScopeNamespaces != null ? Map.copyOf(inScopeNamespaces) : Map.of();
+    }
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible, Object declaringStylesheet, boolean explicitPriority) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, explicitPriority, Map.of());
+    }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible, Object declaringStylesheet) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, !Double.isNaN(priority));
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, !Double.isNaN(priority), Map.of());
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible) {
         this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, null);

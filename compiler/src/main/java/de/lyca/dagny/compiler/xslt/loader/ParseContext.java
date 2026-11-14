@@ -528,6 +528,18 @@ public record ParseContext(
         return excludedElements != null && excludedElements.contains(nodeId);
     }
 
+    public ParseContext withElementScope(FlatNodeStore store, int elemId) {
+        String elemNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, attributeOverrides);
+        String activeNs = elemNs != null ? (elemNs.isEmpty() ? null : elemNs) : xpathDefaultNamespace;
+        Map<String, String> inScopeNs = store != null && elemId >= 0 ? store.getInScopeNamespaces(elemId) : null;
+        Map<String, String> activeNamespaces = namespaces;
+        if (inScopeNs != null && !inScopeNs.isEmpty()) {
+            activeNamespaces = new HashMap<>(namespaces != null ? namespaces : Map.of());
+            activeNamespaces.putAll(inScopeNs);
+        }
+        return this.withNamespaces(activeNamespaces).withXpathDefaultNamespace(activeNs);
+    }
+
     public static ParseContext root(FlatNodeStore store, int rootNodeId, String baseUri, String version) {
         Map<String, String> ns = (store != null && rootNodeId >= 0) ? store.getInScopeNamespaces(rootNodeId) : Map.of();
         boolean expandText = store != null && rootNodeId >= 0 && LoaderUtils.getInScopeExpandText(store, rootNodeId);

@@ -544,7 +544,7 @@ public final class PackageLinker {
                     ovContext = context.withAttributeOverrides(attrOverrides).withTextOverrides(textOverrides);
                 }
                 if (!"abstract".equals(target.visibility()) && hasOrig) {
-                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri(), target.backwardsCompatible());
+                    VariableInstruction origCopy = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(), target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(), target.baseUri(), target.backwardsCompatible(), target.required(), target.isParam(), target.inScopeNamespaces(), target.xpathDefaultNamespace());
                     globalVariables.add(origCopy);
                 }
 
@@ -666,7 +666,7 @@ public final class PackageLinker {
                 if (overriddenTemplates.contains(tr.name()) || (trEq != null && overriddenTemplates.contains(trEq))) continue;
                 String vis = tr.visibility();
                 if ("private".equals(vis)) {
-                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority()));
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority(), tr.inScopeNamespaces()));
                     if (tr.name() != null && usedPackagePrivates != null) {
                         if (tr.name().startsWith("Q{") && tr.name().contains("}")) {
                             usedPackagePrivates.templates().add(tr.name());
@@ -694,7 +694,7 @@ public final class PackageLinker {
                 if (vis == null) continue;
                 String effectiveVis = applyAccepts(accepts, "template", tr.name(), 0, vis);
                 if ("hidden".equals(effectiveVis)) {
-                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "hidden", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority()));
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "hidden", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority(), tr.inScopeNamespaces()));
                     if (tr.name() != null && usedPackagePrivates != null) {
                         if (tr.name().startsWith("Q{") && tr.name().contains("}")) {
                             usedPackagePrivates.templates().add(tr.name());
@@ -723,18 +723,18 @@ public final class PackageLinker {
                 if (!acceptedTemplates.add(tEq)) {
                     throw new XsltStaticError("XTSE3050", "Duplicate accepted template from used package: " + tEq);
                 }
-                templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority()));
+                templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority(), tr.inScopeNamespaces()));
             } else if (tr.matchPattern() != null) {
                 String mode = tr.mode();
                 if (mode == null || mode.isEmpty() || "#default".equals(mode) || "#unnamed".equals(mode)) {
-                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority()));
+                    templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), "private", tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority(), tr.inScopeNamespaces()));
                     continue;
                 }
                 ModeDeclaration md = findModeInPackage(usedPkg, mode);
                 if (md != null && ("public".equals(md.visibility()) || "final".equals(md.visibility()))) {
                     String effectiveVis = applyAccepts(accepts, "mode", mode, 0, md.visibility());
                     if (!"hidden".equals(effectiveVis)) {
-                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority()));
+                        templates.add(new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(), thisPrecedence - 1, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(), tr.xpathDefaultNamespace(), effectiveVis, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), usedPkg, tr.explicitPriority(), tr.inScopeNamespaces()));
                     }
                 }
             }
@@ -746,7 +746,7 @@ public final class PackageLinker {
             if (overriddenVars.contains(vi.name()) || (viEq != null && overriddenVars.contains(viEq))) continue;
             String vis = vi.visibility();
             if ("private".equals(vis)) {
-                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible()));
+                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(), vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
                 if (usedPackagePrivates != null) {
                     String vName = vi.name();
                     if (vName.startsWith("Q{") && vName.contains("}")) {
@@ -776,7 +776,7 @@ public final class PackageLinker {
             String effectiveVis = applyAccepts(accepts, "variable", vi.name(), 0, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri(), vi.backwardsCompatible()));
+                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri(), vi.backwardsCompatible(), vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
                 }
                 continue;
             }
@@ -787,7 +787,7 @@ public final class PackageLinker {
             if (!acceptedVariables.add(vEq)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
             }
-            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible()));
+            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(), effectiveVis, vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(), vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
         }
 
         // Attribute sets:
@@ -1320,7 +1320,7 @@ public final class PackageLinker {
                         rule.matchPattern(), rule.patternAst(), rule.priority(), rule.mode(),
                         rule.name(), rule.body(), rule.importPrecedence(), rule.minImportPrecedence(), rule.declarationId(), rule.asType(),
                         rule.xpathDefaultNamespace(), effVis, rule.contextItemAbsent(), rule.contextItemUse(), rule.contextItemAs(), rule.defaultCollation(), rule.baseUri(),
-                        rule.backwardsCompatible(), rule.declaringStylesheet(), rule.explicitPriority()
+                        rule.backwardsCompatible(), rule.declaringStylesheet(), rule.explicitPriority(), rule.inScopeNamespaces()
                 ));
             }
         }
@@ -1349,7 +1349,7 @@ public final class PackageLinker {
             String effVis = resolveEffectiveVisibility("variable", v.name(), 0, v.visibility(), exposes, rootNamespaces, isPackage);
             if (!effVis.equals(v.visibility())) {
                 variables.set(i, new VariableInstruction(
-                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri(), v.backwardsCompatible()
+                        v.name(), v.select(), v.selectAst(), v.body(), v.asType(), effVis, v.asTypeStr(), v.contextItemAbsent(), v.baseUri(), v.backwardsCompatible(), v.required(), v.isParam(), v.inScopeNamespaces(), v.xpathDefaultNamespace()
                 ));
             }
         }

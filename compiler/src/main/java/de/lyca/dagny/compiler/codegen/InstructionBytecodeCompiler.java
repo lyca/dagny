@@ -143,7 +143,7 @@ final class InstructionBytecodeCompiler {
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
                     cob.loadConstant(var.name());
-                    XPathNode selectAst = BytecodeCompiler.resolveAst(var.selectAst(), var.select(), stylesheet);
+                    XPathNode selectAst = BytecodeCompiler.resolveAst(var.selectAst(), var.select(), var.xpathDefaultNamespace(), var.inScopeNamespaces(), stylesheet);
                     if (XPathBytecodeCompiler.tryEmitDirect(cob, selectAst, 1, 2, 3)) {
                         if (var.asType() != null) {
                             cob.loadConstant(var.asType().toString());

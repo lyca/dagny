@@ -57,7 +57,7 @@ final class TransformMethodCompiler {
             MethodTypeDesc transformWithModeType,
             MethodTypeDesc transformType
     ) {
-        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(stylesheet.globalVariables());
+        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(stylesheet.globalVariables(), stylesheet.namespaces());
         int globalBatches = (sortedGlobals.size() + GLOBAL_VAR_BATCH_SIZE - 1) / GLOBAL_VAR_BATCH_SIZE;
 
         MethodTypeDesc initBatchType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int);
@@ -306,7 +306,7 @@ final class TransformMethodCompiler {
                 cob.iload(3); // initNode in slot 3
             }
             cob.loadConstant(gv.name());
-            BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(gv.selectAst(), gv.select(), stylesheet), cdXPathNode);
+            BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(gv.selectAst(), gv.select(), gv.xpathDefaultNamespace(), gv.inScopeNamespaces(), stylesheet), cdXPathNode);
             if (gv.asType() != null) {
                 cob.loadConstant(gv.asType().toString());
                 cob.invokevirtual(cdController, "bindVariable",

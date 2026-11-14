@@ -1030,13 +1030,15 @@ public final class BytecodeCompiler {
     }
 
     static XPathNode resolveAst(XPathNode ast, String expr, Stylesheet stylesheet) {
+        return resolveAst(ast, expr, null, Map.of(), stylesheet);
+    }
+
+    static XPathNode resolveAst(XPathNode ast, String expr, String defaultNamespace, Map<String, String> localNamespaces, Stylesheet stylesheet) {
         XPathNode node = ast;
         if (node == null && expr != null && !expr.isEmpty()) {
-            if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
-                node = XPathParser.parse(expr, null, stylesheet.namespaces());
-            } else {
-                node = XPathParser.parse(expr);
-            }
+            Map<String, String> ns = GlobalVariableDependencySorter.mergeNamespaces(
+                    stylesheet != null ? stylesheet.namespaces() : Map.of(), localNamespaces);
+            node = !ns.isEmpty() ? XPathParser.parse(expr, defaultNamespace, ns) : XPathParser.parse(expr, defaultNamespace);
         }
         if (node != null) {
             return ConstantFolder.foldExpression(node);
@@ -1045,13 +1047,15 @@ public final class BytecodeCompiler {
     }
 
     static XPathNode resolvePatternAst(XPathNode ast, String pattern, String defaultNamespace, Stylesheet stylesheet) {
+        return resolvePatternAst(ast, pattern, defaultNamespace, Map.of(), stylesheet);
+    }
+
+    static XPathNode resolvePatternAst(XPathNode ast, String pattern, String defaultNamespace, Map<String, String> localNamespaces, Stylesheet stylesheet) {
         XPathNode node = ast;
         if (node == null && pattern != null && !pattern.isEmpty()) {
-            if (stylesheet != null && stylesheet.namespaces() != null && !stylesheet.namespaces().isEmpty()) {
-                node = XPathParser.parse(pattern, defaultNamespace, stylesheet.namespaces());
-            } else {
-                node = XPathParser.parse(pattern, defaultNamespace);
-            }
+            Map<String, String> ns = GlobalVariableDependencySorter.mergeNamespaces(
+                    stylesheet != null ? stylesheet.namespaces() : Map.of(), localNamespaces);
+            node = !ns.isEmpty() ? XPathParser.parse(pattern, defaultNamespace, ns) : XPathParser.parse(pattern, defaultNamespace);
         }
         if (node != null) {
             return ConstantFolder.foldExpression(node);
@@ -1164,7 +1168,7 @@ public final class BytecodeCompiler {
             if (s.body() != null && !s.body().isEmpty()) {
                 emitLoadConstant(cob, pool.registerObject(s.body()), ConstantDescs.CD_Object);
             } else {
-                emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), stylesheet), cdXPathNode);
+                emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet), cdXPathNode);
             }
             cob.aastore();
         }
@@ -1217,57 +1221,11 @@ public final class BytecodeCompiler {
     }
 
     static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars) {
-        if (vars == null || vars.size() <= 1) return vars;
+        return GlobalVariableDependencySorter.sort(vars, Map.of());
+    }
 
-        Map<String, VariableInstruction> byName = new java.util.LinkedHashMap<>();
-        for (VariableInstruction v : vars) {
-            byName.put(v.name(), v);
-        }
-        vars = new ArrayList<>(byName.values());
-
-        Map<String, java.util.Set<String>> deps = new HashMap<>();
-        for (VariableInstruction v : vars) {
-            deps.put(v.name(), new java.util.HashSet<>());
-        }
-
-        java.util.regex.Pattern varRefPat = java.util.regex.Pattern.compile("\\$([a-zA-Z_][a-zA-Z0-9_.-]*)");
-        for (VariableInstruction v : vars) {
-            java.util.Set<String> d = deps.get(v.name());
-            if (v.select() != null) {
-                java.util.regex.Matcher m = varRefPat.matcher(v.select());
-                while (m.find()) {
-                    String ref = m.group(1);
-                    if (byName.containsKey(ref) && !ref.equals(v.name())) {
-                        d.add(ref);
-                    }
-                }
-            }
-        }
-
-        List<VariableInstruction> result = new ArrayList<>();
-        java.util.Set<String> resolved = new java.util.HashSet<>();
-
-        boolean progress = true;
-        while (result.size() < vars.size() && progress) {
-            progress = false;
-            for (VariableInstruction v : vars) {
-                if (resolved.contains(v.name())) continue;
-                java.util.Set<String> d = deps.get(v.name());
-                if (resolved.containsAll(d)) {
-                    result.add(v);
-                    resolved.add(v.name());
-                    progress = true;
-                }
-            }
-        }
-
-        for (VariableInstruction v : vars) {
-            if (!resolved.contains(v.name())) {
-                result.add(v);
-            }
-        }
-
-        return result;
+    static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars, Map<String, String> stylesheetNamespaces) {
+        return GlobalVariableDependencySorter.sort(vars, stylesheetNamespaces);
     }
 
 

@@ -241,7 +241,7 @@ public class ModelBuilder {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, false));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, false, context.namespaces()));
             }
             return rules;
         }
@@ -252,7 +252,7 @@ public class ModelBuilder {
         for (String subPattern : subPatterns) {
             XPathNode parsedAst;
             try {
-                parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), context.namespaces());
             } catch (XsltStaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
@@ -275,7 +275,7 @@ public class ModelBuilder {
                 }
                 int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
                 for (String mode : modes) {
-                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, hasExplicitPriority));
+                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, hasExplicitPriority, context.namespaces()));
                 }
             }
         }
@@ -395,6 +395,7 @@ public class ModelBuilder {
     }
 
     public KeyDefinition parseKey(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "match", "use", "composite", "collation"), context.version(), context.attributeOverrides());
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
@@ -435,9 +436,8 @@ public class ModelBuilder {
         if (!use.isEmpty() && hasContent) {
             throw new XsltStaticError("XTSE1205", "xsl:key cannot have both use attribute and content");
         }
-        Map<String, String> keyNs = store.getInScopeNamespaces(elemId);
-        XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), keyNs);
-        XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), keyNs) : null;
+        XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), context.namespaces());
+        XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), context.namespaces()) : null;
         boolean composite = false;
         if (context.hasAttribute(store, elemId, "composite")) {
             String compVal = context.getAttribute(store, elemId, "composite").trim();
@@ -451,6 +451,7 @@ public class ModelBuilder {
     }
 
     public AccumulatorDefinition parseAccumulator(FlatNodeStore store, int elemId, int importPrecedence, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         for (LoaderUtils.NodeAttribute attr : LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides())) {
             String aname = attr.qName();
             if (!aname.startsWith("xmlns") && !aname.startsWith("xml:")) {
@@ -506,7 +507,7 @@ public class ModelBuilder {
 
         String asType = context.hasAttribute(store, elemId, "as") ? context.getAttribute(store, elemId, "as").trim() : null;
         SequenceType asSeqType = asType != null ? LoaderUtils.parseSequenceType(asType, store, elemId, context.xpathDefaultNamespace()) : null;
-        XPathNode initAst = LoaderUtils.parseXPath(initialValue, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+        XPathNode initAst = LoaderUtils.parseXPath(initialValue, context.xpathDefaultNamespace(), context.namespaces());
 
         List<AccumulatorRule> rules = new ArrayList<>();
         for (int rChild = store.getFirstChild(elemId); rChild != NodeStore.NULL_NODE; rChild = store.getNextSibling(rChild)) {
@@ -546,8 +547,9 @@ public class ModelBuilder {
                     }
                 }
 
+                ParseContext ruleContext = context.withElementScope(store, rChild);
                 String select = context.hasAttribute(store, rChild, "select") ? context.getAttribute(store, rChild, "select").trim() : null;
-                XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
+                XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, ruleContext.xpathDefaultNamespace(), ruleContext.namespaces()) : null;
                 List<XsltInstruction> body = null;
 
                 boolean hasChildren = false;
@@ -562,11 +564,11 @@ public class ModelBuilder {
                     throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule cannot have both a select attribute and child instructions");
                 }
                 if (select == null && hasChildren) {
-                    body = instructionBuilder.parseInstructionList(store, rChild, context);
+                    body = instructionBuilder.parseInstructionList(store, rChild, ruleContext);
                 }
 
                 for (String subPattern : LoaderUtils.splitUnionPatterns(match)) {
-                    XPathNode parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), store.getInScopeNamespaces(rChild));
+                    XPathNode parsedAst = XPathParser.parse(subPattern, ruleContext.xpathDefaultNamespace(), ruleContext.namespaces());
                     checkNoVariableNamed(parsedAst, "value", "Variable $value cannot be referenced in accumulator-rule match pattern");
                     for (XPathNode branchAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
                         double priority = PriorityCalculator.calculateDefaultPriority(branchAst);

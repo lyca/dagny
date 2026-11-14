@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.List;
+import java.util.Map;
 
 public record VariableInstruction(
         String name,
@@ -17,15 +18,25 @@ public record VariableInstruction(
         String baseUri,
         boolean backwardsCompatible,
         boolean required,
-        boolean isParam
+        boolean isParam,
+        Map<String, String> inScopeNamespaces,
+        String xpathDefaultNamespace
 ) implements XsltInstruction {
 
+    public VariableInstruction {
+        inScopeNamespaces = inScopeNamespaces != null ? Map.copyOf(inScopeNamespaces) : Map.of();
+    }
+
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible, boolean required, boolean isParam) {
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, Map.of(), null);
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, false, false);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, false, false, Map.of(), null);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false, false, false);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false, false, false, Map.of(), null);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent) {

@@ -400,7 +400,7 @@ final class TemplateDispatchCompiler {
 
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
-                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
+                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), r.inScopeNamespaces(), stylesheet), cdXPathNode);
                         cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
                         cob.ifeq(nextRule);
 

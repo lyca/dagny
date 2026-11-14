@@ -61,7 +61,13 @@ public final class RuleBook {
 
             XPathNode ast = rule.patternAst();
             if (ast == null && rule.matchPattern() != null) {
-                Map<String, String> ns = stylesheet.namespaces();
+                Map<String, String> ns = new HashMap<>();
+                if (stylesheet.namespaces() != null) {
+                    ns.putAll(stylesheet.namespaces());
+                }
+                if (rule.inScopeNamespaces() != null) {
+                    ns.putAll(rule.inScopeNamespaces());
+                }
                 ast = (ns != null && !ns.isEmpty())
                         ? XPathParser.parse(rule.matchPattern(), rule.xpathDefaultNamespace(), ns)
                         : XPathParser.parse(rule.matchPattern(), rule.xpathDefaultNamespace());

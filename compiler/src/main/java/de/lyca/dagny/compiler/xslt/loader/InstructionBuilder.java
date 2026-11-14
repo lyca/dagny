@@ -395,6 +395,7 @@ public class InstructionBuilder {
     }
 
     public MergeSourceDefinition parseMergeSource(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "for-each-item", "for-each-source", "for-each-stream", "select", "sort-before-merge", "streamable", "use-accumulators", "validation", "type"), context.version(), context.attributeOverrides());
 
         String name = context.hasAttribute(store, elemId, "name") ? context.getAttribute(store, elemId, "name").trim() : null;
@@ -459,13 +460,14 @@ public class InstructionBuilder {
         if (baseUri == null || baseUri.isEmpty()) {
             baseUri = context.baseUri();
         }
-        XPathNode forEachItemAst = (forEachItem != null && !forEachItem.isEmpty()) ? LoaderUtils.parseXPath(forEachItem, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
-        XPathNode forEachSourceAst = (forEachSource != null && !forEachSource.isEmpty()) ? LoaderUtils.parseXPath(forEachSource, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
-        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
+        XPathNode forEachItemAst = (forEachItem != null && !forEachItem.isEmpty()) ? LoaderUtils.parseXPath(forEachItem, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        XPathNode forEachSourceAst = (forEachSource != null && !forEachSource.isEmpty()) ? LoaderUtils.parseXPath(forEachSource, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         return new MergeSourceDefinition(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst, select, selectAst, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
     }
 
     public MergeKeyDefinition parseMergeKey(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "lang", "order", "collation", "data-type", "case-order"), context.version(), context.attributeOverrides());
 
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
@@ -483,7 +485,7 @@ public class InstructionBuilder {
         String dataType = context.hasAttribute(store, elemId, "data-type") ? context.getAttribute(store, elemId, "data-type").trim() : null;
 
         String caseOrder = context.hasAttribute(store, elemId, "case-order") ? context.getAttribute(store, elemId, "case-order").trim() : null;
-        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
         return new MergeKeyDefinition(select, selectAst, lang, order, collation, dataType, caseOrder, children);
     }
 
@@ -799,7 +801,7 @@ public class InstructionBuilder {
         XPathNode groupStartingWithAst = null;
         if (groupStartingWith != null) {
             try {
-                groupStartingWithAst = XPathParser.parse(groupStartingWith, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                groupStartingWithAst = XPathParser.parse(groupStartingWith, context.xpathDefaultNamespace(), context.namespaces());
             } catch (XsltStaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
@@ -814,7 +816,7 @@ public class InstructionBuilder {
         XPathNode groupEndingWithAst = null;
         if (groupEndingWith != null) {
             try {
-                groupEndingWithAst = XPathParser.parse(groupEndingWith, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                groupEndingWithAst = XPathParser.parse(groupEndingWith, context.xpathDefaultNamespace(), context.namespaces());
             } catch (XsltStaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
@@ -885,35 +887,36 @@ public class InstructionBuilder {
     }
 
     public SortInstruction parseSort(FlatNodeStore store, int elemId, boolean isFirstSort, ParseContext context) {
-        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "order", "collation", "data-type", "case-order", "lang", "stable"), context.version(), context.attributeOverrides());
-        if (context.hasAttribute(store, elemId, "stable")) {
+        ParseContext sortContext = context.withElementScope(store, elemId);
+        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "order", "collation", "data-type", "case-order", "lang", "stable"), sortContext.version(), sortContext.attributeOverrides());
+        if (sortContext.hasAttribute(store, elemId, "stable")) {
             if (!isFirstSort) {
                 throw new XsltStaticError("XTSE1017", "stable attribute only allowed on first xsl:sort");
             }
-            String stable = context.getAttribute(store, elemId, "stable").trim();
+            String stable = sortContext.getAttribute(store, elemId, "stable").trim();
             if (!"yes".equals(stable) && !"no".equals(stable) && !"true".equals(stable) && !"false".equals(stable) && !"1".equals(stable) && !"0".equals(stable)) {
                 throw new XsltStaticError("XTSE0020", "invalid value for stable attribute: " + stable);
             }
         }
-        List<XsltInstruction> body = parseInstructionList(store, elemId, context);
-        String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
+        List<XsltInstruction> body = parseInstructionList(store, elemId, sortContext);
+        String select = sortContext.hasAttribute(store, elemId, "select") ? sortContext.getAttribute(store, elemId, "select").trim() : null;
         if (select != null && !body.isEmpty()) {
             throw new XsltStaticError("XTSE1015", "xsl:sort must not have both select attribute and a non-empty sequence constructor");
         }
         if (select == null && body.isEmpty()) {
             select = ".";
         }
-        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, sortContext.xpathDefaultNamespace(), sortContext.namespaces()) : null;
         if (selectAst == null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.selectAst() != null && (seq.children() == null || seq.children().isEmpty())) {
             selectAst = seq.selectAst();
             body = List.of();
         }
-        String order = context.hasAttribute(store, elemId, "order") ? context.getAttribute(store, elemId, "order").trim() : "ascending";
-        String dataType = context.hasAttribute(store, elemId, "data-type") ? context.getAttribute(store, elemId, "data-type").trim() : null;
-        String caseOrder = context.hasAttribute(store, elemId, "case-order") ? context.getAttribute(store, elemId, "case-order").trim() : null;
-        String lang = context.hasAttribute(store, elemId, "lang") ? context.getAttribute(store, elemId, "lang").trim() : null;
-        String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;
-        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, body);
+        String order = sortContext.hasAttribute(store, elemId, "order") ? sortContext.getAttribute(store, elemId, "order").trim() : "ascending";
+        String dataType = sortContext.hasAttribute(store, elemId, "data-type") ? sortContext.getAttribute(store, elemId, "data-type").trim() : null;
+        String caseOrder = sortContext.hasAttribute(store, elemId, "case-order") ? sortContext.getAttribute(store, elemId, "case-order").trim() : null;
+        String lang = sortContext.hasAttribute(store, elemId, "lang") ? sortContext.getAttribute(store, elemId, "lang").trim() : null;
+        String collation = sortContext.hasAttribute(store, elemId, "collation") ? sortContext.getAttribute(store, elemId, "collation").trim() : null;
+        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, body, sortContext.namespaces(), sortContext.xpathDefaultNamespace());
     }
 
     public IfInstruction parseIf(FlatNodeStore store, int elemId, ParseContext context) {
@@ -945,20 +948,22 @@ public class InstructionBuilder {
                     if (seenOtherwise) {
                         throw new XsltStaticError("XTSE0010", "xsl:when cannot follow xsl:otherwise");
                     }
-                    LoaderUtils.validateAllowedAttributes(store, c, Set.of("test"), context.version(), context.attributeOverrides());
-                    if (!context.hasAttribute(store, c, "test") || context.getAttribute(store, c, "test").trim().isEmpty()) {
+                    ParseContext whenContext = context.withElementScope(store, c);
+                    LoaderUtils.validateAllowedAttributes(store, c, Set.of("test"), whenContext.version(), whenContext.attributeOverrides());
+                    if (!whenContext.hasAttribute(store, c, "test") || whenContext.getAttribute(store, c, "test").trim().isEmpty()) {
                         throw new XsltStaticError("XTSE0010", "xsl:when must have a test attribute");
                     }
-                    String test = context.getAttribute(store, c, "test").trim();
-                    XPathNode testAst = LoaderUtils.parseXPath(test, context.xpathDefaultNamespace(), context.namespaces());
-                    whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, parseInstructionList(store, c, context)));
+                    String test = whenContext.getAttribute(store, c, "test").trim();
+                    XPathNode testAst = LoaderUtils.parseXPath(test, whenContext.xpathDefaultNamespace(), whenContext.namespaces());
+                    whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, parseInstructionList(store, c, whenContext)));
                 } else if ("otherwise".equals(local)) {
                     if (seenOtherwise) {
                         throw new XsltStaticError("XTSE0010", "xsl:choose can have at most one xsl:otherwise");
                     }
-                    LoaderUtils.validateAllowedAttributes(store, c, Set.of(), context.version(), context.attributeOverrides());
+                    ParseContext otherwiseContext = context.withElementScope(store, c);
+                    LoaderUtils.validateAllowedAttributes(store, c, Set.of(), otherwiseContext.version(), otherwiseContext.attributeOverrides());
                     seenOtherwise = true;
-                    otherwise = parseInstructionList(store, c, context);
+                    otherwise = parseInstructionList(store, c, otherwiseContext);
                 } else {
                     throw new XsltStaticError("XTSE0010", "Element <xsl:" + local + "> is not permitted inside xsl:choose");
                 }
@@ -1109,7 +1114,7 @@ public class InstructionBuilder {
         if (isTopLevel && isParam && required && !isStatic && visibility != null && !"public".equals(visibility) && !"final".equals(visibility) && !"abstract".equals(visibility)) {
             throw new XsltStaticError("XTSE0090", "Required stylesheet/package parameter cannot have visibility '" + visibility + "' (must be public, final, or abstract)");
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible, required, isParam);
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible, required, isParam, varContext.namespaces(), varContext.xpathDefaultNamespace());
     }
 
     public MessageInstruction parseMessage(FlatNodeStore store, int elemId, ParseContext context) {
@@ -1149,10 +1154,11 @@ public class InstructionBuilder {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "catch".equals(store.getLocalName(c))) {
                     inCatch = true;
                     LoaderUtils.validateAllowedAttributes(store, c, Set.of("errors", "select"), context.version(), context.attributeOverrides());
-                    String errors = context.hasAttribute(store, c, "errors") ? context.getAttribute(store, c, "errors").trim() : "*";
-                    String catchSelect = context.hasAttribute(store, c, "select") ? context.getAttribute(store, c, "select").trim() : null;
-                    XPathNode catchSelectAst = catchSelect != null ? LoaderUtils.parseXPath(catchSelect, context.xpathDefaultNamespace(), context.namespaces()) : null;
-                    List<XsltInstruction> catchBody = parseInstructionList(store, c, context);
+                    ParseContext catchContext = context.withElementScope(store, c);
+                    String errors = catchContext.hasAttribute(store, c, "errors") ? catchContext.getAttribute(store, c, "errors").trim() : "*";
+                    String catchSelect = catchContext.hasAttribute(store, c, "select") ? catchContext.getAttribute(store, c, "select").trim() : null;
+                    XPathNode catchSelectAst = catchSelect != null ? LoaderUtils.parseXPath(catchSelect, catchContext.xpathDefaultNamespace(), catchContext.namespaces()) : null;
+                    List<XsltInstruction> catchBody = parseInstructionList(store, c, catchContext);
                     if (catchSelect != null && !catchBody.isEmpty()) {
                         throw new XsltStaticError("XTSE3150", LoaderUtils.getSourceLocation(store, c), "xsl:catch with select attribute must have empty content");
                     }
@@ -1312,6 +1318,7 @@ public class InstructionBuilder {
     }
 
     public OnCompletionInstruction parseOnCompletion(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;

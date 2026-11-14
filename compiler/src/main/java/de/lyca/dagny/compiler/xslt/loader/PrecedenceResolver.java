@@ -238,7 +238,7 @@ public final class PrecedenceResolver {
             try {
                 backwardsCompatible = Double.parseDouble(loaded.version()) < 2.0;
             } catch (Exception ignored) {}
-            TemplateRule rule = new TemplateRule("/", patternAst, priority, loaded.defaultMode(), null, body, thisPrecedence, minImportPrecedence, ruleDeclId, null, context.xpathDefaultNamespace(), null, false, null, null, loaded.defaultCollation(), context.baseUri(), backwardsCompatible, null, false);
+            TemplateRule rule = new TemplateRule("/", patternAst, priority, loaded.defaultMode(), null, body, thisPrecedence, minImportPrecedence, ruleDeclId, null, context.xpathDefaultNamespace(), null, false, null, null, loaded.defaultCollation(), context.baseUri(), backwardsCompatible, null, false, context.namespaces());
             templates.add(rule);
             localModuleInstructions.addAll(body);
         }
