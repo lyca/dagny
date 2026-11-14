@@ -4,20 +4,25 @@ import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.CompositeSequence;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
@@ -26,23 +31,25 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.RangeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.TimeValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.xdm.XdmNode;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Runtime execution helper for compiled XPath arithmetic, comparisons, and simple path steps.
+ * Canonical runtime execution helper for compiled and interpreted XPath arithmetic,
+ * comparisons, and simple path steps.
  */
 public final class TransformExpressionHelper {
 
@@ -89,14 +96,17 @@ public final class TransformExpressionHelper {
     private static Sequence selectStreamedChildElements(StreamedNodeItem sni, String localName, String uri) {
         if (sni.nodeKind() == NodeKind.ELEMENT && sni.streamContext() != null && sni.streamContext().cursor() != null) {
             try {
-                de.lyca.dagny.runtime.streaming.StreamContext sCtx = sni.streamContext();
+                StreamContext sCtx = sni.streamContext();
                 int parentDepth = sni.depth();
-                java.util.List<Item> children = new java.util.ArrayList<>();
+                List<Item> children = new ArrayList<>();
                 while (sCtx.nextChildElement(parentDepth)) {
                     StreamedNodeItem childItem = sCtx.currentNode();
                     int chDepth = sCtx.depth();
-                    boolean match = (localName == null || localName.equals(childItem.localName())) &&
-                                    (uri == null || uri.isEmpty() || uri.equals(childItem.uri()));
+                    boolean match = localName == null ||
+                            (localName.equals(childItem.localName()) &&
+                             (uri == null || uri.isEmpty()
+                                     ? (childItem.uri() == null || childItem.uri().isEmpty())
+                                     : uri.equals(childItem.uri())));
                     if (match) {
                         NodeItem materialized = sCtx.cursor().materializeSnapshotSubtree();
                         children.add(materialized);
@@ -136,131 +146,186 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildElements(Controller controller, NodeStore store, int contextNode) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, null, null);
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    return selectStreamedChildElements(sni, null, null);
+                }
             }
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elements());
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.CHILD, s, id, NodeFilters.elements());
     }
 
     public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, localName, null);
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    return selectStreamedChildElements(sni, localName, null);
+                }
             }
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
+                    st.getNodeKind(curr) == NodeKind.ELEMENT &&
+                    localName.equals(st.getLocalName(curr)) &&
+                    (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                localName.equals(st.getLocalName(curr)) &&
-                (st.getUri(curr) == null || st.getUri(curr).isEmpty()));
     }
 
     public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, localName, uri);
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    return selectStreamedChildElements(sni, localName, uri);
+                }
             }
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
+                    st.getNodeKind(curr) == NodeKind.ELEMENT &&
+                    localName.equals(st.getLocalName(curr)) &&
+                    Objects.equals(uri, st.getUri(curr)));
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.CHILD, s, id, (st, curr) ->
-                st.getNodeKind(curr) == NodeKind.ELEMENT &&
-                localName.equals(st.getLocalName(curr)) &&
-                Objects.equals(uri, st.getUri(curr)));
     }
 
     public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                for (StreamedNodeItem attr : sni.attributes()) {
-                    if (localName.equals(attr.localName())) {
-                        return attr;
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    for (StreamedNodeItem attr : sni.attributes()) {
+                        if (localName.equals(attr.localName()) && (attr.uri() == null || attr.uri().isEmpty())) {
+                            return attr;
+                        }
                     }
+                    return Sequence.empty();
                 }
-                return Sequence.empty();
             }
-        }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        int attr = s.getFirstAttribute(id);
-        while (attr != -1) {
-            if (localName.equals(s.getLocalName(attr)) && (s.getUri(attr) == null || s.getUri(attr).isEmpty())) {
-                return NodeSequence.of(s, new int[]{attr}, 1);
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            int attr = s.getFirstAttribute(id);
+            while (attr != -1) {
+                if (localName.equals(s.getLocalName(attr)) && (s.getUri(attr) == null || s.getUri(attr).isEmpty())) {
+                    return NodeSequence.of(s, new int[]{attr}, 1);
+                }
+                attr = s.getNextAttribute(attr);
             }
-            attr = s.getNextAttribute(attr);
+            return Sequence.empty();
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        return Sequence.empty();
     }
 
     public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                for (StreamedNodeItem attr : sni.attributes()) {
-                    if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
-                        return attr;
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    for (StreamedNodeItem attr : sni.attributes()) {
+                        if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
+                            return attr;
+                        }
                     }
+                    return Sequence.empty();
                 }
-                return Sequence.empty();
             }
-        }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        int attr = s.getFirstAttribute(id);
-        while (attr != -1) {
-            if (localName.equals(s.getLocalName(attr)) && Objects.equals(uri, s.getUri(attr))) {
-                return NodeSequence.of(s, new int[]{attr}, 1);
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            int attr = s.getFirstAttribute(id);
+            while (attr != -1) {
+                if (localName.equals(s.getLocalName(attr)) && Objects.equals(uri, s.getUri(attr))) {
+                    return NodeSequence.of(s, new int[]{attr}, 1);
+                }
+                attr = s.getNextAttribute(attr);
             }
-            attr = s.getNextAttribute(attr);
+            return Sequence.empty();
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        return Sequence.empty();
     }
 
     public static Sequence selectAllAttributes(Controller controller, NodeStore store, int contextNode) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                List<StreamedNodeItem> attrs = sni.attributes();
-                if (attrs.isEmpty()) return Sequence.empty();
-                return Sequence.of(attrs.toArray(Item[]::new));
+        try {
+            if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+                StreamedNodeItem sni = controller.currentStreamedNode();
+                if (sni != null) {
+                    List<StreamedNodeItem> attrs = sni.attributes();
+                    if (attrs.isEmpty()) return Sequence.empty();
+                    return Sequence.of(attrs.toArray(Item[]::new));
+                }
             }
+            NodeStore s = resolveStore(controller, store, contextNode);
+            int id = resolveNodeId(controller, store, contextNode);
+            return AxisNavigator.select(AxisKind.ATTRIBUTE, s, id, NodeFilters.attributes());
+        } catch (XsltException e) {
+            if (controller != null && controller.messageDepth() > 0) return Sequence.empty();
+            throw e;
         }
-        NodeStore s = resolveStore(controller, store, contextNode);
-        int id = resolveNodeId(controller, store, contextNode);
-        return AxisNavigator.select(AxisKind.ATTRIBUTE, s, id, NodeFilters.attributes());
     }
 
-    // --- Basic Arithmetic (+, -, *, div) ---
+    // --- Arithmetic (+, -, *, div, idiv, mod) ---
 
-    public enum ArithmeticOp { PLUS, MINUS, MULTIPLY, DIV }
+    public enum ArithmeticOp { PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD }
 
     public static Sequence add(Controller ctrl, Sequence left, Sequence right) {
-        return arithmetic(ctrl, left, right, ArithmeticOp.PLUS);
+        try {
+            return arithmetic(ctrl, left, right, ArithmeticOp.PLUS);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence subtract(Controller ctrl, Sequence left, Sequence right) {
-        return arithmetic(ctrl, left, right, ArithmeticOp.MINUS);
+        try {
+            return arithmetic(ctrl, left, right, ArithmeticOp.MINUS);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence multiply(Controller ctrl, Sequence left, Sequence right) {
-        return arithmetic(ctrl, left, right, ArithmeticOp.MULTIPLY);
+        try {
+            return arithmetic(ctrl, left, right, ArithmeticOp.MULTIPLY);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence divide(Controller ctrl, Sequence left, Sequence right) {
-        return arithmetic(ctrl, left, right, ArithmeticOp.DIV);
+        try {
+            return arithmetic(ctrl, left, right, ArithmeticOp.DIV);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence arithmetic(Controller ctrl, Sequence left, Sequence right, ArithmeticOp op) {
-        boolean bc = ctrl != null && ctrl.isBackwardsCompatible();
+        Controller effective = ctrl != null ? ctrl : Controller.current();
+        boolean bc = effective != null && effective.isBackwardsCompatible();
+        return arithmetic(left, right, op, bc);
+    }
+
+    public static Sequence arithmetic(Sequence left, Sequence right, ArithmeticOp op, boolean bc) {
         if (left == null) left = Sequence.empty();
         if (right == null) right = Sequence.empty();
 
@@ -403,55 +468,84 @@ public final class TransformExpressionHelper {
                 case MINUS -> NumericOperations.subtract(al, ar);
                 case MULTIPLY -> NumericOperations.multiply(al, ar);
                 case DIV -> NumericOperations.divide(al, ar);
+                case IDIV -> NumericOperations.integerDivide(al, ar);
+                case MOD -> NumericOperations.mod(al, ar);
             };
         }
         throw new XsltTypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
     }
 
-    // --- Comparisons (=, !=, eq, ne) ---
+    // --- Comparisons (=, !=, <, <=, >, >=, eq, ne, lt, le, gt, ge) ---
+
+    public enum CompareOp { EQ, NE, LT, LE, GT, GE }
 
     public static Sequence generalEqual(Controller ctrl, Sequence left, Sequence right) {
-        return compare(ctrl, left, right, true, false);
+        try {
+            return compare(ctrl, left, right, CompareOp.EQ, false);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence generalNotEqual(Controller ctrl, Sequence left, Sequence right) {
-        return compare(ctrl, left, right, false, false);
+        try {
+            return compare(ctrl, left, right, CompareOp.NE, false);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence valueEqual(Controller ctrl, Sequence left, Sequence right) {
-        return compare(ctrl, left, right, true, true);
+        try {
+            return compare(ctrl, left, right, CompareOp.EQ, true);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
     public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) {
-        return compare(ctrl, left, right, false, true);
+        try {
+            return compare(ctrl, left, right, CompareOp.NE, true);
+        } catch (XsltException e) {
+            if (ctrl != null && ctrl.messageDepth() > 0) return Sequence.empty();
+            throw e;
+        }
     }
 
-    private static Sequence compare(Controller ctrl, Sequence left, Sequence right, boolean isEqualOp, boolean isValueComp) {
+    public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
+        Controller effective = ctrl != null ? ctrl : Controller.current();
+        boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());
+        String defColl = (effective != null && effective.defaultCollation() != null)
+                ? effective.defaultCollation()
+                : CollationContext.getDefaultCollation();
+        return compare(left, right, op, isValueComp, bc, defColl);
+    }
+
+    public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
         if (left == null) left = Sequence.empty();
         if (right == null) right = Sequence.empty();
-        if (left.isEmpty() || right.isEmpty()) {
-            return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
-        }
 
-        boolean bc = !isValueComp && (ctrl != null && ctrl.isBackwardsCompatible());
-        if (bc) {
+        boolean effectiveBc = !isValueComp && bc;
+        if (effectiveBc) {
+            boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
             boolean leftHasBool = left.size() == 1 && left.head() instanceof BooleanValue;
             boolean rightHasBool = right.size() == 1 && right.head() instanceof BooleanValue;
             if (leftHasBool || rightHasBool) {
                 boolean b1 = leftHasBool ? ((BooleanValue) left.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(left);
                 boolean b2 = rightHasBool ? ((BooleanValue) right.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(right);
-                return BooleanValue.of(isEqualOp ? b1 == b2 : b1 != b2);
-            }
-            boolean leftHasNode = containsNode(left);
-            boolean rightHasNode = containsNode(right);
-            if (!leftHasNode && !rightHasNode) {
-                double d1 = BuiltInFunctions.toDouble(left);
-                double d2 = BuiltInFunctions.toDouble(right);
-                if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                    return BooleanValue.of(!isEqualOp);
+                if (isEq) {
+                    return BooleanValue.of(op == CompareOp.EQ ? b1 == b2 : b1 != b2);
+                } else {
+                    return BooleanValue.of(testDouble(op, b1 ? 1.0 : 0.0, b2 ? 1.0 : 0.0));
                 }
-                return BooleanValue.of(isEqualOp ? d1 == d2 : d1 != d2);
             }
+        }
+
+        if (left.isEmpty() || right.isEmpty()) {
+            return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
         }
 
         Sequence atomLeft = XdmCoercion.atomize(left);
@@ -464,7 +558,76 @@ public final class TransformExpressionHelper {
             if (atomLeft.size() > 1 || atomRight.size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
             }
-            return BooleanValue.of(compareItems(atomLeft.head(), atomRight.head(), isEqualOp, ctrl, true));
+            return BooleanValue.of(compareAtomicPair(atomLeft.head(), atomRight.head(), op, true, false, defaultCollation));
+        }
+
+        // Fast-path: RangeSequence and CompositeSequence comparisons
+        if (atomLeft instanceof RangeSequence rL && atomRight instanceof RangeSequence rR) {
+            return BooleanValue.of(compareRangesFast(rL, rR, op));
+        } else if (atomRight instanceof RangeSequence rR) {
+            if (atomLeft instanceof CompositeSequence compL) {
+                for (Sequence subL : compL.sequences()) {
+                    if (compare(subL, rR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itL = atomLeft.iterate();
+            while (itL.hasNext()) {
+                Item l = itL.next();
+                Boolean res = compareRangeFast(l, rR, true, op, effectiveBc);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itR = rR.iterate();
+                    while (itR.hasNext()) {
+                        if (compareAtomicPair(l, itR.next(), op, false, effectiveBc, defaultCollation)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof RangeSequence rL) {
+            if (atomRight instanceof CompositeSequence compR) {
+                for (Sequence subR : compR.sequences()) {
+                    if (compare(rL, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itR = atomRight.iterate();
+            while (itR.hasNext()) {
+                Item r = itR.next();
+                Boolean res = compareRangeFast(r, rL, false, op, effectiveBc);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itL = rL.iterate();
+                    while (itL.hasNext()) {
+                        if (compareAtomicPair(itL.next(), r, op, false, effectiveBc, defaultCollation)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof CompositeSequence compL) {
+            for (Sequence subL : compL.sequences()) {
+                if (compare(subL, atomRight, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomRight instanceof CompositeSequence compR) {
+            for (Sequence subR : compR.sequences()) {
+                if (compare(atomLeft, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
         }
 
         SequenceIterator itL = atomLeft.iterate();
@@ -473,7 +636,7 @@ public final class TransformExpressionHelper {
             SequenceIterator itR = atomRight.iterate();
             while (itR.hasNext()) {
                 Item r = itR.next();
-                if (compareItems(l, r, isEqualOp, ctrl, false)) {
+                if (compareAtomicPair(l, r, op, false, effectiveBc, defaultCollation)) {
                     return BooleanValue.TRUE;
                 }
             }
@@ -481,44 +644,90 @@ public final class TransformExpressionHelper {
         return BooleanValue.FALSE;
     }
 
-    private static boolean containsNode(Sequence seq) {
-        if (seq instanceof NodeSequence ns) return !ns.isEmpty();
-        if (seq instanceof XdmNode) return true;
-        SequenceIterator it = seq.iterate();
-        while (it.hasNext()) {
-            if (it.next() instanceof XdmNode) return true;
-        }
-        return false;
+    private static boolean compareRangesFast(RangeSequence r1, RangeSequence r2, CompareOp op) {
+        long S1 = r1.start(), E1 = r1.end();
+        long S2 = r2.start(), E2 = r2.end();
+        if (S1 > E1 || S2 > E2) return false;
+        return switch (op) {
+            case EQ -> Math.max(S1, S2) <= Math.min(E1, E2);
+            case NE -> (S1 != E1) || (S2 != E2) || (S1 != S2);
+            case LT -> S1 < E2;
+            case LE -> S1 <= E2;
+            case GT -> E1 > S2;
+            case GE -> E1 >= S2;
+        };
     }
 
-    private static boolean compareItems(Item l, Item r, boolean isEqualOp, Controller ctrl, boolean isValueComp) {
-        if (isValueComp) {
-            if (l instanceof UntypedAtomic) {
-                l = StringValue.of(l.stringValue());
+    private static Boolean compareRangeFast(Item item, RangeSequence range, boolean itemOnLeft, CompareOp op, boolean bc) {
+        double v;
+        if (NumericOperations.isNumeric(item)) {
+            v = ((AtomicItem) item).asDouble();
+        } else if (!bc && item instanceof UntypedAtomic) {
+            try {
+                v = Double.parseDouble(item.stringValue());
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + item.stringValue(), e);
             }
-            if (r instanceof UntypedAtomic) {
-                r = StringValue.of(r.stringValue());
+        } else {
+            return null;
+        }
+
+        long S = range.start();
+        long E = range.end();
+        if (S > E) return false;
+
+        if (itemOnLeft) {
+            return switch (op) {
+                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case NE -> (S < E) || (v != S);
+                case LT -> v < E;
+                case LE -> v <= E;
+                case GT -> v > S;
+                case GE -> v >= S;
+            };
+        } else {
+            return switch (op) {
+                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case NE -> (S < E) || (v != S);
+                case LT -> S < v;
+                case LE -> S <= v;
+                case GT -> E > v;
+                case GE -> E >= v;
+            };
+        }
+    }
+
+    private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
+        if (isValueComp) {
+            if (l instanceof UntypedAtomic ua) {
+                l = StringValue.of(ua.stringValue());
+            }
+            if (r instanceof UntypedAtomic ua) {
+                r = StringValue.of(ua.stringValue());
             }
         }
 
         if (l instanceof QNameValue q1 && r instanceof QNameValue q2) {
-            return isEqualOp ? q1.equals(q2) : !q1.equals(q2);
+            if (op == CompareOp.EQ) {
+                return q1.equals(q2);
+            } else if (op == CompareOp.NE) {
+                return !q1.equals(q2);
+            }
+            throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
         }
 
-        boolean bc = !isValueComp && (ctrl != null && ctrl.isBackwardsCompatible());
-        if (bc) {
-            if (l instanceof BooleanValue || r instanceof BooleanValue) {
+        boolean effectiveBc = !isValueComp && bc;
+        if (effectiveBc) {
+            boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
+            if (isEq && (l instanceof BooleanValue || r instanceof BooleanValue)) {
                 boolean b1 = (l instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(l));
                 boolean b2 = (r instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(r));
-                return isEqualOp ? b1 == b2 : b1 != b2;
+                return op == CompareOp.EQ ? b1 == b2 : b1 != b2;
             }
-            if (NumericOperations.isNumeric(l) || NumericOperations.isNumeric(r)) {
+            if (NumericOperations.isNumeric(l) || NumericOperations.isNumeric(r) || !isEq) {
                 double d1 = NumericOperations.isNumeric(l) ? ((AtomicItem) l).asDouble() : BuiltInFunctions.toDouble(Sequence.of(l));
                 double d2 = NumericOperations.isNumeric(r) ? ((AtomicItem) r).asDouble() : BuiltInFunctions.toDouble(Sequence.of(r));
-                if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                    return !isEqualOp;
-                }
-                return isEqualOp ? d1 == d2 : d1 != d2;
+                return testDouble(op, d1, d2);
             }
         }
 
@@ -538,7 +747,12 @@ public final class TransformExpressionHelper {
         }
 
         if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
-            return isEqualOp ? b1.asBoolean() == b2.asBoolean() : b1.asBoolean() != b2.asBoolean();
+            if (op == CompareOp.EQ) {
+                return b1.asBoolean() == b2.asBoolean();
+            } else if (op == CompareOp.NE) {
+                return b1.asBoolean() != b2.asBoolean();
+            }
+            throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
         }
 
         if (l instanceof UntypedAtomic ua && (r instanceof DateTimeValue || r instanceof DateValue || r instanceof TimeValue || r instanceof DurationValue)) {
@@ -563,24 +777,16 @@ public final class TransformExpressionHelper {
         }
 
         if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2) {
-            int cmp = compareDateTime(dt1, dt2);
-            return isEqualOp ? cmp == 0 : cmp != 0;
+            return testInt(op, compareDateTime(dt1, dt2), 0);
         }
         if (l instanceof DateValue d1 && r instanceof DateValue d2) {
-            int cmp = compareDate(d1, d2);
-            return isEqualOp ? cmp == 0 : cmp != 0;
+            return testInt(op, compareDate(d1, d2), 0);
         }
         if (l instanceof TimeValue t1 && r instanceof TimeValue t2) {
-            int cmp = compareTime(t1, t2);
-            return isEqualOp ? cmp == 0 : cmp != 0;
+            return testInt(op, compareTime(t1, t2), 0);
         }
         if (l instanceof DurationValue dur1 && r instanceof DurationValue dur2) {
-            int m1 = dur1.totalMonths();
-            int m2 = dur2.totalMonths();
-            double s1 = dur1.totalSeconds();
-            double s2 = dur2.totalSeconds();
-            boolean eq = (m1 == m2 && Double.compare(s1, s2) == 0);
-            return isEqualOp ? eq : !eq;
+            return testInt(op, compareDuration(dur1, dur2, op), 0);
         }
 
         boolean lIsNum = NumericOperations.isNumeric(l);
@@ -588,49 +794,77 @@ public final class TransformExpressionHelper {
 
         if (lIsNum && rIsNum) {
             if (l instanceof DoubleValue || r instanceof DoubleValue || l instanceof FloatValue || r instanceof FloatValue) {
-                double d1 = ((AtomicItem) l).asDouble();
-                double d2 = ((AtomicItem) r).asDouble();
-                if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                    return !isEqualOp;
-                }
-                return isEqualOp ? d1 == d2 : d1 != d2;
+                return testDouble(op, ((AtomicItem) l).asDouble(), ((AtomicItem) r).asDouble());
             }
-            int cmp = NumericOperations.compare((AtomicItem) l, (AtomicItem) r);
-            return isEqualOp ? cmp == 0 : cmp != 0;
+            return testInt(op, NumericOperations.compare((AtomicItem) l, (AtomicItem) r), 0);
         }
         if (lIsNum && r instanceof UntypedAtomic) {
             try {
-                double d1 = ((AtomicItem) l).asDouble();
-                double d2 = Double.parseDouble(r.stringValue());
-                if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                    return !isEqualOp;
-                }
-                return isEqualOp ? d1 == d2 : d1 != d2;
+                return testDouble(op, ((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));
             } catch (NumberFormatException e) {
                 throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + r.stringValue(), e);
             }
         }
         if (rIsNum && l instanceof UntypedAtomic) {
             try {
-                double d1 = Double.parseDouble(l.stringValue());
-                double d2 = ((AtomicItem) r).asDouble();
-                if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                    return !isEqualOp;
-                }
-                return isEqualOp ? d1 == d2 : d1 != d2;
+                return testDouble(op, Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
             } catch (NumberFormatException e) {
                 throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + l.stringValue(), e);
             }
         }
-        if ((l instanceof StringValue || l instanceof UntypedAtomic || l instanceof AnyUriValue) &&
-            (r instanceof StringValue || r instanceof UntypedAtomic || r instanceof AnyUriValue)) {
-            Collation col = CollationRegistry.getCollation(ctrl != null ? ctrl.defaultCollation() : null);
-            int cmp = col.compare(l.stringValue(), r.stringValue());
-            return isEqualOp ? cmp == 0 : cmp != 0;
+
+        if (!effectiveBc) {
+            if (!isStringCompatible(l) || !isStringCompatible(r)) {
+                throw new XsltTypeError("XPTY0004", "Cannot compare incompatible atomic types: "
+                        + l.getClass().getSimpleName() + " and " + r.getClass().getSimpleName() + " in XPath 2.0+ mode");
+            }
         }
 
-        boolean eq = Objects.equals(l, r);
-        return isEqualOp ? eq : !eq;
+        Collation col = CollationRegistry.getCollation(defaultCollation);
+        return testInt(op, col.compare(l.stringValue(), r.stringValue()), 0);
+    }
+
+    private static boolean isStringCompatible(Item item) {
+        return item instanceof StringValue || item instanceof AnyUriValue || item instanceof UntypedAtomic || item instanceof DoeStringValue;
+    }
+
+    private static boolean testDouble(CompareOp op, double a, double b) {
+        return switch (op) {
+            case EQ -> a == b;
+            case NE -> a != b;
+            case LT -> a < b;
+            case LE -> a <= b;
+            case GT -> a > b;
+            case GE -> a >= b;
+        };
+    }
+
+    private static boolean testInt(CompareOp op, int a, int b) {
+        return switch (op) {
+            case EQ -> a == b;
+            case NE -> a != b;
+            case LT -> a < b;
+            case LE -> a <= b;
+            case GT -> a > b;
+            case GE -> a >= b;
+        };
+    }
+
+    private static int compareDuration(DurationValue dur1, DurationValue dur2, CompareOp op) {
+        if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+            return Integer.compare(dur1.totalMonths(), dur2.totalMonths());
+        }
+        if (dur1.durationType() == AtomicType.DAY_TIME_DURATION && dur2.durationType() == AtomicType.DAY_TIME_DURATION) {
+            return Double.compare(dur1.totalSeconds(), dur2.totalSeconds());
+        }
+        if (op == CompareOp.EQ || op == CompareOp.NE) {
+            int m1 = dur1.totalMonths();
+            int m2 = dur2.totalMonths();
+            double s1 = dur1.totalSeconds();
+            double s2 = dur2.totalSeconds();
+            return (m1 == m2 && Double.compare(s1, s2) == 0) ? 0 : 1;
+        }
+        throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
     }
 
     private static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {

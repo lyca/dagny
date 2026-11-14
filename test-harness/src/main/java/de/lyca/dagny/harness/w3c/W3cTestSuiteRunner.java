@@ -251,9 +251,6 @@ public final class W3cTestSuiteRunner {
                     return TestResult.success(tc.id(), actual, assertion.expectedDescription(), duration);
                 } else {
                     String truncatedActual = actual;
-                    if (System.getProperty("dagny.w3c.caseFilter") != null && !System.getProperty("dagny.w3c.caseFilter").isEmpty()) {
-                        System.err.println("FAILURE_ACTUAL: " + tc.id() + " actual=[" + (actual != null ? actual.replace("\n", "\\n") : "null") + "] expected=[" + (assertion.expectedDescription() != null ? assertion.expectedDescription().replace("\n", "\\n") : "") + "]");
-                    }
                     return TestResult.failure(
                             tc.id(), truncatedActual, assertion.expectedDescription(),
                             "Output did not match expected result", duration
@@ -274,9 +271,6 @@ public final class W3cTestSuiteRunner {
                 return TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration);
             } else {
                 String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                if (System.getProperty("dagny.w3c.caseFilter") != null && !System.getProperty("dagny.w3c.caseFilter").isEmpty()) {
-                    System.err.println("FAILURE_ERROR: " + tc.id() + " error=[" + errorCode + " / " + msg + "] expected=[" + (assertion != null ? assertion.expectedDescription() : tc.expectedOutput()) + "]");
-                }
                 if (msg != null && msg.length() > 500) {
                     msg = msg.substring(0, 500) + "...";
                 }
