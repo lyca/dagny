@@ -41,7 +41,7 @@ public final class ParamAndVariableHelper {
                 }
                 ctrl.currentFrame().setVariable(name, val);
             } catch (XsltException e) {
-                if ("XTDE0640".equals(e.errorCode()) || e instanceof de.lyca.dagny.runtime.error.StaticError
+                if (("XTDE0640".equals(e.errorCode()) && isGlobal) || e instanceof de.lyca.dagny.runtime.error.StaticError
                         || (e.errorCode() != null && (e.errorCode().startsWith("XPST") || e.errorCode().startsWith("XTSE")))) {
                     throw e;
                 }

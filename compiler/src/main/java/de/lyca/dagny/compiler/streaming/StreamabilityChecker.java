@@ -137,7 +137,7 @@ public final class StreamabilityChecker {
 
     public static void checkAccumulator(AccumulatorDefinition acc) {
         if (acc.initialValueAst() != null) {
-            StreamabilityType initType = analyze(acc.initialValueAst(), StreamabilityType.GROUNDED_MOTIONLESS, true, true);
+            StreamabilityType initType = analyze(acc.initialValueAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true);
             if (initType.isConsuming() || !initType.isGrounded()) {
                 throw new XsltStaticError("XTSE3430", "Initial-value expression of streamable accumulator must be motionless: " + acc.initialValue());
             }
@@ -1155,7 +1155,7 @@ public final class StreamabilityChecker {
 
         if (node instanceof PathExpr path) {
             StreamabilityType curr = path.isAbsolute()
-                    ? StreamabilityType.STRIDING_MOTIONLESS
+                    ? (contextType.isGrounded() ? StreamabilityType.GROUNDED_MOTIONLESS : StreamabilityType.STRIDING_MOTIONLESS)
                     : (path.initialExpr() != null ? analyze(path.initialExpr(), contextType, inStreamableContext, inStreamableMode, postDescent) : contextType);
 
             for (StepExpr step : path.steps()) {
@@ -1255,6 +1255,9 @@ public final class StreamabilityChecker {
                 return analyze(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
             }
             if ("last".equals(name) && fn.arguments().isEmpty()) {
+                if (contextType.isGrounded() || contextType.isClimbing()) {
+                    return StreamabilityType.GROUNDED_MOTIONLESS;
+                }
                 return new StreamabilityType(StreamingPosture.GROUNDED, StreamingSweep.FREE_RANGING);
             }
             if ("current-group".equals(name) && fn.arguments().isEmpty()) {
@@ -1360,7 +1363,7 @@ public final class StreamabilityChecker {
             return StreamabilityType.GROUNDED_MOTIONLESS;
         }
 
-        if (axis == Axis.ATTRIBUTE) {
+        if (axis == Axis.ATTRIBUTE || axis == Axis.NAMESPACE) {
             StreamabilityType attrType = StreamabilityType.GROUNDED_MOTIONLESS;
             for (XPathNode pred : step.predicates()) {
                 StreamabilityType pType = analyze(pred, attrType, inStreamableContext, inStreamableMode);
