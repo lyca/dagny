@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.IntConsumer;
@@ -260,7 +261,7 @@ public final class NodeSequence implements Sequence {
                 case "time" -> TimeValue.of(str);
                 case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
                      "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-                     "positiveInteger" -> IntegerValue.of((long) Double.parseDouble(str));
+                     "positiveInteger" -> parseIntegerSubtype(str, type, raw, targetType);
                 case "decimal" -> DecimalValue.of(new BigDecimal(str));
                 case "float" -> {
                     if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
@@ -291,7 +292,66 @@ public final class NodeSequence implements Sequence {
                     || "dayTimeDuration".equals(type) || "yearMonthDuration".equals(type) || "time".equals(type)) {
                 throw new XsltDynamicError("FODT0001", "Invalid " + type + ": " + raw, e);
             }
-            return UntypedAtomic.of(raw);
+            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType, e);
         }
+    }
+
+    private static IntegerItem parseIntegerSubtype(String str, String type, String raw, String targetType) {
+        if (!isValidIntegerLexical(str)) {
+            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
+        }
+        try {
+            long val = Long.parseLong(str);
+            boolean valid = switch (type) {
+                case "integer", "long" -> true;
+                case "nonPositiveInteger" -> val <= 0;
+                case "negativeInteger" -> val < 0;
+                case "int" -> val >= Integer.MIN_VALUE && val <= Integer.MAX_VALUE;
+                case "short" -> val >= Short.MIN_VALUE && val <= Short.MAX_VALUE;
+                case "byte" -> val >= Byte.MIN_VALUE && val <= Byte.MAX_VALUE;
+                case "nonNegativeInteger", "unsignedLong" -> val >= 0;
+                case "unsignedInt" -> val >= 0 && val <= 0xFFFFFFFFL;
+                case "unsignedShort" -> val >= 0 && val <= 0xFFFFL;
+                case "unsignedByte" -> val >= 0 && val <= 0xFFL;
+                case "positiveInteger" -> val > 0;
+                default -> false;
+            };
+            if (!valid) {
+                throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
+            }
+            return IntegerItem.of(val);
+        } catch (NumberFormatException _) {
+            BigInteger bi = new BigInteger(str);
+            boolean valid = switch (type) {
+                case "integer" -> true;
+                case "nonPositiveInteger" -> bi.signum() <= 0;
+                case "negativeInteger" -> bi.signum() < 0;
+                case "nonNegativeInteger" -> bi.signum() >= 0;
+                case "positiveInteger" -> bi.signum() > 0;
+                case "unsignedLong" -> bi.signum() >= 0 && bi.bitLength() <= 64;
+                default -> false;
+            };
+            if (!valid) {
+                throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
+            }
+            return IntegerItem.of(bi);
+        }
+    }
+
+    private static boolean isValidIntegerLexical(String s) {
+        if (s.isEmpty()) {
+            return false;
+        }
+        int start = (s.charAt(0) == '+' || s.charAt(0) == '-') ? 1 : 0;
+        if (start >= s.length()) {
+            return false;
+        }
+        for (int i = start; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 }
