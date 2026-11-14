@@ -1,6 +1,7 @@
-# ----------------------------------------------------------------------------------
 # Dágny W3C Test Conformance - Expected Pass List
-# Total passing test cases: 10397
+# Generated: 2026-11-14T15:55:24.399665465Z
+# Total passing test cases: 10474
+# ----------------------------------------------------------------------------------
 accept-001
 accept-001a
 accept-002
@@ -457,6 +458,7 @@ available-system-properties-025
 available-system-properties-026
 available-system-properties-027
 available-system-properties-028
+available-system-properties-101
 avt-0101
 avt-0201
 avt-0202
@@ -552,6 +554,7 @@ axes-058
 axes-059
 axes-060
 axes-061
+axes-062
 axes-063
 axes-064
 axes-065
@@ -690,9 +693,11 @@ axes-198
 axes-199
 axes-200
 axes-201
+axes-202
 backwards-009
 backwards-010
 backwards-011
+backwards-012
 backwards-014
 backwards-015
 backwards-016
@@ -709,6 +714,7 @@ backwards-026
 backwards-028
 backwards-029
 backwards-030
+backwards-031
 backwards-032
 backwards-033
 backwards-034
@@ -1517,6 +1523,7 @@ cvt-003
 cvt-004
 cvt-005
 cvt-006
+cvt-007
 cvt-008
 cvt-009
 cvt-010
@@ -1748,12 +1755,21 @@ document-0106
 document-0107
 document-0108
 document-0109
+document-0110
+document-0111
+document-0112
 document-0113
 document-0114
 document-0115
 document-0116
 document-0117
+document-0118
+document-0119
+document-0120
 document-0201
+document-0202
+document-0203
+document-0204
 document-0301
 document-0302
 document-0303
@@ -1765,6 +1781,9 @@ document-0308
 document-0309
 document-0401
 document-0501
+document-0502
+document-0503
+document-0504
 document-0601
 document-0701
 document-0801
@@ -1783,6 +1802,7 @@ document-1301
 document-1401
 document-1501
 document-1502
+document-1503
 document-1601
 document-1901
 document-2002
@@ -1850,6 +1870,7 @@ element-0311
 element-0312
 element-0607
 element-0608
+embedded-stylesheet-018
 error-0010a
 error-0010aa
 error-0010ab
@@ -2303,7 +2324,6 @@ error-9001a
 error-FOAR0001a
 error-FOAR0001b
 error-FODC0002a
-error-FODC0002a-ignore
 error-FOER0001a
 error-FORG0001a
 error-FORG0006b
@@ -2536,6 +2556,8 @@ expression-4401
 expression-4402
 extension-functions-0101
 extension-functions-0102
+extension-functions-0103
+extension-functions-0104
 extension-functions-0105
 extension-functions-0106
 extension-functions-0201
@@ -2849,6 +2871,7 @@ function-1301
 function-1401
 function-1501
 function-1601
+function-2001
 function-2101
 function-2102
 function-2103
@@ -2868,13 +2891,19 @@ function-5011
 function-5012
 function-5013
 function-5014
+function-5015
+function-5015a
 function-5016
 function-5017
 function-5018
+function-available-0204
 function-available-0801
+function-available-1006
 function-available-1008
+function-available-1010
 function-available-1011
 function-available-1015
+function-available-1016
 function-available-1017
 function-lookup-001
 function-lookup-002
@@ -2891,6 +2920,7 @@ glob-cxt-item-006err
 glob-cxt-item-007
 glob-cxt-item-008
 glob-cxt-item-011
+glob-cxt-item-013
 higher-order-functions-001
 higher-order-functions-002
 higher-order-functions-003
@@ -3000,6 +3030,7 @@ id-033
 id-034
 id-035
 id-036
+id-037
 id-039
 id-040
 id-042
@@ -3211,6 +3242,7 @@ key-028
 key-029
 key-030
 key-031
+key-032
 key-033
 key-034
 key-035
@@ -3241,10 +3273,12 @@ key-061
 key-062
 key-063
 key-064
+key-065
 key-066
 key-067
 key-068
 key-069
+key-071
 key-072
 key-073
 key-074
@@ -4867,6 +4901,7 @@ override-m-021
 override-misc-001
 override-misc-002
 override-misc-003
+override-misc-006
 override-t-001
 override-t-002
 override-t-003
@@ -5198,6 +5233,7 @@ position-4001
 position-4101
 position-4102
 position-4103
+position-4104
 position-4105
 position-4201
 position-4301
@@ -6585,6 +6621,7 @@ result-document-1133
 result-document-1134
 result-document-1135
 result-document-1136
+result-document-1137
 result-document-1138
 result-document-1139
 result-document-1140
@@ -6838,6 +6875,8 @@ seqtor-043g
 seqtor-043h
 seqtor-043i
 seqtor-101
+sequence-0101
+sequence-0102
 sequence-0103
 sequence-0104
 sequence-0105
@@ -6846,6 +6885,7 @@ sequence-0107
 sequence-0108
 sequence-0109
 sequence-0110
+sequence-0111
 sequence-0112
 sequence-0113
 sequence-0114
@@ -6856,11 +6896,15 @@ sequence-0118
 sequence-0120
 sequence-0121
 sequence-0123
+sequence-0124
 sequence-0125
 sequence-0127
+sequence-0129
+sequence-0130
 sequence-0131
 sequence-0133
 sequence-0134
+sequence-0137a
 sequence-0138
 sequence-0139
 sequence-0201
@@ -8368,6 +8412,7 @@ snapshot-0111
 sort-001
 sort-002
 sort-003
+sort-004
 sort-005
 sort-006
 sort-007
@@ -8376,7 +8421,9 @@ sort-009
 sort-010
 sort-011
 sort-012
+sort-013
 sort-014
+sort-015
 sort-016
 sort-017
 sort-018
@@ -8410,6 +8457,7 @@ sort-047
 sort-048
 sort-049
 sort-050
+sort-051
 sort-052
 sort-053
 sort-054
@@ -8420,6 +8468,8 @@ sort-058
 sort-059
 sort-060
 sort-061
+sort-062
+sort-063
 sort-064
 sort-065
 sort-066
@@ -8867,6 +8917,7 @@ sx-MapExpr-003
 sx-MapExpr-004
 sx-MapExpr-005
 sx-MapExpr-006
+sx-MapExpr-007
 sx-MapExpr-008
 sx-MapExpr-009
 sx-MapExpr-101
@@ -9660,6 +9711,7 @@ system-property-006
 system-property-007
 system-property-008
 system-property-009
+system-property-010
 system-property-011
 system-property-013
 system-property-014a
@@ -9918,6 +9970,7 @@ use-when-0123
 use-when-0124
 use-when-0126
 use-when-0127b
+use-when-0128
 use-when-0129
 use-when-0130
 use-when-0131
@@ -9940,6 +9993,7 @@ use-when-0209
 use-when-0210
 use-when-0211
 use-when-0212
+use-when-0213
 use-when-0214
 use-when-0215
 use-when-0216
@@ -9999,6 +10053,7 @@ variable-0105
 variable-0106
 variable-0109
 variable-0110
+variable-0111
 variable-0112
 variable-0113
 variable-0114
@@ -10114,7 +10169,9 @@ version-016
 version-017
 version-018
 version-020
+version-021
 version-022
+version-023a
 version-024
 version-025
 version-025a
@@ -10415,6 +10472,7 @@ xslt-compat-006
 xslt-compat-007
 xslt-compat-008
 xslt-compat-009
+xslt-compat-010
 xslt-compat-011
 xslt-compat-012
 xslt-compat-013

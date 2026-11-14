@@ -231,7 +231,7 @@ public final class W3cTestSuiteRunner {
                         Sequence selSeq = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
                         if (selSeq != null && !selSeq.isEmpty() && selSeq.head() instanceof NodeItem ni) {
                             TransformRuntime.setInitialContextNode(ni.nodeId());
-                        } else {
+                        } else if (selSeq == null || selSeq.isEmpty()) {
                             TransformRuntime.setInitialContextNode(-1);
                         }
                     }

@@ -82,9 +82,14 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
             return eq;
         } catch (Exception e) {
             try {
+                String actNoDecl = actualOutput.replaceFirst("^<\\?xml\\s+[^?]*\\?>\\s*", "");
+                String expNoDecl = expectedXml.replaceFirst("^<\\?xml\\s+[^?]*\\?>\\s*", "");
+                if (actNoDecl.replaceAll("\\r\\n", "\n").trim().equals(expNoDecl.replaceAll("\\r\\n", "\n").trim())) {
+                    return true;
+                }
                 XmlTreeLoader loader = new XmlTreeLoader();
-                String act = actualOutput.startsWith("<?xml") ? actualOutput : "<?xml version=\"1.1\"?>\n" + actualOutput;
-                String exp = expectedXml.startsWith("<?xml") ? expectedXml : "<?xml version=\"1.1\"?>\n" + expectedXml;
+                String act = "<?xml version=\"1.1\"?><_frag_>" + actNoDecl + "</_frag_>";
+                String exp = "<?xml version=\"1.1\"?><_frag_>" + expNoDecl + "</_frag_>";
                 FlatNodeStore s1 = loader.load(new StringReader(act));
                 FlatNodeStore s2 = loader.load(new StringReader(exp));
                 return XdmCoercion.effectiveBooleanValue(
