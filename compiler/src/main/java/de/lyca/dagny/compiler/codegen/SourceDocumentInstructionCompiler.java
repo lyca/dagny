@@ -50,42 +50,7 @@ final class SourceDocumentInstructionCompiler {
             MethodTypeDesc analyzeStringType,
             Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
             Map<String, String> namedTemplateMethodMap,
-            Map<MergeInstruction, Integer> currentMergeIndexMap
-    ) {
-        emitSourceDocumentMethods(clb, thisClass, templateType, sourceDocumentList,
-                cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
-                cdXPathNode, cdAvt, cdDocumentRuntime, cdStreamingSourceRuntime,
-                cdStaxStreamCursor, cdStreamContext, constantPool, stylesheet,
-                forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
-                analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap, null);
-    }
-
-    static void emitSourceDocumentMethods(
-            ClassBuilder clb,
-            ClassDesc thisClass,
-            MethodTypeDesc templateType,
-            List<SourceDocumentInstruction> sourceDocumentList,
-            ClassDesc cdController,
-            ClassDesc cdNodeStore,
-            ClassDesc cdXmlSerializer,
-            ClassDesc cdCharSequence,
-            ClassDesc cdHelper,
-            ClassDesc cdXPathNode,
-            ClassDesc cdAvt,
-            ClassDesc cdDocumentRuntime,
-            ClassDesc cdStreamingSourceRuntime,
-            ClassDesc cdStaxStreamCursor,
-            ClassDesc cdStreamContext,
-            StylesheetConstantPool constantPool,
-            Stylesheet stylesheet,
-            Map<ForEachInstruction, Integer> forEachIndexMap,
-            Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
-            Map<IterateInstruction, Integer> iterateIndexMap,
-            Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
-            MethodTypeDesc analyzeStringType,
-            Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap,
-            Map<MergeInstruction, Integer> currentMergeIndexMap,
+            CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         for (int i = 0; i < sourceDocumentList.size(); i++) {
@@ -151,7 +116,7 @@ final class SourceDocumentInstructionCompiler {
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, sdi.children(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                             forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -194,7 +159,7 @@ final class SourceDocumentInstructionCompiler {
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     emitInstructions(cob, thisClass, sdi.children(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                             forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                            sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));

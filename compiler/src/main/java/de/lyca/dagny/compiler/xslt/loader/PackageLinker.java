@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.URIResolver;
@@ -33,7 +34,6 @@ public final class PackageLinker {
 
     private final PackageRegistry packageRegistry;
     private final URIResolver uriResolver;
-    private final ThreadLocal<Boolean> isSecondaryPackage = ThreadLocal.withInitial(() -> false);
 
     public PackageLinker(PackageRegistry packageRegistry, URIResolver uriResolver) {
         this.packageRegistry = packageRegistry != null ? packageRegistry : new PackageRegistry();
@@ -87,6 +87,36 @@ public final class PackageLinker {
                                   Set<String> overriddenFuncs,
                                   Set<String> overriddenVars,
                                   Set<String> overriddenAttrSets) {
+        processUsePackage(store, elemId, defaultMode, thisPrecedence, minImportPrecedence,
+                templates, globalVariables, functions, attributeSets, modes, baseUri, declaredFunctionKeys,
+                acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets,
+                acceptedModeNames, declaredFunctions, declaredTemplates, declaredVariables,
+                declaredAttributeSets, declaredModeNames, isSecondaryPackage, packageLoadingStack,
+                instructionBuilder, modelBuilder, usedPackagePrivates, context,
+                overriddenTemplates, overriddenFuncs, overriddenVars, overriddenAttrSets,
+                Map.of(), this.uriResolver, false);
+    }
+
+    public void processUsePackage(FlatNodeStore store, int elemId, String defaultMode, int thisPrecedence, int minImportPrecedence,
+                                  List<TemplateRule> templates, List<VariableInstruction> globalVariables,
+                                  List<FunctionDefinition> functions, List<AttributeSetDefinition> attributeSets,
+                                  List<ModeDeclaration> modes, String baseUri, Set<String> declaredFunctionKeys,
+                                  Set<String> acceptedFunctions, Set<String> acceptedTemplates,
+                                  Set<String> acceptedVariables, Set<String> acceptedAttributeSets,
+                                  Set<String> acceptedModeNames, Set<String> declaredFunctions,
+                                  Set<String> declaredTemplates, Set<String> declaredVariables,
+                                  Set<String> declaredAttributeSets, Set<String> declaredModeNames,
+                                  boolean isSecondaryPackage, Set<String> packageLoadingStack,
+                                  InstructionBuilder instructionBuilder, ModelBuilder modelBuilder,
+                                  UsedPackagePrivates usedPackagePrivates,
+                                  ParseContext context,
+                                  Set<String> overriddenTemplates,
+                                  Set<String> overriddenFuncs,
+                                  Set<String> overriddenVars,
+                                  Set<String> overriddenAttrSets,
+                                  Map<String, Sequence> staticParameters,
+                                  URIResolver uriResolver,
+                                  boolean streamingFallback) {
         if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
         }
@@ -122,7 +152,7 @@ public final class PackageLinker {
                     }
                     String vis = context.getAttribute(store, ch, "visibility");
                     vis = vis != null ? vis.trim() : "";
-                    if ("abstract".equals(vis) && !this.isSecondaryPackage.get()) {
+                    if ("abstract".equals(vis) && !isSecondaryPackage) {
                         throw new XsltStaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept in executable package");
                     }
                     if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
@@ -176,7 +206,7 @@ public final class PackageLinker {
         }
 
         // Resolve used package
-        Stylesheet usedPkg = resolvePackage(pkgName, ranges, baseUri, isSecondaryPackage, packageLoadingStack);
+        Stylesheet usedPkg = resolvePackage(pkgName, ranges, baseUri, isSecondaryPackage, packageLoadingStack, staticParameters, uriResolver, streamingFallback);
 
         Set<String> usedPkgPrivateAsNames = new HashSet<>();
         for (AttributeSetDefinition asd : usedPkg.attributeSets()) {
@@ -1104,6 +1134,11 @@ public final class PackageLinker {
     }
 
     public Stylesheet resolvePackage(String uri, VersionRanges ranges, String baseUri, boolean isSecondaryPackage, Set<String> packageLoadingStack) {
+        return resolvePackage(uri, ranges, baseUri, isSecondaryPackage, packageLoadingStack, Map.of(), this.uriResolver, false);
+    }
+
+    public Stylesheet resolvePackage(String uri, VersionRanges ranges, String baseUri, boolean isSecondaryPackage, Set<String> packageLoadingStack,
+                                     Map<String, Sequence> staticParameters, URIResolver uriResolver, boolean streamingFallback) {
         PackageRegistry.Entry entry = packageRegistry.find(uri, ranges);
         if (entry == null && baseUri != null) {
             Set<String> s = packageLoadingStack != null ? packageLoadingStack : new HashSet<>();
@@ -1125,7 +1160,7 @@ public final class PackageLinker {
 
         stack.add(entry.uri());
         try {
-            Stylesheet loaded = loadPackageEntry(entry, true, stack);
+            Stylesheet loaded = loadPackageEntry(entry, stack, staticParameters, uriResolver, streamingFallback);
             entry.setStylesheet(loaded);
             return loaded;
         } finally {
@@ -1133,28 +1168,34 @@ public final class PackageLinker {
         }
     }
 
-    private Stylesheet loadPackageEntry(PackageRegistry.Entry entry, boolean isSecondary, Set<String> packageLoadingStack) {
-        boolean oldSecondary = this.isSecondaryPackage.get();
-        this.isSecondaryPackage.set(true);
+    private Stylesheet loadPackageEntry(PackageRegistry.Entry entry, Set<String> packageLoadingStack,
+                                        Map<String, Sequence> staticParameters, URIResolver uriResolver, boolean streamingFallback) {
         try {
             if (entry.source() instanceof File f) {
                 try (Reader r = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
-                    return loader.load(r, f.toURI().toASCIIString());
+                    String sysId = f.toURI().toASCIIString();
+                    InputSource is = new InputSource(r);
+                    is.setSystemId(sysId);
+                    return loader.load(is, sysId, staticParameters, uriResolver, streamingFallback, true);
                 }
             } else if (entry.source() instanceof String xml) {
-                return loader.load(new StringReader(xml), entry.systemId());
+                InputSource is = new InputSource(new StringReader(xml));
+                is.setSystemId(entry.systemId());
+                return loader.load(is, entry.systemId(), staticParameters, uriResolver, streamingFallback, true);
             } else if (entry.source() instanceof Reader r) {
-                return loader.load(r, entry.systemId());
+                InputSource is = new InputSource(r);
+                is.setSystemId(entry.systemId());
+                return loader.load(is, entry.systemId(), staticParameters, uriResolver, streamingFallback, true);
             } else if (entry.source() instanceof InputStream in) {
-                return loader.load(in, entry.systemId());
+                InputSource is = new InputSource(in);
+                is.setSystemId(entry.systemId());
+                return loader.load(is, entry.systemId(), staticParameters, uriResolver, streamingFallback, true);
             }
             throw new XsltStaticError("XTSE3000", "Cannot load package: " + entry.uri());
         } catch (XsltException e) {
             throw e;
         } catch (Exception e) {
             throw new XsltStaticError("XTSE3000", "Failed to load package " + entry.uri() + ": " + e.getMessage(), e);
-        } finally {
-            this.isSecondaryPackage.set(oldSecondary);
         }
     }
 

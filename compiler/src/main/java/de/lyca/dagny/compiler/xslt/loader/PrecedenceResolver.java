@@ -30,6 +30,8 @@ public final class PrecedenceResolver {
     private final StaticChecker staticChecker;
     private final URIResolver uriResolver;
     private final Map<String, Sequence> staticParameters;
+    private final boolean streamingFallback;
+    private final boolean isSecondaryPackage;
 
     public PrecedenceResolver(
             ModuleReader moduleReader,
@@ -38,16 +40,29 @@ public final class PrecedenceResolver {
             StaticChecker staticChecker,
             URIResolver uriResolver,
             Map<String, Sequence> staticParameters) {
+        this(moduleReader, modelBuilder, packageLinker, staticChecker, uriResolver, staticParameters, false, false);
+    }
+
+    public PrecedenceResolver(
+            ModuleReader moduleReader,
+            ModelBuilder modelBuilder,
+            PackageLinker packageLinker,
+            StaticChecker staticChecker,
+            URIResolver uriResolver,
+            Map<String, Sequence> staticParameters,
+            boolean streamingFallback,
+            boolean isSecondaryPackage) {
         this.moduleReader = moduleReader;
         this.modelBuilder = modelBuilder;
         this.packageLinker = packageLinker;
         this.staticChecker = staticChecker;
         this.uriResolver = uriResolver;
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
+        this.streamingFallback = streamingFallback;
+        this.isSecondaryPackage = isSecondaryPackage;
     }
 
     public Stylesheet resolve(InputSource source, String systemId) throws Exception {
-        StreamabilityChecker.HAS_SOURCE_DOCUMENT.remove();
         Set<String> visitedUris = new HashSet<>();
         AtomicInteger precedenceCounter = new AtomicInteger(0);
         Map<String, String> globalContextItemDeclaration = new HashMap<>();
@@ -295,8 +310,9 @@ public final class PrecedenceResolver {
                             templates, globalVariables, functions, attributeSets, modes, canonicalUri, declaredFunctionKeys,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, declaredModeNames,
-                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, context,
-                            overriddenTemplates, overriddenFunctions, overriddenVariables, overriddenAttributeSets);
+                            this.isSecondaryPackage, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, context,
+                            overriddenTemplates, overriddenFunctions, overriddenVariables, overriddenAttributeSets,
+                            this.staticParameters, this.uriResolver, this.streamingFallback);
                     context = context.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets())
                             .withDeclaredModeNames(declaredModeNames);
                 } else if ("global-context-item".equals(localName)) {
@@ -627,7 +643,7 @@ public final class PrecedenceResolver {
 
         TextNodeCompiler.stripWhitespace(stylesheet);
         if (!isImported) {
-            StreamabilityChecker.checkStylesheet(stylesheet);
+            StreamabilityChecker.checkStylesheet(stylesheet, this.streamingFallback);
         }
         return stylesheet;
     }
@@ -829,7 +845,9 @@ public final class PrecedenceResolver {
                             templates, globalVariables, functions, attributeSets, modes, canonicalUri, declaredFunctionKeys,
                             acceptedFunctions, acceptedTemplates, acceptedVariables, acceptedAttributeSets, acceptedModeNames,
                             declaredFunctions, declaredTemplates, declaredVariables, declaredAttributeSets, loaded.declaredModeNames(),
-                            false, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, incContext);
+                            this.isSecondaryPackage, null, modelBuilder.getInstructionBuilder(), modelBuilder, usedPackagePrivates, incContext,
+                            new HashSet<>(), new HashSet<>(), new HashSet<>(), new HashSet<>(),
+                            this.staticParameters, this.uriResolver, this.streamingFallback);
                     incContext = incContext.withUsedPackagePrivate(usedPackagePrivates.functions(), usedPackagePrivates.templates(), usedPackagePrivates.variables(), usedPackagePrivates.attributeSets())
                             .withDeclaredModeNames(loaded.declaredModeNames());
                 } else if ("character-map".equals(localName)) {

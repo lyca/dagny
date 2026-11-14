@@ -62,7 +62,6 @@ public final class BytecodeCompiler {
     }
 
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
-    private final ThreadLocal<Map<MergeInstruction, Integer>> currentMergeIndexMap = ThreadLocal.withInitial(IdentityHashMap::new);
     private final NamePool namePool;
 
     public BytecodeCompiler() {
@@ -83,7 +82,6 @@ public final class BytecodeCompiler {
     }
 
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
-        TextNodeCompiler.stripWhitespace(stylesheet);
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
         Executable executable = buildExecutable(stylesheet, this.namePool);
         int execIdx = constantPool.registerObject(executable);
@@ -138,7 +136,6 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool, Executable executable, int execIdx) {
-        TextNodeCompiler.stripWhitespace(stylesheet);
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
         ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
@@ -261,9 +258,9 @@ public final class BytecodeCompiler {
         for (List<XsltInstruction> body : allInstructionBodies) {
             collectMerge(body, mergeList);
         }
-        currentMergeIndexMap.get().clear();
+        CompilationContext ctx = new CompilationContext();
         for (int i = 0; i < mergeList.size(); i++) {
-            currentMergeIndexMap.get().put(mergeList.get(i), i);
+            ctx.mergeIndexMap().put(mergeList.get(i), i);
         }
 
         // Map named templates to their generated method names
@@ -414,7 +411,7 @@ public final class BytecodeCompiler {
                             } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
                                 tryBlock.nop();
                             }
-                            emitInstructions(tryBlock, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                            emitInstructions(tryBlock, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
                             if (rule.asType() != null) {
                                 tryBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                                 tryBlock.aload(1);
@@ -501,7 +498,7 @@ public final class BytecodeCompiler {
                             if (!definitelyEmitsBytecode(fn.body())) {
                                 tryBlock.nop();
                             }
-                            emitInstructions(tryBlock, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                            emitInstructions(tryBlock, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
                         }, catches -> catches.catchingAll(catchBlock -> {
                             int exSlot = catchBlock.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
                             catchBlock.astore(exSlot);
@@ -529,7 +526,7 @@ public final class BytecodeCompiler {
                     cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                     forEachList, forEachGroupList, iterateList, analyzeStringList, mergeList,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
-                    sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap.get(), chunkManager
+                    sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
 
             SourceDocumentInstructionCompiler.emitSourceDocumentMethods(
@@ -538,7 +535,7 @@ public final class BytecodeCompiler {
                     cdDocumentRuntime, cdStreamingSourceRuntime, cdStaxStreamCursor, cdStreamContext,
                     constantPool, stylesheet,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                    sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap.get(), chunkManager
+                    sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
 
             // Synthesize methods for dynamic global variables
@@ -555,7 +552,7 @@ public final class BytecodeCompiler {
                                 cobVar.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                             }
                             emitInstructions(cobVar, thisClass, gv.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
-                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), chunkManager);
+                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
                             cobVar.loadConstant(gv.name());
                             cobVar.aload(4); // serializer in slot 4
                             if (gv.asType() != null) {
@@ -924,7 +921,7 @@ public final class BytecodeCompiler {
                     if (chunk.emitter() != null) {
                         chunk.emitter().emit(cob);
                     } else {
-                        InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap.get(), chunkManager);
+                        InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                     }
                     cob.return_();
                 });
@@ -1184,30 +1181,13 @@ public final class BytecodeCompiler {
                           MethodTypeDesc analyzeStringType,
                           Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
                           Map<String, String> namedTemplateMethodMap,
-                          String defaultMode) {
-        emitInstructions(cob, thisClass, instructions, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
-                cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
-                iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                namedTemplateMethodMap, defaultMode, null);
-    }
-
-    void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
-                          ClassDesc cdController, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
-                          ClassDesc cdCharSequence, ClassDesc cdHelper, ClassDesc cdXPathNode,
-                          ClassDesc cdAvt, StylesheetConstantPool constantPool, Stylesheet stylesheet,
-                          Map<ForEachInstruction, Integer> forEachIndexMap,
-                          Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
-                          Map<IterateInstruction, Integer> iterateIndexMap,
-                          Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
-                          MethodTypeDesc analyzeStringType,
-                          Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-                          Map<String, String> namedTemplateMethodMap,
                           String defaultMode,
+                          CompilationContext ctx,
                           ChunkManager chunkManager) {
         InstructionBytecodeCompiler.emitInstructions(cob, thisClass, instructions, cdController, cdNodeStore,
                 cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, currentMergeIndexMap.get(),
+                sourceDocumentIndexMap, namedTemplateMethodMap, defaultMode, ctx.mergeIndexMap(),
                 chunkManager);
     }
 

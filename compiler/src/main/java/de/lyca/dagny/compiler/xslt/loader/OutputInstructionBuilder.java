@@ -676,7 +676,6 @@ public class OutputInstructionBuilder {
     }
 
     public SourceDocumentInstruction parseSourceDocument(FlatNodeStore store, int elemId, ParseContext context) {
-        de.lyca.dagny.compiler.streaming.StreamabilityChecker.HAS_SOURCE_DOCUMENT.set(true);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("href", "streamable", "use-accumulators", "validation", "type"), context.version(), context.attributeOverrides());
 
         if (!context.hasAttribute(store, elemId, "href")) {

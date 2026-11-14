@@ -8,6 +8,12 @@ import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -269,5 +275,138 @@ class DagnyTransformerFactoryTest {
         assertThat(uncaughtTr.controller().templateFrameStack()).isEmpty();
         assertThat(uncaughtTr.controller().messageDepth()).isZero();
         assertThat(uncaughtTr.controller().temporaryOutputDepth()).isZero();
+    }
+
+    @Test
+    void testConcurrentCompilationAndExecutionOnVirtualThreads() throws Exception {
+        DagnyTransformerFactory sharedFactory = new DagnyTransformerFactory();
+        List<String> stylesheets = List.of(
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <s0>
+                            <xsl:iterate select="1 to 4">
+                                <xsl:param name="acc" select="0"/>
+                                <xsl:on-completion><xsl:value-of select="$acc"/></xsl:on-completion>
+                                <xsl:next-iteration>
+                                    <xsl:with-param name="acc" select="$acc + ."/>
+                                </xsl:next-iteration>
+                            </xsl:iterate>
+                        </s0>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <s1>
+                            <xsl:merge>
+                                <xsl:merge-source select="/root/a" sort-before-merge="yes">
+                                    <xsl:merge-key select="@k"/>
+                                </xsl:merge-source>
+                                <xsl:merge-action>
+                                    <g k="{current-merge-key()}"><xsl:value-of select="string-join(current-merge-group(), ',')"/></g>
+                                </xsl:merge-action>
+                            </xsl:merge>
+                        </s1>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode name="s" streamable="yes"/>
+                    <xsl:template match="/" mode="s">
+                        <s2><xsl:value-of select="root/item[1]"/></s2>
+                    </xsl:template>
+                    <xsl:template match="/">
+                        <xsl:apply-templates select="." mode="s"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:f="urn:test" exclude-result-prefixes="f">
+                    <xsl:function name="f:triple" cache="yes">
+                        <xsl:param name="n"/>
+                        <xsl:sequence select="$n * 3"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <s3><xsl:value-of select="f:triple(7) + f:triple(7)"/></s3>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"
+                                  default-collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">
+                        <s4><xsl:value-of select="'Foo' = 'FOO'"/></s4>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <s5>
+                            <xsl:try>
+                                <xsl:value-of select="1 div 0"/>
+                                <xsl:catch><xsl:text>caught</xsl:text></xsl:catch>
+                            </xsl:try>
+                        </s5>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <s6>
+                            <xsl:for-each-group select="/root/a" group-by="@k">
+                                <xsl:value-of select="concat(current-grouping-key(), ':', count(current-group()), ';')"/>
+                            </xsl:for-each-group>
+                        </s6>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """,
+                """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <s7>
+                            <xsl:text>ok-</xsl:text>
+                            <xsl:value-of select="count(/root/a)"/>
+                        </s7>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """
+        );
+        List<String> expectedSnippets = List.of(
+                "<s0>10</s0>",
+                "<s1><g k=\"1\">x,z</g><g k=\"2\">y</g></s1>",
+                "<s2>alpha</s2>",
+                "<s3>42</s3>",
+                "<s4>true</s4>",
+                "<s5>caught</s5>",
+                "<s6>1:2;2:1;</s6>",
+                "<s7>ok-3</s7>"
+        );
+        String inputXml = "<root><a k=\"1\">x</a><a k=\"2\">y</a><a k=\"1\">z</a><item>alpha</item></root>";
+
+        int workers = stylesheets.size();
+        CyclicBarrier barrier = new CyclicBarrier(workers);
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<String>> futures = new ArrayList<>(workers);
+            for (int i = 0; i < workers; i++) {
+                final int idx = i;
+                futures.add(executor.submit(() -> {
+                    barrier.await();
+                    Templates templates = sharedFactory.newTemplates(new StreamSource(new StringReader(stylesheets.get(idx))));
+                    Transformer transformer = templates.newTransformer();
+                    StringWriter out = new StringWriter();
+                    transformer.transform(new StreamSource(new StringReader(inputXml)), new StreamResult(out));
+                    return out.toString();
+                }));
+            }
+            for (int i = 0; i < workers; i++) {
+                assertThat(futures.get(i).get()).contains(expectedSnippets.get(i));
+            }
+        }
     }
 }

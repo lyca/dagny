@@ -22,8 +22,8 @@ public final class XsltLoader {
     private final ModelBuilder modelBuilder;
     private final StaticChecker staticChecker;
     private final NamePool namePool;
-    private URIResolver uriResolver;
-    private Map<String, Sequence> staticParameters = new HashMap<>();
+    private volatile URIResolver uriResolver;
+    private volatile Map<String, Sequence> staticParameters = new HashMap<>();
 
     public XsltLoader() {
         this(new PackageRegistry(), null, NamePool.getDefault());
@@ -102,14 +102,27 @@ public final class XsltLoader {
     }
 
     public Stylesheet load(InputSource source, String systemId) throws Exception {
-        ModuleReader moduleReader = new ModuleReader(this.uriResolver, this.staticParameters, this.namePool);
+        return load(source, systemId, this.staticParameters, this.uriResolver, false, false);
+    }
+
+    public Stylesheet load(
+            InputSource source,
+            String systemId,
+            Map<String, Sequence> staticParameters,
+            URIResolver uriResolver,
+            boolean streamingFallback,
+            boolean isSecondaryPackage) throws Exception {
+        Map<String, Sequence> params = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
+        ModuleReader moduleReader = new ModuleReader(uriResolver, params, this.namePool);
         PrecedenceResolver precedenceResolver = new PrecedenceResolver(
                 moduleReader,
                 this.modelBuilder,
                 this.packageLinker,
                 this.staticChecker,
-                this.uriResolver,
-                this.staticParameters
+                uriResolver,
+                params,
+                streamingFallback,
+                isSecondaryPackage
         );
         return precedenceResolver.resolve(source, systemId);
     }

@@ -14,7 +14,6 @@ import java.util.*;
 
 public class InstructionBuilder {
     private final OutputInstructionBuilder outputBuilder;
-    private final Deque<Map<String, SequenceType>> iterateParamStack = new ArrayDeque<>();
 
     public InstructionBuilder() {
         this.outputBuilder = new OutputInstructionBuilder(this);
@@ -1231,32 +1230,28 @@ public class InstructionBuilder {
             }
         }
 
-        iterateParamStack.push(iterParams);
-        try {
-            for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
-                if (iterContext.isExcluded(c)) continue;
-                byte kind = store.getNodeKind(c);
-                if (kind == NodeKind.ELEMENT) {
-                    if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "param".equals(store.getLocalName(c))) {
-                        continue;
+        ParseContext bodyContext = iterContext.pushIterateParams(iterParams);
+        for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+            if (bodyContext.isExcluded(c)) continue;
+            byte kind = store.getNodeKind(c);
+            if (kind == NodeKind.ELEMENT) {
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "param".equals(store.getLocalName(c))) {
+                    continue;
+                }
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "on-completion".equals(store.getLocalName(c))) {
+                    if (onCompletion != null) {
+                        throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
                     }
-                    if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "on-completion".equals(store.getLocalName(c))) {
-                        if (onCompletion != null) {
-                            throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
-                        }
-                        onCompletion = parseOnCompletion(store, c, iterContext);
-                    } else {
-                        body.add(parseInstruction(store, c, iterContext));
-                    }
-                } else if (kind == NodeKind.TEXT) {
-                    String text = iterContext.getText(store, c);
-                    if (text != null && !text.isBlank()) {
-                        outputBuilder.addTextNode(store, c, body, iterContext);
-                    }
+                    onCompletion = parseOnCompletion(store, c, bodyContext);
+                } else {
+                    body.add(parseInstruction(store, c, bodyContext));
+                }
+            } else if (kind == NodeKind.TEXT) {
+                String text = bodyContext.getText(store, c);
+                if (text != null && !text.isBlank()) {
+                    outputBuilder.addTextNode(store, c, body, bodyContext);
                 }
             }
-        } finally {
-            iterateParamStack.pop();
         }
 
         for (int i = 0; i < body.size(); i++) {
@@ -1278,7 +1273,7 @@ public class InstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         List<WithParamInstruction> withParams = new ArrayList<>();
         Set<String> wpNames = new HashSet<>();
-        Map<String, SequenceType> enclosingIterParams = iterateParamStack.peek();
+        Map<String, SequenceType> enclosingIterParams = context.currentIterateParams();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (context.isExcluded(c)) continue;
             if (store.getNodeKind(c) == NodeKind.ELEMENT) {

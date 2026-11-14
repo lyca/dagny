@@ -2,10 +2,10 @@ package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Registry of available packages for xsl:use-package resolution.
@@ -45,7 +45,7 @@ public final class PackageRegistry {
     public void register(String uri, String versionStr, Object source, String systemId) {
         if (uri == null || uri.isBlank()) return;
         PackageVersion pv = PackageVersion.parseOrNull(versionStr != null && !versionStr.isBlank() ? versionStr : "1");
-        packages.computeIfAbsent(uri, k -> new ArrayList<>())
+        packages.computeIfAbsent(uri, k -> new CopyOnWriteArrayList<>())
                 .add(new Entry(uri, pv, source, systemId));
     }
 

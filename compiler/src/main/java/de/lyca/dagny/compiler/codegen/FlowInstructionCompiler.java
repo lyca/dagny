@@ -80,35 +80,35 @@ final class FlowInstructionCompiler {
             Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
             Map<String, String> namedTemplateMethodMap,
-            Map<MergeInstruction, Integer> currentMergeIndexMap,
+            CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         emitForEachMethods(clb, thisClass, templateType, forEachType, cdStreamingDispatcher, cdCompiledStylesheet,
                 cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                 constantPool, stylesheet, forEachList, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
                 analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
-                currentMergeIndexMap, chunkManager);
+                ctx, chunkManager);
 
         emitForEachGroupMethods(clb, thisClass, templateType, forEachType, cdController, cdNodeStore, cdXmlSerializer,
                 cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachGroupList,
                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap, chunkManager);
+                sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager);
 
         emitIterateMethods(clb, thisClass, templateType, forEachType, cdStreamingDispatcher, cdCompiledStylesheet,
                 cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                 constantPool, stylesheet, iterateList, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
                 analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
-                currentMergeIndexMap, chunkManager);
+                ctx, chunkManager);
 
         emitAnalyzeStringMethods(clb, thisClass, templateType, analyzeStringType, cdController, cdNodeStore,
                 cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                 analyzeStringList, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
-                sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap, chunkManager);
+                sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager);
 
         emitMergeMethods(clb, thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                 cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, mergeList, forEachIndexMap,
                 forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                sourceDocumentIndexMap, namedTemplateMethodMap, currentMergeIndexMap, chunkManager);
+                sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager);
     }
 
     private static void emitForEachMethods(
@@ -120,7 +120,7 @@ final class FlowInstructionCompiler {
             Map<ForEachInstruction, Integer> forEachIndexMap, Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap, Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             MethodTypeDesc analyzeStringType, Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap, Map<MergeInstruction, Integer> currentMergeIndexMap,
+            Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         for (int i = 0; i < forEachList.size(); i++) {
@@ -271,7 +271,7 @@ final class FlowInstructionCompiler {
                 emitInstructions(cob, thisClass, fe.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                         cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
                         iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                        namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                 if (fe.defaultCollation() != null) {
                     cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
@@ -292,7 +292,7 @@ final class FlowInstructionCompiler {
             Map<ForEachInstruction, Integer> forEachIndexMap, Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap, Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             MethodTypeDesc analyzeStringType, Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap, Map<MergeInstruction, Integer> currentMergeIndexMap,
+            Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         for (int i = 0; i < forEachGroupList.size(); i++) {
@@ -387,7 +387,7 @@ final class FlowInstructionCompiler {
                 emitInstructions(cob, thisClass, feg.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                         cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
                         iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                        namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                 cob.aload(1);
                 cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -406,7 +406,7 @@ final class FlowInstructionCompiler {
             Map<ForEachInstruction, Integer> forEachIndexMap, Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap, Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             MethodTypeDesc analyzeStringType, Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap, Map<MergeInstruction, Integer> currentMergeIndexMap,
+            Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         for (int i = 0; i < iterateList.size(); i++) {
@@ -541,7 +541,7 @@ final class FlowInstructionCompiler {
                 emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                         cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
                         iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                        namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                 cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.return_();
             });
@@ -562,7 +562,7 @@ final class FlowInstructionCompiler {
                                 cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap,
                                 forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                                 sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(),
-                                currentMergeIndexMap, chunkManager);
+                                ctx.mergeIndexMap(), chunkManager);
                     }
                     cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
@@ -579,7 +579,7 @@ final class FlowInstructionCompiler {
             Map<ForEachInstruction, Integer> forEachIndexMap, Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap, Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap, Map<MergeInstruction, Integer> currentMergeIndexMap,
+            Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         for (int i = 0; i < analyzeStringList.size(); i++) {
@@ -592,7 +592,7 @@ final class FlowInstructionCompiler {
                             cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap,
                             forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                             sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(),
-                            currentMergeIndexMap, chunkManager);
+                            ctx.mergeIndexMap(), chunkManager);
                     cob.return_();
                 });
             }
@@ -603,7 +603,7 @@ final class FlowInstructionCompiler {
                             cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap,
                             forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                             sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(),
-                            currentMergeIndexMap, chunkManager);
+                            ctx.mergeIndexMap(), chunkManager);
                     cob.return_();
                 });
             }
@@ -708,7 +708,7 @@ final class FlowInstructionCompiler {
             Map<ForEachInstruction, Integer> forEachIndexMap, Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap, Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
             MethodTypeDesc analyzeStringType, Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
-            Map<String, String> namedTemplateMethodMap, Map<MergeInstruction, Integer> currentMergeIndexMap,
+            Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
         MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer, cdXmlSerializer);
@@ -773,7 +773,7 @@ final class FlowInstructionCompiler {
                 cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 emitInstructions(cob, thisClass, mi.actionChildren(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                         forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
-                        sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), currentMergeIndexMap, chunkManager);
+                        sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
                 cob.aload(1);
                 cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));

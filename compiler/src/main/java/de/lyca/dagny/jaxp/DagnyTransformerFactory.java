@@ -30,8 +30,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private final XsltLoader xsltLoader;
     private final BytecodeCompiler bytecodeCompiler;
     private final Map<String, Sequence> staticParameters = new HashMap<>();
-    private URIResolver uriResolver;
-    private ErrorListener errorListener;
+    private volatile URIResolver uriResolver;
+    private volatile ErrorListener errorListener;
+    private volatile boolean streamingFallback;
 
     public DagnyTransformerFactory() {
         this(NamePool.getDefault().createChildPool());
@@ -58,9 +59,11 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     }
 
     public void setStaticParameters(Map<String, Sequence> params) {
-        this.staticParameters.clear();
-        if (params != null) {
-            this.staticParameters.putAll(params);
+        synchronized (staticParameters) {
+            this.staticParameters.clear();
+            if (params != null) {
+                this.staticParameters.putAll(params);
+            }
         }
     }
 
@@ -92,12 +95,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
-            xsltLoader.setStaticParameters(staticParameters);
-            Stylesheet stylesheet = xsltLoader.load(inputSource, systemId);
+            Map<String, Sequence> staticParamsSnapshot;
+            synchronized (staticParameters) {
+                staticParamsSnapshot = new HashMap<>(staticParameters);
+            }
+            URIResolver resolver = this.uriResolver;
+            boolean fallback = this.streamingFallback;
+            Stylesheet stylesheet = xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false);
             CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParameters, namePool);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, namePool);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -168,19 +176,27 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public void setAttribute(String name, Object value) throws IllegalArgumentException {
         if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
-            staticParameters.clear();
-            for (var entry : map.entrySet()) {
-                if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
-                    staticParameters.put(entry.getKey().toString(), seq);
+            synchronized (staticParameters) {
+                staticParameters.clear();
+                for (var entry : map.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
+                        staticParameters.put(entry.getKey().toString(), seq);
+                    }
                 }
             }
+        } else if ("streaming-fallback".equals(name)) {
+            this.streamingFallback = Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
         }
     }
 
     @Override
     public Object getAttribute(String name) throws IllegalArgumentException {
         if ("static-parameters".equals(name)) {
-            return new HashMap<>(staticParameters);
+            synchronized (staticParameters) {
+                return new HashMap<>(staticParameters);
+            }
+        } else if ("streaming-fallback".equals(name)) {
+            return streamingFallback;
         }
         return null;
     }
