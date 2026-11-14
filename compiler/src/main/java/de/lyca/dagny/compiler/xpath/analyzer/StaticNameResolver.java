@@ -123,7 +123,7 @@ public final class StaticNameResolver {
             throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function: " + fnQName.lexicalName() + "#" + arity);
         }
 
-        return new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType());
+        return new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType(), fn.inScopeNamespaces());
     }
 
     private NamedFunctionRefExpr resolveNamedFunctionRef(NamedFunctionRefExpr nfr) {
@@ -153,7 +153,7 @@ public final class StaticNameResolver {
             throw new StaticError(StaticError.XPST0017, nfr.location(), "Unknown function reference: " + fnQName.lexicalName() + "#" + nfr.arity());
         }
 
-        return new NamedFunctionRefExpr(fnQName.eqName(), nfr.arity(), nfr.location(), nfr.staticType());
+        return new NamedFunctionRefExpr(fnQName.eqName(), nfr.arity(), nfr.location(), nfr.staticType(), nfr.inScopeNamespaces());
     }
 
     private ArrowExpr resolveArrowExpr(ArrowExpr ae, StaticVariableScope scope) {
@@ -171,7 +171,7 @@ public final class StaticNameResolver {
             throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function in arrow expression: " + fnQName.lexicalName() + "#" + effectiveArity);
         }
 
-        FunctionCallExpr resolvedCall = new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType());
+        FunctionCallExpr resolvedCall = new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType(), fn.inScopeNamespaces());
         return new ArrowExpr(resolvedTarget, resolvedCall, ae.location(), ae.staticType());
     }
 

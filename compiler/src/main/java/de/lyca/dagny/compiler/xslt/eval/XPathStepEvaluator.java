@@ -66,7 +66,7 @@ final class XPathStepEvaluator {
                                 ctx.controller(), store, nodeId, i + 1, curCount, ctx.vars(), null,
                                 ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(),
                                 ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(),
-                                ctx.slots(), ctx.insideFunctionItem()
+                                ctx.slots(), ctx.insideFunctionItem(), ctx.inScopeNamespaces()
                         );
                         Sequence res = XPathEvaluator.eval(pred, stepCtx);
                         if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && XPathEvaluator.isNumeric(ai.atomicType())) {
@@ -139,7 +139,7 @@ final class XPathStepEvaluator {
                 int count = currentCandidates.size();
                 for (int i = 0; i < count; i++) {
                     NodeItem ni = currentCandidates.get(i);
-                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem());
+                    DynamicContext stepCtx = new DynamicContext(ctx.controller(), store, ni.nodeId(), i + 1, count, ctx.vars(), ni, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem(), ctx.inScopeNamespaces());
                     Sequence res = XPathEvaluator.eval(pred, stepCtx);
                     if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && XPathEvaluator.isNumeric(ai.atomicType())) {
                         if (XPathEvaluator.matchesPosition(ai, i + 1)) {

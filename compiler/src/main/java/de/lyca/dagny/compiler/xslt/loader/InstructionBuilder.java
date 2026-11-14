@@ -52,7 +52,15 @@ public class InstructionBuilder {
         if (instDefMode != null) instDefMode = instDefMode.trim();
         String activeMode = instDefMode != null ? LoaderUtils.resolveModeQName(store, parent, instDefMode, context.defaultMode()) : context.defaultMode();
 
+        Map<String, String> listInScopeNs = store.getInScopeNamespaces(parent);
+        Map<String, String> listActiveNamespaces = context.namespaces();
+        if (listInScopeNs != null && !listInScopeNs.isEmpty()) {
+            listActiveNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            listActiveNamespaces.putAll(listInScopeNs);
+        }
+
         ParseContext childContext = context
+                .withNamespaces(listActiveNamespaces)
                 .withExpandText(currentExpand)
                 .withXpathDefaultNamespace(activeNs)
                 .withDefaultMode(activeMode);
@@ -604,7 +612,14 @@ public class InstructionBuilder {
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
+        Map<String, String> paramInScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> paramNamespaces = context.namespaces();
+        if (paramInScopeNs != null && !paramInScopeNs.isEmpty()) {
+            paramNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            paramNamespaces.putAll(paramInScopeNs);
+        }
         ParseContext paramContext = context
+                .withNamespaces(paramNamespaces)
                 .withXpathDefaultNamespace(activeNs)
                 .withExpandText(currentExpand);
 
@@ -660,7 +675,14 @@ public class InstructionBuilder {
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
+        Map<String, String> wpInScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> wpNamespaces = context.namespaces();
+        if (wpInScopeNs != null && !wpInScopeNs.isEmpty()) {
+            wpNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            wpNamespaces.putAll(wpInScopeNs);
+        }
         ParseContext withParamContext = context
+                .withNamespaces(wpNamespaces)
                 .withXpathDefaultNamespace(activeNs)
                 .withExpandText(currentExpand);
 
@@ -994,7 +1016,14 @@ public class InstructionBuilder {
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
+        Map<String, String> varInScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> varNamespaces = context.namespaces();
+        if (varInScopeNs != null && !varInScopeNs.isEmpty()) {
+            varNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+            varNamespaces.putAll(varInScopeNs);
+        }
         ParseContext varContext = context
+                .withNamespaces(varNamespaces)
                 .withBaseUri(activeBase)
                 .withXpathDefaultNamespace(activeNs)
                 .withExpandText(currentExpand);

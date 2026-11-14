@@ -825,7 +825,7 @@ public final class XPathParser {
         public XPathNode visitNamedFunctionRef(XPath31Parser.NamedFunctionRefContext ctx) {
             String name = ctx.eqName().getText();
             int arity = Integer.parseInt(ctx.IntegerLiteral().getText());
-            return new NamedFunctionRefExpr(name, arity, loc(ctx));
+            return new NamedFunctionRefExpr(name, arity, loc(ctx), null, namespaces);
         }
 
         @Override
@@ -957,7 +957,7 @@ public final class XPathParser {
                 if (close != -1) {
                     String uri = qName.substring(2, close);
                     String local = qName.substring(close + 1);
-                    return new FunctionCallExpr(null, local, args, uri, location);
+                    return new FunctionCallExpr(null, local, args, uri, location, null, namespaces);
                 }
             }
             int colon = qName.indexOf(':');
@@ -965,9 +965,9 @@ public final class XPathParser {
                 String prefix = qName.substring(0, colon);
                 String local = qName.substring(colon + 1);
                 String uri = resolvePrefix(prefix);
-                return new FunctionCallExpr(prefix, local, args, uri, location);
+                return new FunctionCallExpr(prefix, local, args, uri, location, null, namespaces);
             }
-            return new FunctionCallExpr(null, qName, args, null, location);
+            return new FunctionCallExpr(null, qName, args, null, location, null, namespaces);
         }
 
         private static String[] splitQName(String qName) {

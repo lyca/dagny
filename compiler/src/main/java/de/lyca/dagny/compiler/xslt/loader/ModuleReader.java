@@ -827,8 +827,9 @@ public final class ModuleReader {
             return false;
         }
         try {
-            XPathNode ast = LoaderUtils.parseXPath(expr, xpathDefaultNs, store.getInScopeNamespaces(elemId));
-            Sequence result = XPathEvaluator.evalStatic(ast, store, staticVars);
+            Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+            XPathNode ast = LoaderUtils.parseXPath(expr, xpathDefaultNs, inScopeNs);
+            Sequence result = XPathEvaluator.evalStatic(ast, store, staticVars, inScopeNs);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
             SourceLocation elemLoc = LoaderUtils.getSourceLocation(store, elemId);

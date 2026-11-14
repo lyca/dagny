@@ -379,7 +379,8 @@ final class XPathStreamedPathEvaluator {
                 ctx.defaultCollation(),
                 ctx.isStaticContext(),
                 ctx.slots(),
-                ctx.insideFunctionItem()
+                ctx.insideFunctionItem(),
+                ctx.inScopeNamespaces()
         );
     }
 

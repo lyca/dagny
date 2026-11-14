@@ -416,7 +416,7 @@ public final class ConstantFolder {
             }
         }
 
-        return new FunctionCallExpr(fn.prefix(), fn.localName(), foldedArgs, fn.namespaceUri(), fn.location(), fn.staticType());
+        return new FunctionCallExpr(fn.prefix(), fn.localName(), foldedArgs, fn.namespaceUri(), fn.location(), fn.staticType(), fn.inScopeNamespaces());
     }
 
     private XPathNode foldCast(CastExpr ce) {
@@ -617,7 +617,7 @@ public final class ConstantFolder {
         for (XPathNode a : fn.arguments()) {
             foldedArgs.add(fold(a));
         }
-        FunctionCallExpr newFn = new FunctionCallExpr(fn.prefix(), fn.localName(), foldedArgs, fn.namespaceUri(), fn.location(), fn.staticType());
+        FunctionCallExpr newFn = new FunctionCallExpr(fn.prefix(), fn.localName(), foldedArgs, fn.namespaceUri(), fn.location(), fn.staticType(), fn.inScopeNamespaces());
         return new ArrowExpr(target, newFn, ae.location(), ae.staticType());
     }
 

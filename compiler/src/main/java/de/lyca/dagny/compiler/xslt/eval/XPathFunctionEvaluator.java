@@ -159,6 +159,17 @@ final class XPathFunctionEvaluator {
         }
         return fnItem.invoke(evalArgs, ctx);
     }
+    static Map<String, String> resolveInScopeNamespaces(Map<String, String> exprNamespaces, DynamicContext ctx) {
+        if (exprNamespaces != null) {
+            return exprNamespaces;
+        }
+        if (ctx != null && ctx.inScopeNamespaces() != null) {
+            return ctx.inScopeNamespaces();
+        }
+        de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
+        return sheet != null ? sheet.namespaces() : null;
+    }
+
     static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
         String name = fn.localName();
 
@@ -221,6 +232,11 @@ final class XPathFunctionEvaluator {
             final String finalUri = uri;
             final String finalLocal = fn.localName();
             final boolean finalIsContextDep = isContextDep;
+            final boolean isFnNsPartial = (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()) || "xpath".equals(fn.prefix()) || FunctionRegistry.FN_URI.equals(uri))
+                    && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri));
+            final Map<String, String> finalResolvedNs = resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx);
+            final boolean isSysPropPartial = isFnNsPartial && "system-property".equals(finalLocal) && totalArity == 1;
+            final boolean isFnAvailPartial = isFnNsPartial && "function-available".equals(finalLocal) && (totalArity == 1 || totalArity == 2);
             return new FunctionItem() {
                 @Override
                 public Sequence invoke(List<Sequence> suppliedArgs) {
@@ -240,6 +256,17 @@ final class XPathFunctionEvaluator {
                         }
                     }
                     DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx.withoutFocus();
+                    if (isSysPropPartial) {
+                        return BuiltInFunctions.systemProperty(!fullArgs.isEmpty() ? fullArgs.get(0) : Sequence.empty(), finalResolvedNs);
+                    }
+                    if (isFnAvailPartial) {
+                        if (effCtx != null && effCtx.isDynamicEvaluation()) {
+                            throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+                        }
+                        Sequence nameArg = !fullArgs.isEmpty() ? fullArgs.get(0) : Sequence.empty();
+                        Sequence arityArg = fullArgs.size() >= 2 ? fullArgs.get(1) : null;
+                        return BuiltInFunctions.functionAvailable(nameArg, arityArg, finalResolvedNs);
+                    }
                     if (finalIsContextDep) {
                         return XPathContextFunctionEvaluator.evalContextDependentFunction(finalUri, finalLocal, totalArity, fullArgs, effCtx);
                     }
@@ -1019,8 +1046,25 @@ final class XPathFunctionEvaluator {
                     return BuiltInFunctions.currentMergeKey();
                 }
                 break;
-            case "element-available":
+            case "system-property":
+                if (isFn && arity == 1) {
+                    Sequence propArg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
+                    return BuiltInFunctions.systemProperty(propArg, resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+                }
+                break;
             case "function-available":
+                if (isFn) {
+                    if (ctx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+                    }
+                    if (arity == 1 || arity == 2) {
+                        Sequence nameArg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
+                        Sequence arityArg = arity == 2 ? XPathEvaluator.eval(fn.arguments().get(1), ctx) : null;
+                        return BuiltInFunctions.functionAvailable(nameArg, arityArg, resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+                    }
+                }
+                break;
+            case "element-available":
             case "type-available":
                 if (isFn && ctx.isDynamicEvaluation()) {
                     throw new XsltDynamicError("XTDE3160", "fn:" + name + "() is not allowed in dynamic XPath evaluation");

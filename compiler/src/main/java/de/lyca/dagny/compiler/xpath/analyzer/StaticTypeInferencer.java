@@ -66,7 +66,7 @@ public final class StaticTypeInferencer {
             case StepExpr se -> inferStep(se, scope);
             case FilterExpr fe -> inferFilter(fe, scope);
             case FunctionCallExpr fn -> inferFunctionCall(fn, scope);
-            case NamedFunctionRefExpr nfr -> new NamedFunctionRefExpr(nfr.functionName(), nfr.arity(), nfr.location(), SequenceType.FUNCTION);
+            case NamedFunctionRefExpr nfr -> new NamedFunctionRefExpr(nfr.functionName(), nfr.arity(), nfr.location(), SequenceType.FUNCTION, nfr.inScopeNamespaces());
             case InlineFunctionExpr ife -> inferInlineFunction(ife, scope);
             case DynamicFunctionCallExpr dfc -> inferDynamicFunctionCall(dfc, scope);
             case ForExpr fe -> inferFor(fe, scope);
@@ -489,7 +489,7 @@ public final class StaticTypeInferencer {
         validateStandardFunctionArguments(uri, local, inferredArgs, fn.location());
 
         SequenceType returnType = functionRegistry.lookupReturnType(uri, local, arity);
-        return new FunctionCallExpr(fn.prefix(), local, inferredArgs, fn.namespaceUri(), fn.location(), returnType);
+        return new FunctionCallExpr(fn.prefix(), local, inferredArgs, fn.namespaceUri(), fn.location(), returnType, fn.inScopeNamespaces());
     }
 
     private void validateStandardFunctionArguments(String uri, String local, List<XPathNode> args, SourceLocation loc) {
@@ -716,7 +716,7 @@ public final class StaticTypeInferencer {
 
         String uri = fnCall.namespaceUri() != null ? fnCall.namespaceUri() : "";
         SequenceType returnType = functionRegistry.lookupReturnType(uri, fnCall.localName(), callArgs.size());
-        FunctionCallExpr newFn = new FunctionCallExpr(fnCall.prefix(), fnCall.localName(), callArgs, fnCall.namespaceUri(), fnCall.location(), returnType);
+        FunctionCallExpr newFn = new FunctionCallExpr(fnCall.prefix(), fnCall.localName(), callArgs, fnCall.namespaceUri(), fnCall.location(), returnType, fnCall.inScopeNamespaces());
 
         return new ArrowExpr(target, newFn, ae.location(), returnType);
     }

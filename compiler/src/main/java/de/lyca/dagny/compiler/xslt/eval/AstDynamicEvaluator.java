@@ -194,7 +194,7 @@ final class AstDynamicEvaluator {
                 baseUri,
                 isSchemaAware,
                 inst.defaultCollation()
-        );
+        ).withInScopeNamespaces(dynamicNamespaces);
 
         boolean prevDyn = ctrl != null && ctrl.dynamicEvaluation();
         if (ctrl != null) {

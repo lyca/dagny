@@ -22,6 +22,7 @@ import de.lyca.dagny.runtime.xdm.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 final class XPathContextFunctionEvaluator {
 
@@ -407,9 +408,17 @@ final class XPathContextFunctionEvaluator {
             if (colon > 0) {
                 prefix = name.substring(0, colon);
                 local = name.substring(colon + 1);
-                de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
-                if (sheet != null && sheet.namespaces() != null) {
-                    uri = sheet.namespaces().get(prefix);
+                if (namedRef.inScopeNamespaces() != null) {
+                    uri = namedRef.inScopeNamespaces().get(prefix);
+                }
+                if (uri == null && ctx != null && ctx.inScopeNamespaces() != null) {
+                    uri = ctx.inScopeNamespaces().get(prefix);
+                }
+                if (uri == null) {
+                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
+                    if (sheet != null && sheet.namespaces() != null) {
+                        uri = sheet.namespaces().get(prefix);
+                    }
                 }
             }
         }
@@ -546,6 +555,58 @@ final class XPathContextFunctionEvaluator {
             };
         }
 
+        boolean isFnRef = FunctionRegistry.FN_URI.equals(uri)
+                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)));
+        if (isFnRef && "system-property".equals(local) && arity == 1) {
+            final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    return BuiltInFunctions.systemProperty(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty(), resolvedNs);
+                }
+
+                @Override
+                public int arity() {
+                    return 1;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "system-property");
+                }
+            };
+        }
+        if (isFnRef && "function-available".equals(local) && (arity == 1 || arity == 2)) {
+            final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
+            final int finalArity = arity;
+            return new FunctionItem() {
+                @Override
+                public Sequence invoke(List<Sequence> args) {
+                    return invoke(args, null);
+                }
+
+                @Override
+                public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
+                    DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx;
+                    if (effCtx != null && effCtx.isDynamicEvaluation()) {
+                        throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+                    }
+                    Sequence nameArg = args != null && !args.isEmpty() ? args.get(0) : Sequence.empty();
+                    Sequence arityArg = finalArity == 2 && args != null && args.size() >= 2 ? args.get(1) : null;
+                    return BuiltInFunctions.functionAvailable(nameArg, arityArg, resolvedNs);
+                }
+
+                @Override
+                public int arity() {
+                    return finalArity;
+                }
+
+                @Override
+                public QNameValue functionName() {
+                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "function-available");
+                }
+            };
+        }
         if ((prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)) && "base-uri".equals(local) && arity == 1) {
             return new FunctionItem() {
                 @Override
@@ -1025,6 +1086,47 @@ final class XPathContextFunctionEvaluator {
 
         // 1. Check built-in functions
         if (uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri)) {
+            if ("system-property".equals(local) && arity == 1) {
+                final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(null, ctx);
+                return new FunctionItem() {
+                    @Override
+                    public Sequence invoke(List<Sequence> args) {
+                        return BuiltInFunctions.systemProperty(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty(), resolvedNs);
+                    }
+                    @Override
+                    public int arity() { return 1; }
+                    @Override
+                    public QNameValue functionName() {
+                        return QNameValue.of("fn", FunctionRegistry.FN_URI, "system-property");
+                    }
+                };
+            }
+            if ("function-available".equals(local) && (arity == 1 || arity == 2)) {
+                final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(null, ctx);
+                final int finalArity = arity;
+                return new FunctionItem() {
+                    @Override
+                    public Sequence invoke(List<Sequence> args) {
+                        return invoke(args, null);
+                    }
+                    @Override
+                    public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
+                        DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx;
+                        if (effCtx != null && effCtx.isDynamicEvaluation()) {
+                            throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+                        }
+                        Sequence nameArg = args != null && !args.isEmpty() ? args.get(0) : Sequence.empty();
+                        Sequence arityArg = finalArity == 2 && args != null && args.size() >= 2 ? args.get(1) : null;
+                        return BuiltInFunctions.functionAvailable(nameArg, arityArg, resolvedNs);
+                    }
+                    @Override
+                    public int arity() { return finalArity; }
+                    @Override
+                    public QNameValue functionName() {
+                        return QNameValue.of("fn", FunctionRegistry.FN_URI, "function-available");
+                    }
+                };
+            }
             if ("concat".equals(local) && arity >= 2) {
                 final int finalArity = arity;
                 return new FunctionItem() {
