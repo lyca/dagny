@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
@@ -24,6 +25,21 @@ public class ArrayTest {
         CompiledStylesheet compiled = compiler.compile(stylesheet);
         compiled.transform(store, serializer);
         return writer.toString();
+    }
+
+    private void assertTransformError(String selectExpr, String expectedErrorCode) throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:variable name="arr" select="['first', 'second', 'third']"/>
+                        <out><xsl:value-of select="%s"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(selectExpr);
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
+                .hasMessageContaining(expectedErrorCode);
     }
 
     @Test
@@ -108,5 +124,47 @@ public class ArrayTest {
         assertThat(res1).contains("<flat>10 20 30 40 50</flat>");
         assertThat(res1).contains("<join-size>3</join-size>");
         assertThat(res1).contains("<join-all>x y z</join-all>");
+    }
+
+    @Test
+    void testArrayInvocationCardinalityTypeAndBoundsErrors() throws Exception {
+        assertTransformError("$arr(())", "XPTY0004");
+        assertTransformError("$arr((1, 2))", "XPTY0004");
+        assertTransformError("$arr(1.5)", "XPTY0004");
+        assertTransformError("$arr('1')", "XPTY0004");
+        assertTransformError("$arr(0)", "FOAY0001");
+        assertTransformError("$arr(9999999999999)", "FOAY0001");
+        assertTransformError("$arr(xs:untypedAtomic('abc'))", "FORG0001");
+    }
+
+    @Test
+    void testRangeAndConcatOperatorTypeAndCardinalityChecks() throws Exception {
+        assertTransformError("(1, 2) to 5", "XPTY0004");
+        assertTransformError("() to (1, 2)", "XPTY0004");
+        assertTransformError("1.5 to 5", "XPTY0004");
+        assertTransformError("1 to '5'", "XPTY0004");
+        assertTransformError("() to 1.5", "XPTY0004");
+        assertTransformError("('a', 'b') || 'c'", "XPTY0004");
+        assertTransformError("'a' || ('b', 'c')", "XPTY0004");
+        assertTransformError("['a', 'b'] || 'c'", "XPTY0004");
+
+        String validXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs">
+                    <xsl:template match="/">
+                        <out>
+                            <empty-range><xsl:value-of select="count(() to 5)"/></empty-range>
+                            <untyped-range><xsl:value-of select="xs:untypedAtomic('2') to xs:untypedAtomic('4')"/></untyped-range>
+                            <concat-arr><xsl:value-of select="['x'] || () || 'y'"/></concat-arr>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet validStylesheet = new XsltLoader().load(new StringReader(validXslt));
+        String res = runTransform(validStylesheet, "<root/>");
+        assertThat(res).contains("<empty-range>0</empty-range>");
+        assertThat(res).contains("<untyped-range>2 3 4</untyped-range>");
+        assertThat(res).contains("<concat-arr>xy</concat-arr>");
     }
 }

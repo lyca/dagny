@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -129,13 +130,36 @@ public final class ArrayItem implements FunctionItem {
         if (args == null || args.size() != 1) {
             throw new XsltTypeError("XPTY0004", "Array invocation requires exactly 1 argument (the 1-based position)");
         }
-        Sequence arg = args.get(0);
-        if (arg == null || arg.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Array position argument cannot be empty");
+        Sequence idxSeq = XdmCoercion.atomize(args.get(0));
+        if (idxSeq.isEmpty() || idxSeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Array position must be a single xs:integer");
         }
-        Item h = arg.head();
-        int idx = (int) Math.round(Double.parseDouble(h.stringValue()));
-        return get(idx);
+        Item item = idxSeq.head();
+        if (item instanceof UntypedAtomic ua) {
+            item = NodeSequence.castStringToTargetType(ua.stringValue(), "xs:integer");
+        }
+        if (!(item instanceof IntegerItem idxItem)) {
+            throw new XsltTypeError("XPTY0004", "Array position must be an xs:integer, got: " + item.getClass().getSimpleName());
+        }
+        int index = switch (idxItem) {
+            case IntegerValue iv -> {
+                long val = iv.asLong();
+                if (val < 1 || val > members.size()) {
+                    throw new XsltDynamicError("FOAY0001",
+                            "Array index out of bounds: " + val + " (size: " + members.size() + ")");
+                }
+                yield (int) val;
+            }
+            case BigIntegerValue biv -> {
+                BigInteger bi = biv.asBigInteger();
+                if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(members.size())) > 0) {
+                    throw new XsltDynamicError("FOAY0001",
+                            "Array index out of bounds: " + bi + " (size: " + members.size() + ")");
+                }
+                yield bi.intValueExact();
+            }
+        };
+        return get(index);
     }
 
     @Override

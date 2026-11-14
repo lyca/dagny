@@ -24,9 +24,11 @@ import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -39,6 +41,7 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -141,20 +144,13 @@ final class XPathOperatorEvaluator {
             case MOD -> arithmetic(left, XPathEvaluator.eval(rightNode, ctx), ArithmeticOp.MOD, ctx);
             case CONCAT -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
-                String s1 = left.isEmpty() ? "" : left.head().stringValue();
-                String s2 = right.isEmpty() ? "" : right.head().stringValue();
+                String s1 = evalConcatOperand(left);
+                String s2 = evalConcatOperand(right);
                 yield StringValue.of(s1 + s2);
             }
             case TO -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
-                if (left.isEmpty() || right.isEmpty()) yield Sequence.empty();
-                long start = left.head() instanceof AtomicItem ai && ai.atomicType() == AtomicType.INTEGER
-                        ? ai.asLong()
-                        : Math.round(Double.parseDouble(left.head().stringValue()));
-                long end = right.head() instanceof AtomicItem ai && ai.atomicType() == AtomicType.INTEGER
-                        ? ai.asLong()
-                        : Math.round(Double.parseDouble(right.head().stringValue()));
-                yield RangeSequence.of(start, end);
+                yield evalRange(left, right);
             }
             case UNION -> {
                 Sequence right = XPathEvaluator.eval(rightNode, ctx);
@@ -261,6 +257,64 @@ final class XPathOperatorEvaluator {
             }
             default -> Sequence.empty();
         };
+    }
+
+    private static String evalConcatOperand(Sequence seq) {
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.size() > 1) {
+            throw new XsltTypeError("XPTY0004",
+                    "Operands to '||' must not contain more than one item (got " + atomized.size() + ")");
+        }
+        return atomized.isEmpty() ? "" : atomized.head().stringValue();
+    }
+
+    private static Sequence evalRange(Sequence left, Sequence right) {
+        IntegerItem startItem = toRangeOperand(left);
+        IntegerItem endItem = toRangeOperand(right);
+        if (startItem == null || endItem == null) {
+            return Sequence.empty();
+        }
+        return switch (startItem) {
+            case IntegerValue sv when endItem instanceof IntegerValue ev ->
+                    RangeSequence.of(sv.asLong(), ev.asLong());
+            default -> {
+                BigInteger startBi = startItem.asBigInteger();
+                BigInteger endBi = endItem.asBigInteger();
+                int cmp = startBi.compareTo(endBi);
+                if (cmp > 0) {
+                    yield Sequence.empty();
+                }
+                if (cmp == 0) {
+                    yield startItem;
+                }
+                try {
+                    yield RangeSequence.of(startBi.longValueExact(), endBi.longValueExact());
+                } catch (ArithmeticException e) {
+                    throw new XsltDynamicError("FOAR0002",
+                            "Range bounds overflow 64-bit integer: " + startBi + " to " + endBi, e);
+                }
+            }
+        };
+    }
+
+    private static IntegerItem toRangeOperand(Sequence seq) {
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.isEmpty()) {
+            return null;
+        }
+        if (atomized.size() > 1) {
+            throw new XsltTypeError("XPTY0004",
+                    "Operands to 'to' must contain at most one item (got " + atomized.size() + ")");
+        }
+        Item item = atomized.head();
+        if (item instanceof UntypedAtomic ua) {
+            return (IntegerItem) NodeSequence.castStringToTargetType(ua.stringValue(), "xs:integer");
+        }
+        if (item instanceof IntegerItem ii) {
+            return ii;
+        }
+        throw new XsltTypeError("XPTY0004",
+                "Operands to 'to' must be xs:integer?, got: " + item.getClass().getSimpleName());
     }
 
     private static Sequence compare(Sequence left, Sequence right, CompareOp op, DynamicContext ctx, boolean isValueComp) {
