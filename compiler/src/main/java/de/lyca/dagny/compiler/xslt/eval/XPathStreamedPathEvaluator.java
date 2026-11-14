@@ -31,7 +31,7 @@ final class XPathStreamedPathEvaluator {
                     && (s.predicates() == null || s.predicates().isEmpty())
                     && i + 1 < steps.size() && steps.get(i + 1).axis() == Axis.CHILD) {
                 StepExpr next = steps.get(i + 1);
-                result.add(new StepExpr(Axis.DESCENDANT, next.nodeTest(), next.predicates(), next.location()));
+                result.add(new StepExpr(Axis.DESCENDANT, next.nodeTest(), next.predicates(), next.location(), next.staticType(), next.resolvedName()));
                 i++;
             } else {
                 result.add(s);
@@ -192,7 +192,7 @@ final class XPathStreamedPathEvaluator {
                                             next.add(materialized);
                                             List<NodeItem> nestedDescendants = XPathEvaluator.evalStep(
                                                     List.of(materialized),
-                                                    new StepExpr(Axis.DESCENDANT, step.nodeTest(), step.predicates(), step.location()),
+                                                    new StepExpr(Axis.DESCENDANT, step.nodeTest(), step.predicates(), step.location(), step.staticType(), step.resolvedName()),
                                                     ctx
                                             );
                                             if (nestedDescendants != null && !nestedDescendants.isEmpty()) {

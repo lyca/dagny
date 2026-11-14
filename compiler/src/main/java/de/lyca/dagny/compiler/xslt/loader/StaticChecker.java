@@ -800,7 +800,7 @@ public final class StaticChecker {
             for (TemplateRule tr : templates) {
                 if (tr.patternAst() != null) {
                     checkPatternVariables(tr.patternAst(), declaredGlobalNames, Set.of());
-                    StaticContext staticCtx = new StaticContext(tr.baseUri(), null, tr.xpathDefaultNamespace(), null, Map.of(), tr.backwardsCompatible());
+                    StaticContext staticCtx = new StaticContext(tr.baseUri(), tr.defaultCollation(), tr.xpathDefaultNamespace(), null, tr.inScopeNamespaces(), tr.backwardsCompatible());
                     StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standard(), fnChecker);
                     XPathNode resolved = resolver.resolve(tr.patternAst(), globalScope);
                     StaticTypeInferencer.inferTypes(resolved);

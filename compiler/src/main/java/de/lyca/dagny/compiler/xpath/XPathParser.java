@@ -664,7 +664,7 @@ public final class XPathParser {
                     String[] parts = splitQName(raw);
                     String uri = null;
                     if (parts[0] == null) {
-                        if (axis != Axis.ATTRIBUTE && defaultElementNamespace != null && !defaultElementNamespace.isEmpty()) {
+                        if (axis != Axis.ATTRIBUTE && axis != Axis.NAMESPACE && defaultElementNamespace != null && !defaultElementNamespace.isEmpty()) {
                             uri = defaultElementNamespace;
                         }
                     } else {

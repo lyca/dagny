@@ -27,7 +27,7 @@ public class ArrayTest {
         return writer.toString();
     }
 
-    private void assertTransformError(String selectExpr, String expectedErrorCode) throws Exception {
+    private void assertTransformError(String selectExpr, String expectedErrorCode) {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                                 xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -37,9 +37,10 @@ public class ArrayTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """.formatted(selectExpr);
-        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
-        assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
-                .hasMessageContaining(expectedErrorCode);
+        assertThatThrownBy(() -> {
+            Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+            runTransform(stylesheet, "<root/>");
+        }).hasMessageContaining(expectedErrorCode);
     }
 
     @Test

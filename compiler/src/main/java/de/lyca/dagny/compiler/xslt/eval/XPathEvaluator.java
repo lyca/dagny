@@ -657,7 +657,7 @@ public final class XPathEvaluator {
         if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
             func = FUNCTIONS.lookup(fn.prefix(), fn.localName(), allArgs.size());
         }
-        if (func == null && (fn.prefix() == null || fn.prefix().isEmpty() || (uri != null && FunctionRegistry.FN_URI.equals(uri)))) {
+        if (func == null && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri)) && (fn.prefix() == null || fn.prefix().isEmpty() || FunctionRegistry.FN_URI.equals(uri))) {
             func = FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), allArgs.size());
         }
         if (func != null) {

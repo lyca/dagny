@@ -544,7 +544,7 @@ public final class ConstantFolder {
         for (XPathNode pred : se.predicates()) {
             foldedPreds.add(fold(pred));
         }
-        return new StepExpr(se.axis(), se.nodeTest(), foldedPreds, se.location(), se.staticType());
+        return new StepExpr(se.axis(), se.nodeTest(), foldedPreds, se.location(), se.staticType(), se.resolvedName());
     }
 
     private XPathNode foldFor(ForExpr fe) {

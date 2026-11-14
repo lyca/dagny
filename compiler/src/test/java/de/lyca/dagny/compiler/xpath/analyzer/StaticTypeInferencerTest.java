@@ -5,12 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
 
 class StaticTypeInferencerTest {
 
@@ -284,5 +290,41 @@ class StaticTypeInferencerTest {
 
         XPathNode node = parseAndInfer("$score + 1", typeScope, varScope);
         assertThat(node.staticType()).isEqualTo(SequenceType.DOUBLE);
+    }
+
+    // --- Step 3.2 Edge Cases ---
+
+    @Test
+    void testTreatExprDefersCheckToRuntimeXPDY0050() {
+        XPathNode node = parseAndInfer("23.5 treat as xs:integer");
+        assertThat(node).isInstanceOf(TreatExpr.class);
+        assertThat(node.staticType()).isEqualTo(SequenceType.INTEGER);
+    }
+
+    @Test
+    void testArrowOperatorPreservesArityAndInfersReturnType() {
+        XPathNode node = parseAndInfer("'abc' => upper-case()");
+        assertThat(node).isInstanceOf(ArrowExpr.class);
+        ArrowExpr arrow = (ArrowExpr) node;
+        assertThat(arrow.functionCall().arguments()).isEmpty();
+        assertThat(arrow.staticType()).isEqualTo(SequenceType.STRING);
+    }
+
+    @Test
+    void testFilterWithUnaryLookupPredicateUsesItemContextType() {
+        XPathNode node = parseAndInfer("([map { 'dept': 'IT' }]?*)[?dept = 'IT']");
+        assertThat(node.staticType()).isNotNull();
+    }
+
+    @Test
+    void testBackwardsCompatibleModeRelaxesStaticTypeErrors() {
+        StaticContext bcCtx = new StaticContext(null, null, null, null, Map.of(), true);
+        StaticTypeInferencer inferencer = new StaticTypeInferencer(FunctionRegistry.standard(), SequenceType.NODE_STAR, true);
+
+        XPathNode resolved1 = new StaticNameResolver(bcCtx).resolve(XPathParser.parse("'abc' + 5"), new StaticVariableScope());
+        assertThat(inferencer.infer(resolved1).staticType()).isNotNull();
+
+        XPathNode resolved2 = new StaticNameResolver(bcCtx).resolve(XPathParser.parse("true() < false()"), new StaticVariableScope());
+        assertThat(inferencer.infer(resolved2).staticType()).isEqualTo(SequenceType.BOOLEAN);
     }
 }

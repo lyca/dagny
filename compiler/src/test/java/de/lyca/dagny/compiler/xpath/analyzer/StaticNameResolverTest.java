@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -299,5 +302,58 @@ class StaticNameResolverTest {
         assertThat(checker.isFunctionAvailable(StructuredQName.of("", "", "custom"), 2)).isFalse();
         assertThat(checker.isFunctionAvailable(StructuredQName.of("", "http://example.com", "fn"), 2)).isTrue();
         assertThat(checker.isFunctionAvailable(StructuredQName.of("", "http://example.com", "fn"), 3)).isFalse();
+    }
+
+    @Test
+    void testStepExprResolvedNameForElementAttributeAndNamespace() {
+        StaticContext ctx = new StaticContext(
+                null, null, "http://example.com/default", null,
+                Map.of("p", "http://example.com/pref"), false);
+        StaticNameResolver resolver = new StaticNameResolver(ctx);
+
+        StepExpr elemStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("child::elem"))).steps().get(0);
+        assertThat(elemStep.resolvedName()).isEqualTo(StructuredQName.of("", "http://example.com/default", "elem"));
+
+        StepExpr attrStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("attribute::attr"))).steps().get(0);
+        assertThat(attrStep.resolvedName()).isEqualTo(StructuredQName.of("", "", "attr"));
+
+        StepExpr nsStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("namespace::p"))).steps().get(0);
+        assertThat(nsStep.resolvedName().uri()).isEmpty();
+        assertThat(nsStep.resolvedName().localName()).isEqualTo("p");
+
+        StepExpr eqEmpty = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("Q{}local"))).steps().get(0);
+        assertThat(eqEmpty.resolvedName()).isEqualTo(StructuredQName.of("", "", "local"));
+
+        StepExpr prefStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("p:item"))).steps().get(0);
+        assertThat(prefStep.resolvedName()).isEqualTo(StructuredQName.of("p", "http://example.com/pref", "item"));
+    }
+
+    @Test
+    void testFromFunctionDefinitionsMatchesUriIndependentOfPrefix() {
+        FunctionDefinition fd = new FunctionDefinition(
+                "ext:compute", "http://example.com/ext", null, "public",
+                List.of(new ParamInstruction("x", null, null, false, false, null, null)),
+                List.of(), null, "public", false, null, null, null);
+        StaticNameResolver.FunctionChecker checker = StaticNameResolver.fromFunctionDefinitions(List.of(fd));
+
+        StaticContext ctx = new StaticContext(null, Map.of("alt", "http://example.com/ext"));
+        XPathNode resolved = new StaticNameResolver(ctx, checker).resolve(XPathParser.parse("alt:compute(42)"));
+        assertThat(resolved).isInstanceOf(FunctionCallExpr.class);
+        FunctionCallExpr fn = (FunctionCallExpr) resolved;
+        assertThat(fn.namespaceUri()).isEqualTo("http://example.com/ext");
+        assertThat(fn.localName()).isEqualTo("compute");
+    }
+
+    @Test
+    void testBackwardsCompatibleAllowsUnknownExtensionFunctionOnly() {
+        StaticContext bcCtx = new StaticContext(null, null, null, null, Map.of("ext", "http://example.com/ext"), true);
+        StaticNameResolver resolver = new StaticNameResolver(bcCtx);
+
+        XPathNode resolvedExt = resolver.resolve(XPathParser.parse("ext:futureFunc(1)"));
+        assertThat(resolvedExt).isInstanceOf(FunctionCallExpr.class);
+
+        StaticError errStd = assertThrows(StaticError.class, () ->
+                resolver.resolve(XPathParser.parse("fn:notARealFunction(1)")));
+        assertEquals("XPST0017", errStd.errorCode());
     }
 }

@@ -296,9 +296,10 @@ final class XPathFunctionEvaluator {
                 uri = sheet.namespaces().get(prefix);
             }
         }
-        boolean isFn = prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri);
-        boolean isFnOrXpath = isFn || "xpath".equals(prefix);
-        boolean isFnOrXsl = isFn || "xsl".equals(prefix);
+        boolean noOrFnUri = uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri);
+        boolean isFn = noOrFnUri && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri));
+        boolean isFnOrXpath = isFn || (noOrFnUri && "xpath".equals(prefix));
+        boolean isFnOrXsl = isFn || ("xsl".equals(prefix) && (uri == null || uri.isEmpty() || "http://www.w3.org/1999/XSL/Transform".equals(uri)));
         int arity = fn.arguments().size();
 
         switch (name) {
@@ -1240,7 +1241,7 @@ final class XPathFunctionEvaluator {
         if (uri != null) {
             func = XPathEvaluator.FUNCTIONS.lookup(uri, fn.localName(), argValues.size());
         }
-        if (func == null && (uri == null || FunctionRegistry.FN_URI.equals(uri)) && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
+        if (func == null && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri)) && (fn.prefix() == null || fn.prefix().isEmpty() || "fn".equals(fn.prefix()))) {
             func = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
         }
         if (func == null && fn.prefix() != null && !fn.prefix().isEmpty()) {

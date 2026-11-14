@@ -38,6 +38,20 @@ public final class StaticVariableScope {
     public int declareVariable(StructuredQName qname) {
         Objects.requireNonNull(qname, "qname must not be null");
         int slot = slotCounter.getAndIncrement();
+        registerBinding(qname, slot);
+        return slot;
+    }
+
+    /**
+     * Declares an XSLT-bound variable (e.g. {@code <xsl:variable>} / {@code <xsl:param>})
+     * that is resolved dynamically by name at runtime rather than via a numeric frame slot.
+     */
+    public void declareNamedVariable(StructuredQName qname) {
+        Objects.requireNonNull(qname, "qname must not be null");
+        registerBinding(qname, -1);
+    }
+
+    private void registerBinding(StructuredQName qname, int slot) {
         variables.put(qname, slot);
         if (qname.uri().isEmpty()) {
             variablesByName.put(qname.localName(), slot);
@@ -47,7 +61,6 @@ public final class StaticVariableScope {
                 variablesByName.put(qname.lexicalName(), slot);
             }
         }
-        return slot;
     }
 
     public int declareVariable(String name) {

@@ -643,6 +643,7 @@ public final class PrecedenceResolver {
 
         TextNodeCompiler.stripWhitespace(stylesheet);
         if (!isImported) {
+            stylesheet = new StylesheetStaticAnalyzer().analyze(stylesheet);
             StreamabilityChecker.checkStylesheet(stylesheet, this.streamingFallback);
         }
         return stylesheet;

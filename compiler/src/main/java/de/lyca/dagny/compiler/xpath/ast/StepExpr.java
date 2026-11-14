@@ -1,12 +1,20 @@
 package de.lyca.dagny.compiler.xpath.ast;
 
 import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.List;
 import java.util.Objects;
 
-public record StepExpr(Axis axis, NodeTest nodeTest, List<XPathNode> predicates, SourceLocation location, SequenceType staticType) implements XPathNode {
+public record StepExpr(
+        Axis axis,
+        NodeTest nodeTest,
+        List<XPathNode> predicates,
+        SourceLocation location,
+        SequenceType staticType,
+        StructuredQName resolvedName
+) implements XPathNode {
 
     public StepExpr {
         Objects.requireNonNull(axis, "axis must not be null");
@@ -16,12 +24,16 @@ public record StepExpr(Axis axis, NodeTest nodeTest, List<XPathNode> predicates,
         staticType = staticType != null ? staticType : SequenceType.NODE_STAR;
     }
 
+    public StepExpr(Axis axis, NodeTest nodeTest, List<XPathNode> predicates, SourceLocation location, SequenceType staticType) {
+        this(axis, nodeTest, predicates, location, staticType, null);
+    }
+
     public StepExpr(Axis axis, NodeTest nodeTest, List<XPathNode> predicates, SourceLocation location) {
-        this(axis, nodeTest, predicates, location, SequenceType.NODE_STAR);
+        this(axis, nodeTest, predicates, location, SequenceType.NODE_STAR, null);
     }
 
     public StepExpr(Axis axis, NodeTest nodeTest, List<XPathNode> predicates) {
-        this(axis, nodeTest, predicates, SourceLocation.UNKNOWN, SequenceType.NODE_STAR);
+        this(axis, nodeTest, predicates, SourceLocation.UNKNOWN, SequenceType.NODE_STAR, null);
     }
 
     @Override

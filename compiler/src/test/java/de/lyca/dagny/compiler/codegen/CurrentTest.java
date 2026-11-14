@@ -75,7 +75,7 @@ class CurrentTest {
     }
 
     @Test
-    void testCurrentWithArgumentsThrowsStaticError() throws Exception {
+    void testCurrentWithArgumentsThrowsStaticError() {
         String xsl = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="item">
@@ -84,8 +84,8 @@ class CurrentTest {
                 </xsl:stylesheet>
                 """;
         DagnyTransformerFactory factory = new DagnyTransformerFactory();
-        Transformer t = factory.newTransformer(new StreamSource(new StringReader(xsl)));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> {
+            Transformer t = factory.newTransformer(new StreamSource(new StringReader(xsl)));
             t.transform(new StreamSource(new StringReader("<item/>")), new StreamResult(new StringWriter()));
         });
     }

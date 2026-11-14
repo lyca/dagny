@@ -29,7 +29,7 @@ final class XPathStepEvaluator {
             return contextNodes;
         }
         AxisKind axis = toRuntimeAxis(step.axis());
-        NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
+        NodeFilter filter = toRuntimeFilter(step);
         NodeStore store = contextNodes.nodeStore();
         int contextCount = contextNodes.size();
         int[] cIds = contextNodes.nodeIds();
@@ -120,7 +120,7 @@ final class XPathStepEvaluator {
         }
 
         AxisKind axis = toRuntimeAxis(step.axis());
-        NodeFilter filter = toRuntimeFilter(step.nodeTest(), step.axis());
+        NodeFilter filter = toRuntimeFilter(step);
 
         List<NodeItem> result = new ArrayList<>();
         for (NodeItem c : contextNodes) {
@@ -173,6 +173,27 @@ final class XPathStepEvaluator {
             case PRECEDING -> AxisKind.PRECEDING;
             case ANCESTOR_OR_SELF -> AxisKind.ANCESTOR_OR_SELF;
         };
+    }
+
+    static NodeFilter toRuntimeFilter(StepExpr step) {
+        if (step.resolvedName() != null && step.nodeTest() instanceof NameTest) {
+            var qname = step.resolvedName();
+            if (step.axis() == Axis.NAMESPACE) {
+                if (!qname.prefix().isEmpty() || !qname.uri().isEmpty()) {
+                    return (s, id) -> false;
+                }
+                final String local = qname.localName();
+                return (s, id) -> s.getNodeKind(id) == NodeKind.NAMESPACE && Objects.equals(local, s.getLocalName(id));
+            }
+            final byte expectedKind = step.axis() == Axis.ATTRIBUTE ? NodeKind.ATTRIBUTE : NodeKind.ELEMENT;
+            final String uri = qname.uri();
+            final String local = qname.localName();
+            if (uri.isEmpty()) {
+                return (s, id) -> s.getNodeKind(id) == expectedKind && local.equals(s.getLocalName(id)) && (s.getUri(id) == null || s.getUri(id).isEmpty());
+            }
+            return (s, id) -> s.getNodeKind(id) == expectedKind && local.equals(s.getLocalName(id)) && uri.equals(s.getUri(id));
+        }
+        return toRuntimeFilter(step.nodeTest(), step.axis());
     }
 
     static NodeFilter toRuntimeFilter(NodeTest test, Axis axis) {

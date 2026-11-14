@@ -2,7 +2,9 @@ package de.lyca.dagny.compiler.xpath.analyzer;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.runtime.type.SequenceType;
 
 /**
  * Multi-pass static analysis pipeline for XPath ASTs:
@@ -25,8 +27,13 @@ public final class XPathStaticAnalyzer {
     }
 
     public XPathStaticAnalyzer(StaticContext staticContext, FunctionRegistry registry, StaticNameResolver.FunctionChecker fnChecker) {
+        this(staticContext, registry, fnChecker, SequenceType.NODE_STAR);
+    }
+
+    public XPathStaticAnalyzer(StaticContext staticContext, FunctionRegistry registry, StaticNameResolver.FunctionChecker fnChecker, SequenceType contextItemType) {
         this.nameResolver = new StaticNameResolver(staticContext, registry, fnChecker);
-        this.typeInferencer = new StaticTypeInferencer(registry);
+        this.typeInferencer = new StaticTypeInferencer(registry, contextItemType != null ? contextItemType : SequenceType.NODE_STAR,
+                staticContext != null && staticContext.backwardsCompatible());
         this.constantFolder = new ConstantFolder();
     }
 
@@ -55,9 +62,18 @@ public final class XPathStaticAnalyzer {
     }
 
     public XPathNode analyze(XPathNode node, StaticVariableScope varScope, StaticTypeScope typeScope) {
+        return analyze(node, varScope, typeScope, false);
+    }
+
+    public XPathNode analyze(XPathNode node, StaticVariableScope varScope, StaticTypeScope typeScope, boolean deferTypeErrors) {
         if (node == null) return null;
         XPathNode resolved = nameResolver.resolve(node, varScope);
-        XPathNode typed = typeInferencer.infer(resolved, typeScope);
-        return constantFolder.fold(typed);
+        try {
+            XPathNode typed = typeInferencer.infer(resolved, typeScope);
+            return constantFolder.fold(typed);
+        } catch (TypeError te) {
+            if (deferTypeErrors) return resolved;
+            throw te;
+        }
     }
 }

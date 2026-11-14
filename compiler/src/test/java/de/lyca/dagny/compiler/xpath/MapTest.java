@@ -168,9 +168,10 @@ public class MapTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, "<root/>"))
-                .hasMessageContaining("XPTY0004");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> {
+            Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+            runTransform(stylesheet, "<root/>");
+        }).hasMessageContaining("XPTY0004");
     }
 
     @Test

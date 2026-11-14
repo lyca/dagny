@@ -120,7 +120,9 @@ public final class StaticNameResolver {
         StructuredQName fnQName = resolveFunctionQName(fn.prefix(), fn.localName(), fn.namespaceUri(), fn.location());
         int arity = fn.arguments().size();
         if (!isFunctionKnown(fnQName, arity)) {
-            throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function: " + fnQName.lexicalName() + "#" + arity);
+            if (!(staticContext.backwardsCompatible() && isExtensionFunctionUri(fnQName.uri()))) {
+                throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function: " + fnQName.lexicalName() + "#" + arity);
+            }
         }
 
         return new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType(), fn.inScopeNamespaces());
@@ -150,7 +152,9 @@ public final class StaticNameResolver {
         }
 
         if (!isFunctionKnown(fnQName, nfr.arity())) {
-            throw new StaticError(StaticError.XPST0017, nfr.location(), "Unknown function reference: " + fnQName.lexicalName() + "#" + nfr.arity());
+            if (!(staticContext.backwardsCompatible() && isExtensionFunctionUri(fnQName.uri()))) {
+                throw new StaticError(StaticError.XPST0017, nfr.location(), "Unknown function reference: " + fnQName.lexicalName() + "#" + nfr.arity());
+            }
         }
 
         return new NamedFunctionRefExpr(fnQName.eqName(), nfr.arity(), nfr.location(), nfr.staticType(), nfr.inScopeNamespaces());
@@ -168,7 +172,9 @@ public final class StaticNameResolver {
         StructuredQName fnQName = resolveFunctionQName(fn.prefix(), fn.localName(), fn.namespaceUri(), fn.location());
         int effectiveArity = fn.arguments().size() + 1;
         if (!isFunctionKnown(fnQName, effectiveArity)) {
-            throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function in arrow expression: " + fnQName.lexicalName() + "#" + effectiveArity);
+            if (!(staticContext.backwardsCompatible() && isExtensionFunctionUri(fnQName.uri()))) {
+                throw new StaticError(StaticError.XPST0017, fn.location(), "Unknown function in arrow expression: " + fnQName.lexicalName() + "#" + effectiveArity);
+            }
         }
 
         FunctionCallExpr resolvedCall = new FunctionCallExpr(fnQName, resolvedArgs, fn.location(), fn.staticType(), fn.inScopeNamespaces());
@@ -256,7 +262,39 @@ public final class StaticNameResolver {
         for (XPathNode pred : se.predicates()) {
             resolvedPreds.add(resolve(pred, scope));
         }
-        return new StepExpr(se.axis(), se.nodeTest(), resolvedPreds, se.location(), se.staticType());
+        NodeTest resolvedTest = se.nodeTest();
+        StructuredQName resolvedName = se.resolvedName();
+        if (se.nodeTest() instanceof NameTest nt) {
+            String pfx = nt.prefix() != null ? nt.prefix() : "";
+            String resolvedUri;
+            if (se.axis() == Axis.NAMESPACE) {
+                resolvedUri = !pfx.isEmpty() ? resolvePrefix(pfx, se.location()) : "";
+            } else if (se.axis() == Axis.ATTRIBUTE) {
+                if (!pfx.isEmpty()) {
+                    resolvedUri = (nt.uri() != null && !nt.uri().isEmpty()) ? nt.uri() : resolvePrefix(pfx, se.location());
+                } else {
+                    resolvedUri = nt.uri() != null ? nt.uri() : "";
+                }
+            } else {
+                if (!pfx.isEmpty()) {
+                    resolvedUri = (nt.uri() != null && !nt.uri().isEmpty()) ? nt.uri() : resolvePrefix(pfx, se.location());
+                } else if (nt.uri() != null) {
+                    resolvedUri = nt.uri();
+                } else {
+                    resolvedUri = staticContext.defaultElementNamespace() != null ? staticContext.defaultElementNamespace() : "";
+                }
+            }
+            resolvedName = StructuredQName.of(pfx, resolvedUri, nt.localName());
+            if (!resolvedUri.isEmpty() && (nt.uri() == null || !nt.uri().equals(resolvedUri))) {
+                resolvedTest = new NameTest(nt.prefix(), nt.localName(), resolvedUri);
+            }
+        } else if (se.nodeTest() instanceof WildcardTest wt) {
+            if (wt.prefix() != null && !wt.prefix().isEmpty() && (wt.uri() == null || wt.uri().isEmpty())) {
+                String uri = resolvePrefix(wt.prefix(), se.location());
+                resolvedTest = new WildcardTest(wt.prefix(), wt.localName(), uri);
+            }
+        }
+        return new StepExpr(se.axis(), resolvedTest, resolvedPreds, se.location(), se.staticType(), resolvedName);
     }
 
     private FilterExpr resolveFilterExpr(FilterExpr fe, StaticVariableScope scope) {
@@ -435,6 +473,12 @@ public final class StaticNameResolver {
     }
 
     private String resolvePrefix(String prefix, SourceLocation location) {
+        if (staticContext.namespaces() != null && staticContext.namespaces().containsKey(prefix)) {
+            String uri = staticContext.namespaces().get(prefix);
+            if (uri != null) {
+                return uri;
+            }
+        }
         if ("fn".equals(prefix)) return FunctionRegistry.FN_URI;
         if ("math".equals(prefix)) return FunctionRegistry.MATH_URI;
         if ("map".equals(prefix)) return FunctionRegistry.MAP_URI;
@@ -442,14 +486,17 @@ public final class StaticNameResolver {
         if ("xs".equals(prefix) || "xsd".equals(prefix)) return FunctionRegistry.XS_URI;
         if ("xml".equals(prefix)) return "http://www.w3.org/XML/1998/namespace";
         if ("xsl".equals(prefix)) return "http://www.w3.org/1999/XSL/Transform";
-
-        if (staticContext.namespaces() != null) {
-            String uri = staticContext.namespaces().get(prefix);
-            if (uri != null) {
-                return uri;
-            }
-        }
         throw new StaticError(StaticError.XPST0081, location, "Undeclared namespace prefix: " + prefix);
+    }
+
+    private static boolean isExtensionFunctionUri(String uri) {
+        return uri != null && !uri.isEmpty()
+                && !FunctionRegistry.FN_URI.equals(uri)
+                && !FunctionRegistry.MATH_URI.equals(uri)
+                && !FunctionRegistry.MAP_URI.equals(uri)
+                && !FunctionRegistry.ARRAY_URI.equals(uri)
+                && !FunctionRegistry.XS_URI.equals(uri)
+                && !"http://www.w3.org/1999/XSL/Transform".equals(uri);
     }
 
     public static FunctionChecker fromVisibleFunctions(Set<String> visibleFunctions) {
@@ -477,6 +524,26 @@ public final class StaticNameResolver {
                 int fdArity = fd.params() != null ? fd.params().size() : 0;
                 if (fdArity == arity) {
                     if (Objects.equals(fd.name(), qname.lexicalName()) || Objects.equals(fd.name(), qname.localName()) || Objects.equals(fd.name(), qname.eqName())) {
+                        return true;
+                    }
+                    String fdName = fd.name() != null ? fd.name() : "";
+                    String fdUri = fd.namespaceUri() != null ? fd.namespaceUri() : "";
+                    String fdLocal = fdName;
+                    if (fdName.startsWith("Q{")) {
+                        int close = fdName.indexOf('}');
+                        if (close > 1) {
+                            if (fdUri.isEmpty()) {
+                                fdUri = fdName.substring(2, close);
+                            }
+                            fdLocal = fdName.substring(close + 1);
+                        }
+                    } else {
+                        int colon = fdName.indexOf(':');
+                        if (colon > 0) {
+                            fdLocal = fdName.substring(colon + 1);
+                        }
+                    }
+                    if (Objects.equals(fdUri, qname.uri()) && Objects.equals(fdLocal, qname.localName())) {
                         return true;
                     }
                 }

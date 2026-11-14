@@ -20,18 +20,24 @@ public final class StaticTypeInferencer {
 
     private final FunctionRegistry functionRegistry;
     private final SequenceType contextItemType;
+    private final boolean backwardsCompatible;
 
     public StaticTypeInferencer() {
-        this(FunctionRegistry.standard(), SequenceType.NODE_STAR);
+        this(FunctionRegistry.standard(), SequenceType.NODE_STAR, false);
     }
 
     public StaticTypeInferencer(FunctionRegistry functionRegistry) {
-        this(functionRegistry, SequenceType.NODE_STAR);
+        this(functionRegistry, SequenceType.NODE_STAR, false);
     }
 
     public StaticTypeInferencer(FunctionRegistry functionRegistry, SequenceType contextItemType) {
+        this(functionRegistry, contextItemType, false);
+    }
+
+    public StaticTypeInferencer(FunctionRegistry functionRegistry, SequenceType contextItemType, boolean backwardsCompatible) {
         this.functionRegistry = functionRegistry != null ? functionRegistry : FunctionRegistry.standard();
         this.contextItemType = contextItemType != null ? contextItemType : SequenceType.NODE_STAR;
+        this.backwardsCompatible = backwardsCompatible;
     }
 
     public static XPathNode inferTypes(XPathNode node) {
@@ -122,13 +128,15 @@ public final class StaticTypeInferencer {
         XPathNode child = infer(un.operand(), scope);
         SequenceType ct = child.staticType();
 
-        if (isKnownNonNumeric(ct)) {
-            throw new TypeError(TypeError.XPTY0004, un.location(),
-                    "Operand of unary " + un.op() + " cannot be " + ct);
-        }
-        if (ct.occurrence().min() > 1) {
-            throw new TypeError(TypeError.XPTY0004, un.location(),
-                    "Operand of unary " + un.op() + " cannot contain more than one item, got " + ct);
+        if (!backwardsCompatible) {
+            if (isKnownNonNumeric(ct)) {
+                throw new TypeError(TypeError.XPTY0004, un.location(),
+                        "Operand of unary " + un.op() + " cannot be " + ct);
+            }
+            if (ct.occurrence().min() > 1) {
+                throw new TypeError(TypeError.XPTY0004, un.location(),
+                        "Operand of unary " + un.op() + " cannot contain more than one item, got " + ct);
+            }
         }
 
         SequenceType resType;
@@ -194,9 +202,9 @@ public final class StaticTypeInferencer {
                 yield SequenceType.NODE_STAR;
             }
             case CONCAT -> {
-                if (isFunctionOrMapOrArray(lt) || isFunctionOrMapOrArray(rt)) {
+                if (isFunctionOrMap(lt) || isFunctionOrMap(rt)) {
                     throw new TypeError(TypeError.XPTY0004, bin.location(),
-                            "Cannot concatenate function, map, or array: " + (isFunctionOrMapOrArray(lt) ? lt : rt));
+                            "Cannot concatenate function or map: " + (isFunctionOrMap(lt) ? lt : rt));
                 }
                 yield SequenceType.STRING;
             }
@@ -218,9 +226,12 @@ public final class StaticTypeInferencer {
     }
 
     private void validateEqualityComparison(SequenceType lt, SequenceType rt, SourceLocation loc) {
-        if (isFunctionOrMapOrArray(lt) || isFunctionOrMapOrArray(rt)) {
+        if (isFunctionOrMap(lt) || isFunctionOrMap(rt)) {
             throw new TypeError(TypeError.XPTY0004, loc,
-                    "Cannot compare function, map, or array: " + (isFunctionOrMapOrArray(lt) ? lt : rt));
+                    "Cannot compare function or map: " + (isFunctionOrMap(lt) ? lt : rt));
+        }
+        if (backwardsCompatible) {
+            return;
         }
         if (isStrictlyIncomparable(lt, rt)) {
             throw new TypeError(TypeError.XPTY0004, loc,
@@ -230,6 +241,9 @@ public final class StaticTypeInferencer {
 
     private void validateRelationalComparison(SequenceType lt, SequenceType rt, SourceLocation loc) {
         validateEqualityComparison(lt, rt, loc);
+        if (backwardsCompatible) {
+            return;
+        }
         if (isOrderingDisallowed(lt) || isOrderingDisallowed(rt)) {
             throw new TypeError(TypeError.XPTY0004, loc,
                     "Ordering comparison (<, <=, >, >=) not supported for type " + (isOrderingDisallowed(lt) ? lt : rt));
@@ -237,7 +251,7 @@ public final class StaticTypeInferencer {
     }
 
     private void validateValueComparison(SequenceType lt, SequenceType rt, SourceLocation loc, boolean isRelational) {
-        if (lt.occurrence().min() > 1 || rt.occurrence().min() > 1) {
+        if (!backwardsCompatible && (lt.occurrence().min() > 1 || rt.occurrence().min() > 1)) {
             throw new TypeError(TypeError.XPTY0004, loc,
                     "Value comparison operands cannot contain more than one item, got " + lt + " and " + rt);
         }
@@ -281,7 +295,7 @@ public final class StaticTypeInferencer {
     }
 
     private SequenceType inferArithmetic(BinaryOp op, SequenceType lt, SequenceType rt, SourceLocation loc) {
-        if (isStaticallyIncompatibleArithmetic(lt) || isStaticallyIncompatibleArithmetic(rt)) {
+        if (!backwardsCompatible && (isStaticallyIncompatibleArithmetic(lt) || isStaticallyIncompatibleArithmetic(rt))) {
             throw new TypeError(TypeError.XPTY0004, loc,
                     "Incompatible type for arithmetic " + op + ": " + lt + " and " + rt);
         }
@@ -356,7 +370,7 @@ public final class StaticTypeInferencer {
             }
 
             // If we reached here with concrete date/time/duration atomic types, the combination is invalid!
-            if (isDateOrTimeOrDuration(lat) || isDateOrTimeOrDuration(rat)) {
+            if (!backwardsCompatible && (isDateOrTimeOrDuration(lat) || isDateOrTimeOrDuration(rat))) {
                 throw new TypeError(TypeError.XPTY0004, loc,
                         "Operator " + op + " not defined for " + lat + " and " + rat);
             }
@@ -399,12 +413,12 @@ public final class StaticTypeInferencer {
             }
             // Context item for right is a node from left
             SequenceType stepCtx = left.staticType().withOccurrence(Occurrence.EXACTLY_ONE);
-            StaticTypeInferencer stepInferencer = new StaticTypeInferencer(functionRegistry, stepCtx);
+            StaticTypeInferencer stepInferencer = new StaticTypeInferencer(functionRegistry, stepCtx, backwardsCompatible);
             XPathNode right = stepInferencer.infer(sme.right(), scope);
             return new SimpleMapExpr(left, right, true, sme.location(), right.staticType());
         } else {
             SequenceType itemCtx = left.staticType().withOccurrence(Occurrence.EXACTLY_ONE);
-            StaticTypeInferencer itemInferencer = new StaticTypeInferencer(functionRegistry, itemCtx);
+            StaticTypeInferencer itemInferencer = new StaticTypeInferencer(functionRegistry, itemCtx, backwardsCompatible);
             XPathNode right = itemInferencer.infer(sme.right(), scope);
             Occurrence combinedOcc = combineOccurrences(left.staticType().occurrence(), right.staticType().occurrence());
             SequenceType resType = right.staticType().withOccurrence(combinedOcc);
@@ -447,17 +461,19 @@ public final class StaticTypeInferencer {
         if (hasPositionalFirst) {
             finalType = itemType.withOccurrence(Occurrence.ZERO_OR_ONE);
         }
-        return new StepExpr(se.axis(), se.nodeTest(), inferredPreds, se.location(), finalType);
+        return new StepExpr(se.axis(), se.nodeTest(), inferredPreds, se.location(), finalType, se.resolvedName());
     }
 
     private FilterExpr inferFilter(FilterExpr fe, StaticTypeScope scope) {
         XPathNode expr = infer(fe.expr(), scope);
         SequenceType et = expr.staticType();
 
+        SequenceType predCtxType = et.withOccurrence(Occurrence.EXACTLY_ONE);
+        StaticTypeInferencer predInferencer = new StaticTypeInferencer(functionRegistry, predCtxType, backwardsCompatible);
         List<XPathNode> inferredPreds = new ArrayList<>(fe.predicates().size());
         boolean hasPositionalFirst = false;
         for (XPathNode pred : fe.predicates()) {
-            XPathNode p = infer(pred, scope);
+            XPathNode p = predInferencer.infer(pred, scope);
             inferredPreds.add(p);
             if (p instanceof LiteralExpr lit && lit.value() instanceof IntegerValue iv && iv.asLong() == 1) {
                 hasPositionalFirst = true;
@@ -493,6 +509,9 @@ public final class StaticTypeInferencer {
     }
 
     private void validateStandardFunctionArguments(String uri, String local, List<XPathNode> args, SourceLocation loc) {
+        if (backwardsCompatible) {
+            return;
+        }
         String u = FunctionRegistry.normalizeUri(uri);
         if (FunctionRegistry.FN_URI.equals(u)) {
             if (args.size() == 1) {
@@ -679,12 +698,8 @@ public final class StaticTypeInferencer {
     }
 
     private TreatExpr inferTreat(TreatExpr te, StaticTypeScope scope) {
+        // Per XPath 3.1 Section 3.15.4, 'treat as' checks the dynamic type at runtime and raises XPDY0050 (not static XPTY0004).
         XPathNode expr = infer(te.expr(), scope);
-        SequenceType et = expr.staticType();
-        if (isStaticallyIncompatibleSubtype(et, te.sequenceType())) {
-            throw new TypeError(TypeError.XPTY0004, te.location(),
-                    "Static type " + et + " cannot be treated as " + te.sequenceType());
-        }
         return new TreatExpr(expr, te.sequenceType(), te.location(), te.sequenceType());
     }
 
@@ -708,15 +723,14 @@ public final class StaticTypeInferencer {
     private ArrowExpr inferArrow(ArrowExpr ae, StaticTypeScope scope) {
         XPathNode target = infer(ae.target(), scope);
         FunctionCallExpr fnCall = ae.functionCall();
-        List<XPathNode> callArgs = new ArrayList<>(fnCall.arguments().size() + 1);
-        callArgs.add(target);
+        List<XPathNode> inferredArgs = new ArrayList<>(fnCall.arguments().size());
         for (XPathNode arg : fnCall.arguments()) {
-            callArgs.add(infer(arg, scope));
+            inferredArgs.add(infer(arg, scope));
         }
 
         String uri = fnCall.namespaceUri() != null ? fnCall.namespaceUri() : "";
-        SequenceType returnType = functionRegistry.lookupReturnType(uri, fnCall.localName(), callArgs.size());
-        FunctionCallExpr newFn = new FunctionCallExpr(fnCall.prefix(), fnCall.localName(), callArgs, fnCall.namespaceUri(), fnCall.location(), returnType, fnCall.inScopeNamespaces());
+        SequenceType returnType = functionRegistry.lookupReturnType(uri, fnCall.localName(), inferredArgs.size() + 1);
+        FunctionCallExpr newFn = new FunctionCallExpr(fnCall.prefix(), fnCall.localName(), inferredArgs, fnCall.namespaceUri(), fnCall.location(), returnType, fnCall.inScopeNamespaces());
 
         return new ArrowExpr(target, newFn, ae.location(), returnType);
     }
@@ -814,6 +828,12 @@ public final class StaticTypeInferencer {
                     && atomic != AtomicItemType.ANY_ATOMIC_TYPE;
         }
         return false;
+    }
+
+    private static boolean isFunctionOrMap(SequenceType st) {
+        if (st == null) return false;
+        ItemType it = st.itemType();
+        return it instanceof MapTest || it instanceof FunctionTest || it instanceof TypedFunctionTest;
     }
 
     private static boolean isFunctionOrMapOrArray(SequenceType st) {
