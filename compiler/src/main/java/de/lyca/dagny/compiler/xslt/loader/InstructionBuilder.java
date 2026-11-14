@@ -905,8 +905,12 @@ public class InstructionBuilder {
             select = ".";
         }
         XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
+        if (selectAst == null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.selectAst() != null && (seq.children() == null || seq.children().isEmpty())) {
+            selectAst = seq.selectAst();
+            body = List.of();
+        }
         String order = context.hasAttribute(store, elemId, "order") ? context.getAttribute(store, elemId, "order").trim() : "ascending";
-        String dataType = context.hasAttribute(store, elemId, "data-type") ? context.getAttribute(store, elemId, "data-type").trim() : "text";
+        String dataType = context.hasAttribute(store, elemId, "data-type") ? context.getAttribute(store, elemId, "data-type").trim() : null;
         String caseOrder = context.hasAttribute(store, elemId, "case-order") ? context.getAttribute(store, elemId, "case-order").trim() : null;
         String lang = context.hasAttribute(store, elemId, "lang") ? context.getAttribute(store, elemId, "lang").trim() : null;
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;

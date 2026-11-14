@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
@@ -170,8 +171,8 @@ public final class GroupingRuntime {
                 }
                 resolvedOrders[k] = ord;
 
-                String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null) ? sortDataTypes[k] : "text";
-                if (dt.contains("{") && controller != null) {
+                String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null && !sortDataTypes[k].isEmpty()) ? sortDataTypes[k] : null;
+                if (dt != null && dt.contains("{") && controller != null) {
                     dt = controller.evaluateAvt(store, contextNode, dt);
                 }
                 resolvedDataTypes[k] = dt;
@@ -306,7 +307,7 @@ public final class GroupingRuntime {
                             : Sequence.empty();
                     Item head = sortSeq.head();
                     String rawStr = head != null ? head.stringValue() : "";
-                    String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : "text";
+                    String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
                     if ("number".equalsIgnoreCase(dataType)) {
                         try {
                             keys[i][k] = Double.parseDouble(rawStr.trim());
@@ -315,6 +316,8 @@ public final class GroupingRuntime {
                         }
                     } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
                         keys[i][k] = head;
+                    } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
+                        keys[i][k] = ((AtomicItem) head).asDouble();
                     } else {
                         keys[i][k] = rawStr;
                     }

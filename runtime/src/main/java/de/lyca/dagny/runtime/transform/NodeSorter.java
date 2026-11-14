@@ -18,6 +18,8 @@ import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.TimeValue;
 
 /**
@@ -90,9 +92,20 @@ final class NodeSorter {
                     Object ast = selectAsts[k];
                     Sequence seq = ast != null ? ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast) : Sequence.empty();
                     Item head = seq.head();
-                    String rawStr = head != null ? head.stringValue() : "";
+                    String rawStr;
+                    if (ast instanceof java.util.List<?> && seq.size() > 1) {
+                        StringBuilder sb = new StringBuilder();
+                        SequenceIterator sit = seq.iterate();
+                        while (sit.hasNext()) {
+                            sb.append(sit.next().stringValue());
+                        }
+                        rawStr = sb.toString();
+                        head = StringValue.of(rawStr);
+                    } else {
+                        rawStr = head != null ? head.stringValue() : "";
+                    }
 
-                    String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null) ? dataTypes[k] : null;
+                    String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null && !dataTypes[k].isEmpty()) ? dataTypes[k] : null;
                     if (dataType != null && dataType.contains("{")) {
                         dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
                     }

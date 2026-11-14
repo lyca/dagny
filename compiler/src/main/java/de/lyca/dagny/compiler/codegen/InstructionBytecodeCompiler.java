@@ -910,9 +910,9 @@ final class InstructionBytecodeCompiler {
                     cob.iload(3); // contextNode
                     BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(apply.selectAst(), apply.select(), stylesheet), cdXPathNode);
 
-                    BytecodeCompiler.emitXPathNodeArray(cob, constantPool, apply.sorts().stream().map(s -> BytecodeCompiler.resolveAst(s.selectAst(), s.select(), stylesheet)).toArray(XPathNode[]::new), cdXPathNode);
+                    BytecodeCompiler.emitSortSelectArray(cob, constantPool, apply.sorts(), stylesheet, cdXPathNode);
                     BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::order).toList());
-                    BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::dataType).toList());
+                    BytecodeCompiler.emitNullableStringArray(cob, apply.sorts().stream().map(SortInstruction::dataType).toList());
                     BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::lang).toList());
                     BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::caseOrder).toList());
                     BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::collation).toList());

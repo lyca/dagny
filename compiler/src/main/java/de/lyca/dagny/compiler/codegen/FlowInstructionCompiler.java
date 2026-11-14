@@ -23,7 +23,9 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.Map;
 
+import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitNullableStringArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitPatternNode;
+import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitSortSelectArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitStringArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNodeArray;
@@ -162,9 +164,9 @@ final class FlowInstructionCompiler {
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
                     cob.aload(6); // nodes
-                    emitXPathNodeArray(cob, constantPool, fe.sorts().stream().map(s -> resolveAst(s.selectAst(), s.select(), stylesheet)).toArray(XPathNode[]::new), cdXPathNode);
+                    emitSortSelectArray(cob, constantPool, fe.sorts(), stylesheet, cdXPathNode);
                     emitStringArray(cob, fe.sorts().stream().map(SortInstruction::order).toList());
-                    emitStringArray(cob, fe.sorts().stream().map(SortInstruction::dataType).toList());
+                    emitNullableStringArray(cob, fe.sorts().stream().map(SortInstruction::dataType).toList());
                     emitStringArray(cob, fe.sorts().stream().map(SortInstruction::lang).toList());
                     emitStringArray(cob, fe.sorts().stream().map(SortInstruction::caseOrder).toList());
                     emitStringArray(cob, fe.sorts().stream().map(SortInstruction::collation).toList());
@@ -310,9 +312,9 @@ final class FlowInstructionCompiler {
                 cob.loadConstant(feg.composite() ? 1 : 0);
 
                 if (feg.sorts() != null && !feg.sorts().isEmpty()) {
-                    emitXPathNodeArray(cob, constantPool, feg.sorts().stream().map(s -> resolveAst(s.selectAst(), s.select(), stylesheet)).toArray(XPathNode[]::new), cdXPathNode);
+                    emitSortSelectArray(cob, constantPool, feg.sorts(), stylesheet, cdXPathNode);
                     emitStringArray(cob, feg.sorts().stream().map(SortInstruction::order).toList());
-                    emitStringArray(cob, feg.sorts().stream().map(SortInstruction::dataType).toList());
+                    emitNullableStringArray(cob, feg.sorts().stream().map(SortInstruction::dataType).toList());
                 } else {
                     cob.aconst_null();
                     cob.aconst_null();

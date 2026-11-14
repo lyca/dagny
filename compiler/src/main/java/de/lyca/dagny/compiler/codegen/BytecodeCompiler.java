@@ -951,6 +951,22 @@ public final class BytecodeCompiler {
         }
     }
 
+    static void emitNullableStringArray(CodeBuilder cob, List<String> list) {
+        cob.loadConstant(list.size());
+        cob.anewarray(ConstantDescs.CD_String);
+        for (int i = 0; i < list.size(); i++) {
+            cob.dup();
+            cob.loadConstant(i);
+            String val = list.get(i);
+            if (val != null) {
+                cob.loadConstant(val);
+            } else {
+                cob.aconst_null();
+            }
+            cob.aastore();
+        }
+    }
+
     public static void emitLoadConstant(CodeBuilder cob, int index, ClassDesc targetType) {
         DynamicConstantDesc<Object> condy = DynamicConstantDesc.ofNamed(
                 ConstantDescs.BSM_CLASS_DATA_AT,
@@ -1081,6 +1097,26 @@ public final class BytecodeCompiler {
             cob.dup();
             cob.loadConstant(i);
             emitXPathNode(cob, pool, asts[i], cdXPathNode);
+            cob.aastore();
+        }
+    }
+
+    static void emitSortSelectArray(CodeBuilder cob, StylesheetConstantPool pool, List<SortInstruction> sorts, Stylesheet stylesheet, ClassDesc cdXPathNode) {
+        if (sorts == null) {
+            cob.aconst_null();
+            return;
+        }
+        cob.loadConstant(sorts.size());
+        cob.anewarray(ConstantDescs.CD_Object);
+        for (int i = 0; i < sorts.size(); i++) {
+            SortInstruction s = sorts.get(i);
+            cob.dup();
+            cob.loadConstant(i);
+            if (s.body() != null && !s.body().isEmpty()) {
+                emitLoadConstant(cob, pool.registerObject(s.body()), ConstantDescs.CD_Object);
+            } else {
+                emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), stylesheet), cdXPathNode);
+            }
             cob.aastore();
         }
     }

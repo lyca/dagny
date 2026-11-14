@@ -160,7 +160,9 @@ public class RecordingXmlSerializer extends XmlSerializer {
     @Override
     public void atomicValue(String val) {
         if (val != null) {
-            hasContent = true;
+            if (!val.isEmpty()) {
+                hasContent = true;
+            }
             records.add(new SerializerRecord(EventType.ATOMIC_VALUE, null, val, null, false));
         }
     }
@@ -275,7 +277,7 @@ public class RecordingXmlSerializer extends XmlSerializer {
         for (SerializerRecord r : records) {
             switch (r.type()) {
                 case ATOMIC_VALUE -> {
-                    if (r.value() != null) {
+                    if (r.value() != null && !r.value().isEmpty()) {
                         target.atomicValue(r.value());
                     }
                 }
