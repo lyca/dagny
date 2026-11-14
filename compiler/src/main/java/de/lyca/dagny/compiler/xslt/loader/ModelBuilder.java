@@ -241,7 +241,7 @@ public class ModelBuilder {
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, false));
             }
             return rules;
         }
@@ -275,7 +275,7 @@ public class ModelBuilder {
                 }
                 int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
                 for (String mode : modes) {
-                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible));
+                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, hasExplicitPriority));
                 }
             }
         }

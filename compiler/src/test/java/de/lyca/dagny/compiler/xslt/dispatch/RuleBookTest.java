@@ -339,4 +339,60 @@ class RuleBookTest {
         assertThat(chain.get(0).hasConflict()).isFalse();
         assertThat(chain.get(1).hasConflict()).isFalse();
     }
+
+    @Test
+    void testUnionAndPredicateDefaultPrioritiesViaLoaderAndRuleBook() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="a | b/c"/>
+                    <xsl:template match="d | e/f" priority="2.0"/>
+                    <xsl:template match=".[@id]"/>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        NamePool pool = NamePool.getDefault();
+        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet, pool);
+        ModeRuleSet defaultSet = ruleBook.defaultModeRuleSet();
+
+        RuleChain aChain = defaultSet.getElementRules(pool.getFingerprint("", "a"));
+        assertThat(aChain.size()).isEqualTo(1);
+        assertThat(aChain.get(0).priority()).isEqualTo(0.0);
+
+        RuleChain cChain = defaultSet.getElementRules(pool.getFingerprint("", "c"));
+        assertThat(cChain.size()).isEqualTo(1);
+        assertThat(cChain.get(0).priority()).isEqualTo(0.5);
+
+        RuleChain dChain = defaultSet.getElementRules(pool.getFingerprint("", "d"));
+        assertThat(dChain.size()).isEqualTo(1);
+        assertThat(dChain.get(0).priority()).isEqualTo(2.0);
+
+        RuleChain fChain = defaultSet.getElementRules(pool.getFingerprint("", "f"));
+        assertThat(fChain.size()).isEqualTo(1);
+        assertThat(fChain.get(0).priority()).isEqualTo(2.0);
+
+        assertThat(defaultSet.anyNodeRules().size()).isEqualTo(1);
+        assertThat(defaultSet.anyNodeRules().get(0).priority()).isEqualTo(1.0);
+    }
+
+    @Test
+    void testProgrammaticUnsplitUnionSplitsAndComputesPerBranchPriority() {
+        TemplateRule unsplit = new TemplateRule("a | b/c", null, Double.NaN, null, "unsplit", new ArrayList<>());
+        TemplateRule pred = new TemplateRule(".[@id]", null, Double.NaN, null, "pred", new ArrayList<>());
+        Stylesheet stylesheet = new Stylesheet("3.0", java.util.Map.of(), List.of(unsplit, pred));
+
+        NamePool pool = NamePool.getDefault();
+        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet, pool);
+        ModeRuleSet defaultSet = ruleBook.defaultModeRuleSet();
+
+        RuleChain aChain = defaultSet.getElementRules(pool.getFingerprint("", "a"));
+        assertThat(aChain.size()).isEqualTo(1);
+        assertThat(aChain.get(0).priority()).isEqualTo(0.0);
+
+        RuleChain cChain = defaultSet.getElementRules(pool.getFingerprint("", "c"));
+        assertThat(cChain.size()).isEqualTo(1);
+        assertThat(cChain.get(0).priority()).isEqualTo(0.5);
+
+        assertThat(defaultSet.anyNodeRules().size()).isEqualTo(1);
+        assertThat(defaultSet.anyNodeRules().get(0).priority()).isEqualTo(1.0);
+    }
 }

@@ -2,7 +2,9 @@ package de.lyca.dagny.compiler.xslt.dispatch;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.loader.LoaderUtils;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.PriorityCalculator;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -65,23 +67,34 @@ public final class RuleBook {
                         : XPathParser.parse(rule.matchPattern(), rule.xpathDefaultNamespace());
             }
 
-            PatternClassification classification = PatternClassifier.classify(ast, namePool);
-            RuleEntry entry = new RuleEntry(
-                    i,
-                    rule,
-                    ast,
-                    rule.importPrecedence(),
-                    rule.priority(),
-                    currentOrder
-            );
+            List<XPathNode> branches = ast != null ? LoaderUtils.unwrapTopLevelUnion(ast) : List.of();
+            if (branches.isEmpty()) {
+                branches = Collections.singletonList(ast);
+            }
+            boolean computeDefault = Double.isNaN(rule.priority()) || !rule.explicitPriority();
 
-            ClassifiedRule cr = new ClassifiedRule(entry, classification);
+            for (XPathNode branchAst : branches) {
+                double priority = computeDefault
+                        ? PriorityCalculator.calculateDefaultPriority(branchAst)
+                        : rule.priority();
+                PatternClassification classification = PatternClassifier.classify(branchAst, namePool);
+                RuleEntry entry = new RuleEntry(
+                        i,
+                        rule,
+                        branchAst,
+                        rule.importPrecedence(),
+                        priority,
+                        currentOrder
+                );
 
-            if ("#all".equals(rule.mode())) {
-                allModeRules.add(cr);
-            } else {
-                String effMode = (rule.mode() == null || rule.mode().isEmpty()) ? "#default" : rule.mode();
-                modeRules.computeIfAbsent(effMode, k -> new ArrayList<>()).add(cr);
+                ClassifiedRule cr = new ClassifiedRule(entry, classification);
+
+                if ("#all".equals(rule.mode())) {
+                    allModeRules.add(cr);
+                } else {
+                    String effMode = (rule.mode() == null || rule.mode().isEmpty()) ? "#default" : rule.mode();
+                    modeRules.computeIfAbsent(effMode, k -> new ArrayList<>()).add(cr);
+                }
             }
         }
 

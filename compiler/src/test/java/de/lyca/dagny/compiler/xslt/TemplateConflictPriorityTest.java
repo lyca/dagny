@@ -52,6 +52,28 @@ class TemplateConflictPriorityTest {
     }
 
     @Test
+    void testContextItemPredicateBeatsNamedElementByDefault() throws Exception {
+        String xml = "<root><item a='1'>Val</item></root>";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
+                    <xsl:template match="/">
+                        <out><xsl:apply-templates select="root/item"/></out>
+                    </xsl:template>
+                    <xsl:template match=".[@a]">
+                        <dot><xsl:value-of select="."/></dot>
+                    </xsl:template>
+                    <xsl:template match="item">
+                        <elem><xsl:value-of select="."/></elem>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        assertThat(transformCompiled(xml, xslt)).contains("<out><dot>Val</dot></out>");
+    }
+
+    @Test
     void testTwoContextItemPredicatesHaveEqualDefaultPriorityFailMode() {
         String xml = "<root><item a='1' b='2'>Val</item></root>";
 

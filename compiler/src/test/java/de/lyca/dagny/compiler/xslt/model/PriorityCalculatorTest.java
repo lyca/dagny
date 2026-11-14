@@ -130,7 +130,7 @@ class PriorityCalculatorTest {
     @ParameterizedTest
     @ValueSource(strings = {
             ".[@id]",
-            ".[. instance of xs:integer]",
+            ".[ . instance of xs:integer]",
             ".[. instance of xs:integer][. gt 0]",
             ".[1][2]"
     })
