@@ -1,13 +1,25 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.xdm.ArrayItem;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.RangeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TransformExpressionHelperTest {
 
@@ -48,5 +60,64 @@ class TransformExpressionHelperTest {
         Sequence missingAttr = TransformExpressionHelper.selectAttributeByUriAndLocalName(null, store, rootId, "urn:missing", "missingAttr");
         assertThat(missingAttr.isEmpty()).isTrue();
         assertThat(store.getNamePool().findLocalNameCode("missingAttr")).isEqualTo(-1);
+    }
+
+    @Test
+    void testAvtPartFormattingAndAdjacentTextMerging() {
+        Controller ctrl = new Controller();
+
+        // Empty / null fast paths
+        assertThat(TransformRuntime.avtPartToString(ctrl, null)).isEmpty();
+        assertThat(TransformRuntime.avtPartToString(ctrl, Sequence.empty())).isEmpty();
+
+        // Single atomic & range
+        assertThat(TransformRuntime.avtPartToString(ctrl, StringValue.of("hello"))).isEqualTo("hello");
+        assertThat(TransformRuntime.avtPartToString(ctrl, IntegerValue.of(42))).isEqualTo("42");
+        assertThat(TransformRuntime.avtPartToString(ctrl, RangeSequence.of(1, 3))).isEqualTo("1 2 3");
+
+        // Array flattening
+        ArrayItem nested = ArrayItem.of(StringValue.of("a"), ArrayItem.of(IntegerValue.of(2), IntegerValue.of(3)));
+        assertThat(TransformRuntime.avtPartToString(ctrl, nested)).isEqualTo("a 2 3");
+
+        // Text nodes: adjacent text nodes merge without spaces; empty text nodes are dropped
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
+        builder.startDocument();
+        int t1 = builder.addRootText("hel");
+        int tEmpty = builder.addRootText("");
+        int t2 = builder.addRootText("lo");
+        int child = builder.startElement("", "child", "child");
+        builder.addText("mid");
+        builder.endElement();
+        int t3 = builder.addRootText("wor");
+        int t4 = builder.addRootText("ld");
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+
+        assertThat(TransformRuntime.avtPartToString(ctrl, NodeItem.of(store, tEmpty))).isEmpty();
+        Sequence mixed = Sequence.of(
+                NodeItem.of(store, t1), NodeItem.of(store, tEmpty), NodeItem.of(store, t2),
+                NodeItem.of(store, child),
+                NodeItem.of(store, t3), NodeItem.of(store, t4),
+                IntegerValue.of(9));
+        assertThat(TransformRuntime.avtPartToString(ctrl, mixed)).isEqualTo("hello mid world 9");
+
+        StringBuilder sb = new StringBuilder("pre:");
+        TransformRuntime.appendAvtPart(ctrl, sb, mixed);
+        assertThat(sb.toString()).isEqualTo("pre:hello mid world 9");
+
+        // Backwards compatible (XSLT 1.0): only first atomized item
+        ctrl.backwardsCompatibleStack().push(true);
+        assertThat(TransformRuntime.avtPartToString(ctrl, mixed)).isEqualTo("hello");
+        assertThat(TransformRuntime.avtPartToString(ctrl, RangeSequence.of(7, 9))).isEqualTo("7");
+        ctrl.backwardsCompatibleStack().pop();
+
+        // Function / Map item raises FOTY0013
+        assertThatThrownBy(() -> TransformRuntime.avtPartToString(ctrl, MapItem.EMPTY))
+                .isInstanceOf(XsltTypeError.class)
+                .hasMessageContaining("FOTY0013");
+        FunctionItem fn = args -> Sequence.empty();
+        assertThatThrownBy(() -> TransformRuntime.avtPartToString(ctrl, fn))
+                .isInstanceOf(XsltTypeError.class)
+                .hasMessageContaining("FOTY0013");
     }
 }

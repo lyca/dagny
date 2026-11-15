@@ -305,7 +305,36 @@ public class OutputInstructionBuilder {
         Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), inScopeNamespaces);
-        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation, LoaderUtils.getSourceLocation(store, elemId));
+        Map<String, AttributeValueTemplate> optionTemplates = new LinkedHashMap<>();
+        String defaultNs = context.xpathDefaultNamespace();
+        addOptionAvt(optionTemplates, "format", format, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "method", method, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "indent", indent, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "omit-xml-declaration", omitXmlDecl, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "encoding", encoding, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "byte-order-mark", byteOrderMark, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "cdata-section-elements", cdataSectionElements, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "doctype-public", doctypePublic, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "doctype-system", doctypeSystem, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "media-type", mediaType, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "standalone", standalone, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "output-version", outputVersion, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "html-version", htmlVersion, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "allow-duplicate-names", allowDuplicateNames, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "undeclare-prefixes", undeclarePrefixes, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "normalization-form", normalizationForm, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "escape-uri-attributes", escapeUri, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "include-content-type", includeContentType, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "item-separator", itemSeparator, defaultNs, inScopeNamespaces);
+        addOptionAvt(optionTemplates, "suppress-indentation", suppressIndentation, defaultNs, inScopeNamespaces);
+        return new ResultDocumentInstruction(href, format, method, indent, omitXmlDecl, encoding, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, useCharacterMaps, inScopeNamespaces, htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType, children, hrefTemplate, itemSeparator, suppressIndentation, LoaderUtils.getSourceLocation(store, elemId), optionTemplates);
+    }
+
+    private static void addOptionAvt(Map<String, AttributeValueTemplate> target, String key, String rawVal, String defaultNs, Map<String, String> inScopeNs) {
+        AttributeValueTemplate avt = LoaderUtils.parseAvt(rawVal, defaultNs, inScopeNs);
+        if (avt != null) {
+            target.put(key, avt);
+        }
     }
 
     public SequenceInstruction parseSequence(FlatNodeStore store, int elemId, ParseContext context) {
@@ -732,7 +761,8 @@ public class OutputInstructionBuilder {
         List<XsltInstruction> fallbacks = instructionBuilder.extractFallbacks(store, elemId, context);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
 
-        return new SourceDocumentInstruction(href, baseUri, streamable, useAccumulators, validation, type, children, fallbacks);
+        AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), context.namespaces());
+        return new SourceDocumentInstruction(href, baseUri, streamable, useAccumulators, validation, type, children, fallbacks, hrefTemplate);
     }
 
     public OnEmptyInstruction parseOnEmpty(FlatNodeStore store, int elemId, ParseContext context) {
@@ -945,7 +975,8 @@ public class OutputInstructionBuilder {
                 backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
             } catch (Exception ignored) {}
         }
-        return new ValueOfInstruction(select, selectAst, doe, separator, body, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible);
+        AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, context.xpathDefaultNamespace(), context.namespaces());
+        return new ValueOfInstruction(select, selectAst, doe, separator, body, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible, separatorTemplate);
     }
 
     public LiteralResultElement parseLiteralResultElement(FlatNodeStore store, int elemId, ParseContext context) {
@@ -1154,9 +1185,12 @@ public class OutputInstructionBuilder {
             throw new XsltStaticError("XTSE1130", "xsl:analyze-string must have at least one xsl:matching-substring or xsl:non-matching-substring");
         }
 
+        AttributeValueTemplate regexTemplate = LoaderUtils.parseAvt(regex, context.xpathDefaultNamespace(), context.namespaces());
+        AttributeValueTemplate flagsTemplate = LoaderUtils.parseAvt(flags, context.xpathDefaultNamespace(), context.namespaces());
         return new AnalyzeStringInstruction(select, selectAst, regex, flags,
                 matching != null ? matching : List.of(),
                 nonMatching != null ? nonMatching : List.of(),
-                fallbacks);
+                fallbacks,
+                regexTemplate, flagsTemplate);
     }
 }

@@ -316,7 +316,8 @@ public class InstructionBuilder {
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "<xsl:assert> cannot have both 'select' and sequence constructor children");
         }
-        return new AssertInstruction(test, testAst, errorCode, select, selectAst, children);
+        AttributeValueTemplate errorCodeTemplate = LoaderUtils.parseAvt(errorCode, context.xpathDefaultNamespace(), context.namespaces());
+        return new AssertInstruction(test, testAst, errorCode, select, selectAst, children, errorCodeTemplate);
     }
 
     public ForkInstruction parseFork(FlatNodeStore store, int elemId, ParseContext context) {
@@ -485,7 +486,14 @@ public class InstructionBuilder {
 
         String caseOrder = context.hasAttribute(store, elemId, "case-order") ? context.getAttribute(store, elemId, "case-order").trim() : null;
         XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        return new MergeKeyDefinition(select, selectAst, lang, order, collation, dataType, caseOrder, children);
+        String defaultNs = context.xpathDefaultNamespace();
+        Map<String, String> ns = context.namespaces();
+        return new MergeKeyDefinition(select, selectAst, lang, order, collation, dataType, caseOrder, children,
+                LoaderUtils.parseAvt(lang, defaultNs, ns),
+                LoaderUtils.parseAvt(order, defaultNs, ns),
+                LoaderUtils.parseAvt(collation, defaultNs, ns),
+                LoaderUtils.parseAvt(dataType, defaultNs, ns),
+                LoaderUtils.parseAvt(caseOrder, defaultNs, ns));
     }
 
     public NextMatchInstruction parseNextMatch(FlatNodeStore store, int elemId, ParseContext context) {
@@ -874,10 +882,11 @@ public class InstructionBuilder {
         body = wrapConditionals(body);
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;
         String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
+        AttributeValueTemplate collationTemplate = LoaderUtils.parseAvt(collation, context.xpathDefaultNamespace(), context.namespaces());
         return new ForEachGroupInstruction(
                 select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst,
                 groupStartingWith, groupStartingWithAst, groupEndingWith, groupEndingWithAst,
-                bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body
+                bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body, collationTemplate
         );
     }
 
@@ -888,12 +897,16 @@ public class InstructionBuilder {
     public SortInstruction parseSort(FlatNodeStore store, int elemId, boolean isFirstSort, ParseContext context) {
         ParseContext sortContext = context.withElementScope(store, elemId);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "order", "collation", "data-type", "case-order", "lang", "stable"), sortContext.version(), sortContext.attributeOverrides());
+        String stable = null;
         if (sortContext.hasAttribute(store, elemId, "stable")) {
             if (!isFirstSort) {
                 throw new XsltStaticError("XTSE1017", "stable attribute only allowed on first xsl:sort");
             }
-            String stable = sortContext.getAttribute(store, elemId, "stable").trim();
-            if (!"yes".equals(stable) && !"no".equals(stable) && !"true".equals(stable) && !"false".equals(stable) && !"1".equals(stable) && !"0".equals(stable)) {
+            stable = sortContext.getAttribute(store, elemId, "stable").trim();
+            if (!stable.contains("{") && !stable.contains("}")
+                    && !"yes".equals(stable) && !"no".equals(stable)
+                    && !"true".equals(stable) && !"false".equals(stable)
+                    && !"1".equals(stable) && !"0".equals(stable)) {
                 throw new XsltStaticError("XTSE0020", "invalid value for stable attribute: " + stable);
             }
         }
@@ -915,7 +928,15 @@ public class InstructionBuilder {
         String caseOrder = sortContext.hasAttribute(store, elemId, "case-order") ? sortContext.getAttribute(store, elemId, "case-order").trim() : null;
         String lang = sortContext.hasAttribute(store, elemId, "lang") ? sortContext.getAttribute(store, elemId, "lang").trim() : null;
         String collation = sortContext.hasAttribute(store, elemId, "collation") ? sortContext.getAttribute(store, elemId, "collation").trim() : null;
-        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, body, sortContext.namespaces(), sortContext.xpathDefaultNamespace());
+        String defaultNs = sortContext.xpathDefaultNamespace();
+        Map<String, String> sortNs = sortContext.namespaces();
+        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, stable, body, sortNs, defaultNs,
+                LoaderUtils.parseAvt(order, defaultNs, sortNs),
+                LoaderUtils.parseAvt(dataType, defaultNs, sortNs),
+                LoaderUtils.parseAvt(caseOrder, defaultNs, sortNs),
+                LoaderUtils.parseAvt(lang, defaultNs, sortNs),
+                LoaderUtils.parseAvt(collation, defaultNs, sortNs),
+                LoaderUtils.parseAvt(stable, defaultNs, sortNs));
     }
 
     public IfInstruction parseIf(FlatNodeStore store, int elemId, ParseContext context) {
@@ -1369,6 +1390,8 @@ public class InstructionBuilder {
         int evalId = LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement();
         String xpathDefaultNs = context.xpathDefaultNamespace();
         String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
+        AttributeValueTemplate baseUriTemplate = LoaderUtils.parseAvt(baseUri, xpathDefaultNs, staticNamespaces);
+        AttributeValueTemplate schemaAwareTemplate = LoaderUtils.parseAvt(schemaAware, xpathDefaultNs, staticNamespaces);
         EvaluateInstruction inst = new EvaluateInstruction(
                 evalId,
                 xpath, xpathAst,
@@ -1381,7 +1404,8 @@ public class InstructionBuilder {
                 withParams,
                 staticNamespaces,
                 xpathDefaultNs,
-                defaultCollation
+                defaultCollation,
+                baseUriTemplate, schemaAwareTemplate
         );
         return inst;
     }

@@ -21,8 +21,31 @@ public record ForEachGroupInstruction(
         String defaultCollation,
         boolean composite,
         List<SortInstruction> sorts,
-        List<XsltInstruction> body
+        List<XsltInstruction> body,
+        AttributeValueTemplate collationTemplate
 ) implements XsltInstruction {
+
+    public ForEachGroupInstruction(
+            String select,
+            XPathNode selectAst,
+            String groupBy,
+            XPathNode groupByAst,
+            String groupAdjacent,
+            XPathNode groupAdjacentAst,
+            String groupStartingWith,
+            XPathNode groupStartingWithAst,
+            String groupEndingWith,
+            XPathNode groupEndingWithAst,
+            String bindGroup,
+            String bindGroupingKey,
+            String collation,
+            String defaultCollation,
+            boolean composite,
+            List<SortInstruction> sorts,
+            List<XsltInstruction> body
+    ) {
+        this(select, selectAst, groupBy, groupByAst, groupAdjacent, groupAdjacentAst, groupStartingWith, groupStartingWithAst, groupEndingWith, groupEndingWithAst, bindGroup, bindGroupingKey, collation, defaultCollation, composite, sorts, body, null);
+    }
 
     public ForEachGroupInstruction(
             String select,

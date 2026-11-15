@@ -13,6 +13,19 @@ public record AnalyzeStringInstruction(
         String flagsAvt,
         List<XsltInstruction> matchingSubstring,
         List<XsltInstruction> nonMatchingSubstring,
-        List<XsltInstruction> fallbacks
+        List<XsltInstruction> fallbacks,
+        AttributeValueTemplate regexTemplate,
+        AttributeValueTemplate flagsTemplate
 ) implements XsltInstruction {
+    public AnalyzeStringInstruction(
+            String select,
+            XPathNode selectAst,
+            String regexAvt,
+            String flagsAvt,
+            List<XsltInstruction> matchingSubstring,
+            List<XsltInstruction> nonMatchingSubstring,
+            List<XsltInstruction> fallbacks
+    ) {
+        this(select, selectAst, regexAvt, flagsAvt, matchingSubstring, nonMatchingSubstring, fallbacks, null, null);
+    }
 }

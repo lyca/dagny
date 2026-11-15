@@ -207,6 +207,111 @@ class StylesheetStaticAnalyzerTest {
                 .hasMessageContaining("FOTY0013");
     }
 
+    @Test
+    void testAnalyzerResolvesAvtsAcrossAllInstructionsAndSorts() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:err="http://example.org/err"
+                                xpath-default-namespace="urn:doc"
+                                exclude-result-prefixes="#all">
+                    <xsl:template match="root">
+                        <xsl:variable name="v" select="item"/>
+                        <xsl:value-of select="$v" separator="{string($v/@sep)}"/>
+                        <xsl:assert test="true()" error-code="{concat('err:', $v/@err)}"/>
+                        <xsl:for-each select="$v">
+                            <xsl:sort select="."
+                                      order="{@ord}"
+                                      data-type="{@dt}"
+                                      case-order="{@co}"
+                                      lang="{@lg}"
+                                      collation="{@col}"
+                                      stable="{@st}"/>
+                        </xsl:for-each>
+                        <xsl:for-each-group select="$v" group-by="." collation="{$v/@gcol}">
+                            <g/>
+                        </xsl:for-each-group>
+                        <xsl:analyze-string select="'abc'" regex="{$v/@rx}" flags="{$v/@fl}">
+                            <xsl:matching-substring><m/></xsl:matching-substring>
+                        </xsl:analyze-string>
+                        <xsl:result-document href="out.xml" method="{$v/@meth}" indent="{$v/@ind}"/>
+                        <xsl:source-document href="{$v/@src}" streamable="no"/>
+                        <xsl:evaluate xpath="'1'" base-uri="{$v/@base}" schema-aware="{$v/@sa}"/>
+                        <xsl:merge>
+                            <xsl:merge-source select="$v">
+                                <xsl:merge-key select="." lang="{$v/@ml}" order="{$v/@mo}" collation="{$v/@mc}" data-type="{$v/@md}" case-order="{$v/@mco}"/>
+                            </xsl:merge-source>
+                            <xsl:merge-action><k/></xsl:merge-action>
+                        </xsl:merge>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        List<XsltInstruction> body = stylesheet.templates().get(0).body();
+
+        ValueOfInstruction vo = (ValueOfInstruction) body.get(1);
+        assertAvtResolved(vo.separatorTemplate(), VariableRefExpr.class, FunctionCallExpr.class);
+
+        AssertInstruction ai = (AssertInstruction) body.get(2);
+        assertAvtResolved(ai.errorCodeTemplate(), VariableRefExpr.class, FunctionCallExpr.class);
+
+        ForEachInstruction fe = (ForEachInstruction) body.get(3);
+        SortInstruction sort = fe.sorts().get(0);
+        assertAvtResolved(sort.orderTemplate(), StepExpr.class, null);
+        assertAvtResolved(sort.dataTypeTemplate(), StepExpr.class, null);
+        assertAvtResolved(sort.caseOrderTemplate(), StepExpr.class, null);
+        assertAvtResolved(sort.langTemplate(), StepExpr.class, null);
+        assertAvtResolved(sort.collationTemplate(), StepExpr.class, null);
+        assertAvtResolved(sort.stableTemplate(), StepExpr.class, null);
+
+        ForEachGroupInstruction feg = (ForEachGroupInstruction) body.get(4);
+        assertAvtResolved(feg.collationTemplate(), VariableRefExpr.class, null);
+
+        AnalyzeStringInstruction asi = (AnalyzeStringInstruction) body.get(5);
+        assertAvtResolved(asi.regexTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(asi.flagsTemplate(), VariableRefExpr.class, null);
+
+        ResultDocumentInstruction rdi = (ResultDocumentInstruction) body.get(6);
+        assertAvtResolved(rdi.optionTemplates().get("method"), VariableRefExpr.class, null);
+        assertAvtResolved(rdi.optionTemplates().get("indent"), VariableRefExpr.class, null);
+
+        SourceDocumentInstruction sdi = (SourceDocumentInstruction) body.get(7);
+        assertAvtResolved(sdi.hrefTemplate(), VariableRefExpr.class, null);
+
+        EvaluateInstruction evi = (EvaluateInstruction) body.get(8);
+        assertAvtResolved(evi.baseUriTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(evi.schemaAwareTemplate(), VariableRefExpr.class, null);
+
+        MergeInstruction mi = (MergeInstruction) body.get(9);
+        MergeKeyDefinition mk = mi.sources().get(0).mergeKeys().get(0);
+        assertAvtResolved(mk.langTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(mk.orderTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(mk.collationTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(mk.dataTypeTemplate(), VariableRefExpr.class, null);
+        assertAvtResolved(mk.caseOrderTemplate(), VariableRefExpr.class, null);
+    }
+
+    private static void assertAvtResolved(AttributeValueTemplate avt, Class<? extends XPathNode> expectedNode, Class<? extends XPathNode> secondNode) {
+        assertThat(avt).isNotNull();
+        AttributeValueTemplate.ExpressionPart ep = (AttributeValueTemplate.ExpressionPart) avt.parts().get(0);
+        assertThat(ep.ast().staticType()).isNotNull();
+        if (expectedNode == VariableRefExpr.class) {
+            VariableRefExpr vr = findFirst(ep.ast(), VariableRefExpr.class);
+            assertThat(vr).isNotNull();
+            assertThat(vr.qname()).isEqualTo(StructuredQName.of("", "", "v"));
+        } else if (expectedNode == StepExpr.class) {
+            StepExpr se = findFirst(ep.ast(), StepExpr.class);
+            assertThat(se).isNotNull();
+            assertThat(se.resolvedName()).isNotNull();
+        }
+        if (secondNode == FunctionCallExpr.class) {
+            FunctionCallExpr fn = findFirst(ep.ast(), FunctionCallExpr.class);
+            assertThat(fn).isNotNull();
+            assertThat(fn.namespaceUri()).isEqualTo("http://www.w3.org/2005/xpath-functions");
+        }
+    }
+
     private static <T extends XPathNode> T findFirst(XPathNode root, Class<T> type) {
         List<T> all = findAll(root, type);
         return all.isEmpty() ? null : all.get(0);

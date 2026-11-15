@@ -10,6 +10,19 @@ public record SourceDocumentInstruction(
         String validation,
         String type,
         List<XsltInstruction> children,
-        List<XsltInstruction> fallbacks
+        List<XsltInstruction> fallbacks,
+        AttributeValueTemplate hrefTemplate
 ) implements XsltInstruction {
+    public SourceDocumentInstruction(
+            String hrefAvt,
+            String baseUri,
+            String streamable,
+            String useAccumulators,
+            String validation,
+            String type,
+            List<XsltInstruction> children,
+            List<XsltInstruction> fallbacks
+    ) {
+        this(hrefAvt, baseUri, streamable, useAccumulators, validation, type, children, fallbacks, null);
+    }
 }

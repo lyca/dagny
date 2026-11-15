@@ -23,10 +23,34 @@ public record EvaluateInstruction(
         List<WithParamInstruction> withParams,
         Map<String, String> staticNamespaces,
         String xpathDefaultNamespace,
-        String defaultCollation
+        String defaultCollation,
+        AttributeValueTemplate baseUriTemplate,
+        AttributeValueTemplate schemaAwareTemplate
 ) implements XsltInstruction {
     public EvaluateInstruction {
         withParams = withParams == null ? List.of() : List.copyOf(withParams);
         staticNamespaces = staticNamespaces == null ? Map.of() : Map.copyOf(staticNamespaces);
+    }
+
+    public EvaluateInstruction(
+            int id,
+            String xpath,
+            XPathNode xpathAst,
+            String contextItem,
+            XPathNode contextItemAst,
+            String withParamsExpr,
+            XPathNode withParamsAst,
+            String as,
+            SequenceType asType,
+            String namespaceContext,
+            XPathNode namespaceContextAst,
+            String baseUriAvt,
+            String schemaAwareAvt,
+            List<WithParamInstruction> withParams,
+            Map<String, String> staticNamespaces,
+            String xpathDefaultNamespace,
+            String defaultCollation
+    ) {
+        this(id, xpath, xpathAst, contextItem, contextItemAst, withParamsExpr, withParamsAst, as, asType, namespaceContext, namespaceContextAst, baseUriAvt, schemaAwareAvt, withParams, staticNamespaces, xpathDefaultNamespace, defaultCollation, null, null);
     }
 }

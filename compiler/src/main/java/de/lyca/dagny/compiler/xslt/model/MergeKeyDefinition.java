@@ -11,13 +11,22 @@ public record MergeKeyDefinition(
         String collation,
         String dataType,
         String caseOrder,
-        List<XsltInstruction> children
+        List<XsltInstruction> children,
+        AttributeValueTemplate langTemplate,
+        AttributeValueTemplate orderTemplate,
+        AttributeValueTemplate collationTemplate,
+        AttributeValueTemplate dataTypeTemplate,
+        AttributeValueTemplate caseOrderTemplate
 ) {
+    public MergeKeyDefinition(String select, XPathNode selectAst, String lang, String order, String collation, String dataType, String caseOrder, List<XsltInstruction> children) {
+        this(select, selectAst, lang, order, collation, dataType, caseOrder, children, null, null, null, null, null);
+    }
+
     public MergeKeyDefinition(String select, String lang, String order, String collation, String dataType, String caseOrder, List<XsltInstruction> children) {
-        this(select, null, lang, order, collation, dataType, caseOrder, children);
+        this(select, null, lang, order, collation, dataType, caseOrder, children, null, null, null, null, null);
     }
 
     public MergeKeyDefinition(String select, String lang, String order, String collation, String dataType, List<XsltInstruction> children) {
-        this(select, null, lang, order, collation, dataType, null, children);
+        this(select, null, lang, order, collation, dataType, null, children, null, null, null, null, null);
     }
 }

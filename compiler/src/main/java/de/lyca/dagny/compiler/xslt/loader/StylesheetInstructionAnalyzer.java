@@ -94,7 +94,8 @@ final class StylesheetInstructionAnalyzer {
                         vo.select(), analyzeExpr(vo.selectAst(), scope, voCtx, state),
                         vo.disableOutputEscaping(), vo.separator(),
                         analyzeInstructions(vo.body(), scope.createChildScope(), voCtx, state),
-                        vo.defaultCollation(), vo.baseUri(), vo.backwardsCompatible());
+                        vo.defaultCollation(), vo.baseUri(), vo.backwardsCompatible(),
+                        analyzeAvt(vo.separatorTemplate(), scope, voCtx, state));
             }
             case SequenceInstruction si -> new SequenceInstruction(
                     si.select(), analyzeExpr(si.selectAst(), scope, ctx, state),
@@ -146,15 +147,24 @@ final class StylesheetInstructionAnalyzer {
             case AssertInstruction ai -> new AssertInstruction(
                     ai.test(), analyzeExpr(ai.testAst(), scope, ctx, state),
                     ai.errorCodeAvt(), ai.select(), analyzeExpr(ai.selectAst(), scope, ctx, state),
-                    analyzeInstructions(ai.children(), scope.createChildScope(), ctx, state));
+                    analyzeInstructions(ai.children(), scope.createChildScope(), ctx, state),
+                    analyzeAvt(ai.errorCodeTemplate(), scope, ctx, state));
             case AnalyzeStringInstruction asi -> new AnalyzeStringInstruction(
                     asi.select(), analyzeExpr(asi.selectAst(), scope, ctx, state),
                     asi.regexAvt(), asi.flagsAvt(),
                     analyzeInstructions(asi.matchingSubstring(), scope.createChildScope(), ctx, state),
                     analyzeInstructions(asi.nonMatchingSubstring(), scope.createChildScope(), ctx, state),
-                    analyzeInstructions(asi.fallbacks(), scope.createChildScope(), ctx, state));
+                    analyzeInstructions(asi.fallbacks(), scope.createChildScope(), ctx, state),
+                    analyzeAvt(asi.regexTemplate(), scope, ctx, state),
+                    analyzeAvt(asi.flagsTemplate(), scope, ctx, state));
             case ResultDocumentInstruction rd -> {
                 StaticContext rdCtx = withNs(ctx, mergeNs(ctx.namespaces(), rd.inScopeNamespaces()));
+                Map<String, AttributeValueTemplate> optTemplates = new LinkedHashMap<>();
+                if (rd.optionTemplates() != null) {
+                    for (var entry : rd.optionTemplates().entrySet()) {
+                        optTemplates.put(entry.getKey(), analyzeAvt(entry.getValue(), scope, rdCtx, state));
+                    }
+                }
                 yield new ResultDocumentInstruction(
                         rd.hrefAvt(), rd.format(), rd.method(), rd.indent(), rd.omitXmlDeclaration(), rd.encoding(),
                         rd.byteOrderMark(), rd.cdataSectionElements(), rd.doctypePublic(), rd.doctypeSystem(), rd.mediaType(),
@@ -162,12 +172,13 @@ final class StylesheetInstructionAnalyzer {
                         rd.allowDuplicateNames(), rd.undeclarePrefixes(), rd.normalizationForm(), rd.escapeUriAttributes(),
                         rd.includeContentType(), analyzeInstructions(rd.children(), scope.createChildScope(), rdCtx, state),
                         analyzeAvt(rd.hrefTemplate(), scope, rdCtx, state),
-                        rd.itemSeparator(), rd.suppressIndentation(), rd.location());
+                        rd.itemSeparator(), rd.suppressIndentation(), rd.location(), optTemplates);
             }
             case SourceDocumentInstruction sd -> new SourceDocumentInstruction(
                     sd.hrefAvt(), sd.baseUri(), sd.streamable(), sd.useAccumulators(), sd.validation(), sd.type(),
                     analyzeInstructions(sd.children(), scope.createChildScope(), ctx, state),
-                    analyzeInstructions(sd.fallbacks(), scope.createChildScope(), ctx, state));
+                    analyzeInstructions(sd.fallbacks(), scope.createChildScope(), ctx, state),
+                    analyzeAvt(sd.hrefTemplate(), scope, ctx, state));
             case DocumentInstruction di -> new DocumentInstruction(
                     di.validation(), di.type(), analyzeInstructions(di.children(), scope.createChildScope(), ctx, state));
             case ForkInstruction fi -> new ForkInstruction(
@@ -239,7 +250,9 @@ final class StylesheetInstructionAnalyzer {
                 ei.withParamsExpr(), analyzeExpr(ei.withParamsAst(), scope, evCtx, state),
                 ei.as(), ei.asType(), ei.namespaceContext(), analyzeExpr(ei.namespaceContextAst(), scope, evCtx, state),
                 ei.baseUriAvt(), ei.schemaAwareAvt(), analyzeWithParams(ei.withParams(), scope, evCtx, state),
-                ei.staticNamespaces(), ei.xpathDefaultNamespace(), ei.defaultCollation());
+                ei.staticNamespaces(), ei.xpathDefaultNamespace(), ei.defaultCollation(),
+                analyzeAvt(ei.baseUriTemplate(), scope, evCtx, state),
+                analyzeAvt(ei.schemaAwareTemplate(), scope, evCtx, state));
     }
 
     private LiteralResultElement analyzeLre(LiteralResultElement lre, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -295,7 +308,8 @@ final class StylesheetInstructionAnalyzer {
                 feg.groupEndingWith(), analyzeExpr(feg.groupEndingWithAst(), scope, grpCtx, state),
                 feg.bindGroup(), feg.bindGroupingKey(), feg.collation(), feg.defaultCollation(), feg.composite(),
                 analyzeSorts(feg.sorts(), scope.createChildScope(), grpCtx, state),
-                analyzeInstructions(feg.body(), bodyScope, grpCtx, state));
+                analyzeInstructions(feg.body(), bodyScope, grpCtx, state),
+                analyzeAvt(feg.collationTemplate(), scope, grpCtx, state));
     }
 
     private IterateInstruction analyzeIterate(IterateInstruction ii, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -351,7 +365,12 @@ final class StylesheetInstructionAnalyzer {
                 keys.add(new MergeKeyDefinition(
                         mk.select(), analyzeExpr(mk.selectAst(), scope, srcCtx, state),
                         mk.lang(), mk.order(), mk.collation(), mk.dataType(), mk.caseOrder(),
-                        analyzeInstructions(mk.children(), scope.createChildScope(), srcCtx, state)));
+                        analyzeInstructions(mk.children(), scope.createChildScope(), srcCtx, state),
+                        analyzeAvt(mk.langTemplate(), scope, srcCtx, state),
+                        analyzeAvt(mk.orderTemplate(), scope, srcCtx, state),
+                        analyzeAvt(mk.collationTemplate(), scope, srcCtx, state),
+                        analyzeAvt(mk.dataTypeTemplate(), scope, srcCtx, state),
+                        analyzeAvt(mk.caseOrderTemplate(), scope, srcCtx, state)));
             }
             sources.add(new MergeSourceDefinition(
                     src.name(), src.forEachItem(), analyzeExpr(src.forEachItemAst(), scope, srcCtx, state),
@@ -377,9 +396,15 @@ final class StylesheetInstructionAnalyzer {
         StaticContext bodyCtx = new StaticContext(ctx.baseUri(), ctx.defaultCollation(), null, null, ns, ctx.backwardsCompatible());
         return new SortInstruction(
                 si.select(), analyzeExpr(si.selectAst(), scope, sortCtx, state),
-                si.order(), si.dataType(), si.caseOrder(), si.lang(), si.collation(),
+                si.order(), si.dataType(), si.caseOrder(), si.lang(), si.collation(), si.stable(),
                 analyzeInstructions(si.body(), scope.createChildScope(), bodyCtx, state),
-                si.inScopeNamespaces(), si.xpathDefaultNamespace());
+                si.inScopeNamespaces(), si.xpathDefaultNamespace(),
+                analyzeAvt(si.orderTemplate(), scope, sortCtx, state),
+                analyzeAvt(si.dataTypeTemplate(), scope, sortCtx, state),
+                analyzeAvt(si.caseOrderTemplate(), scope, sortCtx, state),
+                analyzeAvt(si.langTemplate(), scope, sortCtx, state),
+                analyzeAvt(si.collationTemplate(), scope, sortCtx, state),
+                analyzeAvt(si.stableTemplate(), scope, sortCtx, state));
     }
 
     private List<WithParamInstruction> analyzeWithParams(List<WithParamInstruction> withParams, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {

@@ -1556,4 +1556,12 @@ public final class TransformRuntime {
     public static Sequence fnNormalizeSpace(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnNormalizeSpace(ctrl, store, contextNode); }
     public static Sequence fnData(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnData(ctrl, store, contextNode); }
     public static Sequence callBuiltInFunction(Controller ctrl, String uri, String localName, Sequence[] args) { return TransformExpressionHelper.callBuiltInFunction(ctrl, uri, localName, args); }
+
+    public static String avtPartToString(Controller ctrl, Sequence seq) {
+        return TransformExpressionHelper.avtPartToString(ctrl, seq);
+    }
+
+    public static void appendAvtPart(Controller ctrl, StringBuilder sb, Sequence seq) {
+        TransformExpressionHelper.appendAvtPart(ctrl, sb, seq);
+    }
 }

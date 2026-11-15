@@ -12,26 +12,31 @@ public record ValueOfInstruction(
         List<XsltInstruction> body,
         String defaultCollation,
         String baseUri,
-        Boolean backwardsCompatible
+        Boolean backwardsCompatible,
+        AttributeValueTemplate separatorTemplate
 ) implements XsltInstruction {
 
+    public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body, String defaultCollation, String baseUri, Boolean backwardsCompatible) {
+        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, baseUri, backwardsCompatible, null);
+    }
+
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body, String defaultCollation, String baseUri) {
-        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, baseUri, null);
+        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, baseUri, null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body, String defaultCollation) {
-        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, null, null);
+        this(select, selectAst, disableOutputEscaping, separator, body, defaultCollation, null, null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator, List<XsltInstruction> body) {
-        this(select, selectAst, disableOutputEscaping, separator, body, null, null, null);
+        this(select, selectAst, disableOutputEscaping, separator, body, null, null, null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping, String separator) {
-        this(select, selectAst, disableOutputEscaping, separator, List.of(), null, null, null);
+        this(select, selectAst, disableOutputEscaping, separator, List.of(), null, null, null, null);
     }
 
     public ValueOfInstruction(String select, XPathNode selectAst, boolean disableOutputEscaping) {
-        this(select, selectAst, disableOutputEscaping, " ", List.of(), null, null, null);
+        this(select, selectAst, disableOutputEscaping, " ", List.of(), null, null, null, null);
     }
 }

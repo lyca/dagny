@@ -143,6 +143,7 @@ final class GlobalVariableDependencySorter {
                 case ValueOfInstruction val -> {
                     collectFreeVariablesInXPath(val.selectAst(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(val.body(), namespaces, blockBound, freeVars);
+                    collectAvt(val.separatorTemplate(), val.separator(), namespaces, blockBound, freeVars);
                 }
                 case SequenceInstruction seq -> {
                     collectFreeVariablesInXPath(seq.selectAst(), namespaces, blockBound, freeVars);
@@ -178,6 +179,7 @@ final class GlobalVariableDependencySorter {
                     collectFreeVariablesInXPath(feg.groupAdjacentAst(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInXPath(feg.groupStartingWithAst(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInXPath(feg.groupEndingWithAst(), namespaces, blockBound, freeVars);
+                    collectAvt(feg.collationTemplate(), feg.collation(), namespaces, blockBound, freeVars);
                     collectSorts(feg.sorts(), namespaces, blockBound, freeVars);
                     Set<StructuredQName> bodyBound = new HashSet<>(blockBound);
                     if (feg.bindGroup() != null && !feg.bindGroup().isBlank()) {
@@ -191,6 +193,12 @@ final class GlobalVariableDependencySorter {
                 case SortInstruction s -> {
                     Map<String, String> sortNs = mergeNamespaces(namespaces, s.inScopeNamespaces());
                     collectFreeVariablesInXPath(s.selectAst(), sortNs, blockBound, freeVars);
+                    collectAvt(s.orderTemplate(), s.order(), sortNs, blockBound, freeVars);
+                    collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, blockBound, freeVars);
+                    collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, blockBound, freeVars);
+                    collectAvt(s.langTemplate(), s.lang(), sortNs, blockBound, freeVars);
+                    collectAvt(s.collationTemplate(), s.collation(), sortNs, blockBound, freeVars);
+                    collectAvt(s.stableTemplate(), s.stable(), sortNs, blockBound, freeVars);
                     collectFreeVariablesInInstructions(s.body(), sortNs, blockBound, freeVars);
                 }
                 case ApplyTemplatesInstruction apply -> {
@@ -299,10 +307,17 @@ final class GlobalVariableDependencySorter {
                     collectFreeVariablesInXPath(eval.withParamsAst(), evalNs, blockBound, freeVars);
                     collectFreeVariablesInXPath(eval.namespaceContextAst(), evalNs, blockBound, freeVars);
                     collectWithParams(eval.withParams(), evalNs, blockBound, freeVars);
+                    collectAvt(eval.baseUriTemplate(), eval.baseUriAvt(), evalNs, blockBound, freeVars);
+                    collectAvt(eval.schemaAwareTemplate(), eval.schemaAwareAvt(), evalNs, blockBound, freeVars);
                 }
                 case ResultDocumentInstruction rd -> {
                     Map<String, String> rdNs = mergeNamespaces(namespaces, rd.inScopeNamespaces());
                     collectAvt(rd.hrefTemplate(), rd.hrefAvt(), rdNs, blockBound, freeVars);
+                    if (rd.optionTemplates() != null) {
+                        for (AttributeValueTemplate optAvt : rd.optionTemplates().values()) {
+                            collectAvt(optAvt, rdNs, blockBound, freeVars);
+                        }
+                    }
                     collectFreeVariablesInInstructions(rd.children(), rdNs, blockBound, freeVars);
                 }
                 case FallbackInstruction fb ->
@@ -323,6 +338,7 @@ final class GlobalVariableDependencySorter {
                 case AssertInstruction ai -> {
                     collectFreeVariablesInXPath(ai.testAst(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInXPath(ai.selectAst(), namespaces, blockBound, freeVars);
+                    collectAvt(ai.errorCodeTemplate(), ai.errorCodeAvt(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(ai.children(), namespaces, blockBound, freeVars);
                 }
                 case NumberInstruction num -> {
@@ -347,8 +363,8 @@ final class GlobalVariableDependencySorter {
                 }
                 case AnalyzeStringInstruction asi -> {
                     collectFreeVariablesInXPath(asi.selectAst(), namespaces, blockBound, freeVars);
-                    collectAvtString(asi.regexAvt(), namespaces, blockBound, freeVars);
-                    collectAvtString(asi.flagsAvt(), namespaces, blockBound, freeVars);
+                    collectAvt(asi.regexTemplate(), asi.regexAvt(), namespaces, blockBound, freeVars);
+                    collectAvt(asi.flagsTemplate(), asi.flagsAvt(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(asi.matchingSubstring(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(asi.nonMatchingSubstring(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(asi.fallbacks(), namespaces, blockBound, freeVars);
@@ -362,6 +378,11 @@ final class GlobalVariableDependencySorter {
                             if (src.mergeKeys() != null) {
                                 for (MergeKeyDefinition mk : src.mergeKeys()) {
                                     collectFreeVariablesInXPath(mk.selectAst(), namespaces, blockBound, freeVars);
+                                    collectAvt(mk.langTemplate(), mk.lang(), namespaces, blockBound, freeVars);
+                                    collectAvt(mk.orderTemplate(), mk.order(), namespaces, blockBound, freeVars);
+                                    collectAvt(mk.collationTemplate(), mk.collation(), namespaces, blockBound, freeVars);
+                                    collectAvt(mk.dataTypeTemplate(), mk.dataType(), namespaces, blockBound, freeVars);
+                                    collectAvt(mk.caseOrderTemplate(), mk.caseOrder(), namespaces, blockBound, freeVars);
                                     collectFreeVariablesInInstructions(mk.children(), namespaces, blockBound, freeVars);
                                 }
                             }
@@ -371,7 +392,7 @@ final class GlobalVariableDependencySorter {
                     collectFreeVariablesInInstructions(mi.fallbacks(), namespaces, blockBound, freeVars);
                 }
                 case SourceDocumentInstruction sdi -> {
-                    collectAvtString(sdi.hrefAvt(), namespaces, blockBound, freeVars);
+                    collectAvt(sdi.hrefTemplate(), sdi.hrefAvt(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(sdi.children(), namespaces, blockBound, freeVars);
                     collectFreeVariablesInInstructions(sdi.fallbacks(), namespaces, blockBound, freeVars);
                 }
@@ -388,6 +409,12 @@ final class GlobalVariableDependencySorter {
         for (SortInstruction s : sorts) {
             Map<String, String> sortNs = mergeNamespaces(namespaces, s.inScopeNamespaces());
             collectFreeVariablesInXPath(s.selectAst(), sortNs, boundVars, freeVars);
+            collectAvt(s.orderTemplate(), s.order(), sortNs, boundVars, freeVars);
+            collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, boundVars, freeVars);
+            collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, boundVars, freeVars);
+            collectAvt(s.langTemplate(), s.lang(), sortNs, boundVars, freeVars);
+            collectAvt(s.collationTemplate(), s.collation(), sortNs, boundVars, freeVars);
+            collectAvt(s.stableTemplate(), s.stable(), sortNs, boundVars, freeVars);
             collectFreeVariablesInInstructions(s.body(), sortNs, boundVars, freeVars);
         }
     }
