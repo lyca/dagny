@@ -2,7 +2,9 @@ package de.lyca.dagny.harness.w3c;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.StringReader;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,5 +41,35 @@ class ResultAssertionTest {
         assertThat(anyOf.matchesSuccess("<fallback/>")).isTrue();
         assertThat(anyOf.matchesError("XTSE0010", null)).isTrue();
         assertThat(anyOf.matchesError("XTDE0001", null)).isFalse();
+    }
+
+    @Test
+    void testXPathAssertUsesInScopeNamespacesFromCatalog() throws Exception {
+        String actual = "<map xmlns=\"http://www.w3.org/2005/xpath-functions\"><string key=\"id\">Open</string></map>";
+
+        XPathAssertAssertion withoutNs = new XPathAssertAssertion("/j:map/j:string[@key='id'][.='Open']");
+        assertThat(withoutNs.matchesSuccess(actual)).isFalse();
+
+        XPathAssertAssertion withNs = new XPathAssertAssertion(
+                "/j:map/j:string[@key='id'][.='Open']",
+                Map.of("j", "http://www.w3.org/2005/xpath-functions")
+        );
+        assertThat(withNs.matchesSuccess(actual)).isTrue();
+
+        String catalogXml = """
+                <test-set xmlns="http://www.w3.org/2012/10/xslt-test-catalog"
+                          xmlns:j="http://www.w3.org/2005/xpath-functions"
+                          name="ns-assert-test">
+                    <test-case name="ns-assert-001">
+                        <test><stylesheet><![CDATA[<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/>]]></stylesheet></test>
+                        <result>
+                            <assert>/j:map/j:string[@key='id'][.='Open']</assert>
+                        </result>
+                    </test-case>
+                </test-set>
+                """;
+        List<W3cTestCase> cases = new W3cCatalogLoader().load(new StringReader(catalogXml));
+        assertThat(cases).hasSize(1);
+        assertThat(cases.get(0).assertion().matchesSuccess(actual)).isTrue();
     }
 }

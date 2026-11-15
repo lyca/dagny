@@ -511,7 +511,19 @@ record ResultDocumentAssertion(String uri, ResultAssertion subAssertion) impleme
     }
 }
 
-record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
+record XPathAssertAssertion(String xpathExpr, Map<String, String> namespaces) implements ResultAssertion {
+    XPathAssertAssertion(String xpathExpr) {
+        this(xpathExpr, Map.of());
+    }
+
+    private Sequence evalXPath(de.lyca.dagny.compiler.xpath.ast.XPathNode ast, FlatNodeStore store, int contextNode, Map<String, Sequence> vars) {
+        XPathEvaluator.DynamicContext ctx = XPathEvaluator.DynamicContext.of(null, store, contextNode, vars);
+        if (namespaces != null && !namespaces.isEmpty()) {
+            ctx = ctx.withInScopeNamespaces(namespaces);
+        }
+        return XPathEvaluator.eval(ast, ctx);
+    }
+
     @Override
     public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
         if (rawResult != null && (xpathExpr.contains("$result") || xpathExpr.contains("$res"))) {
@@ -519,7 +531,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 var ast = XPathParser.parse(xpathExpr);
                 Map<String, Sequence> vars = Map.of("result", rawResult, "res", rawResult);
                 FlatNodeStore dummyStore = FlatNodeStore.builder().build();
-                Sequence res = XPathEvaluator.eval(ast, dummyStore, -1, vars);
+                Sequence res = evalXPath(ast, dummyStore, -1, vars);
                 if (XdmCoercion.effectiveBooleanValue(res)) {
                     return true;
                 }
@@ -546,7 +558,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 String path = xpathExpr.substring(inIdx + 4, satIdx).trim();
                 String cond = xpathExpr.substring(satIdx + 11).trim();
                 var pathAst = XPathParser.parse(path);
-                Sequence nodes = XPathEvaluator.eval(pathAst, store, store.getDocumentNode(), Map.of());
+                Sequence nodes = evalXPath(pathAst, store, store.getDocumentNode(), Map.of());
                 var it = nodes.iterate();
                 boolean any = false;
                 while (it.hasNext()) {
@@ -554,7 +566,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                     var item = it.next();
                     Map<String, Sequence> v = Map.of(varName, Sequence.of(item));
                     var condAst = XPathParser.parse(cond);
-                    Sequence condRes = XPathEvaluator.eval(condAst, store, store.getDocumentNode(), v);
+                    Sequence condRes = evalXPath(condAst, store, store.getDocumentNode(), v);
                     if (!XdmCoercion.effectiveBooleanValue(condRes)) {
                         return false;
                     }
@@ -562,7 +574,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 return any;
             }
             var ast = XPathParser.parse(xpathExpr);
-            Sequence res = XPathEvaluator.eval(ast, store, store.getDocumentNode(), Map.of());
+            Sequence res = evalXPath(ast, store, store.getDocumentNode(), Map.of());
             return XdmCoercion.effectiveBooleanValue(res);
         } catch (Exception e) {
             String cleanOutput = actualOutput.replaceFirst("^<\\?xml[^>]*\\?>\\s*", "");
@@ -573,7 +585,7 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 b.endDocument();
                 FlatNodeStore textStore = b.build();
                 var ast = XPathParser.parse(xpathExpr);
-                Sequence res = XPathEvaluator.eval(ast, textStore, textStore.getDocumentNode(), Map.of());
+                Sequence res = evalXPath(ast, textStore, textStore.getDocumentNode(), Map.of());
                 if (XdmCoercion.effectiveBooleanValue(res)) {
                     return true;
                 }
@@ -584,13 +596,13 @@ record XPathAssertAssertion(String xpathExpr) implements ResultAssertion {
                 var ast = XPathParser.parse(xpathExpr);
                 int rootElem = wrappedStore.getFirstChild(wrappedStore.getDocumentNode());
                 if (rootElem != FlatNodeStore.NULL_NODE) {
-                    Sequence res2 = XPathEvaluator.eval(ast, wrappedStore, rootElem, Map.of());
+                    Sequence res2 = evalXPath(ast, wrappedStore, rootElem, Map.of());
                     if (XdmCoercion.effectiveBooleanValue(res2)) {
                         return true;
                     }
                     if (xpathExpr.startsWith("/")) {
                         var unwrappedAst = XPathParser.parse(xpathExpr.substring(1));
-                        Sequence res3 = XPathEvaluator.eval(unwrappedAst, wrappedStore, rootElem, Map.of());
+                        Sequence res3 = evalXPath(unwrappedAst, wrappedStore, rootElem, Map.of());
                         if (XdmCoercion.effectiveBooleanValue(res3)) {
                             return true;
                         }

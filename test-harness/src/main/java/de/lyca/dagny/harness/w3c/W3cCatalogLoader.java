@@ -760,7 +760,7 @@ public final class W3cCatalogLoader {
                         else if (sub != null) children.add(sub);
                     }
                     case "assert" -> {
-                        children.add(new XPathAssertAssertion(elem.getTextContent().trim()));
+                        children.add(new XPathAssertAssertion(elem.getTextContent().trim(), collectInScopeNamespaces(elem)));
                     }
                     case "assert-result-document" -> {
                         String uri = elem.getAttribute("uri");
@@ -805,6 +805,25 @@ public final class W3cCatalogLoader {
             return new AllOfAssertion(children);
         }
         return new AnyOfAssertion(children);
+    }
+
+    private Map<String, String> collectInScopeNamespaces(Element elem) {
+        Map<String, String> namespaces = new HashMap<>();
+        Node cur = elem;
+        while (cur != null) {
+            if (cur instanceof Element el && el.hasAttributes()) {
+                var attrs = el.getAttributes();
+                for (int i = 0; i < attrs.getLength(); i++) {
+                    Node attr = attrs.item(i);
+                    String name = attr.getNodeName();
+                    if (name != null && name.startsWith("xmlns:") && name.length() > 6) {
+                        namespaces.putIfAbsent(name.substring(6), attr.getNodeValue());
+                    }
+                }
+            }
+            cur = cur.getParentNode();
+        }
+        return namespaces.isEmpty() ? Map.of() : Map.copyOf(namespaces);
     }
 
     private String getChildText(Element parent, String childName) {
