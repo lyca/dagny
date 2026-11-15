@@ -1,6 +1,9 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -92,6 +95,14 @@ class XPathBytecodeEquivalenceTest {
         Sequence expected = evalInterpreter(ast, store, rootElem);
         Sequence actual = evalBytecode(ast, store, rootElem);
 
+        assertSequencesEqual(expected, actual, xpathExpr);
+    }
+
+    private void assertResolvedEquivalent(String xpathExpr) throws Throwable {
+        XPathNode ast = new StaticNameResolver(StaticContext.empty())
+                .resolve(XPathParser.parse(xpathExpr), new StaticVariableScope());
+        Sequence expected = evalInterpreter(ast, store, rootElem);
+        Sequence actual = evalBytecode(ast, store, rootElem);
         assertSequencesEqual(expected, actual, xpathExpr);
     }
 
@@ -371,5 +382,86 @@ class XPathBytecodeEquivalenceTest {
     @DisplayName("Multi-step paths, all axes, predicates, and filter expressions match interpreter")
     void testMultiStepPathsAndPredicatesEquivalence(String expr) throws Throwable {
         assertEquivalent(expr);
+    }
+
+    // --- Built-in Function Calls Equivalence ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "true()",
+            "false()",
+            "position()",
+            "last()",
+            "string()",
+            "number(total)",
+            "string-length()",
+            "normalize-space()",
+            "string-length(@id)",
+            "normalize-space('  hello   world  ')",
+            "count(item)",
+            "count(nonexistent)",
+            "empty(nonexistent)",
+            "empty(item)",
+            "exists(item)",
+            "exists(nonexistent)",
+            "not(false())",
+            "not(item)",
+            "boolean(item)",
+            "boolean(nonexistent)",
+            "head(item)/@id",
+            "tail(item)/@id",
+            "concat('prefix-', @id, '-', total)",
+            "upper-case(@category)",
+            "lower-case('HELLO')",
+            "substring(@id, 1, 3)",
+            "substring-after(@id, '-')",
+            "contains(@category, 'book')",
+            "starts-with(@id, 'ord')",
+            "string-join(('a', 'b', 'c'), ':')",
+            "sum((1, 2, 3, 4))",
+            "avg((10, 20, 30))",
+            "min((5, 2, 9))",
+            "max((5, 2, 9))",
+            "abs(-7)",
+            "round(3.6)",
+            "floor(3.9)",
+            "ceiling(3.1)",
+            "reverse((1, 2, 3))",
+            "subsequence((10, 20, 30, 40), 2, 2)",
+            "distinct-values(('a', 'b', 'a', 'c'))",
+            "math:sqrt(16)",
+            "math:pow(2, 10)",
+            "xs:integer('42')",
+            "xs:double('2.5')",
+            "xs:boolean('true')",
+            "map:size(map:entry('k', 123))",
+            "map:get(map:entry('k', 'v'), 'k')"
+    })
+    @DisplayName("Built-in function calls produce identical results between bytecode and interpreter")
+    void testBuiltInFunctionsEquivalence(String expr) throws Throwable {
+        assertEquivalent(expr);
+    }
+
+    // --- FLWOR Expressions (LetExpr and ForExpr) Equivalence ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let $x := 10 return $x + 5",
+            "let $x := 10, $y := $x * 2 return $x + $y",
+            "let $x := 5 return let $x := $x + 10 return $x * 2",
+            "let $items := item return count($items)",
+            "(let $x := 3 return $x) + (let $x := 4 return $x)",
+            "for $i in 1 to 4 return $i * $i",
+            "for $x in (1, 2), $y in (10, 20) return $x + $y",
+            "for $i in nonexistent return $i",
+            "for $i in item return concat($i/@id, '=', $i)",
+            "for $x in (1 to 3) return let $sq := $x * $x return if ($sq > 4) then $sq else ()",
+            "let $n := count(item) return for $i in item return concat($i/@id, '/', $n)",
+            "item[let $len := string-length(@id) return $len = 2]",
+            "(1 to 6)[let $m := . mod 2 return $m = 0]"
+    })
+    @DisplayName("FLWOR let and for expressions produce identical results between bytecode and interpreter")
+    void testFlworEquivalence(String expr) throws Throwable {
+        assertResolvedEquivalent(expr);
     }
 }

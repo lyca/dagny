@@ -8,8 +8,11 @@ import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.fn.XPathFunction;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamContext;
@@ -28,6 +31,7 @@ import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -60,6 +64,7 @@ import java.util.Set;
  */
 public final class TransformExpressionHelper {
 
+    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
     private TransformExpressionHelper() {}
 
     // --- Context Resolution & Path Navigation ---
@@ -1302,5 +1307,100 @@ public final class TransformExpressionHelper {
             return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
                     .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
         }
+    }
+
+    // --- Compiled Built-in Function Helpers ---
+
+    private static Item resolveContextItemForBuiltIn(Controller ctrl, NodeStore store, int contextNode) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        if (contextNode >= 1_000_000_000) {
+            Item synth = eff != null ? eff.getSyntheticItem(contextNode) : null;
+            if (synth != null) {
+                return synth;
+            }
+        }
+        if (contextNode < 0) {
+            if (eff != null && eff.currentIterationItem() != null) {
+                return eff.currentIterationItem();
+            }
+            if (eff != null && eff.hasStreamContext()) {
+                StreamedNodeItem sni = eff.currentStreamedNode();
+                if (sni != null) {
+                    return sni;
+                }
+            }
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        if (store == null) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        }
+        return NodeItem.of(store, contextNode);
+    }
+
+    public static Sequence fnPosition(Controller ctrl, NodeStore store, int contextNode) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        int curPos = eff != null ? eff.currentPosition() : 0;
+        if (curPos > 0) {
+            return IntegerValue.of(curPos);
+        }
+        if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+        }
+        return IntegerValue.of(1);
+    }
+
+    public static Sequence fnLast(Controller ctrl, NodeStore store, int contextNode) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        int curSize = eff != null ? eff.currentSize() : 0;
+        if (curSize > 0) {
+            return IntegerValue.of(curSize);
+        }
+        if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
+            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+        }
+        return IntegerValue.of(1);
+    }
+
+    public static Sequence fnString(Controller ctrl, NodeStore store, int contextNode) {
+        Item item = resolveContextItemForBuiltIn(ctrl, store, contextNode);
+        return StringValue.of(item.stringValue());
+    }
+
+    public static Sequence fnNumber(Controller ctrl, NodeStore store, int contextNode) {
+        Item item = resolveContextItemForBuiltIn(ctrl, store, contextNode);
+        return BuiltInFunctions.number(item);
+    }
+
+    public static Sequence fnStringLength(Controller ctrl, NodeStore store, int contextNode) {
+        Item item = resolveContextItemForBuiltIn(ctrl, store, contextNode);
+        String s = item.stringValue();
+        return IntegerValue.of(s.codePointCount(0, s.length()));
+    }
+
+    public static Sequence fnNormalizeSpace(Controller ctrl, NodeStore store, int contextNode) {
+        Item item = resolveContextItemForBuiltIn(ctrl, store, contextNode);
+        return BuiltInFunctions.normalizeSpace(StringValue.of(item.stringValue()));
+    }
+
+    public static Sequence fnData(Controller ctrl, NodeStore store, int contextNode) {
+        Item item = resolveContextItemForBuiltIn(ctrl, store, contextNode);
+        return XdmCoercion.atomize(item);
+    }
+
+    public static Sequence callBuiltInFunction(Controller ctrl, String uri, String localName, Sequence[] args) {
+        XPathFunction fn = STANDARD_FUNCTIONS.lookup(uri, localName, args.length);
+        if (fn == null) {
+            throw new XsltStaticError("XPST0017", "Unknown function: " + localName + "#" + args.length);
+        }
+        if (!Controller.CURRENT.isBound() && ctrl != null) {
+            try {
+                return ScopedValue.where(Controller.CURRENT, ctrl).call(() -> fn.call(args));
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FOER0000", e.getMessage(), e);
+            }
+        }
+        return fn.call(args);
     }
 }

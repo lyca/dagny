@@ -1,0 +1,241 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+
+/**
+ * Bytecode compiler for XPath 3.1 FLWOR expressions ({@link LetExpr} and {@link ForExpr}).
+ */
+final class XPathFlworBytecodeCompiler {
+
+    private static final ClassDesc CD_THROWABLE = ClassDesc.of("java.lang.Throwable");
+    private static final ClassDesc CD_SEQ_BUILDER = ClassDesc.of("de.lyca.dagny.runtime.xdm.Sequence$Builder");
+    private static final ClassDesc CD_SEQ_ITERATOR = ClassDesc.of("de.lyca.dagny.runtime.xdm.SequenceIterator");
+    private static final ClassDesc CD_ITEM = ClassDesc.of("de.lyca.dagny.runtime.xdm.Item");
+
+    private static final MethodTypeDesc MTD_LOOKUP_VAR =
+            MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_BIND_VAR =
+            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, XPathBytecodeCompiler.CD_SEQUENCE);
+
+    private XPathFlworBytecodeCompiler() {}
+
+    static boolean isSupportedLet(LetExpr let, boolean requireDirect) {
+        if (let == null || let.bindings().isEmpty() || let.returnExpr() == null) {
+            return false;
+        }
+        for (LetExpr.LetBinding binding : let.bindings()) {
+            if (binding.slotIndex() < 0 || binding.assignExpr() == null) {
+                return false;
+            }
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.assignExpr())) {
+                return false;
+            }
+        }
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(let.returnExpr());
+    }
+
+    static boolean isSupportedFor(ForExpr forExpr, boolean requireDirect) {
+        if (forExpr == null || forExpr.bindings().isEmpty() || forExpr.returnExpr() == null) {
+            return false;
+        }
+        for (ForExpr.ForBinding binding : forExpr.bindings()) {
+            if (binding.slotIndex() < 0 || binding.inExpr() == null) {
+                return false;
+            }
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.inExpr())) {
+                return false;
+            }
+        }
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(forExpr.returnExpr());
+    }
+
+    static void emitLet(CodeBuilder cob, LetExpr let, StylesheetConstantPool pool,
+                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitLetStep(cob, let.bindings(), 0, let.returnExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    private static void emitLetStep(CodeBuilder cob, List<LetExpr.LetBinding> bindings, int index,
+                                    XPathNode returnExpr, StylesheetConstantPool pool,
+                                    int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (index >= bindings.size()) {
+            XPathBytecodeCompiler.emitSubExpr(cob, returnExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        LetExpr.LetBinding binding = bindings.get(index);
+        int varSlotIndex = binding.slotIndex();
+
+        int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        XPathBytecodeCompiler.emitSubExpr(cob, binding.assignExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.astore(valSlot);
+
+        int prevSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.aload(controllerSlot);
+        cob.loadConstant(varSlotIndex);
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "lookupVariable", MTD_LOOKUP_VAR);
+        cob.astore(prevSlot);
+
+        cob.aload(controllerSlot);
+        cob.loadConstant(varSlotIndex);
+        cob.aload(valSlot);
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "bindVariable", MTD_BIND_VAR);
+
+        int resSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.trying(tryCob -> {
+            emitLetStep(tryCob, bindings, index + 1, returnExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            tryCob.astore(resSlot);
+            restoreVariableSlot(tryCob, controllerSlot, varSlotIndex, prevSlot);
+        }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+            int exSlot = catchCob.allocateLocal(TypeKind.REFERENCE);
+            catchCob.astore(exSlot);
+            restoreVariableSlot(catchCob, controllerSlot, varSlotIndex, prevSlot);
+            catchCob.aload(exSlot);
+            catchCob.athrow();
+        }));
+        cob.aload(resSlot);
+    }
+
+    static void emitFor(CodeBuilder cob, ForExpr forExpr, StylesheetConstantPool pool,
+                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "builder", MethodTypeDesc.of(CD_SEQ_BUILDER), true);
+        cob.astore(builderSlot);
+
+        emitForLoop(cob, forExpr.bindings(), 0, forExpr.returnExpr(), builderSlot,
+                pool, controllerSlot, storeSlot, contextNodeSlot);
+
+        cob.aload(builderSlot);
+        cob.invokevirtual(CD_SEQ_BUILDER, "build", MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE));
+    }
+
+    private static void emitForLoop(CodeBuilder cob, List<ForExpr.ForBinding> bindings, int index,
+                                    XPathNode returnExpr, int builderSlot, StylesheetConstantPool pool,
+                                    int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (index >= bindings.size()) {
+            int retSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitSubExpr(cob, returnExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(retSlot);
+            cob.aload(builderSlot);
+            cob.aload(retSlot);
+            cob.invokevirtual(CD_SEQ_BUILDER, "addSequence",
+                    MethodTypeDesc.of(CD_SEQ_BUILDER, XPathBytecodeCompiler.CD_SEQUENCE));
+            cob.pop();
+            return;
+        }
+        ForExpr.ForBinding binding = bindings.get(index);
+        int varSlotIndex = binding.slotIndex();
+
+        int inSeqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        XPathBytecodeCompiler.emitSubExpr(cob, binding.inExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.astore(inSeqSlot);
+
+        Label skipLoop = cob.newLabel();
+        cob.aload(inSeqSlot);
+        cob.ifnull(skipLoop);
+        cob.aload(inSeqSlot);
+        cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+        cob.ifne(skipLoop);
+
+        int prevSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.aload(controllerSlot);
+        cob.loadConstant(varSlotIndex);
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "lookupVariable", MTD_LOOKUP_VAR);
+        cob.astore(prevSlot);
+
+        cob.trying(tryCob -> {
+            int iterSlot = tryCob.allocateLocal(TypeKind.REFERENCE);
+            tryCob.aload(inSeqSlot);
+            tryCob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "iterate", MethodTypeDesc.of(CD_SEQ_ITERATOR));
+            tryCob.astore(iterSlot);
+
+            Label loopStart = tryCob.newLabel();
+            Label loopEnd = tryCob.newLabel();
+            tryCob.labelBinding(loopStart);
+            tryCob.aload(iterSlot);
+            tryCob.invokeinterface(CD_SEQ_ITERATOR, "hasNext", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            tryCob.ifeq(loopEnd);
+
+            int itemSlot = tryCob.allocateLocal(TypeKind.REFERENCE);
+            tryCob.aload(iterSlot);
+            tryCob.invokeinterface(CD_SEQ_ITERATOR, "next", MethodTypeDesc.of(CD_ITEM));
+            tryCob.astore(itemSlot);
+
+            tryCob.aload(controllerSlot);
+            tryCob.loadConstant(varSlotIndex);
+            tryCob.aload(itemSlot);
+            tryCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "bindVariable", MTD_BIND_VAR);
+
+            emitForLoop(tryCob, bindings, index + 1, returnExpr, builderSlot,
+                    pool, controllerSlot, storeSlot, contextNodeSlot);
+            tryCob.goto_(loopStart);
+
+            tryCob.labelBinding(loopEnd);
+            restoreVariableSlot(tryCob, controllerSlot, varSlotIndex, prevSlot);
+        }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+            int exSlot = catchCob.allocateLocal(TypeKind.REFERENCE);
+            catchCob.astore(exSlot);
+            restoreVariableSlot(catchCob, controllerSlot, varSlotIndex, prevSlot);
+            catchCob.aload(exSlot);
+            catchCob.athrow();
+        }));
+        cob.labelBinding(skipLoop);
+    }
+
+    private static void restoreVariableSlot(CodeBuilder cob, int controllerSlot, int varSlotIndex, int prevSlot) {
+        cob.aload(controllerSlot);
+        cob.loadConstant(varSlotIndex);
+        cob.aload(prevSlot);
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "bindVariable", MTD_BIND_VAR);
+    }
+
+    static void emitSequenceConstructor(CodeBuilder cob, SequenceConstructorExpr seq, StylesheetConstantPool pool,
+                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        List<XPathNode> items = seq.items();
+        if (items.isEmpty()) {
+            cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "empty",
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE), true);
+            return;
+        }
+        if (items.size() == 1) {
+            XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (items.size() == 2) {
+            int s0 = cob.allocateLocal(TypeKind.REFERENCE);
+            int s1 = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(s0);
+            XPathBytecodeCompiler.emitSubExpr(cob, items.get(1), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(s1);
+            cob.aload(s0);
+            cob.aload(s1);
+            cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "concat",
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE), true);
+            return;
+        }
+        int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "builder", MethodTypeDesc.of(CD_SEQ_BUILDER), true);
+        cob.astore(builderSlot);
+        for (XPathNode item : items) {
+            int itemSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitSubExpr(cob, item, pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(itemSlot);
+            cob.aload(builderSlot);
+            cob.aload(itemSlot);
+            cob.invokevirtual(CD_SEQ_BUILDER, "addSequence", MethodTypeDesc.of(CD_SEQ_BUILDER, XPathBytecodeCompiler.CD_SEQUENCE));
+            cob.pop();
+        }
+        cob.aload(builderSlot);
+        cob.invokevirtual(CD_SEQ_BUILDER, "build", MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE));
+    }
+}

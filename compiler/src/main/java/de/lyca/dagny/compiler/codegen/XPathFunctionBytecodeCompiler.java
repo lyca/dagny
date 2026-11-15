@@ -1,0 +1,284 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
+
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Bytecode compiler for built-in XPath/F&O function calls ({@link FunctionCallExpr}).
+ */
+final class XPathFunctionBytecodeCompiler {
+
+    private static final ClassDesc CD_BUILT_IN_FUNCTIONS = ClassDesc.of("de.lyca.dagny.runtime.fn.BuiltInFunctions");
+    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
+
+    private static final Set<String> EXCLUDED_SPECIAL_NAMES = Set.of(
+            "doc", "doc-available", "document",
+            "current-output-uri", "current-result-document",
+            "serialize",
+            "accumulator-before", "accumulator-after",
+            "unparsed-entity-uri", "unparsed-entity-public-id",
+            "root", "path", "regex-group", "function-lookup", "lang",
+            "static-base-uri", "unparsed-text", "unparsed-text-lines", "unparsed-text-available",
+            "key", "id", "idref", "element-with-id",
+            "current-group", "current-grouping-key", "current-merge-group", "current-merge-key",
+            "system-property", "function-available", "element-available", "type-available",
+            "json-doc", "stream-available", "default-collation", "current",
+            "available-system-properties"
+    );
+
+    private static final Set<String> EXCLUDED_ZERO_ARG_CONTEXT = Set.of(
+            "name", "local-name", "namespace-uri", "node-name",
+            "base-uri", "document-uri", "nilled", "has-children", "generate-id",
+            "copy-of", "snapshot"
+    );
+
+    private static final Set<String> KNOWN_XS_CONSTRUCTORS = Set.of(
+            "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
+            "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
+            "unsignedShort", "unsignedByte", "double", "float", "decimal", "string", "boolean",
+            "date", "time", "dateTime", "duration", "yearMonthDuration", "dayTimeDuration",
+            "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary",
+            "token", "normalizedString", "QName", "NMTOKENS", "IDREFS", "ENTITIES",
+            "anyURI", "untypedAtomic", "NMTOKEN", "Name", "NCName"
+    );
+
+    private XPathFunctionBytecodeCompiler() {}
+
+    static boolean isSupportedFunction(FunctionCallExpr fn, boolean requireDirect) {
+        if (fn == null || fn.arguments() == null) {
+            return false;
+        }
+        for (XPathNode arg : fn.arguments()) {
+            if (arg instanceof ArgumentPlaceholder) {
+                return false;
+            }
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(arg)) {
+                return false;
+            }
+        }
+        String effUri = effectiveUri(fn);
+        if (effUri == null) {
+            return false;
+        }
+        String localName = fn.localName();
+        int arity = fn.arguments().size();
+        if (FunctionRegistry.FN_URI.equals(effUri)) {
+            if (EXCLUDED_SPECIAL_NAMES.contains(localName)) {
+                return false;
+            }
+            if ("resolve-uri".equals(localName) && arity == 1) {
+                return false;
+            }
+            if (arity == 0 && EXCLUDED_ZERO_ARG_CONTEXT.contains(localName)) {
+                return false;
+            }
+            if (zeroArgRuntimeHelper(localName, arity) != null || singleArgFastPathMethod(localName, arity) != null) {
+                return true;
+            }
+            return STANDARD_FUNCTIONS.contains(effUri, localName, arity);
+        }
+        if (FunctionRegistry.XS_URI.equals(effUri)) {
+            return arity == 1 && KNOWN_XS_CONSTRUCTORS.contains(localName);
+        }
+        if (FunctionRegistry.MATH_URI.equals(effUri)
+                || FunctionRegistry.MAP_URI.equals(effUri)
+                || FunctionRegistry.ARRAY_URI.equals(effUri)) {
+            return STANDARD_FUNCTIONS.contains(effUri, localName, arity);
+        }
+        return false;
+    }
+
+    static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
+                                 int controllerSlot, int storeSlot, int contextNodeSlot) {
+        String effUri = effectiveUri(fn);
+        String localName = fn.localName();
+        List<XPathNode> args = fn.arguments();
+        int arity = args.size();
+
+        if (FunctionRegistry.FN_URI.equals(effUri)) {
+            if (arity == 0) {
+                if ("true".equals(localName)) {
+                    cob.iconst_1();
+                    cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
+                            MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+                    return;
+                }
+                if ("false".equals(localName)) {
+                    cob.iconst_0();
+                    cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
+                            MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+                    return;
+                }
+                String helper = zeroArgRuntimeHelper(localName, 0);
+                if (helper != null) {
+                    cob.aload(controllerSlot);
+                    cob.aload(storeSlot);
+                    cob.iload(contextNodeSlot);
+                    cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, helper,
+                            MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                                    XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int));
+                    return;
+                }
+            }
+            String fastMethod = singleArgFastPathMethod(localName, arity);
+            if (fastMethod != null) {
+                XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+                cob.invokestatic(CD_BUILT_IN_FUNCTIONS, fastMethod,
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
+                return;
+            }
+        }
+
+        int[] argSlots = new int[arity];
+        for (int i = 0; i < arity; i++) {
+            argSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(argSlots[i]);
+        }
+
+        cob.aload(controllerSlot);
+        cob.loadConstant(effUri);
+        cob.loadConstant(localName);
+        cob.loadConstant(arity);
+        cob.anewarray(XPathBytecodeCompiler.CD_SEQUENCE);
+        for (int i = 0; i < arity; i++) {
+            cob.dup();
+            cob.loadConstant(i);
+            cob.aload(argSlots[i]);
+            cob.aastore();
+        }
+        cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "callBuiltInFunction",
+                MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, XPathBytecodeCompiler.CD_SEQUENCE.arrayType()));
+    }
+
+    static boolean tryEmitFunctionTest(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
+                                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (!isSupportedFunction(fn, pool == null)) {
+            return false;
+        }
+        if (!FunctionRegistry.FN_URI.equals(effectiveUri(fn))) {
+            return false;
+        }
+        String name = fn.localName();
+        int arity = fn.arguments().size();
+        if (arity == 0 && "true".equals(name)) {
+            cob.iconst_1();
+            return true;
+        }
+        if (arity == 0 && "false".equals(name)) {
+            cob.iconst_0();
+            return true;
+        }
+        if (arity == 1 && "not".equals(name)) {
+            Label falseLabel = cob.newLabel();
+            Label endLabel = cob.newLabel();
+            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.ifne(falseLabel);
+            cob.iconst_1();
+            cob.goto_(endLabel);
+            cob.labelBinding(falseLabel);
+            cob.iconst_0();
+            cob.labelBinding(endLabel);
+            return true;
+        }
+        if (arity == 1 && "boolean".equals(name)) {
+            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            return true;
+        }
+        if (arity == 1 && "empty".equals(name)) {
+            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            return true;
+        }
+        if (arity == 1 && "exists".equals(name)) {
+            Label emptyLabel = cob.newLabel();
+            Label endLabel = cob.newLabel();
+            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            cob.ifne(emptyLabel);
+            cob.iconst_1();
+            cob.goto_(endLabel);
+            cob.labelBinding(emptyLabel);
+            cob.iconst_0();
+            cob.labelBinding(endLabel);
+            return true;
+        }
+        return false;
+    }
+
+    private static String effectiveUri(FunctionCallExpr fn) {
+        String ns = fn.namespaceUri();
+        if (ns != null && !ns.isEmpty()) {
+            String norm = FunctionRegistry.normalizeUri(ns);
+            return isStandardUri(norm) ? norm : null;
+        }
+        String prefix = fn.prefix();
+        if (prefix == null || prefix.isEmpty()) {
+            return FunctionRegistry.FN_URI;
+        }
+        return switch (prefix) {
+            case "fn", "xpath" -> FunctionRegistry.FN_URI;
+            case "math" -> FunctionRegistry.MATH_URI;
+            case "map" -> FunctionRegistry.MAP_URI;
+            case "array" -> FunctionRegistry.ARRAY_URI;
+            case "xs", "xsd" -> FunctionRegistry.XS_URI;
+            default -> null;
+        };
+    }
+
+    private static boolean isStandardUri(String uri) {
+        return FunctionRegistry.FN_URI.equals(uri)
+                || FunctionRegistry.MATH_URI.equals(uri)
+                || FunctionRegistry.MAP_URI.equals(uri)
+                || FunctionRegistry.ARRAY_URI.equals(uri)
+                || FunctionRegistry.XS_URI.equals(uri);
+    }
+
+    private static String zeroArgRuntimeHelper(String localName, int arity) {
+        if (arity != 0) {
+            return null;
+        }
+        return switch (localName) {
+            case "position" -> "fnPosition";
+            case "last" -> "fnLast";
+            case "string" -> "fnString";
+            case "number" -> "fnNumber";
+            case "string-length" -> "fnStringLength";
+            case "normalize-space" -> "fnNormalizeSpace";
+            case "data" -> "fnData";
+            default -> null;
+        };
+    }
+
+    private static String singleArgFastPathMethod(String localName, int arity) {
+        if (arity != 1) {
+            return null;
+        }
+        return switch (localName) {
+            case "count" -> "count";
+            case "empty" -> "empty";
+            case "exists" -> "exists";
+            case "not" -> "not";
+            case "boolean" -> "booleanFn";
+            case "string" -> "string";
+            case "number" -> "number";
+            case "string-length" -> "stringLength";
+            case "normalize-space" -> "normalizeSpace";
+            case "head" -> "head";
+            case "tail" -> "tail";
+            default -> null;
+        };
+    }
+}

@@ -1541,4 +1541,12 @@ public final class TransformRuntime {
     public static Sequence nodeBefore(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.nodeBefore(ctrl, left, right); }
     public static Sequence nodeAfter(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.nodeAfter(ctrl, left, right); }
     public static boolean isStreamingFocusActive(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.isStreamingFocusActive(ctrl, store, contextNode); }
+    public static Sequence fnPosition(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnPosition(ctrl, store, contextNode); }
+    public static Sequence fnLast(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnLast(ctrl, store, contextNode); }
+    public static Sequence fnString(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnString(ctrl, store, contextNode); }
+    public static Sequence fnNumber(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnNumber(ctrl, store, contextNode); }
+    public static Sequence fnStringLength(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnStringLength(ctrl, store, contextNode); }
+    public static Sequence fnNormalizeSpace(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnNormalizeSpace(ctrl, store, contextNode); }
+    public static Sequence fnData(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.fnData(ctrl, store, contextNode); }
+    public static Sequence callBuiltInFunction(Controller ctrl, String uri, String localName, Sequence[] args) { return TransformExpressionHelper.callBuiltInFunction(ctrl, uri, localName, args); }
 }

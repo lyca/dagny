@@ -5,10 +5,13 @@ import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
@@ -70,12 +73,20 @@ public final class XPathBytecodeCompiler {
         if (node instanceof ContextItemExpr || node instanceof EmptySequenceExpr) {
             return true;
         }
-        if (node instanceof FunctionCallExpr fn) {
-            if (fn.arguments().isEmpty() && (fn.namespaceUri() == null || fn.namespaceUri().isEmpty()
-                    || "http://www.w3.org/2005/xpath-functions".equals(fn.namespaceUri()))) {
-                return "true".equals(fn.localName()) || "false".equals(fn.localName());
+        if (node instanceof SequenceConstructorExpr seq) {
+            for (XPathNode item : seq.items()) {
+                if (!canEmitDirect(item)) return false;
             }
-            return false;
+            return true;
+        }
+        if (node instanceof FunctionCallExpr fn) {
+            return XPathFunctionBytecodeCompiler.isSupportedFunction(fn, true);
+        }
+        if (node instanceof LetExpr letExpr) {
+            return XPathFlworBytecodeCompiler.isSupportedLet(letExpr, true);
+        }
+        if (node instanceof ForExpr forExpr) {
+            return XPathFlworBytecodeCompiler.isSupportedFor(forExpr, true);
         }
         if (node instanceof UnaryExpr unary) {
             return canEmitDirect(unary.operand());
@@ -224,7 +235,10 @@ public final class XPathBytecodeCompiler {
     private static boolean canCompileOuterConstruct(XPathNode node, boolean hasPool) {
         return switch (node) {
             case BinaryExpr b -> isSupportedBinaryOp(b.op());
-            case UnaryExpr _, IfExpr _ -> true;
+            case UnaryExpr _, IfExpr _, SequenceConstructorExpr _ -> true;
+            case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, !hasPool);
+            case LetExpr l -> XPathFlworBytecodeCompiler.isSupportedLet(l, !hasPool);
+            case ForExpr f -> XPathFlworBytecodeCompiler.isSupportedFor(f, !hasPool);
             case StepExpr s -> XPathPathBytecodeCompiler.isSupportedStep(s, !hasPool);
             case PathExpr p -> XPathPathBytecodeCompiler.isSupportedPath(p, !hasPool);
             case FilterExpr f -> XPathFilterBytecodeCompiler.isSupportedFilter(f, !hasPool);
@@ -236,6 +250,10 @@ public final class XPathBytecodeCompiler {
                             int controllerSlot, int storeSlot, int contextNodeSlot) {
         if (node == null || node instanceof EmptySequenceExpr) {
             cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
+            return;
+        }
+        if (node instanceof SequenceConstructorExpr seq && (pool != null || canEmitDirect(seq))) {
+            XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
         if (node instanceof LiteralExpr lit && emitLiteral(cob, lit.value())) {
@@ -255,13 +273,16 @@ public final class XPathBytecodeCompiler {
                     MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int));
             return;
         }
-        if (node instanceof FunctionCallExpr fn && fn.arguments().isEmpty()
-                && (fn.namespaceUri() == null || fn.namespaceUri().isEmpty()
-                || "http://www.w3.org/2005/xpath-functions".equals(fn.namespaceUri()))
-                && ("true".equals(fn.localName()) || "false".equals(fn.localName()))) {
-            if ("true".equals(fn.localName())) cob.iconst_1();
-            else cob.iconst_0();
-            cob.invokestatic(CD_BOOLEAN_VALUE, "of", MethodTypeDesc.of(CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+        if (node instanceof FunctionCallExpr fn && XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool == null)) {
+            XPathFunctionBytecodeCompiler.emitFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof LetExpr letExpr && XPathFlworBytecodeCompiler.isSupportedLet(letExpr, pool == null)) {
+            XPathFlworBytecodeCompiler.emitLet(cob, letExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof ForExpr forExpr && XPathFlworBytecodeCompiler.isSupportedFor(forExpr, pool == null)) {
+            XPathFlworBytecodeCompiler.emitFor(cob, forExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
         if (node instanceof UnaryExpr unary && (pool != null || canEmitDirect(unary))) {
@@ -398,17 +419,10 @@ public final class XPathBytecodeCompiler {
             if (XdmCoercion.effectiveBooleanValue(lit.value())) cob.iconst_1(); else cob.iconst_0();
             return;
         }
-        if (node instanceof FunctionCallExpr fn && fn.arguments().isEmpty()
-                && (fn.namespaceUri() == null || fn.namespaceUri().isEmpty()
-                || "http://www.w3.org/2005/xpath-functions".equals(fn.namespaceUri()))) {
-            if ("true".equals(fn.localName())) {
-                cob.iconst_1();
-                return;
-            }
-            if ("false".equals(fn.localName())) {
-                cob.iconst_0();
-                return;
-            }
+        if (node instanceof FunctionCallExpr fn
+                && !XPathAstAnalysis.containsCurrentCall(node)
+                && XPathFunctionBytecodeCompiler.tryEmitFunctionTest(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
         }
         if (node instanceof BinaryExpr bin && (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR)
                 && (pool != null || (canEmitDirect(bin.left()) && canEmitDirect(bin.right())))

@@ -1,10 +1,16 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.NameTest;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
@@ -67,6 +73,46 @@ class XPathBytecodeCompilerTest {
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(BooleanValue.FALSE))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(DecimalValue.of("99.99")))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new LiteralExpr(FloatValue.of(1.5f)))).isTrue();
+                    cob.return_();
+                });
+            });
+        });
+    }
+
+    @Test
+    @DisplayName("tryEmitDirect supports built-in functions and resolved FLWOR expressions, and rejects unsupported calls or unresolved slots")
+    void testTryEmitDirectFunctionsAndFlwor() {
+        ClassFile cf = ClassFile.of();
+        cf.build(ClassDesc.of("TestClass3"), clb -> {
+            clb.withMethod("test", MethodTypeDesc.of(ConstantDescs.CD_void), 0, mb -> {
+                mb.withCode(cob -> {
+                    StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty());
+                    // Direct built-ins
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("count((1, 2))"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("not(false())"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("position()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("last()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("concat('a', 'b', 'c')"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("upper-case('dagny')"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("math:sqrt(9)"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("xs:integer('42')"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("map:size(map:entry('k', 1))"))).isTrue();
+
+                    // Unresolved FLWOR -> false; resolved FLWOR -> true
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("let $x := 1 return $x + 2"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("for $x in 1 to 3 return $x * 2"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("let $x := 1 return $x + 2"), new StaticVariableScope()))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("for $x in 1 to 3 return $x * 2"), new StaticVariableScope()))).isTrue();
+
+                    // Unsupported built-ins / placeholders / unknown prefixes -> false
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("current()"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("doc('test.xml')"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("resolve-uri('a.xml')"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("name()"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr("f", "custom", List.of()))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr(null, "concat", List.of(ArgumentPlaceholder.INSTANCE, new LiteralExpr(StringValue.of("a")))))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("xs:bogus('1')"))).isFalse();
+
                     cob.return_();
                 });
             });
@@ -243,5 +289,37 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<concat>b:3:1</concat>");
         assertThat(out).contains("<matched id=\"c\">30</matched><matched id=\"a\">10</matched>");
         assertThat(out).contains("<slice>20</slice>");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates FLWOR expressions and built-in function calls directly")
+    void testCompiledFlworAndBuiltInFunctions() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:math="http://www.w3.org/2005/xpath-functions/math"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="math xs">
+                    <xsl:template match="/doc">
+                        <out>
+                            <letVal><xsl:value-of select="let $a := count(item), $b := 10 return let $a := $a + 1 return $a * $b"/></letVal>
+                            <forVal><xsl:value-of select="string-join(for $i in item return concat(upper-case($i/@code), ':', normalize-space($i)), ',')"/></forVal>
+                            <mathVal><xsl:value-of select="xs:integer(math:pow(2, 5))"/></mathVal>
+                            <xsl:for-each select="item">
+                                <xsl:if test="not(empty(@code)) and exists(.)">
+                                    <entry pos="{position()}" last="{last()}" len="{string-length()}"><xsl:value-of select="normalize-space()"/></entry>
+                                </xsl:if>
+                            </xsl:for-each>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc><item code=\"a\">  alpha  </item><item code=\"b\">beta</item></doc>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<letVal>30</letVal>");
+        assertThat(out).contains("<forVal>A:alpha,B:beta</forVal>");
+        assertThat(out).contains("<mathVal>32</mathVal>");
+        assertThat(out).contains("<entry pos=\"1\" last=\"2\" len=\"9\">alpha</entry>");
+        assertThat(out).contains("<entry pos=\"2\" last=\"2\" len=\"4\">beta</entry>");
     }
 }

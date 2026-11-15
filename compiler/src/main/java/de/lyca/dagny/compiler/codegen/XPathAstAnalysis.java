@@ -63,6 +63,18 @@ final class XPathAstAnalysis {
             case IfExpr i -> needsIterationPush(i.condition(), hasPool)
                     || needsIterationPush(i.thenExpr(), hasPool)
                     || needsIterationPush(i.elseExpr(), hasPool);
+            case LetExpr l -> {
+                for (var b : l.bindings()) if (needsIterationPush(b.assignExpr(), hasPool)) yield true;
+                yield needsIterationPush(l.returnExpr(), hasPool);
+            }
+            case ForExpr f -> {
+                for (var b : f.bindings()) if (needsIterationPush(b.inExpr(), hasPool)) yield true;
+                yield needsIterationPush(f.returnExpr(), hasPool);
+            }
+            case SequenceConstructorExpr s -> {
+                for (XPathNode it : s.items()) if (needsIterationPush(it, hasPool)) yield true;
+                yield false;
+            }
             case PathExpr _, StepExpr _, FilterExpr _ -> false;
             case LiteralExpr _, VariableRefExpr _, ContextItemExpr _, EmptySequenceExpr _ -> false;
             default -> true;
@@ -159,6 +171,18 @@ final class XPathAstAnalysis {
                 for (XPathNode a : fn.arguments()) if (hasStreamingSensitiveAxis(a)) yield true;
                 yield false;
             }
+            case LetExpr l -> {
+                for (var b : l.bindings()) if (hasStreamingSensitiveAxis(b.assignExpr())) yield true;
+                yield hasStreamingSensitiveAxis(l.returnExpr());
+            }
+            case ForExpr f -> {
+                for (var b : f.bindings()) if (hasStreamingSensitiveAxis(b.inExpr())) yield true;
+                yield hasStreamingSensitiveAxis(f.returnExpr());
+            }
+            case SequenceConstructorExpr s -> {
+                for (XPathNode it : s.items()) if (hasStreamingSensitiveAxis(it)) yield true;
+                yield false;
+            }
             default -> false;
         };
     }
@@ -168,6 +192,7 @@ final class XPathAstAnalysis {
             case PathExpr _ -> true;
             case StepExpr s -> !s.predicates().isEmpty() || (s.axis() != Axis.CHILD && s.axis() != Axis.ATTRIBUTE);
             case FilterExpr _ -> hasStreamingSensitiveAxis(node);
+            case IfExpr _, FunctionCallExpr _, LetExpr _, ForExpr _, SequenceConstructorExpr _ -> hasStreamingSensitiveAxis(node);
             case BinaryExpr b -> isStreamingSensitiveOp(b.op())
                     && (hasStreamingSensitiveAxis(b.left()) || hasStreamingSensitiveAxis(b.right()));
             default -> false;
