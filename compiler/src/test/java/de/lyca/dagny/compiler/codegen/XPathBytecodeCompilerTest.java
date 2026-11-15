@@ -101,8 +101,15 @@ class XPathBytecodeCompilerTest {
                     // Unresolved FLWOR -> false; resolved FLWOR -> true
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("let $x := 1 return $x + 2"))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("for $x in 1 to 3 return $x * 2"))).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("some $x in 1 to 3 satisfies $x = 2"))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("let $x := 1 return $x + 2"), new StaticVariableScope()))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("for $x in 1 to 3 return $x * 2"), new StaticVariableScope()))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("some $x in 1 to 3 satisfies $x = 2"), new StaticVariableScope()))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, resolver.resolve(XPathParser.parse("every $x in 1 to 3 satisfies $x > 0"), new StaticVariableScope()))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total instance of element()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total treat as element()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total cast as xs:integer"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total castable as xs:integer"))).isTrue();
 
                     // Unsupported built-ins / placeholders / unknown prefixes -> false
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("current()"))).isFalse();
@@ -321,5 +328,38 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<mathVal>32</mathVal>");
         assertThat(out).contains("<entry pos=\"1\" last=\"2\" len=\"9\">alpha</entry>");
         assertThat(out).contains("<entry pos=\"2\" last=\"2\" len=\"4\">beta</entry>");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates instance of, treat as, cast as, castable as, and quantified expressions")
+    void testCompiledTypeAndQuantifiedExpressions() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:s="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs s">
+                    <xsl:template match="/doc">
+                        <out>
+                            <inst><xsl:value-of select="count(item) instance of xs:integer"/></inst>
+                            <treated><xsl:value-of select="(item[1] treat as element(item))/@code"/></treated>
+                            <casted><xsl:value-of select="(item[1]/@val cast as s:integer) + 5"/></casted>
+                            <castable><xsl:if test="item[1]/@val castable as xs:integer and not(item[1]/@code castable as xs:integer)">ok</xsl:if></castable>
+                            <someVal><xsl:if test="some $i in item satisfies $i/@val cast as xs:integer = 20">found</xsl:if></someVal>
+                            <everyVal><xsl:value-of select="every $i in item satisfies $i/@val castable as xs:integer"/></everyVal>
+                            <currQuant><xsl:for-each select="item[1]"><xsl:value-of select="some $x in ../item satisfies $x/@code = current()/@code"/></xsl:for-each></currQuant>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc><item code=\"a\" val=\"10\"/><item code=\"b\" val=\"20\"/></doc>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<inst>true</inst>");
+        assertThat(out).contains("<treated>a</treated>");
+        assertThat(out).contains("<casted>15</casted>");
+        assertThat(out).contains("<castable>ok</castable>");
+        assertThat(out).contains("<someVal>found</someVal>");
+        assertThat(out).contains("<everyVal>true</everyVal>");
+        assertThat(out).contains("<currQuant>true</currQuant>");
     }
 }

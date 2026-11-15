@@ -20,6 +20,7 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformExpressionHelper;
 import de.lyca.dagny.runtime.transform.TransformExpressionHelper.ArithmeticOp;
 import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
@@ -180,15 +181,13 @@ final class XPathOperatorEvaluator {
     }
 
     static BooleanValue evalInstanceOf(XPathNode expr, SequenceType sequenceType, DynamicContext ctx) {
-        return BooleanValue.of(sequenceType.matches(XPathEvaluator.eval(expr, ctx)));
+        Sequence val = XPathEvaluator.eval(expr, ctx);
+        return BooleanValue.of(TypeValidator.matchesSequenceType(ctx != null ? ctx.controller() : null, val, sequenceType));
     }
 
     static Sequence evalTreat(XPathNode expr, SequenceType sequenceType, DynamicContext ctx) {
         Sequence val = XPathEvaluator.eval(expr, ctx);
-        if (!sequenceType.matches(val)) {
-            throw new XsltDynamicError("XPDY0050", "Value (" + val + ") does not match treat as type " + sequenceType);
-        }
-        return val;
+        return TypeValidator.treatAs(ctx != null ? ctx.controller() : null, val, sequenceType);
     }
 
     static Sequence evalCast(XPathNode expr, SingleType singleType, DynamicContext ctx) {

@@ -2,17 +2,22 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
 import de.lyca.dagny.compiler.xpath.ast.ForExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
 import de.lyca.dagny.compiler.xpath.ast.LetExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
@@ -63,51 +68,36 @@ public final class XPathBytecodeCompiler {
      */
     public static boolean canEmitDirect(XPathNode node) {
         if (node == null) return true;
-        if (node instanceof LiteralExpr lit) {
-            AtomicItem val = lit.value();
-            return val instanceof StringValue || val instanceof IntegerValue || val instanceof DoubleValue ||
-                   val instanceof BooleanValue || val instanceof DecimalValue || val instanceof FloatValue;
-        }
-        if (node instanceof VariableRefExpr vr) {
-            return vr.slotIndex() >= 0;
-        }
-        if (node instanceof ContextItemExpr || node instanceof EmptySequenceExpr) {
-            return true;
-        }
-        if (node instanceof SequenceConstructorExpr seq) {
-            for (XPathNode item : seq.items()) {
-                if (!canEmitDirect(item)) return false;
+        return switch (node) {
+            case LiteralExpr lit -> {
+                AtomicItem val = lit.value();
+                yield val instanceof StringValue || val instanceof IntegerValue || val instanceof DoubleValue
+                        || val instanceof BooleanValue || val instanceof DecimalValue || val instanceof FloatValue;
             }
-            return true;
-        }
-        if (node instanceof FunctionCallExpr fn) {
-            return XPathFunctionBytecodeCompiler.isSupportedFunction(fn, true);
-        }
-        if (node instanceof LetExpr letExpr) {
-            return XPathFlworBytecodeCompiler.isSupportedLet(letExpr, true);
-        }
-        if (node instanceof ForExpr forExpr) {
-            return XPathFlworBytecodeCompiler.isSupportedFor(forExpr, true);
-        }
-        if (node instanceof UnaryExpr unary) {
-            return canEmitDirect(unary.operand());
-        }
-        if (node instanceof IfExpr ifExpr) {
-            return canEmitDirect(ifExpr.condition()) && canEmitDirect(ifExpr.thenExpr()) && canEmitDirect(ifExpr.elseExpr());
-        }
-        if (node instanceof StepExpr step) {
-            return XPathPathBytecodeCompiler.isSupportedStep(step, true);
-        }
-        if (node instanceof PathExpr path) {
-            return XPathPathBytecodeCompiler.isSupportedPath(path, true);
-        }
-        if (node instanceof FilterExpr filter) {
-            return XPathFilterBytecodeCompiler.isSupportedFilter(filter, true);
-        }
-        if (node instanceof BinaryExpr bin) {
-            return isSupportedBinaryOp(bin.op()) && canEmitDirect(bin.left()) && canEmitDirect(bin.right());
-        }
-        return false;
+            case VariableRefExpr vr -> vr.slotIndex() >= 0;
+            case ContextItemExpr _, EmptySequenceExpr _ -> true;
+            case SequenceConstructorExpr seq -> {
+                for (XPathNode item : seq.items()) {
+                    if (!canEmitDirect(item)) yield false;
+                }
+                yield true;
+            }
+            case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, true);
+            case LetExpr letExpr -> XPathFlworBytecodeCompiler.isSupportedLet(letExpr, true);
+            case ForExpr forExpr -> XPathFlworBytecodeCompiler.isSupportedFor(forExpr, true);
+            case QuantifiedExpr q -> XPathFlworBytecodeCompiler.isSupportedQuantified(q, true);
+            case InstanceOfExpr ioe -> XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, true);
+            case TreatExpr te -> XPathTypeBytecodeCompiler.isSupportedTreat(te, true);
+            case CastExpr ce -> XPathTypeBytecodeCompiler.isSupportedCast(ce, true);
+            case CastableExpr ce -> XPathTypeBytecodeCompiler.isSupportedCastable(ce, true);
+            case UnaryExpr unary -> canEmitDirect(unary.operand());
+            case IfExpr ifExpr -> canEmitDirect(ifExpr.condition()) && canEmitDirect(ifExpr.thenExpr()) && canEmitDirect(ifExpr.elseExpr());
+            case StepExpr step -> XPathPathBytecodeCompiler.isSupportedStep(step, true);
+            case PathExpr path -> XPathPathBytecodeCompiler.isSupportedPath(path, true);
+            case FilterExpr filter -> XPathFilterBytecodeCompiler.isSupportedFilter(filter, true);
+            case BinaryExpr bin -> isSupportedBinaryOp(bin.op()) && canEmitDirect(bin.left()) && canEmitDirect(bin.right());
+            default -> false;
+        };
     }
 
     public static boolean isSupportedBinaryOp(BinaryOp op) {
@@ -118,38 +108,6 @@ public final class XPathBytecodeCompiler {
                  AND, OR, CONCAT, TO, UNION, INTERSECT, EXCEPT,
                  IS, NODE_BEFORE, NODE_AFTER -> true;
             default -> false;
-        };
-    }
-
-    public static String binaryOpMethodName(BinaryOp op) {
-        return switch (op) {
-            case PLUS -> "add";
-            case MINUS -> "subtract";
-            case MULTIPLY -> "multiply";
-            case DIV -> "divide";
-            case IDIV -> "integerDivide";
-            case MOD -> "mod";
-            case EQ -> "generalEqual";
-            case NE -> "generalNotEqual";
-            case LT -> "generalLessThan";
-            case LE -> "generalLessOrEqual";
-            case GT -> "generalGreaterThan";
-            case GE -> "generalGreaterOrEqual";
-            case EQ_V -> "valueEqual";
-            case NE_V -> "valueNotEqual";
-            case LT_V -> "valueLessThan";
-            case LE_V -> "valueLessOrEqual";
-            case GT_V -> "valueGreaterThan";
-            case GE_V -> "valueGreaterOrEqual";
-            case CONCAT -> "concatOperator";
-            case TO -> "range";
-            case UNION -> "union";
-            case INTERSECT -> "intersect";
-            case EXCEPT -> "except";
-            case IS -> "nodeIs";
-            case NODE_BEFORE -> "nodeBefore";
-            case NODE_AFTER -> "nodeAfter";
-            default -> throw new IllegalArgumentException("Unsupported binary op: " + op);
         };
     }
 
@@ -241,6 +199,11 @@ public final class XPathBytecodeCompiler {
             case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, requireDirect);
             case LetExpr l -> XPathFlworBytecodeCompiler.isSupportedLet(l, requireDirect);
             case ForExpr f -> XPathFlworBytecodeCompiler.isSupportedFor(f, requireDirect);
+            case QuantifiedExpr q -> XPathFlworBytecodeCompiler.isSupportedQuantified(q, requireDirect);
+            case InstanceOfExpr ioe -> XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, requireDirect);
+            case TreatExpr te -> XPathTypeBytecodeCompiler.isSupportedTreat(te, requireDirect);
+            case CastExpr ce -> XPathTypeBytecodeCompiler.isSupportedCast(ce, requireDirect);
+            case CastableExpr ce -> XPathTypeBytecodeCompiler.isSupportedCastable(ce, requireDirect);
             case StepExpr s -> XPathPathBytecodeCompiler.isSupportedStep(s, requireDirect);
             case PathExpr p -> XPathPathBytecodeCompiler.isSupportedPath(p, requireDirect);
             case FilterExpr f -> XPathFilterBytecodeCompiler.isSupportedFilter(f, requireDirect);
@@ -289,6 +252,26 @@ public final class XPathBytecodeCompiler {
         }
         if (node instanceof ForExpr forExpr && XPathFlworBytecodeCompiler.isSupportedFor(forExpr, pool == null)) {
             XPathFlworBytecodeCompiler.emitFor(cob, forExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof QuantifiedExpr quantExpr && XPathFlworBytecodeCompiler.isSupportedQuantified(quantExpr, pool == null)) {
+            XPathFlworBytecodeCompiler.emitQuantified(cob, quantExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof InstanceOfExpr ioe && XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, pool == null)) {
+            XPathTypeBytecodeCompiler.emitInstanceOf(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof TreatExpr te && XPathTypeBytecodeCompiler.isSupportedTreat(te, pool == null)) {
+            XPathTypeBytecodeCompiler.emitTreat(cob, te, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof CastExpr ce && XPathTypeBytecodeCompiler.isSupportedCast(ce, pool == null)) {
+            XPathTypeBytecodeCompiler.emitCast(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof CastableExpr ce && XPathTypeBytecodeCompiler.isSupportedCastable(ce, pool == null)) {
+            XPathTypeBytecodeCompiler.emitCastable(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
         if (node instanceof UnaryExpr unary && (pool != null || canEmitDirect(unary))) {
@@ -341,7 +324,7 @@ public final class XPathBytecodeCompiler {
             cob.aload(controllerSlot);
             cob.aload(leftSlot);
             cob.aload(rightSlot);
-            cob.invokestatic(CD_TRANSFORM_RUNTIME, binaryOpMethodName(bin.op()),
+            cob.invokestatic(CD_TRANSFORM_RUNTIME, MethodDescriptors.binaryOpMethodName(bin.op()),
                     MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_SEQUENCE, CD_SEQUENCE));
             return;
         }
@@ -454,6 +437,21 @@ public final class XPathBytecodeCompiler {
         if (node instanceof FunctionCallExpr fn
                 && !XPathAstAnalysis.containsCurrentCall(node)
                 && XPathFunctionBytecodeCompiler.tryEmitFunctionTest(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
+        }
+        if (node instanceof InstanceOfExpr ioe && XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, pool == null)
+                && !XPathAstAnalysis.containsCurrentCall(node)) {
+            XPathTypeBytecodeCompiler.emitInstanceOfTest(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof CastableExpr ce && XPathTypeBytecodeCompiler.isSupportedCastable(ce, pool == null)
+                && !XPathAstAnalysis.containsCurrentCall(node)) {
+            XPathTypeBytecodeCompiler.emitCastableTest(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof QuantifiedExpr qe && XPathFlworBytecodeCompiler.isSupportedQuantified(qe, pool == null)
+                && !XPathAstAnalysis.containsCurrentCall(node)) {
+            XPathFlworBytecodeCompiler.emitQuantifiedTest(cob, qe, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
         if (node instanceof BinaryExpr bin && (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR)

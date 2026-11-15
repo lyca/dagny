@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.type.FunctionTest;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -24,6 +25,105 @@ public final class TypeValidator {
     private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
     private TypeValidator() {}
+
+    public static SequenceType parseSequenceType(String asTypeStr) {
+        if (asTypeStr == null || asTypeStr.isBlank()) {
+            return SequenceType.ANY;
+        }
+        return SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse);
+    }
+
+    public static boolean matchesSequenceType(Controller ctrl, Sequence seq, SequenceType sequenceType) {
+        return sequenceType == null || sequenceType.matches(seq != null ? seq : Sequence.empty());
+    }
+
+    public static Sequence treatAs(Controller ctrl, Sequence seq, SequenceType sequenceType) {
+        Sequence val = seq != null ? seq : Sequence.empty();
+        if (sequenceType != null && !sequenceType.matches(val)) {
+            throw new XsltDynamicError("XPDY0050", "Value (" + val + ") does not match treat as type " + sequenceType);
+        }
+        return val;
+    }
+
+    public static AtomicType resolveCastAtomicType(String typeStr) {
+        String s = typeStr != null ? typeStr.trim() : "";
+        if (s.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+            s = s.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+        } else if (s.startsWith("xs:") || s.startsWith("xsd:")) {
+            s = s.substring(s.indexOf(':') + 1);
+        }
+        return switch (s) {
+            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> AtomicType.STRING;
+            case "boolean" -> AtomicType.BOOLEAN;
+            case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+                 "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
+                 "positiveInteger" -> AtomicType.INTEGER;
+            case "decimal" -> AtomicType.DECIMAL;
+            case "double" -> AtomicType.DOUBLE;
+            case "float" -> AtomicType.FLOAT;
+            case "date" -> AtomicType.DATE;
+            case "dateTime" -> AtomicType.DATE_TIME;
+            case "time" -> AtomicType.TIME;
+            case "duration" -> AtomicType.DURATION;
+            case "dayTimeDuration" -> AtomicType.DAY_TIME_DURATION;
+            case "yearMonthDuration" -> AtomicType.YEAR_MONTH_DURATION;
+            case "anyURI" -> AtomicType.ANY_URI;
+            case "QName" -> AtomicType.QNAME;
+            case "untypedAtomic" -> AtomicType.UNTYPED_ATOMIC;
+            default -> throw new XsltStaticError("XPST0051", "Unknown atomic type: " + typeStr);
+        };
+    }
+
+    public static Sequence castAs(Controller ctrl, Sequence seq, String targetType, boolean allowsEmpty) {
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+        }
+        if (atomized.size() > 1) {
+            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+        }
+        AtomicItem item = (AtomicItem) atomized.head();
+        AtomicType targetAtomicType = resolveCastAtomicType(targetType);
+        if (targetAtomicType == AtomicType.QNAME && item.atomicType() != AtomicType.QNAME
+                && ctrl != null && ctrl.stylesheetNamespaces() != null) {
+            String str = item.stringValue().trim();
+            int colon = str.indexOf(':');
+            if (colon > 0) {
+                String prefix = str.substring(0, colon);
+                String local = str.substring(colon + 1);
+                String uri = ctrl.stylesheetNamespaces().get(prefix);
+                if (uri != null) {
+                    return QNameValue.of(prefix, uri, local);
+                }
+            }
+        }
+        return XdmCoercion.castAs(item, targetAtomicType);
+    }
+
+    public static boolean castableAs(Controller ctrl, Sequence seq, String targetType, boolean allowsEmpty) {
+        Sequence atomized;
+        try {
+            atomized = XdmCoercion.atomize(seq);
+        } catch (Exception e) {
+            return false;
+        }
+        if (atomized.isEmpty()) {
+            return allowsEmpty;
+        }
+        if (atomized.size() > 1 || !(atomized.head() instanceof AtomicItem item)) {
+            return false;
+        }
+        try {
+            AtomicType targetAtomicType = resolveCastAtomicType(targetType);
+            XdmCoercion.castAs(item, targetAtomicType);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
         return validateAndCoerce(name, val, asTypeStr, "XTTE0570");

@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.ForExpr;
 import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 
@@ -196,6 +197,115 @@ final class XPathFlworBytecodeCompiler {
         cob.loadConstant(varSlotIndex);
         cob.aload(prevSlot);
         cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "bindVariable", MTD_BIND_VAR);
+    }
+
+    static boolean isSupportedQuantified(QuantifiedExpr q, boolean requireDirect) {
+        if (q == null || q.bindings().isEmpty() || q.satisfiesExpr() == null) {
+            return false;
+        }
+        for (QuantifiedExpr.QuantBinding binding : q.bindings()) {
+            if (binding.slotIndex() < 0 || binding.inExpr() == null) {
+                return false;
+            }
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.inExpr())) {
+                return false;
+            }
+        }
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(q.satisfiesExpr());
+    }
+
+    static void emitQuantified(CodeBuilder cob, QuantifiedExpr q, StylesheetConstantPool pool,
+                               int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitQuantifiedTest(cob, q, pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
+                MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+    }
+
+    static void emitQuantifiedTest(CodeBuilder cob, QuantifiedExpr q, StylesheetConstantPool pool,
+                                   int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitQuantifiedLoop(cob, q.isEvery(), q.bindings(), 0, q.satisfiesExpr(),
+                pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    private static void emitQuantifiedLoop(CodeBuilder cob, boolean isEvery, List<QuantifiedExpr.QuantBinding> bindings,
+                                           int index, XPathNode satisfiesExpr, StylesheetConstantPool pool,
+                                           int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (index >= bindings.size()) {
+            XPathBytecodeCompiler.emitTest(cob, satisfiesExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        QuantifiedExpr.QuantBinding binding = bindings.get(index);
+        int varSlotIndex = binding.slotIndex();
+        int resultSlot = cob.allocateLocal(TypeKind.INT);
+        if (isEvery) cob.iconst_1(); else cob.iconst_0();
+        cob.istore(resultSlot);
+
+        int inSeqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        XPathBytecodeCompiler.emitSubExpr(cob, binding.inExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.astore(inSeqSlot);
+
+        Label skipLoop = cob.newLabel();
+        cob.aload(inSeqSlot);
+        cob.ifnull(skipLoop);
+        cob.aload(inSeqSlot);
+        cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+        cob.ifne(skipLoop);
+
+        int prevSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.aload(controllerSlot);
+        cob.loadConstant(varSlotIndex);
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "lookupVariable", MTD_LOOKUP_VAR);
+        cob.astore(prevSlot);
+
+        cob.trying(tryCob -> {
+            int iterSlot = tryCob.allocateLocal(TypeKind.REFERENCE);
+            tryCob.aload(inSeqSlot);
+            tryCob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "iterate", MethodTypeDesc.of(CD_SEQ_ITERATOR));
+            tryCob.astore(iterSlot);
+
+            Label loopStart = tryCob.newLabel();
+            Label loopEnd = tryCob.newLabel();
+            tryCob.labelBinding(loopStart);
+            tryCob.aload(iterSlot);
+            tryCob.invokeinterface(CD_SEQ_ITERATOR, "hasNext", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            tryCob.ifeq(loopEnd);
+
+            int itemSlot = tryCob.allocateLocal(TypeKind.REFERENCE);
+            tryCob.aload(iterSlot);
+            tryCob.invokeinterface(CD_SEQ_ITERATOR, "next", MethodTypeDesc.of(CD_ITEM));
+            tryCob.astore(itemSlot);
+
+            tryCob.aload(controllerSlot);
+            tryCob.loadConstant(varSlotIndex);
+            tryCob.aload(itemSlot);
+            tryCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "bindVariable", MTD_BIND_VAR);
+
+            emitQuantifiedLoop(tryCob, isEvery, bindings, index + 1, satisfiesExpr,
+                    pool, controllerSlot, storeSlot, contextNodeSlot);
+            Label continueLoop = tryCob.newLabel();
+            if (isEvery) {
+                tryCob.ifne(continueLoop);
+                tryCob.iconst_0();
+            } else {
+                tryCob.ifeq(continueLoop);
+                tryCob.iconst_1();
+            }
+            tryCob.istore(resultSlot);
+            tryCob.goto_(loopEnd);
+            tryCob.labelBinding(continueLoop);
+            tryCob.goto_(loopStart);
+
+            tryCob.labelBinding(loopEnd);
+            restoreVariableSlot(tryCob, controllerSlot, varSlotIndex, prevSlot);
+        }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+            int exSlot = catchCob.allocateLocal(TypeKind.REFERENCE);
+            catchCob.astore(exSlot);
+            restoreVariableSlot(catchCob, controllerSlot, varSlotIndex, prevSlot);
+            catchCob.aload(exSlot);
+            catchCob.athrow();
+        }));
+        cob.labelBinding(skipLoop);
+        cob.iload(resultSlot);
     }
 
     static void emitSequenceConstructor(CodeBuilder cob, SequenceConstructorExpr seq, StylesheetConstantPool pool,

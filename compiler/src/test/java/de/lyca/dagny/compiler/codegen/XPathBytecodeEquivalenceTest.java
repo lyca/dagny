@@ -464,4 +464,73 @@ class XPathBytecodeEquivalenceTest {
     void testFlworEquivalence(String expr) throws Throwable {
         assertResolvedEquivalent(expr);
     }
+
+    // --- Type Expressions (instance of, treat as, cast as, castable as) ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "total instance of node()",
+            "total instance of element()",
+            "total instance of element(total)",
+            "total instance of xs:integer",
+            "42 instance of xs:integer",
+            "nonexistent instance of empty-sequence()",
+            "item instance of element()+",
+            "item instance of element()?",
+            "(1, 2, 3) instance of xs:integer+",
+            "if (42 instance of xs:integer) then 'int' else 'other'",
+            "if (item instance of element(item)+) then 'elems' else 'no'",
+            "total treat as node()",
+            "item treat as element(item)+",
+            "nonexistent treat as element()?",
+            "total cast as xs:integer",
+            "total cast as xs:double",
+            "discount cast as xs:decimal",
+            "nonexistent cast as xs:integer?",
+            "@id cast as xs:string",
+            "total castable as xs:integer",
+            "@id castable as xs:integer",
+            "nonexistent castable as xs:integer",
+            "nonexistent castable as xs:integer?",
+            "if (@id castable as xs:integer) then 'num' else 'str'",
+            "if (total castable as xs:integer) then (total cast as xs:integer) + 1 else 0"
+    })
+    @DisplayName("Type expressions (instance of, treat as, cast as, castable as) match interpreter")
+    void testTypeExpressionsEquivalence(String expr) throws Throwable {
+        assertEquivalent(expr);
+    }
+
+    @Test
+    @DisplayName("Type expressions raise matching dynamic errors in bytecode and interpreter")
+    void testTypeExpressionErrors() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("total treat as xs:integer"), store, rootElem))
+                .hasMessageContaining("XPDY0050");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("nonexistent cast as xs:integer"), store, rootElem))
+                .hasMessageContaining("XPTY0004");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("@id cast as xs:integer"), store, rootElem))
+                .hasMessageContaining("FORG0001");
+    }
+
+    // --- Quantified Expressions (some / every) ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "some $i in item satisfies $i/@id = 'i2'",
+            "some $i in item satisfies $i/@id = 'missing'",
+            "every $i in item satisfies starts-with($i/@id, 'i')",
+            "every $i in item satisfies $i/@id = 'i1'",
+            "some $x in nonexistent satisfies $x = 1",
+            "every $x in nonexistent satisfies $x = 1",
+            "some $x in (1, 2), $y in (10, 20) satisfies $x + $y = 22",
+            "every $x in (1, 2), $y in (10, 20) satisfies $x < $y",
+            "some $x in (1, 0) satisfies $x = 1 or (1 idiv $x = 0)",
+            "every $x in (1, 0) satisfies $x = 0 and (1 idiv $x = 0)",
+            "let $x := 99 return (some $x in (1, 2) satisfies $x = 2, $x)",
+            "if (some $i in item satisfies $i = 'Item Two') then 'yes' else 'no'",
+            "item[some $a in @id satisfies $a = 'i2']"
+    })
+    @DisplayName("Quantified expressions (some / every) produce identical results between bytecode and interpreter")
+    void testQuantifiedEquivalence(String expr) throws Throwable {
+        assertResolvedEquivalent(expr);
+    }
 }

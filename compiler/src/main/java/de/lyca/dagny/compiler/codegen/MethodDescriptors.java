@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -31,4 +33,36 @@ final class MethodDescriptors {
             CD_SEQUENCE, ConstantDescs.CD_int, CD_CONTROLLER, CD_SEQUENCE_ARRAY);
 
     private MethodDescriptors() {}
+
+    static String binaryOpMethodName(BinaryOp op) {
+        return switch (op) {
+            case PLUS -> "add";
+            case MINUS -> "subtract";
+            case MULTIPLY -> "multiply";
+            case DIV -> "divide";
+            case IDIV -> "integerDivide";
+            case MOD -> "mod";
+            case EQ -> "generalEqual";
+            case NE -> "generalNotEqual";
+            case LT -> "generalLessThan";
+            case LE -> "generalLessOrEqual";
+            case GT -> "generalGreaterThan";
+            case GE -> "generalGreaterOrEqual";
+            case EQ_V -> "valueEqual";
+            case NE_V -> "valueNotEqual";
+            case LT_V -> "valueLessThan";
+            case LE_V -> "valueLessOrEqual";
+            case GT_V -> "valueGreaterThan";
+            case GE_V -> "valueGreaterOrEqual";
+            case CONCAT -> "concatOperator";
+            case TO -> "range";
+            case UNION -> "union";
+            case INTERSECT -> "intersect";
+            case EXCEPT -> "except";
+            case IS -> "nodeIs";
+            case NODE_BEFORE -> "nodeBefore";
+            case NODE_AFTER -> "nodeAfter";
+            default -> throw new IllegalArgumentException("Unsupported binary op: " + op);
+        };
+    }
 }

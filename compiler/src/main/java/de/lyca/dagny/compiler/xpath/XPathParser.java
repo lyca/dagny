@@ -319,8 +319,21 @@ public final class XPathParser {
 
         private SingleType parseSingleType(XPath31Parser.SingleTypeContext ctx) {
             String typeName = ctx.eqName().getText().trim();
-            if ("xs:anyAtomicType".equals(typeName) || "anyAtomicType".equals(typeName)
-                    || "xs:anySimpleType".equals(typeName) || "anySimpleType".equals(typeName)) {
+            String checkName = typeName;
+            if (!typeName.startsWith("Q{") && typeName.contains(":")) {
+                int colon = typeName.indexOf(':');
+                String prefix = typeName.substring(0, colon);
+                String local = typeName.substring(colon + 1);
+                if (!"xs".equals(prefix) && !"xsd".equals(prefix) && namespaces != null) {
+                    String uri = namespaces.get(prefix);
+                    if ("http://www.w3.org/2001/XMLSchema".equals(uri)) {
+                        typeName = "Q{" + uri + "}" + local;
+                        checkName = "xs:" + local;
+                    }
+                }
+            }
+            if ("xs:anyAtomicType".equals(checkName) || "anyAtomicType".equals(checkName)
+                    || "xs:anySimpleType".equals(checkName) || "anySimpleType".equals(checkName)) {
                 throw new XsltStaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
             }
             boolean allowsEmpty = ctx.QUESTION() != null;
