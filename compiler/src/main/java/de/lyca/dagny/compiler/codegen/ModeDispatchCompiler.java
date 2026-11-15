@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.dispatch.Int2ObjectMap;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.ModeRuleSet;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleBook;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleChain;
@@ -224,22 +225,22 @@ final class ModeDispatchCompiler {
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
             case NodeKind.ATTRIBUTE -> emitAttributeKindDispatch(clb, cob, modeMethodName, modeSet, thisClass, templateType, applyTemplatesType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.TEXT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_text", modeSet.getEffectiveRulesForKind(NodeKind.TEXT),
+            case NodeKind.TEXT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_text", NodeKind.TEXT, modeSet.getEffectiveRulesForKind(NodeKind.TEXT),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.DOCUMENT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_doc", modeSet.getEffectiveRulesForKind(NodeKind.DOCUMENT),
+            case NodeKind.DOCUMENT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_doc", NodeKind.DOCUMENT, modeSet.getEffectiveRulesForKind(NodeKind.DOCUMENT),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.COMMENT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_comment", modeSet.getEffectiveRulesForKind(NodeKind.COMMENT),
+            case NodeKind.COMMENT -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_comment", NodeKind.COMMENT, modeSet.getEffectiveRulesForKind(NodeKind.COMMENT),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.PROCESSING_INSTRUCTION -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_pi", modeSet.getEffectiveRulesForKind(NodeKind.PROCESSING_INSTRUCTION),
+            case NodeKind.PROCESSING_INSTRUCTION -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_pi", NodeKind.PROCESSING_INSTRUCTION, modeSet.getEffectiveRulesForKind(NodeKind.PROCESSING_INSTRUCTION),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.NAMESPACE -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_ns", modeSet.getEffectiveRulesForKind(NodeKind.NAMESPACE),
+            case NodeKind.NAMESPACE -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_ns", NodeKind.NAMESPACE, modeSet.getEffectiveRulesForKind(NodeKind.NAMESPACE),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
-            case NodeKind.ANY -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_any", modeSet.anyNodeRules(),
+            case NodeKind.ANY -> emitKindRuleChainAndBuiltin(clb, cob, modeMethodName + "_any", NodeKind.ANY, modeSet.anyNodeRules(),
                     thisClass, templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
             default -> {
@@ -254,6 +255,7 @@ final class ModeDispatchCompiler {
             ClassBuilder clb,
             CodeBuilder cob,
             String prefix,
+            byte dispatchKind,
             RuleChain chain,
             ClassDesc thisClass,
             MethodTypeDesc templateType,
@@ -269,11 +271,13 @@ final class ModeDispatchCompiler {
             boolean hasFailMode,
             AtomicInteger chainCounter
     ) {
-        emitRuleChainOrBatched(clb, cob, prefix, chain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper,
-                cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
-        cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-        cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
-        cob.return_();
+        boolean alwaysMatched = emitRuleChainOrBatched(clb, cob, prefix, dispatchKind, false, chain, thisClass, templateType,
+                cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
+        if (!alwaysMatched) {
+            cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+            cob.return_();
+        }
     }
 
     private static void emitElementKindDispatch(
@@ -299,11 +303,13 @@ final class ModeDispatchCompiler {
         RuleChain wildcards = modeSet.effectiveElementWildcards();
 
         if (elementRules.isEmpty()) {
-            emitRuleChainOrBatched(clb, cob, modeMethodName + "_elem_wc", wildcards, thisClass, templateType,
+            boolean alwaysMatched = emitRuleChainOrBatched(clb, cob, modeMethodName + "_elem_wc", NodeKind.ELEMENT, false, wildcards, thisClass, templateType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
-            cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
-            cob.return_();
+            if (!alwaysMatched) {
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                cob.return_();
+            }
             return;
         }
 
@@ -311,11 +317,11 @@ final class ModeDispatchCompiler {
         Arrays.sort(fps);
 
         if (fps.length <= FINGERPRINT_BATCH_SIZE) {
-            emitFingerprintSwitchDirect(cob, fps, elementRules, wildcards, thisClass, templateType, applyTemplatesType,
+            emitFingerprintSwitchDirect(cob, NodeKind.ELEMENT, fps, elementRules, wildcards, thisClass, templateType, applyTemplatesType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode,
                     clb, modeMethodName + "_elem_wc", chainCounter);
         } else {
-            emitFingerprintSwitchBatched(clb, cob, modeMethodName + "_elem", fps, elementRules, wildcards, thisClass,
+            emitFingerprintSwitchBatched(clb, cob, NodeKind.ELEMENT, modeMethodName + "_elem", fps, elementRules, wildcards, thisClass,
                     templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
         }
@@ -344,11 +350,13 @@ final class ModeDispatchCompiler {
         RuleChain wildcards = modeSet.effectiveAttributeWildcards();
 
         if (attributeRules.isEmpty()) {
-            emitRuleChainOrBatched(clb, cob, modeMethodName + "_attr_wc", wildcards, thisClass, templateType,
+            boolean alwaysMatched = emitRuleChainOrBatched(clb, cob, modeMethodName + "_attr_wc", NodeKind.ATTRIBUTE, false, wildcards, thisClass, templateType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
-            cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
-            cob.return_();
+            if (!alwaysMatched) {
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                cob.return_();
+            }
             return;
         }
 
@@ -356,11 +364,11 @@ final class ModeDispatchCompiler {
         Arrays.sort(fps);
 
         if (fps.length <= FINGERPRINT_BATCH_SIZE) {
-            emitFingerprintSwitchDirect(cob, fps, attributeRules, wildcards, thisClass, templateType, applyTemplatesType,
+            emitFingerprintSwitchDirect(cob, NodeKind.ATTRIBUTE, fps, attributeRules, wildcards, thisClass, templateType, applyTemplatesType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode,
                     clb, modeMethodName + "_attr_wc", chainCounter);
         } else {
-            emitFingerprintSwitchBatched(clb, cob, modeMethodName + "_attr", fps, attributeRules, wildcards, thisClass,
+            emitFingerprintSwitchBatched(clb, cob, NodeKind.ATTRIBUTE, modeMethodName + "_attr", fps, attributeRules, wildcards, thisClass,
                     templateType, applyTemplatesType, cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
                     constantPool, stylesheet, className, hasFailMode, chainCounter);
         }
@@ -368,6 +376,7 @@ final class ModeDispatchCompiler {
 
     private static void emitFingerprintSwitchDirect(
             CodeBuilder cob,
+            byte dispatchKind,
             int[] fps,
             Int2ObjectMap<RuleChain> rules,
             RuleChain wildcards,
@@ -408,21 +417,24 @@ final class ModeDispatchCompiler {
         for (int fp : fps) {
             cob.labelBinding(caseLabels.get(fp));
             RuleChain specific = rules.get(fp);
-            emitSpecificAndWildcards(cob, specific, wildcards, lblWildcards, thisClass, templateType, applyTemplatesType,
+            emitSpecificAndWildcards(cob, dispatchKind, specific, wildcards, lblWildcards, thisClass, templateType, applyTemplatesType,
                     cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
         }
 
         cob.labelBinding(lblWildcards);
-        emitRuleChainOrBatched(clb, cob, wcPrefix, wildcards, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper,
-                cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
-        cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-        cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
-        cob.return_();
+        boolean wcAlwaysMatched = emitRuleChainOrBatched(clb, cob, wcPrefix, dispatchKind, false, wildcards, thisClass, templateType,
+                cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
+        if (!wcAlwaysMatched) {
+            cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+            cob.return_();
+        }
     }
 
     private static void emitFingerprintSwitchBatched(
             ClassBuilder clb,
             CodeBuilder cob,
+            byte dispatchKind,
             String methodPrefix,
             int[] fps,
             Int2ObjectMap<RuleChain> rules,
@@ -472,23 +484,29 @@ final class ModeDispatchCompiler {
                     RuleChain specific = rules.get(fp);
 
                     if (wildcards.isEmpty()) {
-                        emitRuleChainReturnStatus(cobPart, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-                        cobPart.loadConstant(PART_FALLTHROUGH_WILDCARDS);
-                        cobPart.ireturn();
+                        boolean alwaysMatched = emitRuleChainReturnStatus(cobPart, dispatchKind, true, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+                        if (!alwaysMatched) {
+                            cobPart.loadConstant(PART_FALLTHROUGH_WILDCARDS);
+                            cobPart.ireturn();
+                        }
                     } else {
                         boolean hasInterleaved = hasInterleavedWildcard(specific, wildcards);
                         if (!hasInterleaved) {
-                            emitRuleChainReturnStatus(cobPart, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-                            cobPart.loadConstant(PART_FALLTHROUGH_WILDCARDS);
-                            cobPart.ireturn();
+                            boolean alwaysMatched = emitRuleChainReturnStatus(cobPart, dispatchKind, true, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+                            if (!alwaysMatched) {
+                                cobPart.loadConstant(PART_FALLTHROUGH_WILDCARDS);
+                                cobPart.ireturn();
+                            }
                         } else {
                             List<RuleEntry> combined = new ArrayList<>();
                             for (RuleEntry e : specific) combined.add(e);
                             for (RuleEntry e : wildcards) combined.add(e);
                             RuleChain combinedChain = RuleChain.sortAndMarkConflicts(combined);
-                            emitRuleChainReturnStatus(cobPart, combinedChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-                            cobPart.loadConstant(PART_NO_MATCH_FINAL);
-                            cobPart.ireturn();
+                            boolean alwaysMatched = emitRuleChainReturnStatus(cobPart, dispatchKind, true, combinedChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+                            if (!alwaysMatched) {
+                                cobPart.loadConstant(PART_NO_MATCH_FINAL);
+                                cobPart.ireturn();
+                            }
                         }
                     }
                 }
@@ -532,7 +550,7 @@ final class ModeDispatchCompiler {
         }
 
         cob.labelBinding(lblWildcards);
-        emitRuleChainOrBatched(clb, cob, methodPrefix + "_wc", wildcards, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper,
+        emitRuleChainOrBatched(clb, cob, methodPrefix + "_wc", dispatchKind, false, wildcards, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper,
                 cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, chainCounter);
 
         cob.labelBinding(lblBuiltin);
@@ -562,6 +580,7 @@ final class ModeDispatchCompiler {
 
     private static void emitSpecificAndWildcards(
             CodeBuilder cob,
+            byte dispatchKind,
             RuleChain specific,
             RuleChain wildcards,
             Label lblWildcards,
@@ -577,30 +596,38 @@ final class ModeDispatchCompiler {
             boolean hasFailMode
     ) {
         if (wildcards.isEmpty()) {
-            emitRuleChain(cob, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-            cob.goto_(lblWildcards);
+            boolean alwaysMatched = emitRuleChain(cob, dispatchKind, true, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+            if (!alwaysMatched) {
+                cob.goto_(lblWildcards);
+            }
             return;
         }
 
         if (!hasInterleavedWildcard(specific, wildcards)) {
-            emitRuleChain(cob, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-            cob.goto_(lblWildcards);
+            boolean alwaysMatched = emitRuleChain(cob, dispatchKind, true, specific, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+            if (!alwaysMatched) {
+                cob.goto_(lblWildcards);
+            }
         } else {
             List<RuleEntry> combined = new ArrayList<>();
             for (RuleEntry e : specific) combined.add(e);
             for (RuleEntry e : wildcards) combined.add(e);
             RuleChain combinedChain = RuleChain.sortAndMarkConflicts(combined);
-            emitRuleChain(cob, combinedChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-            cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
-            cob.return_();
+            boolean alwaysMatched = emitRuleChain(cob, dispatchKind, true, combinedChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+            if (!alwaysMatched) {
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
+                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                cob.return_();
+            }
         }
     }
 
-    private static void emitRuleChainOrBatched(
+    private static boolean emitRuleChainOrBatched(
             ClassBuilder clb,
             CodeBuilder cob,
             String prefix,
+            byte dispatchKind,
+            boolean inFingerprintBucket,
             RuleChain chain,
             ClassDesc thisClass,
             MethodTypeDesc templateType,
@@ -616,7 +643,7 @@ final class ModeDispatchCompiler {
             AtomicInteger chainCounter
     ) {
         if (chain.size() <= RULE_CHAIN_BATCH_SIZE) {
-            emitRuleChain(cob, chain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+            return emitRuleChain(cob, dispatchKind, inFingerprintBucket, chain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
         } else {
             int batches = (chain.size() + RULE_CHAIN_BATCH_SIZE - 1) / RULE_CHAIN_BATCH_SIZE;
             MethodTypeDesc batchType = MethodTypeDesc.of(
@@ -632,24 +659,35 @@ final class ModeDispatchCompiler {
                 RuleChain subChain = new RuleChain(subList.toArray(RuleEntry[]::new));
                 final String batchMethod = prefix + "_batch_" + chainCounter.getAndIncrement();
 
+                final boolean[] batchGuaranteed = {false};
                 clb.withMethodBody(batchMethod, batchType, ClassFile.ACC_PRIVATE, cobBatch -> {
-                    emitRuleChainReturnStatus(cobBatch, subChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
-                    cobBatch.iconst_0();
-                    cobBatch.ireturn();
+                    batchGuaranteed[0] = emitRuleChainReturnStatus(cobBatch, dispatchKind, inFingerprintBucket, subChain, thisClass, templateType, cdNodeStore, cdXPathNode, cdHelper, constantPool, stylesheet, className, hasFailMode);
+                    if (!batchGuaranteed[0]) {
+                        cobBatch.iconst_0();
+                        cobBatch.ireturn();
+                    }
                 });
 
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, batchMethod, batchType);
+                if (batchGuaranteed[0]) {
+                    cob.pop();
+                    cob.return_();
+                    return true;
+                }
                 Label nextBatch = cob.newLabel();
                 cob.ifeq(nextBatch);
                 cob.return_();
                 cob.labelBinding(nextBatch);
             }
+            return false;
         }
     }
 
-    private static void emitRuleChain(
+    private static boolean emitRuleChain(
             CodeBuilder cob,
+            byte dispatchKind,
+            boolean inFingerprintBucket,
             RuleChain chain,
             ClassDesc thisClass,
             MethodTypeDesc templateType,
@@ -663,14 +701,19 @@ final class ModeDispatchCompiler {
     ) {
         for (int j = 0; j < chain.size(); j++) {
             RuleEntry entry = chain.get(j);
-            Label nextRule = cob.newLabel();
+            XPathNode resolvedPattern = resolvePatternAst(entry.patternAst(), entry.rule().matchPattern(),
+                    entry.rule().xpathDefaultNamespace(), entry.rule().inScopeNamespaces(), stylesheet);
+            boolean guaranteed = PatternBytecodeCompiler.isGuaranteedMatch(resolvedPattern, dispatchKind, inFingerprintBucket);
+            Label nextRule = guaranteed ? null : cob.newLabel();
 
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            emitPatternNode(cob, constantPool, resolvePatternAst(entry.patternAst(), entry.rule().matchPattern(), entry.rule().xpathDefaultNamespace(), stylesheet), cdXPathNode);
-            cob.invokestatic(cdHelper, "matchesPattern",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-            cob.ifeq(nextRule);
+            if (!guaranteed) {
+                cob.aload(2); // store
+                cob.iload(3); // contextNode
+                emitPatternNode(cob, constantPool, resolvedPattern, cdXPathNode);
+                cob.invokestatic(cdHelper, "matchesPattern",
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                cob.ifeq(nextRule);
+            }
 
             if (hasFailMode && entry.hasConflict()) {
                 emitConflictChecking(cob, chain, entry, className, cdHelper, cdNodeStore, constantPool, stylesheet, cdXPathNode);
@@ -687,12 +730,18 @@ final class ModeDispatchCompiler {
             cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
             cob.return_();
 
+            if (guaranteed) {
+                return true;
+            }
             cob.labelBinding(nextRule);
         }
+        return false;
     }
 
-    private static void emitRuleChainReturnStatus(
+    private static boolean emitRuleChainReturnStatus(
             CodeBuilder cob,
+            byte dispatchKind,
+            boolean inFingerprintBucket,
             RuleChain chain,
             ClassDesc thisClass,
             MethodTypeDesc templateType,
@@ -706,14 +755,19 @@ final class ModeDispatchCompiler {
     ) {
         for (int j = 0; j < chain.size(); j++) {
             RuleEntry entry = chain.get(j);
-            Label nextRule = cob.newLabel();
+            XPathNode resolvedPattern = resolvePatternAst(entry.patternAst(), entry.rule().matchPattern(),
+                    entry.rule().xpathDefaultNamespace(), entry.rule().inScopeNamespaces(), stylesheet);
+            boolean guaranteed = PatternBytecodeCompiler.isGuaranteedMatch(resolvedPattern, dispatchKind, inFingerprintBucket);
+            Label nextRule = guaranteed ? null : cob.newLabel();
 
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            emitPatternNode(cob, constantPool, resolvePatternAst(entry.patternAst(), entry.rule().matchPattern(), entry.rule().xpathDefaultNamespace(), stylesheet), cdXPathNode);
-            cob.invokestatic(cdHelper, "matchesPattern",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-            cob.ifeq(nextRule);
+            if (!guaranteed) {
+                cob.aload(2); // store
+                cob.iload(3); // contextNode
+                emitPatternNode(cob, constantPool, resolvedPattern, cdXPathNode);
+                cob.invokestatic(cdHelper, "matchesPattern",
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                cob.ifeq(nextRule);
+            }
 
             if (hasFailMode && entry.hasConflict()) {
                 emitConflictChecking(cob, chain, entry, className, cdHelper, cdNodeStore, constantPool, stylesheet, cdXPathNode);
@@ -731,8 +785,12 @@ final class ModeDispatchCompiler {
             cob.loadConstant(PART_MATCHED);
             cob.ireturn();
 
+            if (guaranteed) {
+                return true;
+            }
             cob.labelBinding(nextRule);
         }
+        return false;
     }
 
     private static void emitConflictChecking(
