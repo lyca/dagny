@@ -62,16 +62,46 @@ public final class FormatRuntime {
                                      Object groupingSeparatorAvt, Object groupingSizeAvt,
                                      boolean backwardsCompatible) {
         Controller ctrl = Controller.current();
-
         String lang = langAvt != null
                 ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, langAvt) : langAvt.toString()) : null;
+        String startAt = startAtAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, startAtAvt) : startAtAvt.toString()) : null;
+        String letterValue = letterValueAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, letterValueAvt) : letterValueAvt.toString()) : null;
+        String ordinal = ordinalAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, ordinalAvt) : ordinalAvt.toString()) : null;
+        String format = formatAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, formatAvt) : formatAvt.toString()) : "1";
+        String groupingSep = groupingSeparatorAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSeparatorAvt) : groupingSeparatorAvt.toString()) : null;
+        String groupingSize = groupingSizeAvt != null
+                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSizeAvt) : groupingSizeAvt.toString()) : null;
+        doExecuteNumber(ctrl, serializer, store, contextNode, valueAst, selectAst, level, countAst, fromAst,
+                format, lang, letterValue, ordinal, startAt, groupingSep, groupingSize, backwardsCompatible);
+    }
+
+    public static void executeNumberResolved(XmlSerializer serializer, NodeStore store, int contextNode,
+                                             Object valueAst, Object selectAst, String level,
+                                             Object countAst, Object fromAst,
+                                             String format, String lang, String letterValue,
+                                             String ordinal, String startAt,
+                                             String groupingSeparator, String groupingSize,
+                                             boolean backwardsCompatible) {
+        doExecuteNumber(Controller.current(), serializer, store, contextNode, valueAst, selectAst, level, countAst, fromAst,
+                format, lang, letterValue, ordinal, startAt, groupingSeparator, groupingSize, backwardsCompatible);
+    }
+
+    private static void doExecuteNumber(Controller ctrl, XmlSerializer serializer, NodeStore store, int contextNode,
+                                        Object valueAst, Object selectAst, String level,
+                                        Object countAst, Object fromAst,
+                                        String format, String lang, String letterValue,
+                                        String ordinal, String startAt,
+                                        String groupingSep, String groupingSize,
+                                        boolean backwardsCompatible) {
         if (lang != null && lang.isBlank()) lang = null;
         if (lang != null && !lang.isEmpty() && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
             throw new XsltDynamicError("XTDE0030", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
         }
-
-        String startAt = startAtAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, startAtAvt) : startAtAvt.toString()) : null;
         if (startAt != null && startAt.isBlank()) startAt = null;
         if (startAt != null) {
             String[] tokens = startAt.trim().split("\\s+");
@@ -81,25 +111,10 @@ public final class FormatRuntime {
                 }
             }
         }
-
-        String letterValue = letterValueAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, letterValueAvt) : letterValueAvt.toString()) : null;
         if (letterValue != null && letterValue.isBlank()) letterValue = null;
-
-        String ordinal = ordinalAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, ordinalAvt) : ordinalAvt.toString()) : null;
         if (ordinal != null && ordinal.isBlank()) ordinal = null;
-
-        String format = formatAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, formatAvt) : formatAvt.toString()) : "1";
-        if (format != null && format.isBlank()) format = "1";
-
-        String groupingSep = groupingSeparatorAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSeparatorAvt) : groupingSeparatorAvt.toString()) : null;
+        if (format == null || format.isBlank()) format = "1";
         if (groupingSep != null && groupingSep.isEmpty()) groupingSep = null;
-
-        String groupingSize = groupingSizeAvt != null
-                ? (ctrl != null ? ctrl.evaluateAvt(store, contextNode, groupingSizeAvt) : groupingSizeAvt.toString()) : null;
         if (groupingSize != null && groupingSize.isBlank()) groupingSize = null;
 
         List<BigInteger> numbers = new ArrayList<>();

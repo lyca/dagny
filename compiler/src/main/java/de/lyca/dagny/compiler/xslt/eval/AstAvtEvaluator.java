@@ -1,20 +1,15 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.StringValue;
-import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.xdm.XdmNode;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 
 /**
  * Attribute Value Template (AVT) evaluator.
@@ -57,45 +52,7 @@ public final class AstAvtEvaluator {
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, contextNode, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
-                if (!res.isEmpty()) {
-                    List<Item> merged = new ArrayList<>(res.size());
-                    StringBuilder pendingText = null;
-                    var rawIt = res.iterate();
-                    while (rawIt.hasNext()) {
-                        Item itm = rawIt.next();
-                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
-                            String s = xn.stringValue();
-                            if (s != null && !s.isEmpty()) {
-                                if (pendingText == null) pendingText = new StringBuilder(s);
-                                else pendingText.append(s);
-                            }
-                        } else {
-                            if (pendingText != null) {
-                                merged.add(StringValue.of(pendingText.toString()));
-                                pendingText = null;
-                            }
-                            merged.add(itm);
-                        }
-                    }
-                    if (pendingText != null) {
-                        merged.add(StringValue.of(pendingText.toString()));
-                    }
-                    res = Sequence.of(merged.toArray(Item[]::new));
-                }
-                res = XdmCoercion.atomize(res);
-                if (ctrl != null && ctrl.isBackwardsCompatible()) {
-                    if (!res.isEmpty()) {
-                        sb.append(res.head().stringValue());
-                    }
-                } else {
-                    var it = res.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
-                    }
-                }
+                sb.append(TransformRuntime.avtPartToString(ctrl, res));
             }
         }
         return sb.toString();
@@ -144,45 +101,7 @@ public final class AstAvtEvaluator {
                 int curSz = ctrl != null ? ctrl.currentSize() : 0;
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, item, curPos > 0 ? curPos : 1, curSz > 0 ? curSz : 1, Collections.emptyMap());
                 Sequence res = XPathEvaluator.eval(exp.ast(), ctx);
-                if (!res.isEmpty()) {
-                    List<Item> merged = new ArrayList<>(res.size());
-                    StringBuilder pendingText = null;
-                    var rawIt = res.iterate();
-                    while (rawIt.hasNext()) {
-                        Item itm = rawIt.next();
-                        if (itm instanceof XdmNode xn && xn.nodeKind() == NodeKind.TEXT) {
-                            String s = xn.stringValue();
-                            if (s != null && !s.isEmpty()) {
-                                if (pendingText == null) pendingText = new StringBuilder(s);
-                                else pendingText.append(s);
-                            }
-                        } else {
-                            if (pendingText != null) {
-                                merged.add(StringValue.of(pendingText.toString()));
-                                pendingText = null;
-                            }
-                            merged.add(itm);
-                        }
-                    }
-                    if (pendingText != null) {
-                        merged.add(StringValue.of(pendingText.toString()));
-                    }
-                    res = Sequence.of(merged.toArray(Item[]::new));
-                }
-                res = XdmCoercion.atomize(res);
-                if (ctrl != null && ctrl.isBackwardsCompatible()) {
-                    if (!res.isEmpty()) {
-                        sb.append(res.head().stringValue());
-                    }
-                } else {
-                    var it = res.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
-                    }
-                }
+                sb.append(TransformRuntime.avtPartToString(ctrl, res));
             }
         }
         return sb.toString();

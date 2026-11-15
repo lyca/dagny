@@ -104,6 +104,18 @@ public final class DocumentRuntime {
             ctrl = Controller.current();
         }
         String href = ctrl != null ? ctrl.evaluateAvt(currentStore, currentContextNode, hrefAvt) : hrefAvt;
+        return doLoadSourceDocument(ctrl, currentStore, href, baseUri);
+    }
+
+    public static NodeStore loadSourceDocumentResolved(NodeStore currentStore, int currentContextNode, String href, String baseUri) {
+        return loadSourceDocumentResolved(Controller.current(), currentStore, href, baseUri);
+    }
+
+    public static NodeStore loadSourceDocumentResolved(Controller ctrl, NodeStore currentStore, String href, String baseUri) {
+        return doLoadSourceDocument(ctrl != null ? ctrl : Controller.current(), currentStore, href, baseUri);
+    }
+
+    private static NodeStore doLoadSourceDocument(Controller ctrl, NodeStore currentStore, String href, String baseUri) {
         if (href == null || href.isEmpty()) {
             throw new XsltDynamicError("FODC0002", "Empty href for xsl:source-document");
         }
@@ -695,17 +707,53 @@ public final class DocumentRuntime {
             String itemSeparatorAvt,
             String suppressIndentationAvt
     ) {
+        Controller c = ctrl != null ? ctrl : Controller.current();
+        return pushResultDocumentResolved(
+                c,
+                currentSerializer,
+                evalAvtOpt(c, store, contextNode, hrefAvt),
+                evalAvtOpt(c, store, contextNode, formatAvt),
+                evalAvtOpt(c, store, contextNode, methodAvt),
+                evalAvtOpt(c, store, contextNode, indentAvt),
+                evalAvtOpt(c, store, contextNode, omitXmlDeclAvt),
+                evalAvtOpt(c, store, contextNode, encodingAvt),
+                evalAvtOpt(c, store, contextNode, byteOrderMarkAvt),
+                evalAvtOpt(c, store, contextNode, cdataSectionElementsAvt),
+                evalAvtOpt(c, store, contextNode, doctypePublicAvt),
+                evalAvtOpt(c, store, contextNode, doctypeSystemAvt),
+                evalAvtOpt(c, store, contextNode, mediaTypeAvt),
+                evalAvtOpt(c, store, contextNode, standaloneAvt),
+                evalAvtOpt(c, store, contextNode, outputVersionAvt),
+                useCharacterMaps,
+                inScopeNsStr,
+                evalAvtOpt(c, store, contextNode, htmlVersionAvt),
+                evalAvtOpt(c, store, contextNode, allowDuplicateNamesAvt),
+                evalAvtOpt(c, store, contextNode, undeclarePrefixesAvt),
+                evalAvtOpt(c, store, contextNode, normalizationFormAvt),
+                evalAvtOpt(c, store, contextNode, escapeUriAttributesAvt),
+                evalAvtOpt(c, store, contextNode, includeContentTypeAvt),
+                itemSeparatorAvt != null ? evalAvtOpt(c, store, contextNode, itemSeparatorAvt) : null,
+                suppressIndentationAvt != null ? evalAvtOpt(c, store, contextNode, suppressIndentationAvt) : null
+        );
+    }
+
+    public static XmlSerializer pushResultDocumentResolved(
+            Controller ctrl, XmlSerializer currentSerializer,
+            String href, String format, String method, String indent, String omitXmlDecl,
+            String encoding, String byteOrderMark, String cdataElementsStr, String doctypePublic,
+            String doctypeSystem, String mediaType, String standalone, String outputVersion,
+            String useCharacterMaps, String inScopeNsStr, String htmlVersion,
+            String allowDuplicateNames, String undeclarePrefixes, String normalizationForm,
+            String escapeUri, String includeContentType, String itemSeparator,
+            String suppressIndentationStr
+    ) {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
         if (currentSerializer != null && currentSerializer.hasAsType() || isTemporaryOutputState(ctrl)) {
             throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
         }
-
-        String href = evalAvtOpt(ctrl, store, contextNode, hrefAvt);
         if (href != null) href = href.trim();
-
-        String format = evalAvtOpt(ctrl, store, contextNode, formatAvt);
         if (format != null) format = format.trim();
 
         Map<String, String> inScopeNs = new HashMap<>();
@@ -721,18 +769,6 @@ public final class DocumentRuntime {
         OutputProperties baseProps = ctrl != null
                 ? ctrl.resolveOutputProperties(format, inScopeNs, useCharacterMaps)
                 : OutputProperties.DEFAULT;
-
-        String method = evalAvtOpt(ctrl, store, contextNode, methodAvt);
-        String indent = evalAvtOpt(ctrl, store, contextNode, indentAvt);
-        String omitXmlDecl = evalAvtOpt(ctrl, store, contextNode, omitXmlDeclAvt);
-        String encoding = evalAvtOpt(ctrl, store, contextNode, encodingAvt);
-        String byteOrderMark = evalAvtOpt(ctrl, store, contextNode, byteOrderMarkAvt);
-        String cdataElementsStr = evalAvtOpt(ctrl, store, contextNode, cdataSectionElementsAvt);
-        String doctypePublic = evalAvtOpt(ctrl, store, contextNode, doctypePublicAvt);
-        String doctypeSystem = evalAvtOpt(ctrl, store, contextNode, doctypeSystemAvt);
-        String mediaType = evalAvtOpt(ctrl, store, contextNode, mediaTypeAvt);
-        String standalone = evalAvtOpt(ctrl, store, contextNode, standaloneAvt);
-        String outputVersion = evalAvtOpt(ctrl, store, contextNode, outputVersionAvt);
 
         Set<String> cdataElements = baseProps.cdataSectionElements();
         if (cdataElementsStr != null && !cdataElementsStr.isBlank()) {
@@ -761,7 +797,6 @@ public final class DocumentRuntime {
             throw new XsltDynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
         }
 
-        String htmlVersion = evalAvtOpt(ctrl, store, contextNode, htmlVersionAvt);
         if (htmlVersion != null) {
             htmlVersion = htmlVersion.trim();
             try {
@@ -773,7 +808,6 @@ public final class DocumentRuntime {
             htmlVersion = baseProps.htmlVersion();
         }
 
-        String allowDuplicateNames = evalAvtOpt(ctrl, store, contextNode, allowDuplicateNamesAvt);
         boolean allowDup;
         if (allowDuplicateNames != null) {
             if (!isValidBoolean(allowDuplicateNames)) {
@@ -784,7 +818,6 @@ public final class DocumentRuntime {
             allowDup = baseProps.allowDuplicateNames();
         }
 
-        String undeclarePrefixes = evalAvtOpt(ctrl, store, contextNode, undeclarePrefixesAvt);
         boolean undecl;
         if (undeclarePrefixes != null) {
             if (!isValidBoolean(undeclarePrefixes)) {
@@ -795,7 +828,6 @@ public final class DocumentRuntime {
             undecl = baseProps.undeclarePrefixes();
         }
 
-        String normalizationForm = evalAvtOpt(ctrl, store, contextNode, normalizationFormAvt);
         if (normalizationForm != null) {
             normalizationForm = normalizationForm.trim();
             if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm) && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm) && !"none".equalsIgnoreCase(normalizationForm)) {
@@ -805,7 +837,6 @@ public final class DocumentRuntime {
             normalizationForm = baseProps.normalizationForm();
         }
 
-        String escapeUri = evalAvtOpt(ctrl, store, contextNode, escapeUriAttributesAvt);
         boolean effEscapeUri;
         if (escapeUri != null) {
             if (!isValidBoolean(escapeUri)) {
@@ -816,7 +847,6 @@ public final class DocumentRuntime {
             effEscapeUri = baseProps.escapeUriAttributes();
         }
 
-        String includeContentType = evalAvtOpt(ctrl, store, contextNode, includeContentTypeAvt);
         boolean effIncludeContentType;
         if (includeContentType != null) {
             if (!isValidBoolean(includeContentType)) {
@@ -833,9 +863,8 @@ public final class DocumentRuntime {
             throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
         }
 
-        String effItemSeparator = itemSeparatorAvt != null ? evalAvtOpt(ctrl, store, contextNode, itemSeparatorAvt) : baseProps.itemSeparator();
+        String effItemSeparator = itemSeparator != null ? itemSeparator : baseProps.itemSeparator();
         Set<String> effSuppressIndentation = baseProps.suppressIndentation();
-        String suppressIndentationStr = suppressIndentationAvt != null ? evalAvtOpt(ctrl, store, contextNode, suppressIndentationAvt) : null;
         if (suppressIndentationStr != null && !suppressIndentationStr.isBlank()) {
             effSuppressIndentation = new HashSet<>(effSuppressIndentation);
             for (String qn : suppressIndentationStr.trim().split("\\s+")) {

@@ -60,7 +60,7 @@ final class TemplateDispatchCompiler {
                 cob.aload(9); // sortCaseOrders
                 cob.aload(10); // sortCollations
                 cob.aload(11); // defaultCollation
-                cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
+                cob.invokestatic(cdHelper, "sortNodesResolved", MethodTypeDesc.of(
                         ConstantDescs.CD_int.arrayType(),
                         cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
                         ConstantDescs.CD_Object.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),

@@ -749,7 +749,10 @@ final class InstructionBytecodeCompiler {
                     cob.aload(savedSlot);
                     cob.astore(4);
 
-                    cob.loadConstant(val.separator() != null ? val.separator() : (val.select() != null ? " " : ""));
+                    int sepSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtEvaluation(cob, val.separatorTemplate(), val.separator() != null ? val.separator() : (val.select() != null ? " " : ""), constantPool, 1, 2, 3);
+                    cob.astore(sepSlot);
+                    cob.aload(sepSlot);
                     cob.aload(recorderSlot);
                     cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
                     cob.invokestatic(cdHelper, "popValueOfCapture", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
@@ -766,7 +769,9 @@ final class InstructionBytecodeCompiler {
                     cob.invokestatic(cdHelper, "emitText", MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
                 } else {
                     XPathNode selectAst = BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", stylesheet);
-                    if (selectAst instanceof LiteralExpr lit && !val.disableOutputEscaping() && (val.separator() == null || val.separator().equals(" ")) && val.defaultCollation() == null) {
+                    boolean hasDynSep = val.separatorTemplate() != null ? val.separatorTemplate().hasExpressions() : (val.separator() != null && (val.separator().contains("{") || val.separator().contains("}")));
+                    String staticSep = val.separatorTemplate() != null ? val.separatorTemplate().evaluateStatic() : val.separator();
+                    if (selectAst instanceof LiteralExpr lit && !val.disableOutputEscaping() && !hasDynSep && (staticSep == null || staticSep.equals(" ")) && val.defaultCollation() == null) {
                         String strVal = lit.value().stringValue();
                         cob.aload(4); // serializer
                         cob.loadConstant(strVal);
@@ -778,21 +783,20 @@ final class InstructionBytecodeCompiler {
                             cob.loadConstant(val.defaultCollation());
                             cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         }
+                        int sepSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                        AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, val.separatorTemplate(), val.separator(), constantPool, 1, 2, 3);
+                        cob.astore(sepSlot);
+                        int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                        XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, constantPool, 1, 2, 3);
+                        cob.astore(seqSlot);
+
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
-                        XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, constantPool, 1, 2, 3);
-                        if (val.disableOutputEscaping()) {
-                            cob.iconst_1();
-                        } else {
-                            cob.iconst_0();
-                        }
-                        if (val.separator() != null) {
-                            cob.loadConstant(val.separator());
-                        } else {
-                            cob.aconst_null();
-                        }
+                        cob.aload(seqSlot);
+                        if (val.disableOutputEscaping()) cob.iconst_1(); else cob.iconst_0();
+                        cob.aload(sepSlot);
                         cob.aload(4); // serializer
-                        cob.invokestatic(cdHelper, "valueOf",
+                        cob.invokestatic(cdHelper, "valueOfResolved",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdSequence, ConstantDescs.CD_boolean, ConstantDescs.CD_String, cdXmlSerializer));
                         if (val.defaultCollation() != null) {
                             cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -923,19 +927,38 @@ final class InstructionBytecodeCompiler {
                 }
 
                 if (apply.sorts() != null && !apply.sorts().isEmpty()) {
+                    XPathNode applySelectAst = BytecodeCompiler.resolveAst(apply.selectAst(), apply.select(), stylesheet);
+                    int selectSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    emitSelectWithStreamingCheck(cob, applySelectAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
+                    cob.astore(selectSlot);
+
+                    int ordersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, apply.sorts(), SortInstruction::orderTemplate, SortInstruction::order, "", false, constantPool, 1, 2, 3);
+                    cob.astore(ordersSlot);
+                    int dataTypesSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, apply.sorts(), SortInstruction::dataTypeTemplate, SortInstruction::dataType, null, true, constantPool, 1, 2, 3);
+                    cob.astore(dataTypesSlot);
+                    int langsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, apply.sorts(), SortInstruction::langTemplate, SortInstruction::lang, "", false, constantPool, 1, 2, 3);
+                    cob.astore(langsSlot);
+                    int caseOrdersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, apply.sorts(), SortInstruction::caseOrderTemplate, SortInstruction::caseOrder, "", false, constantPool, 1, 2, 3);
+                    cob.astore(caseOrdersSlot);
+                    int collationsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, apply.sorts(), SortInstruction::collationTemplate, SortInstruction::collation, "", false, constantPool, 1, 2, 3);
+                    cob.astore(collationsSlot);
+
                     cob.aload(0); // this
                     cob.aload(1); // controller
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
-                    XPathNode applySelectAst = BytecodeCompiler.resolveAst(apply.selectAst(), apply.select(), stylesheet);
-                    emitSelectWithStreamingCheck(cob, applySelectAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
-
+                    cob.aload(selectSlot);
                     BytecodeCompiler.emitSortSelectArray(cob, constantPool, apply.sorts(), stylesheet, cdXPathNode);
-                    BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::order).toList());
-                    BytecodeCompiler.emitNullableStringArray(cob, apply.sorts().stream().map(SortInstruction::dataType).toList());
-                    BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::lang).toList());
-                    BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::caseOrder).toList());
-                    BytecodeCompiler.emitStringArray(cob, apply.sorts().stream().map(SortInstruction::collation).toList());
+                    cob.aload(ordersSlot);
+                    cob.aload(dataTypesSlot);
+                    cob.aload(langsSlot);
+                    cob.aload(caseOrdersSlot);
+                    cob.aload(collationsSlot);
                     if (apply.defaultCollation() != null) cob.ldc(apply.defaultCollation()); else cob.aconst_null();
 
                     if ("#current".equals(apply.mode())) {
@@ -1170,18 +1193,12 @@ final class InstructionBytecodeCompiler {
                     cob.loadConstant("Assertion failed");
                     cob.astore(msgSlot);
                 }
-
+                int errCodeSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, assertInst.errorCodeTemplate(), assertInst.errorCodeAvt(), constantPool, 1, 2, 3);
+                cob.astore(errCodeSlot);
                 cob.iconst_0(); // testResult = false
                 cob.aload(msgSlot);
-                if (assertInst.errorCodeAvt() != null) {
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.loadConstant(assertInst.errorCodeAvt());
-                    cob.invokestatic(cdHelper, "evaluateAvt",
-                            MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String));
-                } else {
-                    cob.aconst_null();
-                }
+                cob.aload(errCodeSlot);
                 cob.invokestatic(cdHelper, "executeAssert", MethodTypeDesc.of(
                         ConstantDescs.CD_void,
                         ConstantDescs.CD_boolean,
@@ -1305,14 +1322,23 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof AnalyzeStringInstruction asi) {
                 int asiIdx = analyzeStringIndexMap.get(asi);
+                XPathNode asiSelectAst = BytecodeCompiler.resolveAst(asi.selectAst(), asi.select(), stylesheet);
+                int selectSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                XPathBytecodeCompiler.emitXPathEvaluation(cob, asiSelectAst, constantPool, 1, 2, 3);
+                cob.astore(selectSlot);
+                int regexSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtEvaluation(cob, asi.regexTemplate(), asi.regexAvt(), constantPool, 1, 2, 3);
+                cob.astore(regexSlot);
+                int flagsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtEvaluation(cob, asi.flagsTemplate(), asi.flagsAvt(), constantPool, 1, 2, 3);
+                cob.astore(flagsSlot);
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                XPathNode asiSelectAst = BytecodeCompiler.resolveAst(asi.selectAst(), asi.select(), stylesheet);
-                XPathBytecodeCompiler.emitXPathEvaluation(cob, asiSelectAst, constantPool, 1, 2, 3);
-                cob.loadConstant(asi.regexAvt() != null ? asi.regexAvt() : "");
-                cob.loadConstant(asi.flagsAvt() != null ? asi.flagsAvt() : "");
+                cob.aload(selectSlot);
+                cob.aload(regexSlot);
+                cob.aload(flagsSlot);
                 cob.aload(4); // serializer
                 cob.invokevirtual(thisClass, "analyzeString_" + asiIdx, analyzeStringType);
 

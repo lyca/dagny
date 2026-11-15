@@ -17,16 +17,15 @@ import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.Map;
 
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitNullableStringArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitPatternNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitSortSelectArray;
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitStringArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNodeArray;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.isStreamableExpr;
@@ -155,33 +154,51 @@ final class FlowInstructionCompiler {
                     cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 }
                 if (fe.sorts() != null && !fe.sorts().isEmpty()) {
+                    int nodesSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    int jSlot = cob.allocateLocal(TypeKind.INT);
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
                     cob.aload(4); // select
                     cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                    cob.astore(6); // nodes array in slot 6
+                    cob.astore(nodesSlot);
+
+                    int ordersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, fe.sorts(), SortInstruction::orderTemplate, SortInstruction::order, "", false, constantPool, 1, 2, 3);
+                    cob.astore(ordersSlot);
+                    int dataTypesSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, fe.sorts(), SortInstruction::dataTypeTemplate, SortInstruction::dataType, null, true, constantPool, 1, 2, 3);
+                    cob.astore(dataTypesSlot);
+                    int langsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, fe.sorts(), SortInstruction::langTemplate, SortInstruction::lang, "", false, constantPool, 1, 2, 3);
+                    cob.astore(langsSlot);
+                    int caseOrdersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, fe.sorts(), SortInstruction::caseOrderTemplate, SortInstruction::caseOrder, "", false, constantPool, 1, 2, 3);
+                    cob.astore(caseOrdersSlot);
+                    int collationsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtArray(cob, fe.sorts(), SortInstruction::collationTemplate, SortInstruction::collation, "", false, constantPool, 1, 2, 3);
+                    cob.astore(collationsSlot);
 
                     cob.aload(2); // store
                     cob.iload(3); // contextNode
-                    cob.aload(6); // nodes
+                    cob.aload(nodesSlot);
                     emitSortSelectArray(cob, constantPool, fe.sorts(), stylesheet, cdXPathNode);
-                    emitStringArray(cob, fe.sorts().stream().map(SortInstruction::order).toList());
-                    emitNullableStringArray(cob, fe.sorts().stream().map(SortInstruction::dataType).toList());
-                    emitStringArray(cob, fe.sorts().stream().map(SortInstruction::lang).toList());
-                    emitStringArray(cob, fe.sorts().stream().map(SortInstruction::caseOrder).toList());
-                    emitStringArray(cob, fe.sorts().stream().map(SortInstruction::collation).toList());
+                    cob.aload(ordersSlot);
+                    cob.aload(dataTypesSlot);
+                    cob.aload(langsSlot);
+                    cob.aload(caseOrdersSlot);
+                    cob.aload(collationsSlot);
                     if (fe.defaultCollation() != null) cob.ldc(fe.defaultCollation()); else cob.aconst_null();
-                    cob.invokestatic(cdHelper, "sortNodes", MethodTypeDesc.of(
+                    cob.invokestatic(cdHelper, "sortNodesResolved", MethodTypeDesc.of(
                             ConstantDescs.CD_int.arrayType(),
                             cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
                             ConstantDescs.CD_Object.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
                             ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
                             ConstantDescs.CD_String
                     ));
-                    cob.astore(6); // sorted nodes in slot 6
+                    cob.astore(nodesSlot);
 
                     cob.iconst_0();
-                    cob.istore(7);
+                    cob.istore(jSlot);
 
                     Label loopCheck = cob.newLabel();
                     Label loopBody = cob.newLabel();
@@ -189,29 +206,29 @@ final class FlowInstructionCompiler {
                     cob.goto_(loopCheck);
 
                     cob.labelBinding(loopBody);
-                    cob.iload(7);
+                    cob.iload(jSlot);
                     cob.iconst_1();
                     cob.iadd();
-                    cob.aload(6);
+                    cob.aload(nodesSlot);
                     cob.arraylength();
                     cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
                     cob.aload(0); // this
                     cob.aload(1); // controller
                     cob.aload(2); // store
-                    cob.aload(6); // nodes
-                    cob.iload(7); // j
+                    cob.aload(nodesSlot);
+                    cob.iload(jSlot); // j
                     cob.iaload(); // nodes[j]
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
 
                     cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
 
-                    cob.iinc(7, 1);
+                    cob.iinc(jSlot, 1);
 
                     cob.labelBinding(loopCheck);
-                    cob.iload(7); // j
-                    cob.aload(6); // nodes
+                    cob.iload(jSlot); // j
+                    cob.aload(nodesSlot);
                     cob.arraylength();
                     cob.if_icmplt(loopBody);
                 } else {
@@ -300,6 +317,23 @@ final class FlowInstructionCompiler {
             final int fegIdx = i;
 
             clb.withMethodBody("forEachGroup_" + fegIdx, forEachType, ClassFile.ACC_PUBLIC, cob -> {
+                int collationSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, feg.collationTemplate(), feg.collation(), constantPool, 1, 2, 3);
+                cob.astore(collationSlot);
+                int sortOrdersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                int sortDataTypesSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                if (feg.sorts() != null && !feg.sorts().isEmpty()) {
+                    AvtBytecodeCompiler.emitAvtArray(cob, feg.sorts(), SortInstruction::orderTemplate, SortInstruction::order, "", false, constantPool, 1, 2, 3);
+                    cob.astore(sortOrdersSlot);
+                    AvtBytecodeCompiler.emitAvtArray(cob, feg.sorts(), SortInstruction::dataTypeTemplate, SortInstruction::dataType, null, true, constantPool, 1, 2, 3);
+                    cob.astore(sortDataTypesSlot);
+                } else {
+                    cob.aconst_null();
+                    cob.astore(sortOrdersSlot);
+                    cob.aconst_null();
+                    cob.astore(sortDataTypesSlot);
+                }
+
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.aload(4); // select
@@ -307,21 +341,18 @@ final class FlowInstructionCompiler {
                 emitXPathNode(cob, constantPool, resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), stylesheet), cdXPathNode);
                 emitPatternNode(cob, constantPool, resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, stylesheet), cdXPathNode);
                 emitPatternNode(cob, constantPool, resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, stylesheet), cdXPathNode);
-                if (feg.collation() != null) cob.ldc(feg.collation()); else cob.aconst_null();
+                cob.aload(collationSlot);
                 if (feg.defaultCollation() != null) cob.ldc(feg.defaultCollation()); else cob.aconst_null();
                 cob.loadConstant(feg.composite() ? 1 : 0);
-
                 if (feg.sorts() != null && !feg.sorts().isEmpty()) {
                     emitSortSelectArray(cob, constantPool, feg.sorts(), stylesheet, cdXPathNode);
-                    emitStringArray(cob, feg.sorts().stream().map(SortInstruction::order).toList());
-                    emitNullableStringArray(cob, feg.sorts().stream().map(SortInstruction::dataType).toList());
                 } else {
                     cob.aconst_null();
-                    cob.aconst_null();
-                    cob.aconst_null();
                 }
+                cob.aload(sortOrdersSlot);
+                cob.aload(sortDataTypesSlot);
 
-                cob.invokestatic(cdGroupingRuntime, "prepareForEachGroup", MethodTypeDesc.of(
+                cob.invokestatic(cdGroupingRuntime, "prepareForEachGroupResolved", MethodTypeDesc.of(
                         cdGroupState,
                         cdNodeStore,
                         ConstantDescs.CD_int,
@@ -337,10 +368,12 @@ final class FlowInstructionCompiler {
                         ConstantDescs.CD_String.arrayType(),
                         ConstantDescs.CD_String.arrayType()
                 ));
-                cob.astore(6); // GroupExecutionState in slot 6
+                int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                int gSlot = cob.allocateLocal(TypeKind.INT);
+                cob.astore(stateSlot);
 
                 cob.iconst_0();
-                cob.istore(7);
+                cob.istore(gSlot);
 
                 Label loopCheck = cob.newLabel();
                 Label loopBody = cob.newLabel();
@@ -348,8 +381,8 @@ final class FlowInstructionCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
-                cob.aload(6);
-                cob.iload(7);
+                cob.aload(stateSlot);
+                cob.iload(gSlot);
                 if (feg.bindGroup() != null) cob.ldc(feg.bindGroup()); else cob.aconst_null();
                 if (feg.bindGroupingKey() != null) cob.ldc(feg.bindGroupingKey()); else cob.aconst_null();
                 cob.invokevirtual(cdGroupState, "enterGroup", MethodTypeDesc.of(
@@ -359,20 +392,20 @@ final class FlowInstructionCompiler {
                 cob.aload(0); // this
                 cob.aload(1); // controller
                 cob.aload(2); // store
-                cob.aload(6); // state
-                cob.iload(7); // g
+                cob.aload(stateSlot); // state
+                cob.iload(gSlot); // g
                 cob.invokevirtual(cdGroupState, "getGroupInitialNode", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
                 cob.aload(5); // serializer
                 cob.invokevirtual(thisClass, "forEachGroupBody_" + fegIdx, templateType);
 
-                cob.aload(6);
+                cob.aload(stateSlot);
                 cob.invokevirtual(cdGroupState, "exitGroup", MethodTypeDesc.of(ConstantDescs.CD_void));
 
-                cob.iinc(7, 1);
+                cob.iinc(gSlot, 1);
 
                 cob.labelBinding(loopCheck);
-                cob.iload(7);
-                cob.aload(6);
+                cob.iload(gSlot);
+                cob.aload(stateSlot);
                 cob.invokevirtual(cdGroupState, "groupCount", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.if_icmplt(loopBody);
 
@@ -616,7 +649,7 @@ final class FlowInstructionCompiler {
                 cob.aload(4); // select
                 cob.aload(5); // regex
                 cob.aload(6); // flags
-                cob.invokestatic(cdGroupingRuntime, "prepareAnalyzeStringSegments", MethodTypeDesc.of(
+                cob.invokestatic(cdGroupingRuntime, "prepareAnalyzeStringSegmentsResolved", MethodTypeDesc.of(
                         ClassDesc.of("java.util.List"), cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_String, ConstantDescs.CD_String
                 ));
                 cob.astore(8); // segments list in slot 8

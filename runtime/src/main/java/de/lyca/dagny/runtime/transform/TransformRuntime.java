@@ -968,6 +968,9 @@ public final class TransformRuntime {
     public static void emitNamespace(NodeStore store, int contextNode, String prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
         RuntimeCopyAndAttributeHelper.emitNamespace(store, contextNode, prefixAvt, selectAst, defaultText, serializer);
     }
+    public static void emitNamespaceResolved(NodeStore store, int contextNode, String prefix, Object selectAst, String defaultText, XmlSerializer serializer) {
+        RuntimeCopyAndAttributeHelper.emitNamespaceResolved(store, contextNode, prefix, selectAst, defaultText, serializer);
+    }
 
     public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, Object nameAvt, Object namespaceAvt) {
         RuntimeCopyAndAttributeHelper.startElementDynamic(serializer, store, contextNode, className, elementId, nameAvt, namespaceAvt);
@@ -975,6 +978,9 @@ public final class TransformRuntime {
 
     public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String nameAvt, String namespaceAvt) {
         RuntimeCopyAndAttributeHelper.startElementDynamic(serializer, store, contextNode, className, elementId, nameAvt, namespaceAvt);
+    }
+    public static void startElementDynamicResolved(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String name, String namespaceUri) {
+        RuntimeCopyAndAttributeHelper.startElementDynamicResolved(serializer, store, contextNode, className, elementId, name, namespaceUri);
     }
 
     public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, Object nameAvt, Object namespaceAvt, Object selectAst, String text) {
@@ -987,6 +993,9 @@ public final class TransformRuntime {
 
     public static void valueOf(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) {
         RuntimeCopyAndAttributeHelper.valueOf(store, contextNode, seq, doe, separator, serializer);
+    }
+    public static void valueOfResolved(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) {
+        RuntimeCopyAndAttributeHelper.valueOfResolved(store, contextNode, seq, doe, separator, serializer);
     }
 
     public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) {
@@ -1470,13 +1479,18 @@ public final class TransformRuntime {
 
     public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, Object nameAvt, Object namespaceAvt, String value) { TransformInstructionHelper.attributeDynamic(serializer, store, contextNode, className, attrId, nameAvt, namespaceAvt, value); }
     public static void attributeDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String nameAvt, String namespaceAvt, String value) { attributeDynamic(serializer, store, contextNode, className, attrId, (Object) nameAvt, (Object) namespaceAvt, value); }
+    public static void attributeDynamicResolved(XmlSerializer serializer, NodeStore store, int contextNode, String className, int attrId, String name, String namespaceUri, String value) { TransformInstructionHelper.attributeDynamicResolved(serializer, store, contextNode, className, attrId, name, namespaceUri, value); }
     public static void comment(XmlSerializer serializer, NodeStore store, int contextNode, String staticText, Object selectAst) { TransformInstructionHelper.comment(serializer, store, contextNode, staticText, selectAst); }
     public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, Object nameAvt, String staticData, Object selectAst) { TransformInstructionHelper.processingInstruction(serializer, store, contextNode, nameAvt, staticData, selectAst); }
     public static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode, String nameAvt, String staticData, Object selectAst) { processingInstruction(serializer, store, contextNode, (Object) nameAvt, staticData, selectAst); }
+    public static void processingInstructionResolved(XmlSerializer serializer, NodeStore store, int contextNode, String target, String staticData, Object selectAst) { TransformInstructionHelper.processingInstructionResolved(serializer, store, contextNode, target, staticData, selectAst); }
     public static void executeAssert(NodeStore store, int contextNode, Object testAst, Object errorCodeAvt, String staticMsg, Object selectAst) { TransformInstructionHelper.executeAssert(store, contextNode, testAst, errorCodeAvt, staticMsg, selectAst); }
     public static void executeAssert(NodeStore store, int contextNode, Object testAst, String errorCodeAvt, String staticMsg, Object selectAst) { executeAssert(store, contextNode, testAst, (Object) errorCodeAvt, staticMsg, selectAst); }
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) {
         return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
+    }
+    public static int[] sortNodesResolved(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) {
+        return NodeSorter.sortNodesResolved(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
     }
 
     public static void resetStreamCursorIfStreaming() { TransformInstructionHelper.resetStreamCursorIfStreaming(); }

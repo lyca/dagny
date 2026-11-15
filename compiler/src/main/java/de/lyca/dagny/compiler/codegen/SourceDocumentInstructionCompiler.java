@@ -10,6 +10,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -61,17 +62,19 @@ final class SourceDocumentInstructionCompiler {
 
             if (isStreamable) {
                 clb.withMethodBody("sourceDocument_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.loadConstant(sdi.hrefAvt() != null ? sdi.hrefAvt() : "");
+                    int hrefSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    int cursorSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    AvtBytecodeCompiler.emitAvtEvaluation(cob, sdi.hrefTemplate(), sdi.hrefAvt(), constantPool, 1, 2, 3);
+                    cob.astore(hrefSlot);
+                    cob.aload(hrefSlot);
                     cob.loadConstant(sdi.baseUri() != null ? sdi.baseUri() : "");
+                    cob.aload(1); // controller
                     cob.invokestatic(cdStreamingSourceRuntime, "openCursor",
-                            MethodTypeDesc.of(cdStaxStreamCursor, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                    cob.astore(5); // cursor in slot 5
+                            MethodTypeDesc.of(cdStaxStreamCursor, ConstantDescs.CD_String, ConstantDescs.CD_String, cdController));
+                    cob.astore(cursorSlot);
 
                     cob.aload(1); // controller
-                    cob.aload(5); // cursor
+                    cob.aload(cursorSlot); // cursor
                     cob.loadConstant(sdi.useAccumulators() != null ? sdi.useAccumulators() : "#all");
                     cob.invokestatic(cdStreamingSourceRuntime, "enterStream",
                             MethodTypeDesc.of(cdStreamContext, cdController, cdStaxStreamCursor, ConstantDescs.CD_String));
@@ -92,18 +95,19 @@ final class SourceDocumentInstructionCompiler {
 
                             tryBlock.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
                         }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
-                            catchBlock.astore(6); // Throwable
+                            int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
+                            catchBlock.astore(exSlot);
                             catchBlock.aload(1); // controller
-                            catchBlock.aload(5); // cursor
+                            catchBlock.aload(cursorSlot); // cursor
                             catchBlock.invokestatic(cdStreamingSourceRuntime, "exitStream",
                                     MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdStaxStreamCursor));
-                            catchBlock.aload(6);
+                            catchBlock.aload(exSlot);
                             catchBlock.athrow();
                         }));
                     }
 
                     cob.aload(1); // controller
-                    cob.aload(5); // cursor
+                    cob.aload(cursorSlot); // cursor
                     cob.invokestatic(cdStreamingSourceRuntime, "exitStream",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdStaxStreamCursor));
 
@@ -124,18 +128,23 @@ final class SourceDocumentInstructionCompiler {
                 });
             } else {
                 clb.withMethodBody("sourceDocument_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    int hrefSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    int loadedStoreSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                    int docNodeSlot = cob.allocateLocal(TypeKind.INT);
+                    AvtBytecodeCompiler.emitAvtEvaluation(cob, sdi.hrefTemplate(), sdi.hrefAvt(), constantPool, 1, 2, 3);
+                    cob.astore(hrefSlot);
+                    cob.aload(1); // controller
                     cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    cob.loadConstant(sdi.hrefAvt() != null ? sdi.hrefAvt() : "");
+                    cob.aload(hrefSlot);
                     cob.loadConstant(sdi.baseUri() != null ? sdi.baseUri() : "");
-                    cob.invokestatic(cdDocumentRuntime, "loadSourceDocument",
-                            MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                    cob.astore(5); // loadedStore in slot 5
+                    cob.invokestatic(cdDocumentRuntime, "loadSourceDocumentResolved",
+                            MethodTypeDesc.of(cdNodeStore, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    cob.astore(loadedStoreSlot);
 
                     if (sdi.children() != null && !sdi.children().isEmpty()) {
-                        cob.aload(5);
+                        cob.aload(loadedStoreSlot);
                         cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        cob.istore(6); // docNode in slot 6
+                        cob.istore(docNodeSlot);
 
                         cob.iconst_1();
                         cob.iconst_1();
@@ -143,8 +152,8 @@ final class SourceDocumentInstructionCompiler {
 
                         cob.aload(0); // this
                         cob.aload(1); // controller
-                        cob.aload(5); // loadedStore
-                        cob.iload(6); // docNode
+                        cob.aload(loadedStoreSlot);
+                        cob.iload(docNodeSlot);
                         cob.aload(4); // serializer
                         cob.invokevirtual(thisClass, "sourceDocumentBody_" + sdiIdx, templateType);
 

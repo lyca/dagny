@@ -3,6 +3,7 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.compiler.xslt.model.*;
 
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -37,11 +38,11 @@ public final class TextNodeCompiler {
      */
     public static void compileTextInstruction(CodeBuilder cob, TextInstruction textInst, StylesheetConstantPool constantPool, ClassDesc cdHelper, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer, ClassDesc cdAvt, ClassDesc cdCharSequence) {
         if (textInst.avt() != null && textInst.avt().hasExpressions()) {
+            int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            AvtBytecodeCompiler.emitAvtEvaluation(cob, textInst.avt(), null, constantPool, 1, 2, 3);
+            cob.astore(valSlot);
             cob.aload(4); // serializer
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitLoadConstant(cob, constantPool.registerAvt(textInst.avt()), cdAvt);
-            cob.invokestatic(cdHelper, "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdAvt));
+            cob.aload(valSlot);
             if (textInst.disableOutputEscaping()) {
                 cob.iconst_1();
             } else {
@@ -51,8 +52,11 @@ public final class TextNodeCompiler {
                     MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
         } else {
             cob.aload(4); // serializer
-            String text = (textInst.avt() != null) ? textInst.avt().evaluateStatic() : textInst.text();
-            cob.loadConstant(text != null ? text : "");
+            if (textInst.avt() != null) {
+                AvtBytecodeCompiler.emitAvtEvaluation(cob, textInst.avt(), null, constantPool, 1, 2, 3);
+            } else {
+                cob.loadConstant(textInst.text() != null ? textInst.text() : "");
+            }
             if (textInst.disableOutputEscaping()) {
                 cob.iconst_1();
             } else {

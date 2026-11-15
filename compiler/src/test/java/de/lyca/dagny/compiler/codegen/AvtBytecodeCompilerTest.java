@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -26,6 +27,8 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -210,5 +213,194 @@ class AvtBytecodeCompilerTest {
                     }
                     assertThat(foundFoty0013).as("Expected FOTY0013 in exception chain: " + ex).isTrue();
                 });
+    }
+
+    @Test
+    @DisplayName("Step 7.3: Dynamic instruction AVTs compile and execute accurately")
+    void testDynamicInstructionAvtsEndToEnd() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="el" select="'card'"/>
+                        <xsl:variable name="ns" select="'urn:example:cards'"/>
+                        <xsl:variable name="attr" select="'data-tags'"/>
+                        <xsl:variable name="sep" select="'|'"/>
+                        <xsl:variable name="pfx" select="'ex'"/>
+                        <xsl:variable name="piName" select="'target-pi'"/>
+                        <xsl:variable name="fmt" select="'000'"/>
+                        <xsl:variable name="gsep" select="'_'"/>
+                        <xsl:variable name="gsize" select="'2'"/>
+                        <xsl:variable name="rx" select="'[a-z]+'"/>
+                        <xsl:variable name="fl" select="'i'"/>
+                        <out>
+                            <xsl:element name="{$el}" namespace="{$ns}">
+                                <xsl:namespace name="{$pfx}" select="'urn:ex'"/>
+                                <xsl:attribute name="{$attr}" select="('a', 'b')" separator="{$sep}"/>
+                                <xsl:attribute name="body-attr" separator="{concat('-', ':')}">
+                                    <xsl:sequence select="'x'"/>
+                                    <xsl:sequence select="'y'"/>
+                                </xsl:attribute>
+                                <xsl:processing-instruction name="{$piName}">hello</xsl:processing-instruction>
+                                <vo select="{1 + 1}">
+                                    <xsl:value-of select="(10, 20, 30)" separator="{$sep}"/>
+                                    <xsl:text>/</xsl:text>
+                                    <xsl:value-of separator=":"><xsl:sequence select="'p'"/><xsl:sequence select="'q'"/></xsl:value-of>
+                                </vo>
+                                <num><xsl:number value="1234" format="{$fmt}" grouping-separator="{$gsep}" grouping-size="{$gsize}"/></num>
+                                <txt xsl:expand-text="yes">T-{2 + 3}</txt>
+                                <an>
+                                    <xsl:analyze-string select="'A1B'" regex="{$rx}" flags="{$fl}">
+                                        <xsl:matching-substring>[<xsl:value-of select="."/>]</xsl:matching-substring>
+                                        <xsl:non-matching-substring>(<xsl:value-of select="."/>)</xsl:non-matching-substring>
+                                    </xsl:analyze-string>
+                                </an>
+                            </xsl:element>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String result = transform(xslt, "<root/>");
+        assertThat(result).contains("<card ");
+        assertThat(result).contains("xmlns=\"urn:example:cards\"");
+        assertThat(result).contains("xmlns:ex=\"urn:ex\"");
+        assertThat(result).contains("data-tags=\"a|b\"");
+        assertThat(result).contains("body-attr=\"x-:y\"");
+        assertThat(result).contains("<?target-pi hello?>");
+        assertThat(result).contains("10|20|30/p:q");
+        assertThat(result).contains("12_34</num>");
+        assertThat(result).contains("T-5</txt>");
+        assertThat(result).contains("[A](1)[B]</an>");
+    }
+
+    @Test
+    @DisplayName("Step 7.3: Sort and for-each-group AVTs compile cleanly including current()")
+    void testSortAndForEachGroupAvtsEndToEnd() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/root">
+                        <xsl:variable name="dt" select="'number'"/>
+                        <xsl:variable name="col" select="'http://www.w3.org/2005/xpath-functions/collation/codepoint'"/>
+                        <out>
+                            <fe>
+                                <xsl:for-each select="n">
+                                    <xsl:sort select="@v" order="{current()/@dir}" data-type="{$dt}"/>
+                                    <xsl:value-of select="@v"/>
+                                </xsl:for-each>
+                            </fe>
+                            <at>
+                                <xsl:apply-templates select="n">
+                                    <xsl:sort select="@v" order="{@dir}" data-type="{$dt}"/>
+                                </xsl:apply-templates>
+                            </at>
+                            <feg>
+                                <xsl:for-each-group select="n" group-by="@g" collation="{$col}">
+                                    <xsl:sort select="current-grouping-key()" order="{current()/@dir}"/>
+                                    <g k="{current-grouping-key()}"/>
+                                </xsl:for-each-group>
+                            </feg>
+                        </out>
+                    </xsl:template>
+                    <xsl:template match="n">[<xsl:value-of select="@v"/>]</xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<root dir=\"descending\"><n v=\"2\" g=\"b\"/><n v=\"10\" g=\"a\"/><n v=\"1\" g=\"c\"/></root>";
+        String result = transform(xslt, xml);
+        assertThat(result).contains("<fe>1021</fe>");
+        assertThat(result).contains("<at>[10][2][1]</at>");
+        assertThat(result).contains("<feg><g k=\"c\"></g><g k=\"b\"></g><g k=\"a\"></g></feg>");
+    }
+
+    @Test
+    @DisplayName("Step 7.3: result-document, message, and assert evaluate AVTs without double evaluation")
+    void testResultDocumentMessageAssertAndNoDoubleEval() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="subUri" select="'sub.xml'"/>
+                        <xsl:variable name="sep" select="','"/>
+                        <xsl:result-document href="{$subUri}" method="{'xml'}" item-separator="{$sep}">
+                            <sub/>
+                        </xsl:result-document>
+                        <xsl:variable name="braces" select="'{1+1}'"/>
+                        <xsl:variable name="quant" select="'a{1,2}'"/>
+                        <out>
+                            <vo><xsl:value-of select="('a', 'b')" separator="{$braces}"/></vo>
+                            <vo2><xsl:value-of select="('a', 'b')" separator="{{1+1}}"/></vo2>
+                            <ns><xsl:element name="item" namespace="{concat('urn:', $braces)}"/></ns>
+                            <ns2><xsl:element name="item2" namespace="urn:{{1+1}}"/></ns2>
+                            <tx xsl:expand-text="yes"><xsl:text>{{1+1}}/{$braces}</xsl:text></tx>
+                            <txno xsl:expand-text="no"><xsl:text>{1+1}</xsl:text></txno>
+                            <rx><xsl:analyze-string select="'baa'" regex="{$quant}"><xsl:matching-substring>[<xsl:value-of select="."/>]</xsl:matching-substring><xsl:non-matching-substring><xsl:value-of select="."/></xsl:non-matching-substring></xsl:analyze-string></rx>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String result = transform(xslt, "<root/>");
+        assertThat(result).contains("<vo>a{1+1}b</vo>");
+        assertThat(result).contains("<vo2>a{1+1}b</vo2>");
+        assertThat(result).contains("xmlns=\"urn:{1+1}\"");
+        assertThat(result).contains("<tx>{1+1}/{1+1}</tx>");
+        assertThat(result).contains("<txno>{1+1}</txno>");
+        assertThat(result).contains("<rx>b[aa]</rx>");
+    }
+
+    @Test
+    @DisplayName("Step 7.3: xsl:message and xsl:assert evaluate terminate and error-code AVTs")
+    void testMessageAndAssertErrorCodeAvts() {
+        String msgXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="term" select="'yes'"/>
+                        <xsl:variable name="code" select="'MYERR01'"/>
+                        <xsl:message terminate="{$term}" error-code="{$code}">boom</xsl:message>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> transform(msgXslt, "<root/>"))
+                .satisfies(ex -> assertThat(hasErrorCode(ex, "MYERR01")).isTrue());
+
+        String assertXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="code" select="'ASSERT42'"/>
+                        <xsl:assert test="false()" error-code="{$code}">failed</xsl:assert>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> transform(assertXslt, "<root/>"))
+                .satisfies(ex -> assertThat(hasErrorCode(ex, "ASSERT42")).isTrue());
+    }
+
+    @Test
+    @DisplayName("Step 7.3: xsl:source-document evaluates href AVT cleanly")
+    void testSourceDocumentHrefAvt() throws Exception {
+        Path tmp = Files.createTempFile("dagny-avt-src-", ".xml");
+        try {
+            Files.writeString(tmp, "<doc val=\"ok\"/>");
+            String uri = tmp.toUri().toString();
+            String xslt = """
+                    <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                        <xsl:template match="/">
+                            <xsl:variable name="u" select="'%s'"/>
+                            <out><xsl:source-document href="{$u}"><xsl:value-of select="/doc/@val"/></xsl:source-document></out>
+                        </xsl:template>
+                    </xsl:stylesheet>
+                    """.formatted(uri);
+            assertThat(transform(xslt, "<root/>")).contains("<out>ok</out>");
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    private static boolean hasErrorCode(Throwable ex, String code) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof XsltDynamicError de && code.equals(de.getErrorCode())) return true;
+            if (cur instanceof XsltTypeError te && code.equals(te.getErrorCode())) return true;
+            if (cur.getMessage() != null && cur.getMessage().contains(code)) return true;
+            cur = (cur instanceof TransformerException te2 && te2.getException() != null)
+                    ? te2.getException() : cur.getCause();
+        }
+        return false;
     }
 }

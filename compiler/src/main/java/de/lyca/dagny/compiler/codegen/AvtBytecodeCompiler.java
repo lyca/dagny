@@ -7,6 +7,8 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+import java.util.function.Function;
 
 /**
  * Bytecode compiler for Attribute Value Templates (AVTs).
@@ -123,5 +125,59 @@ public final class AvtBytecodeCompiler {
             return;
         }
         emitAvtEvaluation(cob, avt, rawFallback, pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    /**
+     * Emits bytecode that constructs a {@code String[]} by evaluating an AVT for each item in {@code items},
+     * and pushes the resulting {@code String[]} onto the operand stack.
+     * Operand stack must be empty if any element contains dynamic expressions.
+     */
+    public static <T> void emitAvtArray(
+            CodeBuilder cob,
+            List<T> items,
+            Function<T, AttributeValueTemplate> templateFn,
+            Function<T, String> rawFn,
+            String defaultIfBothNull,
+            boolean emptyAsNull,
+            StylesheetConstantPool pool,
+            int controllerSlot,
+            int storeSlot,
+            int contextNodeSlot
+    ) {
+        int arrSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.loadConstant(items.size());
+        cob.anewarray(ConstantDescs.CD_String);
+        cob.astore(arrSlot);
+        for (int i = 0; i < items.size(); i++) {
+            T item = items.get(i);
+            AttributeValueTemplate tpl = templateFn.apply(item);
+            String raw = rawFn.apply(item);
+            if (tpl == null && raw == null) {
+                if (defaultIfBothNull != null) {
+                    cob.aload(arrSlot);
+                    cob.loadConstant(i);
+                    cob.loadConstant(defaultIfBothNull);
+                    cob.aastore();
+                }
+            } else if ((tpl != null && !tpl.hasExpressions()) || (tpl == null && !raw.contains("{") && !raw.contains("}"))) {
+                String literal = tpl != null ? tpl.evaluateStatic() : raw;
+                String eff = (literal == null || (emptyAsNull && literal.isEmpty())) ? defaultIfBothNull : literal;
+                if (eff != null) {
+                    cob.aload(arrSlot);
+                    cob.loadConstant(i);
+                    cob.loadConstant(eff);
+                    cob.aastore();
+                }
+            } else {
+                int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                emitAvtEvaluation(cob, tpl, raw, pool, controllerSlot, storeSlot, contextNodeSlot);
+                cob.astore(valSlot);
+                cob.aload(arrSlot);
+                cob.loadConstant(i);
+                cob.aload(valSlot);
+                cob.aastore();
+            }
+        }
+        cob.aload(arrSlot);
     }
 }

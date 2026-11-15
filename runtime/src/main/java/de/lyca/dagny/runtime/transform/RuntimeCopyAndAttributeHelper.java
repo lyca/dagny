@@ -37,7 +37,11 @@ public final class RuntimeCopyAndAttributeHelper {
 
     public static void emitNamespace(NodeStore store, int contextNode, Object prefixAvt, Object selectAst, String defaultText, XmlSerializer serializer) {
         String prefix = evaluateAvt(store, contextNode, prefixAvt);
-        prefix = prefix != null ? prefix.trim() : "";
+        emitNamespaceResolved(store, contextNode, prefix, selectAst, defaultText, serializer);
+    }
+
+    public static void emitNamespaceResolved(NodeStore store, int contextNode, String rawPrefix, Object selectAst, String defaultText, XmlSerializer serializer) {
+        String prefix = rawPrefix != null ? rawPrefix.trim() : "";
         String uri = selectAst != null ? evaluateString(store, contextNode, selectAst) : (defaultText != null ? defaultText : "");
         uri = uri != null ? uri.trim() : "";
 
@@ -83,6 +87,12 @@ public final class RuntimeCopyAndAttributeHelper {
 
     public static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, Object nameAvt, Object namespaceAvt) {
         String name = evaluateAvt(store, contextNode, nameAvt).trim();
+        String uri = namespaceAvt != null ? evaluateAvt(store, contextNode, namespaceAvt).trim() : null;
+        startElementDynamicResolved(serializer, store, contextNode, className, elementId, name, uri);
+    }
+
+    public static void startElementDynamicResolved(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String rawName, String rawNamespaceUri) {
+        String name = rawName != null ? rawName.trim() : "";
         if (!TypeValidator.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
         }
@@ -108,8 +118,8 @@ public final class RuntimeCopyAndAttributeHelper {
         String defaultNs = ctx != null ? ctx.defaultNamespace() : null;
 
         String uri = null;
-        if (namespaceAvt != null) {
-            uri = evaluateAvt(store, contextNode, namespaceAvt).trim();
+        if (rawNamespaceUri != null) {
+            uri = rawNamespaceUri.trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
                 throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
@@ -149,6 +159,14 @@ public final class RuntimeCopyAndAttributeHelper {
     }
 
     public static void valueOf(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) {
+        valueOfInternal(store, contextNode, seq, doe, separator, true, serializer);
+    }
+
+    public static void valueOfResolved(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) {
+        valueOfInternal(store, contextNode, seq, doe, separator, false, serializer);
+    }
+
+    private static void valueOfInternal(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, boolean evaluateSeparatorAvt, XmlSerializer serializer) {
         if (seq == null || seq.isEmpty()) return;
         List<Item> merged = new ArrayList<>();
         StringBuilder pendingText = null;
@@ -181,7 +199,7 @@ public final class RuntimeCopyAndAttributeHelper {
                 emitText(serializer, result.head().stringValue(), doe);
                 return;
             }
-            String sep = separator != null ? (separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
+            String sep = separator != null ? (evaluateSeparatorAvt && separator.contains("{") ? evaluateAvt(store, contextNode, separator) : separator) : " ";
             StringBuilder sb = new StringBuilder();
             SequenceIterator iter = result.iterate();
             boolean first = true;

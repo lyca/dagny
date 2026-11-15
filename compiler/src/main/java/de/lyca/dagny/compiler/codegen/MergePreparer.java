@@ -78,21 +78,26 @@ public final class MergePreparer {
                 MergeSourceDefinition src = sources.get(s);
                 MergeKeyDefinition mk = src.mergeKeys().get(k);
 
-                String order = mk.order() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.order()).trim() : "ascending";
+                Object orderAvt = mk.orderTemplate() != null ? mk.orderTemplate() : mk.order();
+                String order = orderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, orderAvt).trim() : "ascending";
                 if (!"ascending".equalsIgnoreCase(order) && !"descending".equalsIgnoreCase(order)) {
                     throw new XsltDynamicError("XTDE0030", "Invalid order on xsl:merge-key: " + order);
                 }
                 order = order.toLowerCase();
 
-                String lang = mk.lang() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.lang()).trim() : "";
-                String caseOrder = mk.caseOrder() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.caseOrder()).trim() : "";
+                Object langAvt = mk.langTemplate() != null ? mk.langTemplate() : mk.lang();
+                String lang = langAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, langAvt).trim() : "";
+                Object caseOrderAvt = mk.caseOrderTemplate() != null ? mk.caseOrderTemplate() : mk.caseOrder();
+                String caseOrder = caseOrderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, caseOrderAvt).trim() : "";
                 if (!caseOrder.isEmpty() && !"lower-first".equalsIgnoreCase(caseOrder) && !"upper-first".equalsIgnoreCase(caseOrder)) {
                     throw new XsltDynamicError("XTDE0030", "Invalid case-order on xsl:merge-key: " + caseOrder);
                 }
                 caseOrder = caseOrder.toLowerCase();
 
-                String dataType = mk.dataType() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.dataType()).trim() : "text";
-                String rawCollation = mk.collation() != null ? TransformRuntime.evaluateAvt(store, contextNode, mk.collation()).trim() : null;
+                Object dataTypeAvt = mk.dataTypeTemplate() != null ? mk.dataTypeTemplate() : mk.dataType();
+                String dataType = dataTypeAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, dataTypeAvt).trim() : "text";
+                Object collationAvt = mk.collationTemplate() != null ? mk.collationTemplate() : mk.collation();
+                String rawCollation = collationAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, collationAvt).trim() : null;
                 String baseUri = src.baseUri() != null ? src.baseUri() : TransformRuntime.currentBaseUri();
                 String resolvedCollationUri = rawCollation != null ? resolveCollationUri(rawCollation, baseUri, defaultCollation) : null;
 
@@ -152,7 +157,7 @@ public final class MergePreparer {
                         throw new XsltTypeError("XPTY0004", "for-each-source items must be xs:string or xs:anyURI, but got " + itm.getClass().getSimpleName());
                     }
                     String uriStr = itm.stringValue();
-                    NodeStore docStore = DocumentRuntime.loadSourceDocument(store, contextNode, uriStr, src.baseUri());
+                    NodeStore docStore = DocumentRuntime.loadSourceDocumentResolved(store, contextNode, uriStr, src.baseUri());
                     NodeItem docNode = NodeItem.of(docStore, docStore.getDocumentNode());
                     Sequence rawItems = evalSequenceWithFocus(docStore, docNode, a + 1, numUris, srcSelectAst);
                     List<MergeItem> mItems = buildMergeItems(docStore, rawItems, src, numKeys);

@@ -154,6 +154,48 @@ public final class GroupingRuntime {
             String[] sortOrders,
             String[] sortDataTypes
     ) {
+        return doPrepareForEachGroup(controller, store, contextNode, selectAst, groupByAst,
+                groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation,
+                composite, sortSelectAsts, sortOrders, sortDataTypes, true);
+    }
+
+    public static GroupExecutionState prepareForEachGroupResolved(
+            NodeStore store,
+            int contextNode,
+            Object selectAst,
+            Object groupByAst,
+            Object groupAdjacentAst,
+            Object groupStartingWithAst,
+            Object groupEndingWithAst,
+            String collationUri,
+            String defaultCollation,
+            boolean composite,
+            Object[] sortSelectAsts,
+            String[] sortOrders,
+            String[] sortDataTypes
+    ) {
+        return doPrepareForEachGroup(resolveController(null), store, contextNode, selectAst, groupByAst,
+                groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation,
+                composite, sortSelectAsts, sortOrders, sortDataTypes, false);
+    }
+
+    private static GroupExecutionState doPrepareForEachGroup(
+            Controller controller,
+            NodeStore store,
+            int contextNode,
+            Object selectAst,
+            Object groupByAst,
+            Object groupAdjacentAst,
+            Object groupStartingWithAst,
+            Object groupEndingWithAst,
+            String collationUri,
+            String defaultCollation,
+            boolean composite,
+            Object[] sortSelectAsts,
+            String[] sortOrders,
+            String[] sortDataTypes,
+            boolean evaluateAvts
+    ) {
         controller = resolveController(controller);
         int[] nodes = selectNodes(controller, store, contextNode, selectAst);
         if (nodes == null || nodes.length == 0) {
@@ -167,20 +209,20 @@ public final class GroupingRuntime {
             resolvedDataTypes = new String[sortSelectAsts.length];
             for (int k = 0; k < sortSelectAsts.length; k++) {
                 String ord = (sortOrders != null && k < sortOrders.length && sortOrders[k] != null) ? sortOrders[k] : "ascending";
-                if (ord.contains("{") && controller != null) {
+                if (evaluateAvts && ord.contains("{") && controller != null) {
                     ord = controller.evaluateAvt(store, contextNode, ord);
                 }
                 resolvedOrders[k] = ord;
 
                 String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null && !sortDataTypes[k].isEmpty()) ? sortDataTypes[k] : null;
-                if (dt != null && dt.contains("{") && controller != null) {
+                if (evaluateAvts && dt != null && dt.contains("{") && controller != null) {
                     dt = controller.evaluateAvt(store, contextNode, dt);
                 }
                 resolvedDataTypes[k] = dt;
             }
         }
 
-        if (collationUri != null && collationUri.contains("{") && controller != null) {
+        if (evaluateAvts && collationUri != null && collationUri.contains("{") && controller != null) {
             collationUri = controller.evaluateAvt(store, contextNode, collationUri);
         }
         Collation collation;
@@ -404,6 +446,28 @@ public final class GroupingRuntime {
             String regexAvt,
             String flagsAvt
     ) {
+        return doPrepareAnalyzeStringSegments(controller, store, contextNode, selectAst, regexAvt, flagsAvt, true);
+    }
+
+    public static List<AnalyzeStringSegment> prepareAnalyzeStringSegmentsResolved(
+            NodeStore store,
+            int contextNode,
+            Object selectAst,
+            String regex,
+            String flags
+    ) {
+        return doPrepareAnalyzeStringSegments(resolveController(null), store, contextNode, selectAst, regex, flags, false);
+    }
+
+    private static List<AnalyzeStringSegment> doPrepareAnalyzeStringSegments(
+            Controller controller,
+            NodeStore store,
+            int contextNode,
+            Object selectAst,
+            String regexAvt,
+            String flagsAvt,
+            boolean evaluateAvts
+    ) {
         if (selectAst == null) {
             return Collections.emptyList();
         }
@@ -417,8 +481,12 @@ public final class GroupingRuntime {
         }
         String inputStr = seq.head().stringValue();
 
-        String regexStr = (controller != null && regexAvt != null) ? controller.evaluateAvt(store, contextNode, regexAvt) : (regexAvt != null ? regexAvt : "");
-        String flagsStr = (flagsAvt != null && !flagsAvt.isEmpty() && controller != null) ? controller.evaluateAvt(store, contextNode, flagsAvt) : (flagsAvt != null ? flagsAvt : "");
+        String regexStr = evaluateAvts
+                ? ((controller != null && regexAvt != null) ? controller.evaluateAvt(store, contextNode, regexAvt) : (regexAvt != null ? regexAvt : ""))
+                : (regexAvt != null ? regexAvt : "");
+        String flagsStr = evaluateAvts
+                ? ((flagsAvt != null && !flagsAvt.isEmpty() && controller != null) ? controller.evaluateAvt(store, contextNode, flagsAvt) : (flagsAvt != null ? flagsAvt : ""))
+                : (flagsAvt != null ? flagsAvt : "");
 
         if (regexStr.isEmpty()) {
             throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex must not be zero-length");

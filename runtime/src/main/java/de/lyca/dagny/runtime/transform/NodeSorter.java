@@ -33,12 +33,26 @@ final class NodeSorter {
                            Object[] selectAsts, String[] orders, String[] dataTypes,
                            String[] langs, String[] caseOrders, String[] collations,
                            String defaultCollation) {
+        return sortNodesInternal(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation, true);
+    }
+
+    static int[] sortNodesResolved(NodeStore store, int contextNode, int[] nodes,
+                                   Object[] selectAsts, String[] orders, String[] dataTypes,
+                                   String[] langs, String[] caseOrders, String[] collations,
+                                   String defaultCollation) {
+        return sortNodesInternal(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation, false);
+    }
+
+    private static int[] sortNodesInternal(NodeStore store, int contextNode, int[] nodes,
+                                           Object[] selectAsts, String[] orders, String[] dataTypes,
+                                           String[] langs, String[] caseOrders, String[] collations,
+                                           String defaultCollation, boolean evaluateAvts) {
         if (nodes == null || nodes.length <= 1 || selectAsts == null || selectAsts.length == 0) {
             return nodes != null ? nodes : new int[0];
         }
         TransformRuntime.enterTemporaryOutputState();
         try {
-            return doSortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation);
+            return doSortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation, evaluateAvts);
         } finally {
             TransformRuntime.exitTemporaryOutputState();
         }
@@ -47,22 +61,22 @@ final class NodeSorter {
     private static int[] doSortNodes(NodeStore store, int contextNode, int[] nodes,
                                      Object[] selectAsts, String[] orders, String[] dataTypes,
                                      String[] langs, String[] caseOrders, String[] collations,
-                                     String defaultCollation) {
+                                     String defaultCollation, boolean evaluateAvts) {
         int numKeys = selectAsts.length;
         int n = nodes.length;
 
         Collation[] collators = new Collation[numKeys];
         for (int k = 0; k < numKeys; k++) {
             String lang = (langs != null && k < langs.length && langs[k] != null) ? langs[k] : null;
-            if (lang != null && lang.contains("{")) {
+            if (evaluateAvts && lang != null && lang.contains("{")) {
                 lang = TransformRuntime.evaluateAvt(store, contextNode, lang);
             }
             String caseOrder = (caseOrders != null && k < caseOrders.length && caseOrders[k] != null) ? caseOrders[k] : null;
-            if (caseOrder != null && caseOrder.contains("{")) {
+            if (evaluateAvts && caseOrder != null && caseOrder.contains("{")) {
                 caseOrder = TransformRuntime.evaluateAvt(store, contextNode, caseOrder);
             }
             String collationUri = (collations != null && k < collations.length && collations[k] != null) ? collations[k] : null;
-            if (collationUri != null && collationUri.contains("{")) {
+            if (evaluateAvts && collationUri != null && collationUri.contains("{")) {
                 collationUri = TransformRuntime.evaluateAvt(store, contextNode, collationUri);
             }
 
@@ -106,7 +120,7 @@ final class NodeSorter {
                     }
 
                     String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null && !dataTypes[k].isEmpty()) ? dataTypes[k] : null;
-                    if (dataType != null && dataType.contains("{")) {
+                    if (evaluateAvts && dataType != null && dataType.contains("{")) {
                         dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
                     }
 
@@ -135,7 +149,7 @@ final class NodeSorter {
         Arrays.sort(indices, (i1, i2) -> {
             for (int k = 0; k < numKeys; k++) {
                 String order = orders != null && k < orders.length ? orders[k] : "ascending";
-                if (order.contains("{")) {
+                if (evaluateAvts && order.contains("{")) {
                     order = TransformRuntime.evaluateAvt(store, contextNode, order);
                 }
                 boolean descending = "descending".equalsIgnoreCase(order);

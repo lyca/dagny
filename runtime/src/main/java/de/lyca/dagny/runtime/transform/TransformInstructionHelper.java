@@ -42,6 +42,14 @@ public final class TransformInstructionHelper {
                                  String className, int attrId, Object nameAvt,
                                  Object namespaceAvt, String value) {
         String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
+        String uri = namespaceAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim() : null;
+        attributeDynamicResolved(serializer, store, contextNode, className, attrId, name, uri, value);
+    }
+
+    static void attributeDynamicResolved(XmlSerializer serializer, NodeStore store, int contextNode,
+                                         String className, int attrId, String rawName,
+                                         String rawNamespaceUri, String value) {
+        String name = rawName != null ? rawName.trim() : "";
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
         }
@@ -65,8 +73,8 @@ public final class TransformInstructionHelper {
         if (inScopeNs == null) inScopeNs = Map.of();
 
         String uri = null;
-        if (namespaceAvt != null) {
-            uri = TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim();
+        if (rawNamespaceUri != null) {
+            uri = rawNamespaceUri.trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
                 throw new XsltDynamicError("XTDE0865", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
@@ -170,6 +178,12 @@ public final class TransformInstructionHelper {
     static void processingInstruction(XmlSerializer serializer, NodeStore store, int contextNode,
                                       Object nameAvt, String staticData, Object selectAst) {
         String target = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
+        processingInstructionResolved(serializer, store, contextNode, target, staticData, selectAst);
+    }
+
+    static void processingInstructionResolved(XmlSerializer serializer, NodeStore store, int contextNode,
+                                              String rawTarget, String staticData, Object selectAst) {
+        String target = rawTarget != null ? rawTarget.trim() : "";
         if (!TransformRuntime.isValidNCName(target) || "xml".equalsIgnoreCase(target)) {
             throw new XsltDynamicError("XTDE0890", "Invalid processing instruction target: '" + target + "'");
         }

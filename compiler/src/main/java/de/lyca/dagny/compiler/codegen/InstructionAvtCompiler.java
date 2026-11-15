@@ -53,26 +53,32 @@ final class InstructionAvtCompiler {
         }
     }
 
-    static void emitLoadAvtOrConstant(CodeBuilder cob, StylesheetConstantPool constantPool,
-                                      AttributeValueTemplate avt, String rawString, ClassDesc cdAvt) {
-        if (avt != null) {
-            BytecodeCompiler.emitLoadConstant(cob, constantPool.registerAvt(avt), cdAvt);
-        } else if (rawString != null) {
-            cob.loadConstant(rawString);
-        } else {
-            cob.aconst_null();
-        }
+    private static int emitAvtToSlot(CodeBuilder cob, AttributeValueTemplate avt, String rawFallback, InstructionAvtContext ctx) {
+        int slot = cob.allocateLocal(TypeKind.REFERENCE);
+        AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, rawFallback, ctx.constantPool(), 1, 2, 3);
+        cob.astore(slot);
+        return slot;
+    }
+
+    private static int emitNullableAvtToSlot(CodeBuilder cob, AttributeValueTemplate avt, String rawFallback, InstructionAvtContext ctx) {
+        int slot = cob.allocateLocal(TypeKind.REFERENCE);
+        AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, avt, rawFallback, ctx.constantPool(), 1, 2, 3);
+        cob.astore(slot);
+        return slot;
     }
 
     static void emitAttribute(CodeBuilder cob, AttributeInstruction attr, InstructionAvtContext ctx) {
+        int nameSlot = emitAvtToSlot(cob, attr.nameTemplate(), attr.nameAvt(), ctx);
+        int nsSlot = emitNullableAvtToSlot(cob, attr.namespaceTemplate(), attr.namespaceAvt(), ctx);
+        String className = ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName();
+
+        int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
         if (attr.select() == null && attr.children() != null && !attr.children().isEmpty()) {
             int savedSlot = cob.allocateLocal(TypeKind.REFERENCE);
             int recorderSlot = cob.allocateLocal(TypeKind.REFERENCE);
-            // Save real serializer to savedSlot
             cob.aload(4);
             cob.astore(savedSlot);
 
-            // Create RecordingXmlSerializer in slot 4 and recorderSlot
             ClassDesc cdRecorder = ClassDesc.of("de.lyca.dagny.runtime.serializer.RecordingXmlSerializer");
             cob.new_(cdRecorder);
             cob.dup();
@@ -82,83 +88,58 @@ final class InstructionAvtCompiler {
             cob.astore(4);
 
             ctx.emitChildren(cob, attr.children());
-            // Restore real serializer
             cob.aload(savedSlot);
             cob.astore(4);
 
-            // Pass arguments to attributeDynamic
-            cob.aload(4); // serializer
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            cob.loadConstant(ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName());
-            cob.loadConstant(attr.id());
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), attr.nameTemplate(), attr.nameAvt(), ctx.cdAvt());
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), attr.namespaceTemplate(), attr.namespaceAvt(), ctx.cdAvt());
-
-            // Load recordedText as value
-            if (attr.separatorTemplate() != null && attr.separatorTemplate().hasExpressions()) {
-                cob.aload(2);
-                cob.iload(3);
-                BytecodeCompiler.emitLoadConstant(cob, ctx.constantPool().registerAvt(attr.separatorTemplate()), ctx.cdAvt());
-                cob.invokestatic(ctx.cdHelper(), "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-            } else {
-                String sepVal = attr.separatorTemplate() != null ? attr.separatorTemplate().evaluateStatic() : attr.separator();
-                cob.loadConstant(sepVal != null ? sepVal : "");
-            }
+            int sepSlot = emitAvtToSlot(cob, attr.separatorTemplate(), attr.separator() != null ? attr.separator() : "", ctx);
             cob.aload(recorderSlot);
-            cob.swap();
+            cob.aload(sepSlot);
             cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
-
-            cob.invokestatic(ctx.cdHelper(), "attributeDynamic",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
-                            ConstantDescs.CD_String, ConstantDescs.CD_int, ctx.cdAvt(), ctx.cdAvt(), ConstantDescs.CD_String));
+            cob.astore(valSlot);
         } else {
-            cob.aload(4); // serializer
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            cob.loadConstant(ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName());
-            cob.loadConstant(attr.id());
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), attr.nameTemplate(), attr.nameAvt(), ctx.cdAvt());
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), attr.namespaceTemplate(), attr.namespaceAvt(), ctx.cdAvt());
-
             String selectVal = attr.select();
             if ((selectVal != null && !selectVal.isEmpty()) || attr.selectAst() != null) {
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
                 XPathNode selectAst = BytecodeCompiler.resolveAst(attr.selectAst(), selectVal, ctx.stylesheet());
+                int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
-                if (attr.separatorTemplate() != null && attr.separatorTemplate().hasExpressions()) {
-                    cob.aload(2);
-                    cob.iload(3);
-                    BytecodeCompiler.emitLoadConstant(cob, ctx.constantPool().registerAvt(attr.separatorTemplate()), ctx.cdAvt());
-                    cob.invokestatic(ctx.cdHelper(), "evaluateAvt", MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-                } else {
-                    String sepVal = attr.separatorTemplate() != null ? attr.separatorTemplate().evaluateStatic() : attr.separator();
-                    cob.loadConstant(sepVal != null ? sepVal : " ");
-                }
-                cob.invokestatic(ctx.cdHelper(), "evaluateString",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode(), ConstantDescs.CD_String));
+                cob.astore(seqSlot);
+                int sepSlot = emitAvtToSlot(cob, attr.separatorTemplate(), attr.separator() != null ? attr.separator() : " ", ctx);
+                cob.aload(seqSlot);
+                cob.aload(sepSlot);
+                cob.invokestatic(ctx.cdHelper(), "formatSequence",
+                        MethodTypeDesc.of(ConstantDescs.CD_String, XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_String));
+                cob.astore(valSlot);
             } else {
                 cob.loadConstant("");
+                cob.astore(valSlot);
             }
-
-            cob.invokestatic(ctx.cdHelper(), "attributeDynamic",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
-                            ConstantDescs.CD_String, ConstantDescs.CD_int, ctx.cdAvt(), ctx.cdAvt(), ConstantDescs.CD_String));
         }
+        cob.aload(4);
+        cob.aload(2);
+        cob.iload(3);
+        cob.loadConstant(className);
+        cob.loadConstant(attr.id());
+        cob.aload(nameSlot);
+        cob.aload(nsSlot);
+        cob.aload(valSlot);
+        cob.invokestatic(ctx.cdHelper(), "attributeDynamicResolved",
+                MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
+                        ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
     }
 
     static void emitElement(CodeBuilder cob, ElementInstruction dynElem, InstructionAvtContext ctx) {
+        int nameSlot = emitAvtToSlot(cob, dynElem.nameTemplate(), dynElem.nameAvt(), ctx);
+        int nsSlot = emitNullableAvtToSlot(cob, dynElem.namespaceTemplate(), dynElem.namespaceAvt(), ctx);
         cob.aload(4); // serializer
         cob.aload(2); // store
         cob.iload(3); // contextNode
         cob.loadConstant(ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName());
         cob.loadConstant(dynElem.id());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), dynElem.nameTemplate(), dynElem.nameAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), dynElem.namespaceTemplate(), dynElem.namespaceAvt(), ctx.cdAvt());
-        cob.invokestatic(ctx.cdHelper(), "startElementDynamic",
+        cob.aload(nameSlot);
+        cob.aload(nsSlot);
+        cob.invokestatic(ctx.cdHelper(), "startElementDynamicResolved",
                 MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
-                        ConstantDescs.CD_String, ConstantDescs.CD_int, ctx.cdAvt(), ctx.cdAvt()));
+                        ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
         if (dynElem.useAttributeSets() != null && !dynElem.useAttributeSets().isEmpty()) {
             cob.loadConstant(ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName());
@@ -177,17 +158,20 @@ final class InstructionAvtCompiler {
     }
 
     static void emitNamespace(CodeBuilder cob, NamespaceInstruction nsInst, InstructionAvtContext ctx) {
-        cob.aload(2); // store
-        cob.iload(3); // contextNode
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), nsInst.nameTemplate(), nsInst.nameAvt(), ctx.cdAvt());
+        int prefixSlot = emitAvtToSlot(cob, nsInst.nameTemplate(), nsInst.nameAvt(), ctx);
         String selectExpr = nsInst.select();
         XPathNode selectAst = nsInst.selectAst();
         if (selectExpr != null || selectAst != null) {
             XPathNode resolved = BytecodeCompiler.resolveAst(selectAst, selectExpr, ctx.stylesheet());
+            int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
             XPathBytecodeCompiler.emitXPathEvaluation(cob, resolved, ctx.constantPool(), 1, 2, 3);
+            cob.astore(seqSlot);
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.aload(prefixSlot);
+            cob.aload(seqSlot);
             cob.loadConstant("");
         } else if (nsInst.children() != null && !nsInst.children().isEmpty()) {
-            cob.aconst_null();
             int savedSlot = cob.allocateLocal(TypeKind.REFERENCE);
             int recorderSlot = cob.allocateLocal(TypeKind.REFERENCE);
             cob.aload(4);
@@ -206,28 +190,42 @@ final class InstructionAvtCompiler {
             cob.aload(savedSlot);
             cob.astore(4);
 
+            int textSlot = cob.allocateLocal(TypeKind.REFERENCE);
             cob.aload(recorderSlot);
             cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String));
+            cob.astore(textSlot);
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.aload(prefixSlot);
+            cob.aconst_null();
+            cob.aload(textSlot);
         } else {
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.aload(prefixSlot);
             cob.aconst_null();
             cob.loadConstant("");
         }
         cob.aload(4); // serializer
-        cob.invokestatic(ctx.cdHelper(), "emitNamespace",
-                MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ctx.cdXPathNode(), ConstantDescs.CD_String, ctx.cdXmlSerializer()));
+        cob.invokestatic(ctx.cdHelper(), "emitNamespaceResolved",
+                MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode(), ConstantDescs.CD_String, ctx.cdXmlSerializer()));
     }
 
     static void emitProcessingInstruction(CodeBuilder cob, ProcessingInstructionInstruction piInst, InstructionAvtContext ctx) {
+        int targetSlot = emitAvtToSlot(cob, piInst.nameTemplate(), piInst.nameAvt(), ctx);
+        MethodTypeDesc piResolvedDesc = MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ctx.cdXPathNode());
         if (piInst.select() != null || piInst.selectAst() != null) {
+            XPathNode piSelect = BytecodeCompiler.resolveAst(piInst.selectAst(), piInst.select(), ctx.stylesheet());
+            int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, piSelect, ctx.constantPool(), 1, 2, 3);
+            cob.astore(seqSlot);
             cob.aload(4); // serializer
             cob.aload(2); // store
             cob.iload(3); // contextNode
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
+            cob.aload(targetSlot);
             cob.loadConstant("");
-            XPathNode piSelect = BytecodeCompiler.resolveAst(piInst.selectAst(), piInst.select(), ctx.stylesheet());
-            XPathBytecodeCompiler.emitXPathEvaluation(cob, piSelect, ctx.constantPool(), 1, 2, 3);
-            cob.invokestatic(ctx.cdHelper(), "processingInstruction",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
+            cob.aload(seqSlot);
+            cob.invokestatic(ctx.cdHelper(), "processingInstructionResolved", piResolvedDesc);
         } else if (piInst.children() != null && !piInst.children().isEmpty()) {
             boolean allStatic = piInst.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
             if (allStatic) {
@@ -239,11 +237,10 @@ final class InstructionAvtCompiler {
                 cob.aload(4); // serializer
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
+                cob.aload(targetSlot);
                 cob.loadConstant(sb.toString());
                 cob.aconst_null();
-                cob.invokestatic(ctx.cdHelper(), "processingInstruction",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
+                cob.invokestatic(ctx.cdHelper(), "processingInstructionResolved", piResolvedDesc);
             } else {
                 int savedSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int recorderSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -266,61 +263,75 @@ final class InstructionAvtCompiler {
                 cob.aload(4);
                 cob.aload(2);
                 cob.iload(3);
-                emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
+                cob.aload(targetSlot);
                 cob.aload(recorderSlot);
                 cob.loadConstant(" ");
                 cob.invokevirtual(cdRecorder, "recordedText", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.aconst_null();
-                cob.invokestatic(ctx.cdHelper(), "processingInstruction",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
+                cob.invokestatic(ctx.cdHelper(), "processingInstructionResolved", piResolvedDesc);
             }
         } else {
             cob.aload(4);
             cob.aload(2);
             cob.iload(3);
-            emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
+            cob.aload(targetSlot);
             cob.loadConstant("");
             cob.aconst_null();
-            cob.invokestatic(ctx.cdHelper(), "processingInstruction",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
+            cob.invokestatic(ctx.cdHelper(), "processingInstructionResolved", piResolvedDesc);
         }
     }
 
     static void emitNumber(CodeBuilder cob, NumberInstruction num, InstructionAvtContext ctx, ClassDesc cdFormatRuntime) {
-        cob.aload(4); // serializer
-        cob.aload(2); // store
-        cob.iload(3); // contextNode
+        int valueSlot = cob.allocateLocal(TypeKind.REFERENCE);
         XPathNode valueAst = BytecodeCompiler.resolveAst(num.valueAst(), num.value(), ctx.stylesheet());
         if (valueAst != null) {
             XPathBytecodeCompiler.emitXPathEvaluation(cob, valueAst, ctx.constantPool(), 1, 2, 3);
         } else {
             cob.aconst_null();
         }
+        cob.astore(valueSlot);
+
+        int selectSlot = cob.allocateLocal(TypeKind.REFERENCE);
         XPathNode selectAst = BytecodeCompiler.resolveAst(num.selectAst(), num.select(), ctx.stylesheet());
         if (selectAst != null) {
             XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
         } else {
             cob.aconst_null();
         }
+        cob.astore(selectSlot);
+
+        int formatSlot = emitAvtToSlot(cob, num.formatTemplate(), num.formatAvt() != null ? num.formatAvt() : "1", ctx);
+        int langSlot = emitNullableAvtToSlot(cob, num.langTemplate(), num.langAvt(), ctx);
+        int letterValueSlot = emitNullableAvtToSlot(cob, num.letterValueTemplate(), num.letterValueAvt(), ctx);
+        int ordinalSlot = emitNullableAvtToSlot(cob, num.ordinalTemplate(), num.ordinalAvt(), ctx);
+        int startAtSlot = emitNullableAvtToSlot(cob, num.startAtTemplate(), num.startAtAvt(), ctx);
+        int groupSepSlot = emitNullableAvtToSlot(cob, num.groupingSeparatorTemplate(), num.groupingSeparatorAvt(), ctx);
+        int groupSizeSlot = emitNullableAvtToSlot(cob, num.groupingSizeTemplate(), num.groupingSizeAvt(), ctx);
+
+        cob.aload(4); // serializer
+        cob.aload(2); // store
+        cob.iload(3); // contextNode
+        cob.aload(valueSlot);
+        cob.aload(selectSlot);
         cob.loadConstant(num.level() != null ? num.level() : "single");
         BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.countAst(), num.count(), null, ctx.stylesheet()), ctx.cdXPathNode());
         BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.fromAst(), num.from(), null, ctx.stylesheet()), ctx.cdXPathNode());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.formatTemplate(), num.formatAvt() != null ? num.formatAvt() : "1", ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.langTemplate(), num.langAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.letterValueTemplate(), num.letterValueAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.ordinalTemplate(), num.ordinalAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.startAtTemplate(), num.startAtAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.groupingSeparatorTemplate(), num.groupingSeparatorAvt(), ctx.cdAvt());
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), num.groupingSizeTemplate(), num.groupingSizeAvt(), ctx.cdAvt());
+        cob.aload(formatSlot);
+        cob.aload(langSlot);
+        cob.aload(letterValueSlot);
+        cob.aload(ordinalSlot);
+        cob.aload(startAtSlot);
+        cob.aload(groupSepSlot);
+        cob.aload(groupSizeSlot);
         cob.loadConstant(num.backwardsCompatible() ? 1 : 0);
-        cob.invokestatic(cdFormatRuntime, "executeNumber",
+        cob.invokestatic(cdFormatRuntime, "executeNumberResolved",
                 MethodTypeDesc.of(ConstantDescs.CD_void,
                         ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
                         ctx.cdXPathNode(), ctx.cdXPathNode(), ConstantDescs.CD_String,
                         ctx.cdXPathNode(), ctx.cdXPathNode(),
-                        ctx.cdAvt(), ctx.cdAvt(), ctx.cdAvt(),
-                        ctx.cdAvt(), ctx.cdAvt(),
-                        ctx.cdAvt(), ctx.cdAvt(),
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                        ConstantDescs.CD_String, ConstantDescs.CD_String,
+                        ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_boolean));
     }
 
@@ -423,34 +434,11 @@ final class InstructionAvtCompiler {
                 tryBlock.loadConstant("");
                 tryBlock.astore(msgContentSlot);
             }
+            int termSlot = emitAvtToSlot(tryBlock, msg.terminateTemplate(), msg.terminateAvt() != null ? msg.terminateAvt() : "no", ctx);
+            int errCodeSlot = emitNullableAvtToSlot(tryBlock, msg.errorCodeTemplate(), msg.errorCodeAvt(), ctx);
             tryBlock.aload(msgContentSlot);
-
-            // Evaluate terminate AVT
-            if (msg.terminateTemplate() != null && msg.terminateTemplate().hasExpressions()) {
-                tryBlock.aload(2); // store
-                tryBlock.iload(3); // contextNode
-                BytecodeCompiler.emitLoadConstant(tryBlock, ctx.constantPool().registerAvt(msg.terminateTemplate()), ctx.cdAvt());
-                tryBlock.invokestatic(ctx.cdHelper(), "evaluateAvt",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-            } else {
-                String term = msg.terminateTemplate() != null ? msg.terminateTemplate().evaluateStatic() : msg.terminateAvt();
-                tryBlock.loadConstant(term != null ? term : "no");
-            }
-
-            // Evaluate error-code AVT
-            if (msg.errorCodeTemplate() != null && msg.errorCodeTemplate().hasExpressions()) {
-                tryBlock.aload(2); // store
-                tryBlock.iload(3); // contextNode
-                BytecodeCompiler.emitLoadConstant(tryBlock, ctx.constantPool().registerAvt(msg.errorCodeTemplate()), ctx.cdAvt());
-                tryBlock.invokestatic(ctx.cdHelper(), "evaluateAvt",
-                        MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
-            } else if (msg.errorCodeAvt() != null) {
-                String err = msg.errorCodeTemplate() != null ? msg.errorCodeTemplate().evaluateStatic() : msg.errorCodeAvt();
-                tryBlock.loadConstant(err != null ? err : "");
-            } else {
-                tryBlock.aconst_null();
-            }
-
+            tryBlock.aload(termSlot);
+            tryBlock.aload(errCodeSlot);
             tryBlock.invokestatic(ctx.cdHelper(), "emitMessage",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
         }, catches -> catches.catchingAll(catchBlock -> {
@@ -463,26 +451,41 @@ final class InstructionAvtCompiler {
         cob.invokestatic(ctx.cdHelper(), "exitMessage", MethodTypeDesc.of(ConstantDescs.CD_void));
     }
 
-    static void emitResultDocument(CodeBuilder cob, ResultDocumentInstruction rd, InstructionAvtContext ctx, ClassDesc cdDocumentRuntime) {
-        cob.aload(4); // current serializer
-        cob.aload(2); // store
-        cob.iload(3); // contextNode
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), rd.hrefTemplate(), rd.hrefAvt() != null ? rd.hrefAvt() : "", ctx.cdAvt());
-        if (rd.format() != null) cob.loadConstant(rd.format()); else cob.aconst_null();
-        if (rd.method() != null) cob.loadConstant(rd.method()); else cob.aconst_null();
-        if (rd.indent() != null) cob.loadConstant(rd.indent()); else cob.aconst_null();
-        if (rd.omitXmlDeclaration() != null) cob.loadConstant(rd.omitXmlDeclaration()); else cob.aconst_null();
-        if (rd.encoding() != null) cob.loadConstant(rd.encoding()); else cob.aconst_null();
-        if (rd.byteOrderMark() != null) cob.loadConstant(rd.byteOrderMark()); else cob.aconst_null();
-        if (rd.cdataSectionElements() != null) cob.loadConstant(rd.cdataSectionElements()); else cob.aconst_null();
-        if (rd.doctypePublic() != null) cob.loadConstant(rd.doctypePublic()); else cob.aconst_null();
-        if (rd.doctypeSystem() != null) cob.loadConstant(rd.doctypeSystem()); else cob.aconst_null();
-        if (rd.mediaType() != null) cob.loadConstant(rd.mediaType()); else cob.aconst_null();
-        if (rd.standalone() != null) cob.loadConstant(rd.standalone()); else cob.aconst_null();
-        if (rd.outputVersion() != null) cob.loadConstant(rd.outputVersion()); else cob.aconst_null();
-        if (rd.useCharacterMaps() != null) cob.loadConstant(rd.useCharacterMaps()); else cob.aconst_null();
+    private static int emitRdOption(CodeBuilder cob, ResultDocumentInstruction rd, String key, String raw, InstructionAvtContext ctx) {
+        AttributeValueTemplate tpl = rd.optionTemplates() != null ? rd.optionTemplates().get(key) : null;
+        return emitNullableAvtToSlot(cob, tpl, raw, ctx);
+    }
 
-        // Serialize in-scope namespaces into prefix=uri pairs separated by space
+    static void emitResultDocument(CodeBuilder cob, ResultDocumentInstruction rd, InstructionAvtContext ctx, ClassDesc cdDocumentRuntime) {
+        int hrefSlot = emitAvtToSlot(cob, rd.hrefTemplate(), rd.hrefAvt() != null ? rd.hrefAvt() : "", ctx);
+        int formatSlot = emitRdOption(cob, rd, "format", rd.format(), ctx);
+        int methodSlot = emitRdOption(cob, rd, "method", rd.method(), ctx);
+        int indentSlot = emitRdOption(cob, rd, "indent", rd.indent(), ctx);
+        int omitXmlSlot = emitRdOption(cob, rd, "omit-xml-declaration", rd.omitXmlDeclaration(), ctx);
+        int encSlot = emitRdOption(cob, rd, "encoding", rd.encoding(), ctx);
+        int bomSlot = emitRdOption(cob, rd, "byte-order-mark", rd.byteOrderMark(), ctx);
+        int cdataSlot = emitRdOption(cob, rd, "cdata-section-elements", rd.cdataSectionElements(), ctx);
+        int docPubSlot = emitRdOption(cob, rd, "doctype-public", rd.doctypePublic(), ctx);
+        int docSysSlot = emitRdOption(cob, rd, "doctype-system", rd.doctypeSystem(), ctx);
+        int mediaSlot = emitRdOption(cob, rd, "media-type", rd.mediaType(), ctx);
+        int standaloneSlot = emitRdOption(cob, rd, "standalone", rd.standalone(), ctx);
+        int outVerSlot = emitRdOption(cob, rd, "output-version", rd.outputVersion(), ctx);
+        int htmlVerSlot = emitRdOption(cob, rd, "html-version", rd.htmlVersion(), ctx);
+        int allowDupSlot = emitRdOption(cob, rd, "allow-duplicate-names", rd.allowDuplicateNames(), ctx);
+        int undeclSlot = emitRdOption(cob, rd, "undeclare-prefixes", rd.undeclarePrefixes(), ctx);
+        int normSlot = emitRdOption(cob, rd, "normalization-form", rd.normalizationForm(), ctx);
+        int escUriSlot = emitRdOption(cob, rd, "escape-uri-attributes", rd.escapeUriAttributes(), ctx);
+        int incCtSlot = emitRdOption(cob, rd, "include-content-type", rd.includeContentType(), ctx);
+        int itemSepSlot = emitRdOption(cob, rd, "item-separator", rd.itemSeparator(), ctx);
+        int suppIndSlot = emitRdOption(cob, rd, "suppress-indentation", rd.suppressIndentation(), ctx);
+
+        cob.aload(1); // controller
+        cob.aload(4); // current serializer
+        cob.aload(hrefSlot);
+        cob.aload(formatSlot); cob.aload(methodSlot); cob.aload(indentSlot); cob.aload(omitXmlSlot);
+        cob.aload(encSlot); cob.aload(bomSlot); cob.aload(cdataSlot); cob.aload(docPubSlot);
+        cob.aload(docSysSlot); cob.aload(mediaSlot); cob.aload(standaloneSlot); cob.aload(outVerSlot);
+        if (rd.useCharacterMaps() != null) cob.loadConstant(rd.useCharacterMaps()); else cob.aconst_null();
         if (rd.inScopeNamespaces() != null && !rd.inScopeNamespaces().isEmpty()) {
             StringBuilder nsSb = new StringBuilder();
             for (var entry : rd.inScopeNamespaces().entrySet()) {
@@ -493,19 +496,12 @@ final class InstructionAvtCompiler {
         } else {
             cob.aconst_null();
         }
+        cob.aload(htmlVerSlot); cob.aload(allowDupSlot); cob.aload(undeclSlot); cob.aload(normSlot);
+        cob.aload(escUriSlot); cob.aload(incCtSlot); cob.aload(itemSepSlot); cob.aload(suppIndSlot);
 
-        if (rd.htmlVersion() != null) cob.loadConstant(rd.htmlVersion()); else cob.aconst_null();
-        if (rd.allowDuplicateNames() != null) cob.loadConstant(rd.allowDuplicateNames()); else cob.aconst_null();
-        if (rd.undeclarePrefixes() != null) cob.loadConstant(rd.undeclarePrefixes()); else cob.aconst_null();
-        if (rd.normalizationForm() != null) cob.loadConstant(rd.normalizationForm()); else cob.aconst_null();
-        if (rd.escapeUriAttributes() != null) cob.loadConstant(rd.escapeUriAttributes()); else cob.aconst_null();
-        if (rd.includeContentType() != null) cob.loadConstant(rd.includeContentType()); else cob.aconst_null();
-        if (rd.itemSeparator() != null) cob.loadConstant(rd.itemSeparator()); else cob.aconst_null();
-        if (rd.suppressIndentation() != null) cob.loadConstant(rd.suppressIndentation()); else cob.aconst_null();
-
-        cob.invokestatic(cdDocumentRuntime, "pushResultDocument",
-                MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
-                        ctx.cdAvt(), ConstantDescs.CD_String, ConstantDescs.CD_String,
+        cob.invokestatic(cdDocumentRuntime, "pushResultDocumentResolved",
+                MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdController(), ctx.cdXmlSerializer(),
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
@@ -520,12 +516,13 @@ final class InstructionAvtCompiler {
         }
 
         // Close result document and restore previous serializer
+        cob.aload(1); // controller
         cob.aload(4); // target serializer to close
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        emitLoadAvtOrConstant(cob, ctx.constantPool(), rd.hrefTemplate(), rd.hrefAvt() != null ? rd.hrefAvt() : "", ctx.cdAvt());
+        cob.aconst_null();
         cob.invokestatic(cdDocumentRuntime, "popResultDocument",
-                MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
+                MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdController(), ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt()));
         cob.astore(4); // restore previous serializer in slot 4
     }
 }
