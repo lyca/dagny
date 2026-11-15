@@ -133,15 +133,32 @@ public final class XPathEvaluator {
             return null;
         }
 
+        private static Item resolveCurrentItem(Controller controller, Item resolvedCtxItem) {
+            if (controller != null && !controller.hasPinnedCurrentBarrier() && controller.pinnedCurrentItem() != null) {
+                return controller.pinnedCurrentItem();
+            }
+            return resolvedCtxItem;
+        }
+
+        private static int resolveCurrentNode(Controller controller, int contextNode) {
+            if (controller != null && !controller.hasPinnedCurrentBarrier() && controller.pinnedCurrentItem() != null) {
+                return (controller.pinnedCurrentItem() instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;
+            }
+            return contextNode;
+        }
+
         public DynamicContext(Controller controller, Item contextItem, int position, int size, Map<String, Sequence> vars) {
             this(controller, contextItem instanceof NodeItem ni ? ni.nodeStore() : null, contextItem instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE,
-                    position, size, vars, contextItem, contextItem instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE, contextItem,
+                    position, size, vars, contextItem,
+                    resolveCurrentNode(controller, contextItem instanceof NodeItem ni ? ni.nodeId() : NodeStore.NULL_NODE),
+                    resolveCurrentItem(controller, contextItem),
                     true, false, false, controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(controller), false, null);
         }
 
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem) {
-            this(controller, store, contextNode, position, size, vars, resolveItem(controller, store, contextNode, contextItem), contextNode,
-                    resolveItem(controller, store, contextNode, contextItem), false, false, false,
+            this(controller, store, contextNode, position, size, vars, resolveItem(controller, store, contextNode, contextItem),
+                    resolveCurrentNode(controller, contextNode),
+                    resolveCurrentItem(controller, resolveItem(controller, store, contextNode, contextItem)), false, false, false,
                     controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri(), false, resolveDefaultCollation(controller), false, null);
         }
 
@@ -162,7 +179,7 @@ public final class XPathEvaluator {
             Item item = resolveItem(controller, store, contextNode, null);
             String baseUri = controller != null ? controller.baseUri() : TransformRuntime.currentBaseUri();
             boolean focusAbsent = (contextNode == NodeStore.NULL_NODE && item == null);
-            return new DynamicContext(controller, store, contextNode, focusAbsent ? -1 : 1, focusAbsent ? -1 : 1, vars != null ? vars : Collections.emptyMap(), item, contextNode, item, false, focusAbsent, false, baseUri, false, resolveDefaultCollation(controller), false, null, false);
+            return new DynamicContext(controller, store, contextNode, focusAbsent ? -1 : 1, focusAbsent ? -1 : 1, vars != null ? vars : Collections.emptyMap(), item, resolveCurrentNode(controller, contextNode), resolveCurrentItem(controller, item), false, focusAbsent, false, baseUri, false, resolveDefaultCollation(controller), false, null, false);
         }
 
         public static DynamicContext of(NodeStore store, int contextNode) {

@@ -111,11 +111,13 @@ class XPathBytecodeCompilerTest {
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total cast as xs:integer"))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("total castable as xs:integer"))).isTrue();
 
+                    // Context-dependent and XSLT built-ins compile directly
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("current()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("doc('test.xml')"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("resolve-uri('a.xml')"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("name()"))).isTrue();
+
                     // Unsupported built-ins / placeholders / unknown prefixes -> false
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("current()"))).isFalse();
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("doc('test.xml')"))).isFalse();
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("resolve-uri('a.xml')"))).isFalse();
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("name()"))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr("f", "custom", List.of()))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr(null, "concat", List.of(ArgumentPlaceholder.INSTANCE, new LiteralExpr(StringValue.of("a")))))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("xs:bogus('1')"))).isFalse();
@@ -373,5 +375,57 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<someVal>found</someVal>");
         assertThat(out).contains("<everyVal>true</everyVal>");
         assertThat(out).contains("<currQuant>true</currQuant>");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates XSLT context functions (key, grouping, regex, accumulator, introspection)")
+    void testCompiledXsltContextFunctions() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs">
+                    <xsl:key name="itemByCode" match="item" use="@code"/>
+                    <xsl:accumulator name="acc" initial-value="0">
+                        <xsl:accumulator-rule match="item" select="$value + 1"/>
+                    </xsl:accumulator>
+                    <xsl:mode use-accumulators="acc"/>
+                    <xsl:template match="/doc">
+                        <out>
+                            <ctx name="{name()}" local="{local-name()}" children="{has-children()}" rootMatch="{root() is /}"/>
+                            <byKey><xsl:value-of select="key('itemByCode', 'b')"/></byKey>
+                            <currTest><xsl:value-of select="item[1]/(../item[@code = 'b']/current()/name())"/></currTest>
+                            <groups>
+                                <xsl:for-each-group select="item" group-by="@cat">
+                                    <g key="{current-grouping-key()}" count="{count(current-group())}">
+                                        <xsl:value-of select="string-join(current-group() ! concat(name(), ':', accumulator-before('acc'), '-', accumulator-after('acc')), ',')"/>
+                                    </g>
+                                </xsl:for-each-group>
+                            </groups>
+                            <regex>
+                                <xsl:analyze-string select="'2026-11'" regex="^(\\d+)-(\\d+)$">
+                                    <xsl:matching-substring><y><xsl:value-of select="regex-group(1)"/></y><m><xsl:value-of select="regex-group(2)"/></m></xsl:matching-substring>
+                                </xsl:analyze-string>
+                            </regex>
+                            <intro ver="{system-property('xsl:version')}" fnAvail="{function-available('key', 2)}"
+                                   elAvail="{element-available('xsl:iterate')}" tpAvail="{type-available('xs:integer')}"
+                                   defColl="{string-length(default-collation()) gt 0}" ser="{serialize(item[1])}"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc><item code=\"a\" cat=\"x\">One</item><item code=\"b\" cat=\"x\">Two</item><item code=\"c\" cat=\"y\">Three</item></doc>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<ctx name=\"doc\" local=\"doc\" children=\"true\" rootMatch=\"true\"></ctx>");
+        assertThat(out).contains("<byKey>Two</byKey>");
+        assertThat(out).contains("<currTest>doc</currTest>");
+        assertThat(out).contains("<g key=\"x\" count=\"2\">item:1-1,item:2-2</g>");
+        assertThat(out).contains("<g key=\"y\" count=\"1\">item:3-3</g>");
+        assertThat(out).contains("<y>2026</y><m>11</m>");
+        assertThat(out).contains("ver=\"3.0\"");
+        assertThat(out).contains("fnAvail=\"true\"");
+        assertThat(out).contains("elAvail=\"true\"");
+        assertThat(out).contains("tpAvail=\"true\"");
+        assertThat(out).contains("defColl=\"true\"");
     }
 }

@@ -161,11 +161,7 @@ final class XPathAstAnalysis {
                 for (var e : m.entries()) if (containsCurrentCall(e.key()) || containsCurrentCall(e.value())) yield true;
                 yield false;
             }
-            case DynamicFunctionCallExpr d -> {
-                if (containsCurrentCall(d.functionExpr())) yield true;
-                for (XPathNode a : d.arguments()) if (containsCurrentCall(a)) yield true;
-                yield false;
-            }
+            case DynamicFunctionCallExpr _ -> true;
             case InlineFunctionExpr fn -> containsCurrentCall(fn.body());
             default -> false;
         };

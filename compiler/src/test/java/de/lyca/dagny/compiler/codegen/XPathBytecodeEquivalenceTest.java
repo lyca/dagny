@@ -63,7 +63,7 @@ class XPathBytecodeEquivalenceTest {
         XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
                 controller, s, ctxNode, 1, 1, java.util.Collections.emptyMap()
         );
-        return XPathEvaluator.eval(ast, ctx);
+        return ScopedValue.where(Controller.CURRENT, controller).call(() -> XPathEvaluator.eval(ast, ctx));
     }
 
     private Sequence evalBytecode(XPathNode ast, NodeStore s, int ctxNode) throws Throwable {
@@ -602,5 +602,56 @@ class XPathBytecodeEquivalenceTest {
                 .hasMessageContaining("XPTY0019");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("item/(., 1)"), store, rootElem))
                 .hasMessageContaining("XPTY0018");
+    }
+
+    // --- Context-Dependent & XSLT Built-in Functions (Step 8.3) ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "name()",
+            "item[1]/name()",
+            "local-name()",
+            "item[2]/local-name()",
+            "namespace-uri()",
+            "node-name()",
+            "node-name(item[1])",
+            "base-uri()",
+            "document-uri()",
+            "nilled()",
+            "nilled(item[1])",
+            "has-children()",
+            "item[1]/has-children()",
+            "generate-id()",
+            "item[1]/generate-id()",
+            "root() is /",
+            "item[1]/path()",
+            "current()/@id",
+            "item[@id = current()/@id]/@id",
+            "item[1]/(@id ! current()/@id)",
+            "serialize(item[1])",
+            "serialize(map { 'k': 42 })",
+            "lang('en')",
+            "item[1]/lang('de')",
+            "default-collation()",
+            "static-base-uri()",
+            "system-property('xsl:version')",
+            "count(available-system-properties()) > 0",
+            "function-available('upper-case', 1)",
+            "function-available('fn:nonexistent')",
+            "element-available('xsl:for-each')",
+            "type-available('xs:integer')",
+            "count(id('missing'))",
+            "count(idref('missing'))",
+            "count(element-with-id('missing'))",
+            "exists(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'upper-case'), 1))",
+            "copy-of()/name()",
+            "string(item[1]/copy-of()/@id)",
+            "snapshot()/name()",
+            "item[1]/snapshot()/../name()"
+    })
+    @DisplayName("Context-dependent built-in functions match interpreter")
+    void testContextDependentBuiltInFunctionsEquivalence(String expr) throws Throwable {
+        controller.pushBaseUri("https://example.org/base/doc.xml");
+        assertResolvedEquivalent(expr);
     }
 }

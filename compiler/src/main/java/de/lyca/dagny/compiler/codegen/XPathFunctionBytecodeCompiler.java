@@ -24,27 +24,6 @@ final class XPathFunctionBytecodeCompiler {
     private static final ClassDesc CD_BUILT_IN_FUNCTIONS = ClassDesc.of("de.lyca.dagny.runtime.fn.BuiltInFunctions");
     private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
 
-    private static final Set<String> EXCLUDED_SPECIAL_NAMES = Set.of(
-            "doc", "doc-available", "document",
-            "current-output-uri", "current-result-document",
-            "serialize",
-            "accumulator-before", "accumulator-after",
-            "unparsed-entity-uri", "unparsed-entity-public-id",
-            "root", "path", "regex-group", "function-lookup", "lang",
-            "static-base-uri", "unparsed-text", "unparsed-text-lines", "unparsed-text-available",
-            "key", "id", "idref", "element-with-id",
-            "current-group", "current-grouping-key", "current-merge-group", "current-merge-key",
-            "system-property", "function-available", "element-available", "type-available",
-            "json-doc", "stream-available", "default-collation", "current",
-            "available-system-properties"
-    );
-
-    private static final Set<String> EXCLUDED_ZERO_ARG_CONTEXT = Set.of(
-            "name", "local-name", "namespace-uri", "node-name",
-            "base-uri", "document-uri", "nilled", "has-children", "generate-id",
-            "copy-of", "snapshot"
-    );
-
     private static final Set<String> KNOWN_XS_CONSTRUCTORS = Set.of(
             "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
@@ -74,22 +53,19 @@ final class XPathFunctionBytecodeCompiler {
             }
         }
         String effUri = effectiveUri(fn);
-        if (effUri == null) {
+        if (effUri == null || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(effUri)) {
+            if (XPathSpecialFunctionBytecodeHelper.isSupportedSpecialFunction(effUri, fn.localName(), fn.arguments().size())) {
+                return true;
+            }
             return pool != null && pool.resolveCompiledFunction(fn) != null;
         }
         String localName = fn.localName();
         int arity = fn.arguments().size();
         if (FunctionRegistry.FN_URI.equals(effUri)) {
-            if (EXCLUDED_SPECIAL_NAMES.contains(localName)) {
-                return false;
-            }
-            if ("resolve-uri".equals(localName) && arity == 1) {
-                return false;
-            }
-            if (arity == 0 && EXCLUDED_ZERO_ARG_CONTEXT.contains(localName)) {
-                return false;
-            }
             if (zeroArgRuntimeHelper(localName, arity) != null || singleArgFastPathMethod(localName, arity) != null) {
+                return true;
+            }
+            if (XPathSpecialFunctionBytecodeHelper.isSupportedSpecialFunction(effUri, localName, arity)) {
                 return true;
             }
             return STANDARD_FUNCTIONS.contains(effUri, localName, arity);
@@ -133,7 +109,10 @@ final class XPathFunctionBytecodeCompiler {
     static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
                                  int controllerSlot, int storeSlot, int contextNodeSlot) {
         String effUri = effectiveUri(fn);
-        if (effUri == null && pool != null) {
+        if (XPathSpecialFunctionBytecodeHelper.tryEmitSpecialFunction(cob, fn, effUri, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
+        }
+        if ((effUri == null || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(effUri)) && pool != null) {
             StylesheetConstantPool.CompiledFunctionTarget target = pool.resolveCompiledFunction(fn);
             if (target != null) {
                 emitCompiledUserFunctionCall(cob, target, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot);
@@ -311,6 +290,7 @@ final class XPathFunctionBytecodeCompiler {
             case "map" -> FunctionRegistry.MAP_URI;
             case "array" -> FunctionRegistry.ARRAY_URI;
             case "xs", "xsd" -> FunctionRegistry.XS_URI;
+            case "xsl" -> XPathSpecialFunctionBytecodeHelper.XSL_URI;
             default -> null;
         };
     }
@@ -320,7 +300,8 @@ final class XPathFunctionBytecodeCompiler {
                 || FunctionRegistry.MATH_URI.equals(uri)
                 || FunctionRegistry.MAP_URI.equals(uri)
                 || FunctionRegistry.ARRAY_URI.equals(uri)
-                || FunctionRegistry.XS_URI.equals(uri);
+                || FunctionRegistry.XS_URI.equals(uri)
+                || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(uri);
     }
 
     private static String zeroArgRuntimeHelper(String localName, int arity) {

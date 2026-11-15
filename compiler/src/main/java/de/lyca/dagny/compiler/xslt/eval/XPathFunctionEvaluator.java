@@ -16,6 +16,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
@@ -358,55 +359,8 @@ final class XPathFunctionEvaluator {
                         throw new XsltStaticError("XPST0017", "fn:document() takes 1 or 2 arguments");
                     }
                     Sequence uriSeq = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                    if (uriSeq == null || uriSeq.isEmpty()) return Sequence.empty();
-
-                    String baseUriStr = null;
-                    if (arity == 2) {
-                        Sequence baseSeq = XPathEvaluator.eval(fn.arguments().get(1), ctx);
-                        if (baseSeq == null || baseSeq.isEmpty()) {
-                            throw new XsltTypeError("XPTY0004", "Second argument to document() cannot be empty");
-                        }
-                        if (!(baseSeq.head() instanceof NodeItem ni)) {
-                            throw new XsltTypeError("XPTY0004", "Second argument to document() must be a node");
-                        }
-                        baseUriStr = ni.nodeStore().getBaseUri(ni.nodeId());
-                        if (baseUriStr == null || baseUriStr.isEmpty()) {
-                            baseUriStr = ni.nodeStore().getDocumentUri();
-                        }
-                    }
-
-                    List<NodeItem> docs = new ArrayList<>();
-                    Set<String> seenKeys = new HashSet<>();
-                    var it = uriSeq.iterate();
-                    while (it.hasNext()) {
-                        Item item = it.next();
-                        String itemBaseUri = baseUriStr;
-                        if (arity == 1) {
-                            if (item instanceof NodeItem ni) {
-                                itemBaseUri = ni.nodeStore().getBaseUri(ni.nodeId());
-                                if (itemBaseUri == null || itemBaseUri.isEmpty()) {
-                                    itemBaseUri = ni.nodeStore().getDocumentUri();
-                                }
-                            } else {
-                                itemBaseUri = ctx.baseUri() != null ? ctx.baseUri() : TransformRuntime.currentBaseUri();
-                            }
-                        }
-                        String uriStr = item.stringValue();
-                        if ((itemBaseUri == null || itemBaseUri.isEmpty()) && isRelativeUri(uriStr)) {
-                            throw new XsltDynamicError("XTDE1162", "No base URI available for document(): " + uriStr);
-                        }
-                        Sequence docSeq = DocumentRuntime.doc(ctx.controller(), uriStr, ctx.store(), itemBaseUri);
-                        if (docSeq != null && !docSeq.isEmpty() && docSeq.head() instanceof NodeItem docNode) {
-                            String docUri = docNode.nodeStore().getDocumentUri();
-                            String key = docUri != null ? docUri : ("doc@" + System.identityHashCode(docNode.nodeStore()));
-                            if (seenKeys.add(key)) {
-                                docs.add(docNode);
-                            }
-                        }
-                    }
-                    if (docs.isEmpty()) return Sequence.empty();
-                    if (docs.size() == 1) return docs.get(0);
-                    return Sequence.of(docs.toArray(new Item[0]));
+                    Sequence baseSeq = arity == 2 ? XPathEvaluator.eval(fn.arguments().get(1), ctx) : null;
+                    return ContextFunctionRuntimeHelper.fnDocument(ctx.controller(), ctx.store(), uriSeq, baseSeq, arity == 2, ctx.baseUri());
                 }
                 break;
             case "current-output-uri":
@@ -457,18 +411,7 @@ final class XPathFunctionEvaluator {
             case "serialize":
                 if (isFn && arity > 0) {
                     Sequence arg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
-                    if (arg == null || arg.isEmpty()) return StringValue.EMPTY;
-                    Item item = arg.head();
-                    if (item instanceof NodeItem ni) {
-                        java.io.StringWriter sw = new java.io.StringWriter();
-                        de.lyca.dagny.runtime.serializer.XmlSerializer ser = new de.lyca.dagny.runtime.serializer.XmlSerializer(sw);
-                        CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
-                        return StringValue.of(sw.toString());
-                    }
-                    if (item instanceof MapItem || item instanceof ArrayItem) {
-                        return StringValue.of(serializeToJson(item));
-                    }
-                    return StringValue.of(item.stringValue());
+                    return ContextFunctionRuntimeHelper.fnSerialize1(arg);
                 }
                 break;
             case "accumulator-before":
@@ -1364,103 +1307,7 @@ final class XPathFunctionEvaluator {
         return curr;
     }
 
-    private static String serializeToJson(Item item) {
-        StringBuilder sb = new StringBuilder();
-        serializeItemToJson(item, sb);
-        return sb.toString();
-    }
-
-    private static void serializeItemToJson(Item item, StringBuilder sb) {
-        if (item == null) {
-            sb.append("null");
-            return;
-        }
-        if (item instanceof MapItem mi) {
-            sb.append("{");
-            boolean first = true;
-            for (Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
-                if (!first) sb.append(",");
-                first = false;
-                escapeJsonString(entry.getKey().stringValue(), sb);
-                sb.append(":");
-                Sequence val = entry.getValue();
-                if (val == null || val.isEmpty()) {
-                    sb.append("null");
-                } else if (val.size() == 1) {
-                    serializeItemToJson(val.head(), sb);
-                } else {
-                    sb.append("[");
-                    for (int i = 0; i < val.size(); i++) {
-                        if (i > 0) sb.append(",");
-                        serializeItemToJson(val.itemAt(i), sb);
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("}");
-        } else if (item instanceof ArrayItem ai) {
-            sb.append("[");
-            for (int i = 1; i <= ai.arrayLength(); i++) {
-                if (i > 1) sb.append(",");
-                Sequence member = ai.get(i);
-                if (member == null || member.isEmpty()) {
-                    sb.append("null");
-                } else if (member.size() == 1) {
-                    serializeItemToJson(member.head(), sb);
-                } else {
-                    sb.append("[");
-                    for (int j = 0; j < member.size(); j++) {
-                        if (j > 0) sb.append(",");
-                        serializeItemToJson(member.itemAt(j), sb);
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("]");
-        } else if (item instanceof BooleanValue bv) {
-            sb.append(bv.asBoolean() ? "true" : "false");
-        } else if (item instanceof IntegerItem || item instanceof DoubleValue || item instanceof DecimalValue || item instanceof FloatValue) {
-            sb.append(item.stringValue());
-        } else {
-            escapeJsonString(item.stringValue(), sb);
-        }
-    }
-
-    private static void escapeJsonString(String s, StringBuilder sb) {
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        sb.append('"');
-    }
-
     private static Sequence evalFunctionLookup(Sequence qnameArg, Sequence arityArg, DynamicContext ctx) {
         return XPathContextFunctionEvaluator.evalFunctionLookup(qnameArg, arityArg, ctx);
     }
-    private static boolean isRelativeUri(String uriStr) {
-        if (uriStr == null || uriStr.isEmpty()) return true;
-        try {
-            java.net.URI u = new java.net.URI(uriStr);
-            return !u.isAbsolute();
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
 }

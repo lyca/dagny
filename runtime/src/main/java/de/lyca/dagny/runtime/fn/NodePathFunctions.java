@@ -700,92 +700,123 @@ public final class NodePathFunctions {
     public static Sequence path(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item head = seq.head();
-        if (!(head instanceof NodeItem ni)) {
+        if (head instanceof NodeItem ni) {
+            return pathForNode(ni.nodeStore(), ni.nodeId());
+        }
+        if (head instanceof StreamedNodeItem sni) {
+            NodeItem snap = sni.snapshot();
+            return pathForNode(snap.nodeStore(), snap.nodeId());
+        }
+            throw new XsltDynamicError("XPTY0004", "Argument to fn:path must be a node");
+    }
+
+    public static Sequence pathForNode(NodeStore store, int nodeId) {
+        if (store == null || nodeId < 0) {
             throw new XsltDynamicError("XPTY0004", "Argument to fn:path must be a node");
         }
-        NodeStore store = ni.nodeStore();
-        int nodeId = ni.nodeId();
         byte kind = store.getNodeKind(nodeId);
         if (kind == NodeKind.DOCUMENT) {
             return StringValue.of("/");
         }
-        List<String> steps = new ArrayList<>();
+        List<Integer> chain = new ArrayList<>();
         int cur = nodeId;
-        boolean hasDocumentRoot = false;
         while (cur != -1 && cur != NodeStore.NULL_NODE) {
-            byte curKind = store.getNodeKind(cur);
-            if (curKind == NodeKind.DOCUMENT) {
-                hasDocumentRoot = true;
+            chain.add(cur);
+            int parent = store.getParent(cur);
+            if (parent == cur || parent == -1 || parent == NodeStore.NULL_NODE) {
                 break;
             }
-            int p = store.getParent(cur);
-            if (p == -1 || p == NodeStore.NULL_NODE) {
-                // If this node has no parent and is not a document node, it is the root of the tree.
-                // XPath 3.1: if the root of the tree is not a document node, no step is added for the root node itself.
-                break;
-            }
-            if (curKind == NodeKind.ELEMENT) {
-                int code = store.getNameCode(cur);
-                String local = store.getNamePool().getLocalName(code);
-                String uri = store.getNamePool().getUri(code);
-                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.ELEMENT && store.getNameCode(s) == code) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, eqName + "[" + pos + "]");
-            } else if (curKind == NodeKind.ATTRIBUTE) {
-                int code = store.getNameCode(cur);
-                String local = store.getNamePool().getLocalName(code);
-                String uri = store.getNamePool().getUri(code);
-                String eqName = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local : "Q{}" + local;
-                steps.add(0, "@" + eqName);
-            } else if (curKind == NodeKind.TEXT) {
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.TEXT) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "text()[" + pos + "]");
-            } else if (curKind == NodeKind.COMMENT) {
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.COMMENT) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "comment()[" + pos + "]");
-            } else if (curKind == NodeKind.PROCESSING_INSTRUCTION) {
-                String target = store.getNamePool().getLocalName(store.getNameCode(cur));
-                int pos = 1;
-                if (p != -1 && p != NodeStore.NULL_NODE) {
-                    for (int s = store.getFirstChild(p); s != -1 && s != cur; s = store.getNextSibling(s)) {
-                        if (store.getNodeKind(s) == NodeKind.PROCESSING_INSTRUCTION &&
-                                target.equals(store.getNamePool().getLocalName(store.getNameCode(s)))) {
-                            pos++;
-                        }
-                    }
-                }
-                steps.add(0, "processing-instruction(" + target + ")[" + pos + "]");
-            }
-            cur = p;
+            cur = parent;
         }
-        if (hasDocumentRoot) {
-            return StringValue.of("/" + String.join("/", steps));
+        Collections.reverse(chain);
+        int rootNode = chain.get(0);
+        byte rootKind = store.getNodeKind(rootNode);
+        StringBuilder sb = new StringBuilder();
+        if (rootKind == NodeKind.DOCUMENT) {
+            if (chain.size() == 1) {
+                return StringValue.of("/");
+            }
         } else {
-            return steps.isEmpty()
-                    ? StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()")
-                    : StringValue.of("Q{http://www.w3.org/2005/xpath-functions}root()/" + String.join("/", steps));
+            sb.append("Q{http://www.w3.org/2005/xpath-functions}root()");
         }
+        for (int i = 1; i < chain.size(); i++) {
+            sb.append("/").append(computePathStep(store, chain.get(i)));
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    private static String computePathStep(NodeStore store, int nodeId) {
+        byte kind = store.getNodeKind(nodeId);
+        return switch (kind) {
+            case NodeKind.ELEMENT -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                String name = "Q{" + (uri != null ? uri : "") + "}" + local;
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.ELEMENT) {
+                        int pCode = store.getNameCode(prev);
+                        String pLocal = store.getNamePool().getLocalName(pCode);
+                        String pUri = store.getNamePool().getUri(pCode);
+                        boolean uriMatches = (uri == null || uri.isEmpty())
+                                ? (pUri == null || pUri.isEmpty())
+                                : uri.equals(pUri);
+                        if (local.equals(pLocal) && uriMatches) {
+                            index++;
+                        }
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                yield name + "[" + index + "]";
+            }
+            case NodeKind.ATTRIBUTE -> {
+                int code = store.getNameCode(nodeId);
+                String local = store.getNamePool().getLocalName(code);
+                String uri = store.getNamePool().getUri(code);
+                if (uri == null || uri.isEmpty()) {
+                    yield "@" + local;
+                }
+                yield "@Q{" + uri + "}" + local;
+            }
+            case NodeKind.TEXT -> {
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.TEXT) index++;
+                    prev = store.getPrevSibling(prev);
+                }
+                yield "text()[" + index + "]";
+            }
+            case NodeKind.COMMENT -> {
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.COMMENT) index++;
+                    prev = store.getPrevSibling(prev);
+                }
+                yield "comment()[" + index + "]";
+            }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
+                String target = store.getNamePool().getLocalName(store.getNameCode(nodeId));
+                int index = 1;
+                int prev = store.getPrevSibling(nodeId);
+                while (prev != NodeStore.NULL_NODE && prev >= 0) {
+                    if (store.getNodeKind(prev) == NodeKind.PROCESSING_INSTRUCTION
+                            && target.equals(store.getNamePool().getLocalName(store.getNameCode(prev)))) {
+                        index++;
+                    }
+                    prev = store.getPrevSibling(prev);
+                }
+                yield "processing-instruction(" + target + ")[" + index + "]";
+            }
+            case NodeKind.NAMESPACE -> {
+                String prefix = store.getNamePool().getLocalName(store.getNameCode(nodeId));
+                yield "namespace::" + (prefix != null && !prefix.isEmpty() ? prefix : "Q{}");
+            }
+            default -> "node()[1]";
+        };
     }
 
     public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {

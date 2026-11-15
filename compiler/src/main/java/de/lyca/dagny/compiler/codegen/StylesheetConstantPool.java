@@ -41,6 +41,10 @@ public final class StylesheetConstantPool {
         return sort != null ? sortBodyIndices.getOrDefault(sort, -1) : -1;
     }
 
+    Map<String, String> stylesheetNamespaces() {
+        return stylesheetNamespaces;
+    }
+
     public void enableCompiledFunctions(ClassDesc ownerClass, List<FunctionDefinition> functions, Map<String, String> namespaces) {
         compiledFunctions.clear();
         ambiguousFunctionKeys.clear();

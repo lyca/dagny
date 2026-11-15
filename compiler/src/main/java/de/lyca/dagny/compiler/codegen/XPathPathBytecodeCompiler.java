@@ -69,7 +69,8 @@ final class XPathPathBytecodeCompiler {
             return false;
         }
         if (path.steps().isEmpty()) {
-            return path.initialExpr() != null && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(path.initialExpr()));
+            return (path.isAbsolute() && path.initialExpr() == null)
+                    || (path.initialExpr() != null && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(path.initialExpr())));
         }
         if (path.initialExpr() != null && requireDirect && !XPathBytecodeCompiler.canEmitDirect(path.initialExpr())) {
             return false;
