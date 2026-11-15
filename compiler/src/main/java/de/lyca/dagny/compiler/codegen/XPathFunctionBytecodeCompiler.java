@@ -1,6 +1,5 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
 import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
@@ -44,14 +43,18 @@ final class XPathFunctionBytecodeCompiler {
         if (fn == null || fn.arguments() == null) {
             return false;
         }
+        if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments())) {
+            return XPathHofBytecodeCompiler.isSupportedPartialFunctionCall(fn, pool, requireDirect);
+        }
         for (XPathNode arg : fn.arguments()) {
-            if (arg instanceof ArgumentPlaceholder) {
-                return false;
-            }
             if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(arg)) {
                 return false;
             }
         }
+        return isKnownCallableTarget(fn, pool);
+    }
+
+    static boolean isKnownCallableTarget(FunctionCallExpr fn, StylesheetConstantPool pool) {
         String effUri = effectiveUri(fn);
         if (effUri == null || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(effUri)) {
             if (XPathSpecialFunctionBytecodeHelper.isSupportedSpecialFunction(effUri, fn.localName(), fn.arguments().size())) {
@@ -108,6 +111,10 @@ final class XPathFunctionBytecodeCompiler {
 
     static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
                                  int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments())) {
+            XPathHofBytecodeCompiler.emitPartialFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
         String effUri = effectiveUri(fn);
         if (XPathSpecialFunctionBytecodeHelper.tryEmitSpecialFunction(cob, fn, effUri, pool, controllerSlot, storeSlot, contextNodeSlot)) {
             return;
@@ -215,7 +222,7 @@ final class XPathFunctionBytecodeCompiler {
 
     static boolean tryEmitFunctionTest(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
                                          int controllerSlot, int storeSlot, int contextNodeSlot) {
-        if (!isSupportedFunction(fn, pool == null)) {
+        if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments()) || !isSupportedFunction(fn, pool, pool == null)) {
             return false;
         }
         if (!FunctionRegistry.FN_URI.equals(effectiveUri(fn))) {

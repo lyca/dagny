@@ -137,6 +137,7 @@ class StaticNameResolverTest {
 
         assertThat(resolved).isInstanceOf(InlineFunctionExpr.class);
         InlineFunctionExpr ife = (InlineFunctionExpr) resolved;
+        assertThat(ife.paramSlots()).containsExactly(0, 1);
 
         BinaryExpr body = (BinaryExpr) ife.body();
         VariableRefExpr refX = (VariableRefExpr) body.left();

@@ -47,6 +47,18 @@ public final class Frame {
         this(null, 16, null, null);
     }
 
+    public static Frame forClosure(Frame parent, Sequence[] capturedSlots, Map<String, Sequence> capturedVars, int minSlots) {
+        int cap = Math.max(16, Math.max(minSlots, capturedSlots != null ? capturedSlots.length : 0));
+        Frame f = new Frame(parent, cap);
+        if (capturedSlots != null && capturedSlots.length > 0) {
+            System.arraycopy(capturedSlots, 0, f.slots, 0, capturedSlots.length);
+        }
+        if (capturedVars != null && !capturedVars.isEmpty()) {
+            f.namedVariables.putAll(capturedVars);
+        }
+        return f;
+    }
+
     /**
      * Parent (enclosing) frame in the call / scope stack.
      */

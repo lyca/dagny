@@ -62,6 +62,20 @@ final class XPathFunctionEvaluator {
             public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
                 Map<String, Sequence> localVars = new HashMap<>(capturedVars);
                 Sequence[] localSlots = capturedSlots != null ? capturedSlots.clone() : null;
+                List<Integer> paramSlots = inlineFn.paramSlots();
+                if (paramSlots != null && !paramSlots.isEmpty()) {
+                    int maxSlot = -1;
+                    for (int s : paramSlots) {
+                        if (s > maxSlot) maxSlot = s;
+                    }
+                    if (maxSlot >= 0) {
+                        if (localSlots == null) {
+                            localSlots = new Sequence[maxSlot + 1];
+                        } else if (maxSlot >= localSlots.length) {
+                            localSlots = Arrays.copyOf(localSlots, maxSlot + 1);
+                        }
+                    }
+                }
                 for (int i = 0; i < inlineFn.paramNames().size(); i++) {
                     String paramName = inlineFn.paramNames().get(i);
                     Sequence argVal = (args != null && i < args.size()) ? args.get(i) : Sequence.empty();
@@ -69,6 +83,12 @@ final class XPathFunctionEvaluator {
                         SequenceType pt = inlineFn.paramTypes().get(i);
                         if (pt != null) {
                             argVal = TypeValidator.validateAndCoerceFunctionParam("parameter $" + paramName, argVal, pt);
+                        }
+                    }
+                    if (paramSlots != null && i < paramSlots.size()) {
+                        int slot = paramSlots.get(i);
+                        if (slot >= 0 && localSlots != null) {
+                            localSlots[slot] = argVal;
                         }
                     }
                     localVars.put(paramName, argVal);

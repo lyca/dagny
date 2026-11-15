@@ -36,6 +36,10 @@ public final class FunctionLookupRuntimeHelper {
     public static final String XSL_URI = "http://www.w3.org/1999/XSL/Transform";
     private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
 
+    public interface FocusContextAdapter extends DynamicCallContext {
+        FocusSnapshot toFocusSnapshot();
+    }
+
     /**
      * Immutable focus snapshot captured at lookup or call site for dynamic invocation.
      */
@@ -457,6 +461,11 @@ public final class FunctionLookupRuntimeHelper {
                     }) : null;
             case "concat" -> arity >= 2 ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
                     (args, cc) -> BuiltInFunctions.concat(args != null ? args.toArray(Sequence[]::new) : new Sequence[0])) : null;
+            case "function-lookup" -> arity == 2 ? namedItem("fn", FunctionRegistry.FN_URI, local, 2,
+                    (args, cc) -> {
+                        FocusSnapshot eff = isLookup ? ((cc instanceof FocusSnapshot fs) ? fs : focus) : focusFromCallContext(cc, focus);
+                        return lookup(eff, argAt(args, 0), argAt(args, 1), inScopeNs);
+                    }) : null;
             case "unparsed-text" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
                     (args, cc) -> ContextFunctionRuntimeHelper.fnUnparsedText2(effCtrl, argAt(args, 0), args != null && args.size() > 1 ? args.get(1) : null)) : null;
             case "unparsed-text-lines" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
@@ -489,6 +498,12 @@ public final class FunctionLookupRuntimeHelper {
     }
 
     private static FocusSnapshot focusFromCallContext(DynamicCallContext cc, FocusSnapshot fallback) {
+        if (cc instanceof FocusSnapshot fs) {
+            return fs;
+        }
+        if (cc instanceof FocusContextAdapter adapter) {
+            return adapter.toFocusSnapshot();
+        }
         Controller ctrl = fallback != null ? fallback.controller() : Controller.current();
         if (ctrl == null) {
             return fallback != null ? fallback.withoutFocus() : null;

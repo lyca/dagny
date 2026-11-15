@@ -222,12 +222,14 @@ public final class StaticNameResolver {
 
     private InlineFunctionExpr resolveInlineFunctionExpr(InlineFunctionExpr ife, StaticVariableScope scope) {
         StaticVariableScope childScope = scope.createChildScope();
+        List<Integer> paramSlots = new ArrayList<>(ife.paramNames().size());
         for (String param : ife.paramNames()) {
             StructuredQName paramQName = parseBindingVarName(param, ife.location());
-            childScope.declareVariable(paramQName);
+            int slot = childScope.declareVariable(paramQName);
+            paramSlots.add(slot);
         }
         XPathNode resolvedBody = resolve(ife.body(), childScope);
-        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), resolvedBody, ife.location(), ife.staticType());
+        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), resolvedBody, ife.location(), ife.staticType(), paramSlots);
     }
 
     private BinaryExpr resolveBinaryExpr(BinaryExpr bin, StaticVariableScope scope) {

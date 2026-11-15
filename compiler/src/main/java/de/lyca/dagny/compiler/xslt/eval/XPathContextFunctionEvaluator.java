@@ -1,26 +1,16 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
-import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
-import de.lyca.dagny.runtime.fn.FunctionRegistry;
-import de.lyca.dagny.runtime.fn.XPathFunction;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
-import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.*;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -41,7 +31,7 @@ final class XPathContextFunctionEvaluator {
     static Sequence evalNameLocalNameOrNamespaceUri(String name, DynamicContext ctx) {
         Item ci = ctx.contextItem();
         if (ci != null) {
-            if (ci instanceof de.lyca.dagny.runtime.xdm.XdmNode xn) {
+            if (ci instanceof XdmNode xn) {
                 if ("name".equals(name)) {
                     return StringValue.of(xn.qName());
                 } else if ("local-name".equals(name)) {
@@ -85,7 +75,7 @@ final class XPathContextFunctionEvaluator {
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:node-name()");
                 }
-                if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+                if (!(ci instanceof XdmNode)) {
                     throw new XsltDynamicError("XPTY0004", "Context item for fn:node-name() must be a node");
                 }
                 return BuiltInFunctions.nodeName(ci);
@@ -122,7 +112,8 @@ final class XPathContextFunctionEvaluator {
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
                 }
-                String s = ci.stringValue(); return IntegerValue.of(s.codePointCount(0, s.length()));
+                String s = ci.stringValue();
+                return IntegerValue.of(s.codePointCount(0, s.length()));
             }
             case "normalize-space": {
                 Item ci = getContextItemOrNode(effCtx);
@@ -140,7 +131,7 @@ final class XPathContextFunctionEvaluator {
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
                 }
-                if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+                if (!(ci instanceof XdmNode)) {
                     throw new XsltDynamicError("XPTY0004", "Context item for fn:base-uri() is not a node");
                 }
                 return BuiltInFunctions.baseUri(Sequence.of(ci));
@@ -150,7 +141,7 @@ final class XPathContextFunctionEvaluator {
                 if (ci == null) {
                     throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
                 }
-                if (!(ci instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
+                if (!(ci instanceof XdmNode)) {
                     throw new XsltDynamicError("XPTY0004", "Context item for fn:document-uri() is not a node");
                 }
                 return BuiltInFunctions.documentUri(Sequence.of(ci));
@@ -319,7 +310,7 @@ final class XPathContextFunctionEvaluator {
                 } else if (keyNode < 0 || keyStore == null) {
                     throw new XsltDynamicError("XTDE1270", "Context item is absent for key()");
                 }
-                Sequence keyName = (args != null && args.size() > 0) ? args.get(0) : Sequence.empty();
+                Sequence keyName = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
                 Sequence keyValue = (args != null && args.size() > 1) ? args.get(1) : Sequence.empty();
                 return TransformRuntime.lookupKey(keyStore, keyNode, keyName, keyValue, null);
             }
@@ -335,8 +326,9 @@ final class XPathContextFunctionEvaluator {
                 }
                 String accName = arg0.head().stringValue();
                 if (effCtx.contextItem() instanceof StreamedNodeItem || (effCtx.controller() != null && effCtx.controller().hasStreamContext())) {
-                    return effCtx.controller() != null && effCtx.controller().hasStreamContext() ?
-                            effCtx.controller().streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
+                    return effCtx.controller() != null && effCtx.controller().hasStreamContext()
+                            ? effCtx.controller().streamContext().getAccumulatorValue(accName, isAfter)
+                            : Sequence.empty();
                 }
                 NodeStore currStore = effCtx.store();
                 int currNode = effCtx.contextNode();
@@ -361,607 +353,15 @@ final class XPathContextFunctionEvaluator {
     }
 
     static FunctionItem evalNamedFunctionRef(NamedFunctionRefExpr namedRef, DynamicContext ctx) {
-        String name = namedRef.functionName();
-        int arity = namedRef.arity();
-        String prefix = null;
-        String local = name;
-        String uri = null;
-        if (name.startsWith("Q{")) {
-            int close = name.indexOf('}');
-            if (close != -1) {
-                uri = name.substring(2, close);
-                local = name.substring(close + 1);
-            }
-        } else {
-            int colon = name.indexOf(':');
-            if (colon > 0) {
-                prefix = name.substring(0, colon);
-                local = name.substring(colon + 1);
-                if (namedRef.inScopeNamespaces() != null) {
-                    uri = namedRef.inScopeNamespaces().get(prefix);
-                }
-                if (uri == null && ctx != null && ctx.inScopeNamespaces() != null) {
-                    uri = ctx.inScopeNamespaces().get(prefix);
-                }
-                if (uri == null) {
-                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = XPathFunctionHelper.getCurrentStylesheet();
-                    if (sheet != null && sheet.namespaces() != null) {
-                        uri = sheet.namespaces().get(prefix);
-                    }
-                }
-            }
-        }
-        if (uri == null) {
-            if ("xsl".equals(prefix)) uri = "http://www.w3.org/1999/XSL/Transform";
-            else if ("fn".equals(prefix) || "xpath".equals(prefix)) uri = FunctionRegistry.FN_URI;
-            else if ("math".equals(prefix)) uri = FunctionRegistry.MATH_URI;
-            else if ("map".equals(prefix)) uri = FunctionRegistry.MAP_URI;
-            else if ("array".equals(prefix)) uri = FunctionRegistry.ARRAY_URI;
-            else if ("xs".equals(prefix)) uri = FunctionRegistry.XS_URI;
-        }
-        final String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : (uri != null && !uri.isEmpty() ? "" : "fn");
-        final String fLocal = local;
-        final String fUri = uri;
-        boolean isFnNs = FunctionRegistry.FN_URI.equals(uri)
-                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix)));
-        boolean isFnOrXpathNs = FunctionRegistry.FN_URI.equals(uri)
-                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)));
-
-        if (isFnNs && "current".equals(local) && arity == 0) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    throw new XsltDynamicError("XTDE1360", "A dynamic call on current() is not permitted");
-                }
-
-                @Override
-                public int arity() {
-                    return 0;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current");
-                }
-            };
-        }
-        if (isFnNs && "current-group".equals(local) && arity == 0) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    throw new XsltDynamicError("XTDE1061", "A dynamic call on current-group() is not permitted");
-                }
-
-                @Override
-                public int arity() {
-                    return 0;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current-group");
-                }
-            };
-        }
-        if (isFnNs && "current-grouping-key".equals(local) && arity == 0) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    throw new XsltDynamicError("XTDE1071", "A dynamic call on current-grouping-key() is not permitted");
-                }
-
-                @Override
-                public int arity() {
-                    return 0;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "current-grouping-key");
-                }
-            };
-        }
-        if (isFnNs && "current-output-uri".equals(local) && arity == 0) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return Sequence.empty();
-                }
-
-                @Override
-                public int arity() {
-                    return 0;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "current-output-uri");
-                }
-            };
-        }
-
-        if (isFnNs && "regex-group".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return StringValue.EMPTY;
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "regex-group");
-                }
-            };
-        }
-
-        if (isContextDependentFunction(uri, local, arity)) {
-            final String finalUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
-            final String finalPrefix = fPrefix;
-            final String finalLocal = fLocal;
-            final int finalArity = arity;
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return invoke(args, null);
-                }
-
-                @Override
-                public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                    DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx.withoutFocus();
-                    return evalContextDependentFunction(finalUri, finalLocal, finalArity, args, effCtx);
-                }
-
-                @Override
-                public int arity() {
-                    return finalArity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of(finalPrefix, finalUri, finalLocal);
-                }
-            };
-        }
-
-        if (isFnOrXpathNs && "system-property".equals(local) && arity == 1) {
-            final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.systemProperty(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty(), resolvedNs);
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "system-property");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "function-available".equals(local) && (arity == 1 || arity == 2)) {
-            final Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
-            final int finalArity = arity;
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return invoke(args, null);
-                }
-
-                @Override
-                public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                    DynamicContext effCtx = (callContext instanceof DynamicContext dc) ? dc : ctx;
-                    if (effCtx != null && effCtx.isDynamicEvaluation()) {
-                        throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
-                    }
-                    Sequence nameArg = args != null && !args.isEmpty() ? args.get(0) : Sequence.empty();
-                    Sequence arityArg = finalArity == 2 && args != null && args.size() >= 2 ? args.get(1) : null;
-                    return BuiltInFunctions.functionAvailable(nameArg, arityArg, resolvedNs);
-                }
-
-                @Override
-                public int arity() {
-                    return finalArity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "function-available");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "base-uri".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.baseUri(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty());
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "base-uri");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "static-base-uri".equals(local) && arity == 0) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return XPathFunctionEvaluator.evalFunction(new FunctionCallExpr(fPrefix, fLocal, List.of()), ctx);
-                }
-
-                @Override
-                public int arity() {
-                    return 0;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "static-base-uri");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "node-name".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.nodeName(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty());
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "node-name");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "document-uri".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.documentUri(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty());
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "document-uri");
-                }
-            };
-        }
-        if (isFnOrXpathNs && "nilled".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.nilled(args != null && !args.isEmpty() ? args.get(0) : Sequence.empty());
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "nilled");
-                }
-            };
-        }
-        if (isFnNs && "root".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    Sequence arg = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                    if (arg == null || arg.isEmpty()) return Sequence.empty();
-                    Item item = arg.head();
-                    if (item instanceof NodeItem ni) {
-                        return NodeItem.of(ni.nodeStore(), XPathFunctionEvaluator.getRootNode(ni.nodeStore(), ni.nodeId()));
-                    } else if (item instanceof StreamedNodeItem sni) {
-                        return new StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
-                    }
-                    throw new XsltDynamicError("XPTY0004", "Argument to fn:root() is not a node: " + item);
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "root");
-                }
-            };
-        }
-        if (isFnNs && "path".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    Sequence arg = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                    if (arg == null || arg.isEmpty()) return Sequence.empty();
-                    Item item = arg.head();
-                    if (!(item instanceof NodeItem ni)) {
-                        throw new XsltDynamicError("XPTY0004", "Argument to fn:path() is not a node: " + item);
-                    }
-                    return XPathNodePathEvaluator.evalPathForNode(ni.nodeStore(), ni.nodeId());
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "path");
-                }
-            };
-        }
-        if (isFnNs && "unparsed-text".equals(local) && (arity == 1 || arity == 2)) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    if (args == null || args.isEmpty()) return Sequence.empty();
-                    Sequence hrefSeq = args.get(0);
-                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-                    String href = hrefSeq.head().stringValue();
-                    String enc = null;
-                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
-                        enc = args.get(1).head().stringValue();
-                    }
-                    return TransformRuntime.unparsedText(href, enc);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text");
-                }
-            };
-        }
-        if (isFnNs && "unparsed-text-lines".equals(local) && (arity == 1 || arity == 2)) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    if (args == null || args.isEmpty()) return Sequence.empty();
-                    Sequence hrefSeq = args.get(0);
-                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-                    String href = hrefSeq.head().stringValue();
-                    String enc = null;
-                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
-                        enc = args.get(1).head().stringValue();
-                    }
-                    return TransformRuntime.unparsedTextLines(href, enc);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text-lines");
-                }
-            };
-        }
-        if (isFnNs && "unparsed-text-available".equals(local) && (arity == 1 || arity == 2)) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    if (args == null || args.isEmpty()) return BooleanValue.FALSE;
-                    Sequence hrefSeq = args.get(0);
-                    if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
-                    String href = hrefSeq.head().stringValue();
-                    String enc = null;
-                    if (args.size() > 1 && args.get(1) != null && !args.get(1).isEmpty()) {
-                        enc = args.get(1).head().stringValue();
-                    }
-                    return TransformRuntime.unparsedTextAvailable(href, enc);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "unparsed-text-available");
-                }
-            };
-        }
-        if (isFnNs && "json-doc".equals(local) && (arity == 1 || arity == 2)) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    if (args == null || args.isEmpty()) return Sequence.empty();
-                    Sequence hrefSeq = args.get(0);
-                    if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-                    String href = hrefSeq.head().stringValue();
-                    Sequence options = args.size() > 1 ? args.get(1) : Sequence.empty();
-                    Sequence textSeq = TransformRuntime.unparsedText(href, null);
-                    if (textSeq.isEmpty()) return Sequence.empty();
-                    return BuiltInFunctions.parseJson(textSeq, options);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "json-doc");
-                }
-            };
-        }
-        if (isFnNs && "stream-available".equals(local) && arity == 1) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    if (args == null || args.isEmpty()) return BooleanValue.FALSE;
-                    Sequence hrefSeq = args.get(0);
-                    if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
-                    String href = hrefSeq.head().stringValue();
-                    return TransformRuntime.unparsedTextAvailable(href, null);
-                }
-
-                @Override
-                public int arity() {
-                    return 1;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", "http://www.w3.org/2005/xpath-functions", "stream-available");
-                }
-            };
-        }
-        if ("concat".equals(local) && isFnNs && arity >= 2) {
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return BuiltInFunctions.concat(args != null ? args.toArray(Sequence[]::new) : new Sequence[0]);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of("fn", FunctionRegistry.FN_URI, "concat");
-                }
-            };
-        }
-        XPathFunction builtin = uri != null ? XPathEvaluator.FUNCTIONS.lookup(uri, local, arity) : null;
-        if (builtin == null && prefix != null && !prefix.isEmpty()) {
-            builtin = XPathEvaluator.FUNCTIONS.lookup(prefix, local, arity);
-        }
-        if (builtin == null && isFnOrXpathNs) {
-            builtin = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, local, arity);
-        }
-        if (builtin != null) {
-            final XPathFunction finalBuiltin = builtin;
-            String bUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
-            if (uri == null || uri.isEmpty()) {
-                if ("math".equals(prefix)) bUri = FunctionRegistry.MATH_URI;
-                else if ("map".equals(prefix)) bUri = FunctionRegistry.MAP_URI;
-                else if ("array".equals(prefix)) bUri = FunctionRegistry.ARRAY_URI;
-                else if ("xs".equals(prefix)) bUri = FunctionRegistry.XS_URI;
-            }
-            final String finalUri = bUri;
-
-            return new FunctionItem() {
-                @Override
-                public Sequence invoke(List<Sequence> args) {
-                    return invoke(args, null);
-                }
-
-                @Override
-                public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                    if (args != null && args.size() != arity) {
-                        throw new XsltDynamicError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());
-                    }
-                    Sequence[] argArray = args != null ? args.toArray(Sequence[]::new) : new Sequence[0];
-                    return finalBuiltin.call(argArray);
-                }
-
-                @Override
-                public int arity() {
-                    return arity;
-                }
-
-                @Override
-                public QNameValue functionName() {
-                    return QNameValue.of(fPrefix, finalUri, fLocal);
-                }
-            };
-        }
-
-        FunctionDefinition fDef = null;
-        if (uri != null) {
-            fDef = XPathFunctionHelper.getFunctionByQName(uri, local, arity);
-        }
-        if (fDef == null && XPathFunctionHelper.hasFunction(name, arity)) {
-            fDef = XPathFunctionHelper.getFunction(name, arity);
-        }
-        if (fDef == null && (uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix) || "xs".equals(prefix))) {
-            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
-        }
-        if (fDef == null) {
-            throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
-        }
-
-        final FunctionDefinition finalFDef = fDef;
-        return new FunctionItem() {
-            @Override
-            public Sequence invoke(List<Sequence> args) {
-                return invoke(args, null);
-            }
-
-            @Override
-            public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
-                return XPathFunctionHelper.invokeFunction(finalFDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
-            }
-
-            @Override
-            public int arity() {
-                return arity;
-            }
-
-            @Override
-            public QNameValue functionName() {
-                String ns = finalFDef.namespaceUri() != null ? finalFDef.namespaceUri() : (fUri != null ? fUri : "");
-                return QNameValue.of(fPrefix, ns, fLocal);
-            }
-
-            @Override
-            public List<SequenceType> parameterTypes() {
-                return finalFDef != null ? finalFDef.parameterTypes() : null;
-            }
-
-            @Override
-            public SequenceType returnType() {
-                return finalFDef != null ? finalFDef.returnType() : SequenceType.ANY;
-            }
-        };
+        FunctionLookupRuntimeHelper.FocusSnapshot focus = ctx != null
+                ? ctx.toFocusSnapshot()
+                : FunctionLookupRuntimeHelper.FocusSnapshot.capture(null, null, NodeStore.NULL_NODE);
+        Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
+        return FunctionLookupRuntimeHelper.resolveNamedRef(focus, namedRef.functionName(), namedRef.arity(), resolvedNs);
     }
 
     static Sequence evalFunctionLookup(Sequence qnameArg, Sequence arityArg, DynamicContext ctx) {
-        FunctionLookupRuntimeHelper.FocusSnapshot focus = ctx == null ? null : new FunctionLookupRuntimeHelper.FocusSnapshot(
-                ctx.controller() != null ? ctx.controller() : de.lyca.dagny.runtime.transform.Controller.current(),
-                ctx.store(), ctx.contextNode(), ctx.contextItem(), ctx.position(), ctx.size(),
-                ctx.isExplicitPosition(), ctx.isFocusAbsent(), ctx.isDynamicEvaluation(),
-                ctx.baseUri(), ctx.currentItem(), ctx.currentNode());
+        FunctionLookupRuntimeHelper.FocusSnapshot focus = ctx != null ? ctx.toFocusSnapshot() : null;
         return FunctionLookupRuntimeHelper.lookup(focus, qnameArg, arityArg,
                 XPathFunctionEvaluator.resolveInScopeNamespaces(null, ctx));
     }

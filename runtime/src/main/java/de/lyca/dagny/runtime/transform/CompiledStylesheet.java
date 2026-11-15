@@ -100,6 +100,10 @@ public interface CompiledStylesheet {
         return Sequence.empty();
     }
 
+    default Sequence invokeInlineFunction(int index, Controller controller) {
+        return Sequence.empty();
+    }
+
     default Sequence invokeCompiledBody(int index, Controller controller, NodeStore store, int contextNode) {
         return Sequence.empty();
     }

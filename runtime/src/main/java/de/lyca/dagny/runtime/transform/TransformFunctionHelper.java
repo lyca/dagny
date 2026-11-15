@@ -80,12 +80,14 @@ public final class TransformFunctionHelper {
             ctrl.pushPackageStylesheet(pkg);
         }
         ctrl.enterFocusReset();
+        ctrl.pushStreamContextBarrier();
         ctrl.pushCurrentItemBarrier();
         return prevDynamicEvaluation;
     }
 
     public static void exitFunction(Controller ctrl, boolean prevDynamicEvaluation, boolean hasPackage) {
         ctrl.popPinnedCurrent();
+        ctrl.popStreamContextBarrier();
         ctrl.exitFocusReset();
         if (hasPackage) {
             ctrl.popPackageStylesheet();

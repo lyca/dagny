@@ -117,9 +117,12 @@ class XPathBytecodeCompilerTest {
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("resolve-uri('a.xml')"))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("name()"))).isTrue();
 
-                    // Unsupported built-ins / placeholders / unknown prefixes -> false
+                    // HOF partial function application and named function references compile directly
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr(null, "concat", List.of(ArgumentPlaceholder.INSTANCE, new LiteralExpr(StringValue.of("a")))))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("upper-case#1"))).isTrue();
+
+                    // Unsupported built-ins / unknown prefixes -> false
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr("f", "custom", List.of()))).isFalse();
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, new FunctionCallExpr(null, "concat", List.of(ArgumentPlaceholder.INSTANCE, new LiteralExpr(StringValue.of("a")))))).isFalse();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("xs:bogus('1')"))).isFalse();
 
                     cob.return_();
@@ -185,11 +188,12 @@ class XPathBytecodeCompilerTest {
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("map { 'k': 42 }?k"))).isTrue();
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("?k"))).isTrue();
 
-                    // Unsupported AST node falls back
+                    // Dynamic function call compiles directly; inline function without pool falls back in tryEmitDirect
                     de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr dynCall =
                             new de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr(
                                     new VariableRefExpr(StructuredQName.of("", "", "fn"), 1), List.of());
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, dynCall)).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, dynCall)).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("function($x) { $x + 1 }"))).isFalse();
 
                     // Simple path steps
                     StepExpr childStar = new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());
@@ -427,5 +431,62 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("elAvail=\"true\"");
         assertThat(out).contains("tpAvail=\"true\"");
         assertThat(out).contains("defColl=\"true\"");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates HOF constructs (inline closures, named refs, dynamic calls, partial application)")
+    void testCompiledHigherOrderFunctions() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:fn="http://www.w3.org/2005/xpath-functions"
+                                xmlns:math="http://www.w3.org/2005/xpath-functions/math"
+                                xmlns:my="urn:test:my"
+                                exclude-result-prefixes="xs fn math my">
+                    <xsl:function name="my:triple" as="xs:integer">
+                        <xsl:param name="v" as="xs:integer"/>
+                        <xsl:sequence select="$v * 3"/>
+                    </xsl:function>
+                    <xsl:template match="/doc">
+                        <out>
+                            <inlineBasic><xsl:value-of select="let $add := function($a as xs:integer, $b as xs:integer) as xs:integer { $a + $b } return $add(10, 32)"/></inlineBasic>
+                            <closure><xsl:value-of select="let $factor := 10 return let $mk := function($offset as xs:integer) { function($x as xs:integer) { $x * $factor + $offset } } return $mk(5)(3)"/></closure>
+                            <shadow><xsl:value-of select="string-join((let $x := 100, $f := function($x as xs:integer) { $x + 1 } return ($f(5), $x)) ! string(.), ',')"/></shadow>
+                            <namedUpper><xsl:value-of select="let $u := fn:upper-case#1 return $u('dagny')"/></namedUpper>
+                            <namedMath><xsl:value-of select="let $sq := math:sqrt#1 return $sq(81)"/></namedMath>
+                            <namedUser><xsl:value-of select="(my:triple#1)(7)"/></namedUser>
+                            <dynLookup><xsl:value-of select="let $m := map { 'k': 'v' }, $a := [10, 20, 30] return concat($m('k'), ':', $a(2))"/></dynLookup>
+                            <partialFn><xsl:value-of select="let $bang := concat(?, '!') return $bang('ok')"/></partialFn>
+                            <partialDyn><xsl:value-of select="let $add := function($a as xs:integer, $b as xs:integer) { $a + $b } return $add(?, 10)(5)"/></partialDyn>
+                            <partialMap><xsl:value-of select="string-join(for-each(('a', 'b'), concat(?, '!')), ',')"/></partialMap>
+                            <hofEach><xsl:value-of select="string-join(for-each(1 to 4, function($i) { string($i * 2) }), ',')"/></hofEach>
+                            <hofFilter><xsl:value-of select="string-join(filter(('alpha', 'be', 'gamma'), function($s) { string-length($s) gt 2 }) ! upper-case(.), ',')"/></hofFilter>
+                            <hofFold><xsl:value-of select="fold-left(1 to 5, 0, function($acc, $n) { $acc + $n })"/></hofFold>
+                            <hofSort><xsl:value-of select="string-join(sort(('c', 'a', 'b')), '')"/></hofSort>
+                            <fnLookup><xsl:value-of select="function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'concat'), 2)('x', 'y')"/></fnLookup>
+                            <ctxItemInClosure><xsl:value-of select="item[1]/((let $f := function($n) { concat($n/@code, '=', $n) } return $f(.)))"/></ctxItemInClosure>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc><item code=\"a\">one</item></doc>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<inlineBasic>42</inlineBasic>");
+        assertThat(out).contains("<closure>35</closure>");
+        assertThat(out).contains("<shadow>6,100</shadow>");
+        assertThat(out).contains("<namedUpper>DAGNY</namedUpper>");
+        assertThat(out).contains("<namedMath>9</namedMath>");
+        assertThat(out).contains("<namedUser>21</namedUser>");
+        assertThat(out).contains("<dynLookup>v:20</dynLookup>");
+        assertThat(out).contains("<partialFn>ok!</partialFn>");
+        assertThat(out).contains("<partialDyn>15</partialDyn>");
+        assertThat(out).contains("<partialMap>a!,b!</partialMap>");
+        assertThat(out).contains("<hofEach>2,4,6,8</hofEach>");
+        assertThat(out).contains("<hofFilter>ALPHA,GAMMA</hofFilter>");
+        assertThat(out).contains("<hofFold>15</hofFold>");
+        assertThat(out).contains("<hofSort>abc</hofSort>");
+        assertThat(out).contains("<fnLookup>xy</fnLookup>");
+        assertThat(out).contains("<ctxItemInClosure>a=one</ctxItemInClosure>");
     }
 }

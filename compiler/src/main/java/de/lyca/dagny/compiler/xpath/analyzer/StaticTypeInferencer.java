@@ -487,17 +487,23 @@ public final class StaticTypeInferencer {
 
     private FunctionCallExpr inferFunctionCall(FunctionCallExpr fn, StaticTypeScope scope) {
         List<XPathNode> inferredArgs = new ArrayList<>(fn.arguments().size());
+        boolean hasPlaceholder = false;
         for (XPathNode arg : fn.arguments()) {
-            inferredArgs.add(infer(arg, scope));
+            XPathNode inferred = infer(arg, scope);
+            if (inferred instanceof ArgumentPlaceholder) {
+                hasPlaceholder = true;
+            }
+            inferredArgs.add(inferred);
         }
 
         String uri = fn.namespaceUri() != null ? fn.namespaceUri() : "";
         String local = fn.localName();
         int arity = inferredArgs.size();
 
-        validateStandardFunctionArguments(uri, local, inferredArgs, fn.location());
-
-        SequenceType returnType = functionRegistry.lookupReturnType(uri, local, arity);
+        if (!hasPlaceholder) {
+            validateStandardFunctionArguments(uri, local, inferredArgs, fn.location());
+        }
+        SequenceType returnType = hasPlaceholder ? SequenceType.FUNCTION : functionRegistry.lookupReturnType(uri, local, arity);
         return new FunctionCallExpr(fn.prefix(), local, inferredArgs, fn.namespaceUri(), fn.location(), returnType, fn.inScopeNamespaces());
     }
 
@@ -547,7 +553,7 @@ public final class StaticTypeInferencer {
                 ? new SequenceType(new TypedFunctionTest(ife.paramTypes(), ife.returnType()), Occurrence.EXACTLY_ONE)
                 : SequenceType.FUNCTION;
 
-        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), body, ife.location(), fnType);
+        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), body, ife.location(), fnType, ife.paramSlots());
     }
 
     private DynamicFunctionCallExpr inferDynamicFunctionCall(DynamicFunctionCallExpr dfc, StaticTypeScope scope) {
@@ -559,12 +565,19 @@ public final class StaticTypeInferencer {
         }
 
         List<XPathNode> args = new ArrayList<>(dfc.arguments().size());
+        boolean hasPlaceholder = false;
         for (XPathNode arg : dfc.arguments()) {
-            args.add(infer(arg, scope));
+            XPathNode inferred = infer(arg, scope);
+            if (inferred instanceof ArgumentPlaceholder) {
+                hasPlaceholder = true;
+            }
+            args.add(inferred);
         }
 
         SequenceType retType = SequenceType.ITEM_STAR;
-        if (ft.itemType() instanceof TypedFunctionTest tft) {
+        if (hasPlaceholder) {
+            retType = SequenceType.FUNCTION;
+        } else if (ft.itemType() instanceof TypedFunctionTest tft) {
             retType = tft.returnType();
         }
         return new DynamicFunctionCallExpr(fnExpr, args, dfc.location(), retType);

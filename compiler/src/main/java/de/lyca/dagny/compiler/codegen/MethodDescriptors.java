@@ -32,6 +32,12 @@ final class MethodDescriptors {
     static final MethodTypeDesc MTD_INVOKE_FUNCTION = MethodTypeDesc.of(
             CD_SEQUENCE, ConstantDescs.CD_int, CD_CONTROLLER, CD_SEQUENCE_ARRAY);
 
+    static final MethodTypeDesc MTD_INLINE_FUNCTION = MethodTypeDesc.of(
+            CD_SEQUENCE, CD_CONTROLLER);
+
+    static final MethodTypeDesc MTD_INVOKE_INLINE_FUNCTION = MethodTypeDesc.of(
+            CD_SEQUENCE, ConstantDescs.CD_int, CD_CONTROLLER);
+
     private MethodDescriptors() {}
 
     static String binaryOpMethodName(BinaryOp op) {

@@ -89,6 +89,12 @@ final class XPathAstAnalysis {
                 for (XPathNode arg : a.functionCall().arguments()) if (needsIterationPush(arg, hasPool)) yield true;
                 yield false;
             }
+            case DynamicFunctionCallExpr dfc -> {
+                if (needsIterationPush(dfc.functionExpr(), hasPool)) yield true;
+                for (XPathNode arg : dfc.arguments()) if (needsIterationPush(arg, hasPool)) yield true;
+                yield false;
+            }
+            case NamedFunctionRefExpr _, InlineFunctionExpr _, ArgumentPlaceholder _ -> false;
             case MapConstructorExpr m -> {
                 for (var e : m.entries()) if (needsIterationPush(e.key(), hasPool) || needsIterationPush(e.value(), hasPool)) yield true;
                 yield false;
@@ -208,6 +214,11 @@ final class XPathAstAnalysis {
             }
             case SimpleMapExpr m -> hasStreamingSensitiveAxis(m.left()) || hasStreamingSensitiveAxis(m.right());
             case ArrowExpr a -> hasStreamingSensitiveAxis(a.target()) || hasStreamingSensitiveAxis(a.functionCall());
+            case DynamicFunctionCallExpr dfc -> {
+                if (hasStreamingSensitiveAxis(dfc.functionExpr())) yield true;
+                for (XPathNode arg : dfc.arguments()) if (hasStreamingSensitiveAxis(arg)) yield true;
+                yield false;
+            }
             case MapConstructorExpr m -> {
                 for (var e : m.entries()) if (hasStreamingSensitiveAxis(e.key()) || hasStreamingSensitiveAxis(e.value())) yield true;
                 yield false;
@@ -228,7 +239,8 @@ final class XPathAstAnalysis {
             case FilterExpr _ -> hasStreamingSensitiveAxis(node);
             case IfExpr _, FunctionCallExpr _, LetExpr _, ForExpr _, QuantifiedExpr _, SequenceConstructorExpr _,
                  InstanceOfExpr _, TreatExpr _, CastExpr _, CastableExpr _,
-                 SimpleMapExpr _, ArrowExpr _, MapConstructorExpr _, ArrayConstructorExpr _, LookupExpr _ -> hasStreamingSensitiveAxis(node);
+                 SimpleMapExpr _, ArrowExpr _, DynamicFunctionCallExpr _,
+                 MapConstructorExpr _, ArrayConstructorExpr _, LookupExpr _ -> hasStreamingSensitiveAxis(node);
             case BinaryExpr b -> hasStreamingSensitiveAxis(b.left()) || hasStreamingSensitiveAxis(b.right());
             case UnaryExpr u -> hasStreamingSensitiveAxis(u.operand());
             default -> false;

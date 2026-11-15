@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.transform.MapArrayRuntimeHelper;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Frame;
+import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
@@ -44,7 +45,7 @@ public final class XPathEvaluator {
             boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation,
             String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext,
             Sequence[] slots, boolean insideFunctionItem, Map<String, String> inScopeNamespaces
-    ) implements DynamicCallContext {
+    ) implements FunctionLookupRuntimeHelper.FocusContextAdapter {
         public DynamicContext {
             if (vars == null) {
                 vars = Collections.emptyMap();
@@ -74,6 +75,19 @@ public final class XPathEvaluator {
                 return NodeItem.of(store, currentNode);
             }
             return contextItem();
+        }
+
+        @Override
+        public FunctionLookupRuntimeHelper.FocusSnapshot toFocusSnapshot() {
+            Controller effCtrl = this.controller != null ? this.controller : Controller.current();
+            if (this.isFocusAbsent) {
+                return new FunctionLookupRuntimeHelper.FocusSnapshot(
+                        effCtrl, this.store, NodeStore.NULL_NODE, null, 0, 0, false,
+                        true, this.isDynamicEvaluation, this.baseUri, null, NodeStore.NULL_NODE);
+            }
+            return new FunctionLookupRuntimeHelper.FocusSnapshot(
+                    effCtrl, this.store, this.contextNode, contextItem(), this.position, this.size,
+                    this.isExplicitPosition, false, this.isDynamicEvaluation, this.baseUri, currentItem(), this.currentNode);
         }
         public DynamicContext(Controller controller, NodeStore store, int contextNode, int position, int size, Map<String, Sequence> vars, Item contextItem, int currentNode, Item currentItem, boolean isExplicitPosition, boolean isFocusAbsent, boolean isDynamicEvaluation, String baseUri, boolean isSchemaAware, String defaultCollation, boolean isStaticContext, Sequence[] slots, boolean insideFunctionItem) {
             this(controller, store, contextNode, position, size, vars, contextItem, currentNode, currentItem, isExplicitPosition, isFocusAbsent, isDynamicEvaluation, baseUri, isSchemaAware, defaultCollation, isStaticContext, slots, insideFunctionItem, null);

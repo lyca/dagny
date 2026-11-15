@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
@@ -32,6 +33,9 @@ public final class StylesheetConstantPool {
     private final Set<String> ambiguousFunctionKeys = new HashSet<>();
     private Map<String, String> stylesheetNamespaces = Map.of();
     private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
+    private ClassDesc inlineOwnerClass;
+    private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
+    private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
 
     public void setSortBodyIndices(IdentityHashMap<SortInstruction, Integer> indices) {
         this.sortBodyIndices = indices != null ? indices : new IdentityHashMap<>();
@@ -43,6 +47,39 @@ public final class StylesheetConstantPool {
 
     Map<String, String> stylesheetNamespaces() {
         return stylesheetNamespaces;
+    }
+
+    void enableInlineFunctions(ClassDesc ownerClass) {
+        this.inlineOwnerClass = ownerClass;
+        this.inlineFunctionIndexMap.clear();
+        this.inlineFunctions.clear();
+    }
+
+    boolean hasInlineFunctionSupport() {
+        return inlineOwnerClass != null;
+    }
+
+    int registerInlineFunction(InlineFunctionExpr expr) {
+        Objects.requireNonNull(expr, "InlineFunctionExpr cannot be null");
+        if (inlineOwnerClass == null) {
+            throw new IllegalStateException("Inline function compilation is not enabled");
+        }
+        Integer existing = inlineFunctionIndexMap.get(expr);
+        if (existing != null) {
+            return existing;
+        }
+        int index = inlineFunctions.size();
+        inlineFunctions.add(expr);
+        inlineFunctionIndexMap.put(expr, index);
+        return index;
+    }
+
+    int inlineFunctionCount() {
+        return inlineFunctions.size();
+    }
+
+    InlineFunctionExpr inlineFunctionAt(int index) {
+        return inlineFunctions.get(index);
     }
 
     public void enableCompiledFunctions(ClassDesc ownerClass, List<FunctionDefinition> functions, Map<String, String> namespaces) {

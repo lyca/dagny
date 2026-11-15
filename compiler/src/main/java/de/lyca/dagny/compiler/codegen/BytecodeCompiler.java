@@ -158,6 +158,7 @@ public final class BytecodeCompiler {
         XPathNode attributeAst = XPathParser.parse("@*");
         ChunkManager chunkManager = new ChunkManager();
         constantPool.enableCompiledFunctions(thisClass, stylesheet.functions(), stylesheet.namespaces());
+        constantPool.enableInlineFunctions(thisClass);
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
@@ -893,17 +894,64 @@ public final class BytecodeCompiler {
                 emitLoadConstant(cob, execIdx, cdExecutable);
                 cob.areturn();
             });
-            while (chunkManager.hasPendingChunks()) {
-                ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
-                clb.withMethodBody(chunk.name(), templateType, ClassFile.ACC_PRIVATE, cob -> {
-                    if (chunk.emitter() != null) {
-                        chunk.emitter().emit(cob);
-                    } else {
-                        InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
-                    }
-                    cob.return_();
-                });
+            int processedInline = 0;
+            while (chunkManager.hasPendingChunks() || processedInline < constantPool.inlineFunctionCount()) {
+                while (chunkManager.hasPendingChunks()) {
+                    ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
+                    clb.withMethodBody(chunk.name(), templateType, ClassFile.ACC_PRIVATE, cob -> {
+                        if (chunk.emitter() != null) {
+                            chunk.emitter().emit(cob);
+                        } else {
+                            InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
+                        }
+                        cob.return_();
+                    });
+                }
+                while (processedInline < constantPool.inlineFunctionCount()) {
+                    int fnIdx = processedInline++;
+                    InlineFunctionExpr ife = constantPool.inlineFunctionAt(fnIdx);
+                    clb.withMethodBody("inlineFn_" + fnIdx, MethodDescriptors.MTD_INLINE_FUNCTION, ClassFile.ACC_PRIVATE, cob -> {
+                        int storeSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                        cob.aconst_null();
+                        cob.astore(storeSlot);
+                        int contextNodeSlot = cob.allocateLocal(TypeKind.INT);
+                        cob.iconst_m1();
+                        cob.istore(contextNodeSlot);
+                        XPathBytecodeCompiler.emitXPathEvaluation(cob, ife.body(), constantPool, 1, storeSlot, contextNodeSlot);
+                        cob.areturn();
+                    });
+                }
             }
+
+            // Synthesize invokeInlineFunction(int, Controller)Sequence
+            clb.withMethodBody("invokeInlineFunction", MethodDescriptors.MTD_INVOKE_INLINE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
+                int count = constantPool.inlineFunctionCount();
+                if (count == 0) {
+                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                    cob.areturn();
+                    return;
+                }
+                Label defLabel = cob.newLabel();
+                List<SwitchCase> cases = new ArrayList<>(count);
+                Map<Integer, Label> caseLabels = new HashMap<>();
+                for (int i = 0; i < count; i++) {
+                    Label l = cob.newLabel();
+                    caseLabels.put(i, l);
+                    cases.add(SwitchCase.of(i, l));
+                }
+                cob.iload(1); // index
+                cob.tableswitch(0, count - 1, defLabel, cases);
+                for (int i = 0; i < count; i++) {
+                    cob.labelBinding(caseLabels.get(i));
+                    cob.aload(0); // this
+                    cob.aload(2); // controller
+                    cob.invokevirtual(thisClass, "inlineFn_" + i, MethodDescriptors.MTD_INLINE_FUNCTION);
+                    cob.areturn();
+                }
+                cob.labelBinding(defLabel);
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
+            });
         });
     }
 

@@ -622,7 +622,7 @@ public final class ConstantFolder {
     }
 
     private XPathNode foldInlineFunction(InlineFunctionExpr ife) {
-        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), fold(ife.body()), ife.location(), ife.staticType());
+        return new InlineFunctionExpr(ife.paramNames(), ife.paramTypes(), ife.returnType(), fold(ife.body()), ife.location(), ife.staticType(), ife.paramSlots());
     }
 
     private XPathNode foldDynamicFunctionCall(DynamicFunctionCallExpr dfc) {

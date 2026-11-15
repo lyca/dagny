@@ -654,4 +654,30 @@ class XPathBytecodeEquivalenceTest {
         controller.pushBaseUri("https://example.org/base/doc.xml");
         assertResolvedEquivalent(expr);
     }
+
+    // --- Higher-Order Functions (Step 8.4) ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "(fn:upper-case#1)('dagny')",
+            "(concat#2)('a', 'b')",
+            "(math:sqrt#1)(81)",
+            "(xs:integer#1)('42')",
+            "upper-case#1 => function-arity()",
+            "string(function-name(fn:concat#2))",
+            "(map { 'a': 10, 'b': 20 })('b')",
+            "([100, 200, 300])(2)",
+            "let $m := map { 'k': 7 } return $m('k')",
+            "let $f := upper-case#1 return $f('abc')",
+            "concat(?, '!')('hi')",
+            "concat('pre-', ?, '-post')('mid')",
+            "substring(?, 2, 3)('abcdef')",
+            "let $p := concat('hi-', ?) return $p('world')",
+            "for-each((1, 2, 3), concat('v', ?))",
+            "let $f := concat#2 return $f(?, '!')('yo')"
+    })
+    @DisplayName("Named function refs, dynamic function calls, and partial application match interpreter")
+    void testHigherOrderFunctionsEquivalence(String expr) throws Throwable {
+        assertResolvedEquivalent(expr);
+    }
 }

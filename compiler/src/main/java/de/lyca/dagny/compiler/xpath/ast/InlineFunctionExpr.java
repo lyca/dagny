@@ -15,7 +15,8 @@ public record InlineFunctionExpr(
         SequenceType returnType,
         XPathNode body,
         SourceLocation location,
-        SequenceType staticType
+        SequenceType staticType,
+        List<Integer> paramSlots
 ) implements XPathNode {
 
     public InlineFunctionExpr {
@@ -23,18 +24,24 @@ public record InlineFunctionExpr(
         paramTypes = paramTypes == null ? List.of() : List.copyOf(paramTypes);
         location = location != null ? location : SourceLocation.UNKNOWN;
         staticType = staticType != null ? staticType : SequenceType.FUNCTION;
+        paramSlots = paramSlots == null ? List.of() : List.copyOf(paramSlots);
+    }
+
+    public InlineFunctionExpr(List<String> paramNames, List<SequenceType> paramTypes, SequenceType returnType,
+                              XPathNode body, SourceLocation location, SequenceType staticType) {
+        this(paramNames, paramTypes, returnType, body, location, staticType, List.of());
     }
 
     public InlineFunctionExpr(List<String> paramNames, List<SequenceType> paramTypes, SequenceType returnType, XPathNode body, SourceLocation location) {
-        this(paramNames, paramTypes, returnType, body, location, SequenceType.FUNCTION);
+        this(paramNames, paramTypes, returnType, body, location, SequenceType.FUNCTION, List.of());
     }
 
     public InlineFunctionExpr(List<String> paramNames, List<SequenceType> paramTypes, SequenceType returnType, XPathNode body) {
-        this(paramNames, paramTypes, returnType, body, SourceLocation.UNKNOWN, SequenceType.FUNCTION);
+        this(paramNames, paramTypes, returnType, body, SourceLocation.UNKNOWN, SequenceType.FUNCTION, List.of());
     }
 
     public InlineFunctionExpr(List<String> paramNames, XPathNode body) {
-        this(paramNames, null, null, body, SourceLocation.UNKNOWN, SequenceType.FUNCTION);
+        this(paramNames, null, null, body, SourceLocation.UNKNOWN, SequenceType.FUNCTION, List.of());
     }
 
     @Override

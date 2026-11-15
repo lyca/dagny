@@ -7,16 +7,19 @@ import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.CastExpr;
 import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
 import de.lyca.dagny.compiler.xpath.ast.ForExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
 import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
 import de.lyca.dagny.compiler.xpath.ast.LetExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
@@ -73,6 +76,8 @@ public final class XPathBytecodeCompiler {
             case SequenceConstructorExpr seq -> XPathCoreBytecodeHelper.allArgsSupported(seq.items());
             case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, true);
             case ArrowExpr arrow -> XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, true);
+            case DynamicFunctionCallExpr dfc -> XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, true);
+            case NamedFunctionRefExpr nfr -> XPathHofBytecodeCompiler.isSupportedNamedRef(nfr);
             case MapConstructorExpr mce -> XPathMapArrayBytecodeCompiler.isSupportedMapConstructor(mce, true);
             case ArrayConstructorExpr ace -> XPathMapArrayBytecodeCompiler.isSupportedArrayConstructor(ace, true);
             case LookupExpr lke -> XPathMapArrayBytecodeCompiler.isSupportedLookup(lke, true);
@@ -192,6 +197,9 @@ public final class XPathBytecodeCompiler {
             case UnaryExpr _, IfExpr _, SequenceConstructorExpr _ -> true;
             case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, requireDirect);
             case ArrowExpr arrow -> XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, pool, requireDirect);
+            case DynamicFunctionCallExpr dfc -> XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, requireDirect);
+            case NamedFunctionRefExpr nfr -> XPathHofBytecodeCompiler.isSupportedNamedRef(nfr);
+            case InlineFunctionExpr ife -> XPathHofBytecodeCompiler.isSupportedInlineFunction(ife, pool);
             case MapConstructorExpr mce -> XPathMapArrayBytecodeCompiler.isSupportedMapConstructor(mce, requireDirect);
             case ArrayConstructorExpr ace -> XPathMapArrayBytecodeCompiler.isSupportedArrayConstructor(ace, requireDirect);
             case LookupExpr lke -> XPathMapArrayBytecodeCompiler.isSupportedLookup(lke, requireDirect);
@@ -247,6 +255,18 @@ public final class XPathBytecodeCompiler {
         }
         if (node instanceof ArrowExpr arrow && XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, pool, pool == null)) {
             XPathFunctionBytecodeCompiler.emitArrow(cob, arrow, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof DynamicFunctionCallExpr dfc && XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, pool == null)) {
+            XPathHofBytecodeCompiler.emitDynamicCall(cob, dfc, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof NamedFunctionRefExpr nfr && XPathHofBytecodeCompiler.isSupportedNamedRef(nfr)) {
+            XPathHofBytecodeCompiler.emitNamedRef(cob, nfr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (node instanceof InlineFunctionExpr ife && XPathHofBytecodeCompiler.isSupportedInlineFunction(ife, pool)) {
+            XPathHofBytecodeCompiler.emitInlineFunction(cob, ife, pool, controllerSlot);
             return;
         }
         if (node instanceof MapConstructorExpr mce && XPathMapArrayBytecodeCompiler.isSupportedMapConstructor(mce, pool == null)) {

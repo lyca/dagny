@@ -198,6 +198,7 @@ public final class Controller {
     private Map<String, String> stylesheetNamespaces;
     private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
     private final Deque<StreamContext> streamContextStack = new ArrayDeque<>();
+    private final Deque<Integer> streamContextBarrierStack = new ArrayDeque<>();
     private NamePool namePool;
     private final Deque<Boolean> streamCopyElementStack = new ArrayDeque<>();
 
@@ -524,9 +525,19 @@ public final class Controller {
 
     public void setStylesheetNamespaces(Map<String, String> namespaces) { this.stylesheetNamespaces = namespaces; }
 
-    public StreamContext streamContext() { return streamContextStack.peek(); }
+    public void pushStreamContextBarrier() {
+        streamContextBarrierStack.push(streamContextStack.size());
+    }
 
-    public StreamContext getStreamContext() { return streamContextStack.peek(); }
+    public void popStreamContextBarrier() {
+        if (!streamContextBarrierStack.isEmpty()) {
+            streamContextBarrierStack.pop();
+        }
+    }
+
+    public StreamContext streamContext() { return hasStreamContext() ? streamContextStack.peek() : null; }
+
+    public StreamContext getStreamContext() { return streamContext(); }
 
     public void pushStreamContext(StreamContext context) {
         if (context != null) {
@@ -543,7 +554,10 @@ public final class Controller {
         }
     }
 
-    public boolean hasStreamContext() { return !streamContextStack.isEmpty(); }
+    public boolean hasStreamContext() {
+        int barrier = streamContextBarrierStack.isEmpty() ? 0 : streamContextBarrierStack.peek();
+        return streamContextStack.size() > barrier;
+    }
 
     public boolean isStreaming() { return hasStreamContext(); }
 
@@ -1199,6 +1213,12 @@ public final class Controller {
      * Pushes a new execution frame with default slot capacity.
      */
     public Frame pushFrame() { return pushFrame(16); }
+
+    public void pushExistingFrame(Frame frame) {
+        if (frame != null) {
+            frames.push(frame);
+        }
+    }
 
     /**
      * Pops the current execution frame. The root global frame is preserved.
