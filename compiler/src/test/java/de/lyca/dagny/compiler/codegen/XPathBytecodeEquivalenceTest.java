@@ -10,8 +10,10 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -130,6 +132,19 @@ class XPathBytecodeEquivalenceTest {
             } else if (expItem instanceof AtomicItem expAtomic && actItem instanceof AtomicItem actAtomic) {
                 assertThat(actAtomic.stringValue()).as("Atomic stringValue at index " + i + " for [" + expr + "]").isEqualTo(expAtomic.stringValue());
                 assertThat(actAtomic.atomicType()).as("AtomicType at index " + i + " for [" + expr + "]").isEqualTo(expAtomic.atomicType());
+            } else if (expItem instanceof MapItem expMap && actItem instanceof MapItem actMap) {
+                assertThat(actMap.mapSize()).as("Map size at index " + i + " for [" + expr + "]").isEqualTo(expMap.mapSize());
+                var expEntries = expMap.getEntries();
+                var actEntries = actMap.getEntries();
+                for (var entry : expEntries.entrySet()) {
+                    assertThat(actEntries).as("Map key " + entry.getKey() + " for [" + expr + "]").containsKey(entry.getKey());
+                    assertSequencesEqual(entry.getValue(), actEntries.get(entry.getKey()), expr);
+                }
+            } else if (expItem instanceof ArrayItem expArr && actItem instanceof ArrayItem actArr) {
+                assertThat(actArr.arrayLength()).as("Array length at index " + i + " for [" + expr + "]").isEqualTo(expArr.arrayLength());
+                for (int j = 0; j < expArr.arrayLength(); j++) {
+                    assertSequencesEqual(expArr.members().get(j), actArr.members().get(j), expr);
+                }
             } else {
                 assertThat(actItem).as("Item at index " + i + " for [" + expr + "]").isEqualTo(expItem);
             }
@@ -532,5 +547,60 @@ class XPathBytecodeEquivalenceTest {
     @DisplayName("Quantified expressions (some / every) produce identical results between bytecode and interpreter")
     void testQuantifiedEquivalence(String expr) throws Throwable {
         assertResolvedEquivalent(expr);
+    }
+
+    // --- Arrow (=>), Simple Map (!), Map/Array Constructors, and Lookup (?) ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "'  dagny xslt  ' => normalize-space() => upper-case()",
+            "'a,b,c' => tokenize(',') => count()",
+            "'hello' => substring(2, 3)",
+            "(1, 2, 3) ! (. * 10)",
+            "(10, 20, 30) ! concat(., ':', position(), '/', last())",
+            "item ! string(@id)",
+            "item ! (let $id := @id return concat($id, '=', .))",
+            "(1, 2) ! ((10, 20) ! (. + position()))",
+            "item/(concat(@id, ':', .))",
+            "order/item/(if (@id = 'i1') then 'first' else 'second')",
+            "map {}",
+            "map { 'a': 1, 'b': ('x', 'y') }",
+            "map { 'k': total cast as xs:integer }?k",
+            "map { 'a': 10, 'b': 20 }?('b', 'a', 'missing')",
+            "map:size(map { 1: 'one', 2.0: 'two' })",
+            "map { 'outer': map { 'inner': [10, 20, 30] } }?outer?inner?2",
+            "[]",
+            "[1, (2, 3), ()]",
+            "array {}",
+            "array { 1 to 4 }",
+            "array { item ! string(@id) }?*",
+            "[10, 20, 30]?2",
+            "([1, 2], [3, 4])?2",
+            "(map { 'a': 1, 'b': 2 })?*",
+            "(map { 'a': 1 }, map { 'a': 2 }) ! ?a",
+            "(nonexistent)?(1 idiv 0)"
+    })
+    @DisplayName("Arrow, simple map, map/array constructors, and lookup expressions match interpreter")
+    void testMapArrayArrowLookupEquivalence(String expr) throws Throwable {
+        assertResolvedEquivalent(expr);
+    }
+
+    @Test
+    @DisplayName("Map/array/lookup expressions raise matching errors in bytecode and interpreter")
+    void testMapArrayLookupErrors() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("map { 'a': 1, 'a': 2 }"), store, rootElem))
+                .hasMessageContaining("XTDE3365");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("map { (1, 2): 'x' }"), store, rootElem))
+                .hasMessageContaining("XPTY0004");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("[10, 20]?3"), store, rootElem))
+                .hasMessageContaining("FOAY0001");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("42?k"), store, rootElem))
+                .hasMessageContaining("XPTY0004");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("(1, 2) ! b"), store, rootElem))
+                .hasMessageContaining("XPTY0020");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("(1, 2)/(.)"), store, rootElem))
+                .hasMessageContaining("XPTY0019");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("item/(., 1)"), store, rootElem))
+                .hasMessageContaining("XPTY0018");
     }
 }

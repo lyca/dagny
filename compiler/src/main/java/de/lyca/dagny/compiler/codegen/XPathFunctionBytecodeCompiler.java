@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
@@ -11,6 +12,7 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -101,6 +103,31 @@ final class XPathFunctionBytecodeCompiler {
             return STANDARD_FUNCTIONS.contains(effUri, localName, arity);
         }
         return false;
+    }
+
+    static boolean isSupportedArrow(ArrowExpr arrow, boolean requireDirect) {
+        return isSupportedArrow(arrow, null, requireDirect);
+    }
+
+    static boolean isSupportedArrow(ArrowExpr arrow, StylesheetConstantPool pool, boolean requireDirect) {
+        if (arrow == null || arrow.functionCall() == null) {
+            return false;
+        }
+        return isSupportedFunction(asFunctionCall(arrow), pool, requireDirect);
+    }
+
+    static void emitArrow(CodeBuilder cob, ArrowExpr arrow, StylesheetConstantPool pool,
+                          int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitFunctionCall(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    private static FunctionCallExpr asFunctionCall(ArrowExpr arrow) {
+        FunctionCallExpr fn = arrow.functionCall();
+        List<XPathNode> allArgs = new ArrayList<>(fn.arguments().size() + 1);
+        allArgs.add(arrow.target());
+        allArgs.addAll(fn.arguments());
+        return new FunctionCallExpr(fn.prefix(), fn.localName(), allArgs, fn.namespaceUri(),
+                arrow.location(), arrow.staticType(), fn.inScopeNamespaces());
     }
 
     static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
@@ -260,6 +287,12 @@ final class XPathFunctionBytecodeCompiler {
             return true;
         }
         return false;
+    }
+
+    static boolean tryEmitArrowTest(CodeBuilder cob, ArrowExpr arrow, StylesheetConstantPool pool,
+                                    int controllerSlot, int storeSlot, int contextNodeSlot) {
+        return arrow != null && arrow.functionCall() != null
+                && tryEmitFunctionTest(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot);
     }
 
     private static String effectiveUri(FunctionCallExpr fn) {

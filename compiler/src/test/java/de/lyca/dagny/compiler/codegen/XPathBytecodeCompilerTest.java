@@ -172,10 +172,22 @@ class XPathBytecodeCompilerTest {
                     BinaryExpr idiv = new BinaryExpr(BinaryOp.IDIV, slotVar, new LiteralExpr(IntegerValue.of(2)));
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, idiv)).isTrue();
 
-                    // Unsupported AST node falls back
+                    // Simple map, arrow, map/array constructors, and lookup compile directly
                     de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr mapExpr =
                             new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(new ContextItemExpr(), new ContextItemExpr(), false);
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, mapExpr)).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, mapExpr)).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("'abc' => upper-case()"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("map { 'a': 1, 'b': 2 }"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("[1, 2, 3]"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("array { 1 to 3 }"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("map { 'k': 42 }?k"))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("?k"))).isTrue();
+
+                    // Unsupported AST node falls back
+                    de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr dynCall =
+                            new de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr(
+                                    new VariableRefExpr(StructuredQName.of("", "", "fn"), 1), List.of());
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, dynCall)).isFalse();
 
                     // Simple path steps
                     StepExpr childStar = new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());

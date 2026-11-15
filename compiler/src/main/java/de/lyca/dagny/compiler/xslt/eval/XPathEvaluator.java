@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
+import de.lyca.dagny.runtime.transform.MapArrayRuntimeHelper;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Frame;
 import de.lyca.dagny.compiler.xpath.ast.*;
@@ -682,50 +683,25 @@ public final class XPathEvaluator {
 
     private static Sequence evalSimpleMap(XPathNode left, XPathNode right, boolean isSlash, DynamicContext ctx) {
         Sequence leftSeq = eval(left, ctx);
-        if (leftSeq == null || leftSeq.isEmpty()) {
+        MapArrayRuntimeHelper.SimpleMapState state = MapArrayRuntimeHelper.beginSimpleMap(leftSeq, isSlash);
+        if (state == null) {
             return Sequence.empty();
         }
-        Sequence.Builder builder = Sequence.builder();
-        List<NodeItem> nodeList = isSlash ? new ArrayList<>() : null;
-        int size = leftSeq.size();
-        int pos = 1;
-        boolean hasNodes = false;
-        boolean hasNonNodes = false;
-        SequenceIterator it = leftSeq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (isSlash && !(item instanceof de.lyca.dagny.runtime.xdm.XdmNode)) {
-                throw new XsltTypeError("XPTY0019", "Context item for / must be a node");
+        int count = state.count();
+        for (int i = 0; i < count; i++) {
+            NodeStore store = state.itemStore(i, ctx.store());
+            Item item = state.item(i);
+            int contextNode = state.itemNodeId(i);
+            if (contextNode == NodeStore.NULL_NODE) {
+                contextNode = ctx.contextNode();
             }
-            int contextNode = (item instanceof NodeItem ni) ? ni.nodeId() : ctx.contextNode();
-            NodeStore store = (item instanceof NodeItem ni) ? ni.nodeStore() : ctx.store();
-            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, pos++, size, ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false, ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(), ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem(), ctx.inScopeNamespaces());
-            Sequence res = eval(right, innerCtx);
-            if (res != null && !res.isEmpty()) {
-                SequenceIterator rit = res.iterate();
-                while (rit.hasNext()) {
-                    Item rItem = rit.next();
-                    if (isSlash) {
-                        if (rItem instanceof NodeItem ni) {
-                            hasNodes = true;
-                            nodeList.add(ni);
-                        } else if (rItem instanceof de.lyca.dagny.runtime.xdm.XdmNode) {
-                            hasNodes = true;
-                        } else {
-                            hasNonNodes = true;
-                        }
-                        if (hasNodes && hasNonNodes) {
-                            throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
-                        }
-                    }
-                    builder.add(rItem);
-                }
-            }
+            DynamicContext innerCtx = new DynamicContext(ctx.controller(), store, contextNode, i + 1, count,
+                    ctx.vars(), item, ctx.currentNode(), ctx.currentItem(), true, false,
+                    ctx.isDynamicEvaluation(), ctx.baseUri(), ctx.isSchemaAware(), ctx.defaultCollation(),
+                    ctx.isStaticContext(), ctx.slots(), ctx.insideFunctionItem(), ctx.inScopeNamespaces());
+            state.accept(eval(right, innerCtx));
         }
-        if (isSlash && hasNodes) {
-            return toDocumentOrderedNodeSequence(nodeList);
-        }
-        return builder.build();
+        return state.finish();
     }
 
     private static Sequence evalMapConstructor(List<MapEntry> entries, DynamicContext ctx) {
@@ -733,29 +709,8 @@ public final class XPathEvaluator {
         MapItem.Builder builder = MapItem.builder();
         for (MapEntry entry : entries) {
             Sequence keySeq = eval(entry.key(), ctx);
-            if (keySeq == null || keySeq.isEmpty()) {
-                throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map constructor");
-            }
-            if (keySeq.size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
-            }
-            if (keySeq.head() instanceof FunctionItem) {
-                throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map constructor");
-            }
-            Sequence atomKey = XdmCoercion.atomize(keySeq);
-            if (atomKey.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
-            }
-            Item keyItem = atomKey.head();
-            if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-                throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
-            }
-            MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
-            if (builder.containsKey(ik)) {
-                throw new XsltDynamicError("XTDE3365", "Duplicate key in map constructor (XQDY0137): " + keyItem);
-            }
             Sequence valSeq = eval(entry.value(), ctx);
-            builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
+            MapArrayRuntimeHelper.putMapConstructorEntry(builder, keySeq, valSeq);
         }
         return builder.build();
     }
@@ -978,81 +933,9 @@ public final class XPathEvaluator {
     private static Sequence evaluateLookup(Sequence targetSeq, XPathNode keySpec, DynamicContext ctx) {
         if (targetSeq == null || targetSeq.isEmpty()) return Sequence.empty();
 
-        Sequence.Builder builder = Sequence.builder();
         boolean isWildcard = keySpec instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
         Sequence keySeq = !isWildcard ? eval(keySpec, ctx) : null;
-
-        if (!isWildcard && keySeq != null && !keySeq.isEmpty()) {
-            SequenceIterator checkIt = keySeq.iterate();
-            while (checkIt.hasNext()) {
-                Item k = checkIt.next();
-                if (!(k instanceof AtomicItem)) {
-                    throw new XsltTypeError("XPTY0004", "Key specifier in lookup must evaluate to atomic values, got: " + k.getClass().getSimpleName());
-                }
-            }
-        }
-
-        SequenceIterator it = targetSeq.iterate();
-        while (it.hasNext()) {
-            Item item = it.next();
-            if (item instanceof MapItem mapItem) {
-                if (isWildcard) {
-                    for (Sequence seq : mapItem.asMap().values()) {
-                        SequenceIterator vit = seq.iterate();
-                        while (vit.hasNext()) {
-                            builder.add(vit.next());
-                        }
-                    }
-                } else if (keySeq != null && !keySeq.isEmpty()) {
-                    SequenceIterator kit = keySeq.iterate();
-                    while (kit.hasNext()) {
-                        Item k = kit.next();
-                        Sequence val = mapItem.get(k);
-                        if (val != null && !val.isEmpty()) {
-                            SequenceIterator vit = val.iterate();
-                            while (vit.hasNext()) {
-                                builder.add(vit.next());
-                            }
-                        }
-                    }
-                }
-            } else if (item instanceof ArrayItem arrayItem) {
-                if (isWildcard) {
-                    for (Sequence member : arrayItem.members()) {
-                        SequenceIterator vit = member.iterate();
-                        while (vit.hasNext()) {
-                            builder.add(vit.next());
-                        }
-                    }
-                } else if (keySeq != null && !keySeq.isEmpty()) {
-                    SequenceIterator kit = keySeq.iterate();
-                    while (kit.hasNext()) {
-                        Item k = kit.next();
-                        if (!(k instanceof IntegerItem)) {
-                            throw new XsltTypeError("XPTY0004", "Array lookup index must be an integer, got: " + k.getClass().getSimpleName());
-                        }
-                        if (k instanceof IntegerValue iv) {
-                            long idx = iv.asLong();
-                            if (idx < 1 || idx > arrayItem.arrayLength()) {
-                                throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + idx + " (size: " + arrayItem.arrayLength() + ")");
-                            }
-                            Sequence val = arrayItem.get((int) idx);
-                            if (val != null && !val.isEmpty()) {
-                                SequenceIterator vit = val.iterate();
-                                while (vit.hasNext()) {
-                                    builder.add(vit.next());
-                                }
-                            }
-                        } else if (k instanceof BigIntegerValue) {
-                            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
-                        }
-                    }
-                }
-            } else {
-                throw new XsltTypeError("XPTY0004", "Lookup target must be a map or an array, got: " + item.getClass().getSimpleName());
-            }
-        }
-        return builder.build();
+        return MapArrayRuntimeHelper.lookup(targetSeq, keySeq, isWildcard);
     }
 
     private static AxisKind toRuntimeAxis(Axis axis) {

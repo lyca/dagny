@@ -83,6 +83,22 @@ final class XPathAstAnalysis {
                 for (XPathNode it : s.items()) if (needsIterationPush(it, hasPool)) yield true;
                 yield false;
             }
+            case ArrowExpr a -> {
+                if (hasPool && !XPathBytecodeCompiler.canEmitDirect(a)) yield true;
+                if (needsIterationPush(a.target(), hasPool)) yield true;
+                for (XPathNode arg : a.functionCall().arguments()) if (needsIterationPush(arg, hasPool)) yield true;
+                yield false;
+            }
+            case MapConstructorExpr m -> {
+                for (var e : m.entries()) if (needsIterationPush(e.key(), hasPool) || needsIterationPush(e.value(), hasPool)) yield true;
+                yield false;
+            }
+            case ArrayConstructorExpr a -> {
+                for (XPathNode it : a.items()) if (needsIterationPush(it, hasPool)) yield true;
+                yield false;
+            }
+            case LookupExpr l -> needsIterationPush(l.target(), hasPool) || needsIterationPush(l.keySpecifier(), hasPool);
+            case SimpleMapExpr s -> needsIterationPush(s.left(), hasPool);
             case PathExpr _, StepExpr _, FilterExpr _ -> false;
             case LiteralExpr _, VariableRefExpr _, ContextItemExpr _, EmptySequenceExpr _ -> false;
             default -> true;
@@ -194,6 +210,17 @@ final class XPathAstAnalysis {
                 for (XPathNode it : s.items()) if (hasStreamingSensitiveAxis(it)) yield true;
                 yield false;
             }
+            case SimpleMapExpr m -> hasStreamingSensitiveAxis(m.left()) || hasStreamingSensitiveAxis(m.right());
+            case ArrowExpr a -> hasStreamingSensitiveAxis(a.target()) || hasStreamingSensitiveAxis(a.functionCall());
+            case MapConstructorExpr m -> {
+                for (var e : m.entries()) if (hasStreamingSensitiveAxis(e.key()) || hasStreamingSensitiveAxis(e.value())) yield true;
+                yield false;
+            }
+            case ArrayConstructorExpr a -> {
+                for (XPathNode it : a.items()) if (hasStreamingSensitiveAxis(it)) yield true;
+                yield false;
+            }
+            case LookupExpr l -> hasStreamingSensitiveAxis(l.target()) || hasStreamingSensitiveAxis(l.keySpecifier());
             default -> false;
         };
     }
@@ -204,7 +231,8 @@ final class XPathAstAnalysis {
             case StepExpr s -> !s.predicates().isEmpty() || (s.axis() != Axis.CHILD && s.axis() != Axis.ATTRIBUTE);
             case FilterExpr _ -> hasStreamingSensitiveAxis(node);
             case IfExpr _, FunctionCallExpr _, LetExpr _, ForExpr _, QuantifiedExpr _, SequenceConstructorExpr _,
-                 InstanceOfExpr _, TreatExpr _, CastExpr _, CastableExpr _ -> hasStreamingSensitiveAxis(node);
+                 InstanceOfExpr _, TreatExpr _, CastExpr _, CastableExpr _,
+                 SimpleMapExpr _, ArrowExpr _, MapConstructorExpr _, ArrayConstructorExpr _, LookupExpr _ -> hasStreamingSensitiveAxis(node);
             case BinaryExpr b -> hasStreamingSensitiveAxis(b.left()) || hasStreamingSensitiveAxis(b.right());
             case UnaryExpr u -> hasStreamingSensitiveAxis(u.operand());
             default -> false;
