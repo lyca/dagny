@@ -42,6 +42,16 @@ public class CaptureSerializer extends XmlSerializer {
     private final XmlSerializer parentSerializer;
     private Sequence capturedSequence = null;
     private final List<Item> capturedItems = new ArrayList<>();
+    private final List<ReplayEvent> replayEvents;
+    private Map<String, String> topLevelNsScope = null;
+
+    private enum ReplayKind {
+        START_ELEMENT, END_ELEMENT, ATTRIBUTE, NAMESPACE, CHARACTERS,
+        ATOMIC_VALUE, COMMENT, PROCESSING_INSTRUCTION, ITEM, RESET_ATOMIC,
+        START_DOCUMENT, END_DOCUMENT, SET_BASE_URI
+    }
+
+    private record ReplayEvent(ReplayKind kind, String a, String b, String c, CharSequence text, boolean flag, Item item) {}
 
     private int elementDepth = 0;
     private boolean hasDocumentRoot = false;
@@ -68,11 +78,20 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties, XmlSerializer parentSerializer) {
+        this(sw, hasAsType, properties, parentSerializer, false);
+    }
+
+    public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties, XmlSerializer parentSerializer, boolean replayMode) {
         super(sw != null ? sw : NOOP_APPENDABLE, sanitizeCaptureProperties(properties));
         this.sw = sw;
         this.hasAsType = hasAsType;
         this.parentSerializer = parentSerializer;
+        this.replayEvents = replayMode ? new ArrayList<>() : null;
         setTemporaryOutputState(true);
+    }
+
+    public boolean isReplayMode() {
+        return replayEvents != null;
     }
 
     public CaptureSerializer(StringWriter sw) {
@@ -117,6 +136,15 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void startDocument() {
         recordContentMutation();
+        if (replayEvents != null) {
+            if (!hasDocumentRoot && elementDepth == 0) {
+                hasDocumentRoot = true;
+                hasWrittenTopLevelChild = true;
+                topLevelLastWasAtomic = false;
+                replayEvents.add(new ReplayEvent(ReplayKind.START_DOCUMENT, null, null, null, null, false, null));
+            }
+            return;
+        }
         if (elemBuilder == null && elementDepth == 0) {
             elemBuilder = FlatNodeStore.builder(resolveNamePool());
             String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
@@ -132,6 +160,12 @@ public class CaptureSerializer extends XmlSerializer {
 
     @Override
     public void setBaseUri(String baseUri) {
+        if (replayEvents != null) {
+            if (baseUri != null && !baseUri.isEmpty()) {
+                replayEvents.add(new ReplayEvent(ReplayKind.SET_BASE_URI, baseUri, null, null, null, false, null));
+            }
+            return;
+        }
         if (elemBuilder != null && baseUri != null && !baseUri.isEmpty()) {
             elemBuilder.setBaseUri(baseUri);
         }
@@ -139,6 +173,13 @@ public class CaptureSerializer extends XmlSerializer {
 
     @Override
     public void endDocument() {
+        if (replayEvents != null) {
+            if (hasDocumentRoot && elementDepth == 0) {
+                hasDocumentRoot = false;
+                replayEvents.add(new ReplayEvent(ReplayKind.END_DOCUMENT, null, null, null, null, false, null));
+            }
+            return;
+        }
         if (hasDocumentRoot && elementDepth == 0 && elemBuilder != null) {
             elemBuilder.endDocument();
             FlatNodeStore store = elemBuilder.build();
@@ -155,6 +196,9 @@ public class CaptureSerializer extends XmlSerializer {
                 return !scope.get("").isEmpty();
             }
         }
+        if (topLevelNsScope != null && topLevelNsScope.containsKey("")) {
+            return !topLevelNsScope.get("").isEmpty();
+        }
         return parentSerializer != null && parentSerializer.hasActiveDefaultNamespace();
     }
 
@@ -165,6 +209,9 @@ public class CaptureSerializer extends XmlSerializer {
             if (scope.containsKey(p)) {
                 return scope.get(p);
             }
+        }
+        if (topLevelNsScope != null && topLevelNsScope.containsKey(p)) {
+            return topLevelNsScope.get(p);
         }
         return parentSerializer != null ? parentSerializer.getInScopeUri(p) : null;
     }
@@ -233,6 +280,10 @@ public class CaptureSerializer extends XmlSerializer {
                 if (kind == NodeKind.ATTRIBUTE) {
                     validateCanWriteAttributeOrNamespace("attribute");
                     recordContentMutation();
+                    if (replayEvents != null) {
+                        replayEvents.add(new ReplayEvent(ReplayKind.ITEM, null, null, null, null, false, item));
+                        return;
+                    }
                     String aPrefix = ni.prefix() != null ? ni.prefix() : "";
                     String aLocal = ni.localName() != null ? ni.localName() : "";
                     String aUri = ni.uri() != null ? ni.uri() : "";
@@ -253,6 +304,11 @@ public class CaptureSerializer extends XmlSerializer {
                 }
                 if (kind == NodeKind.NAMESPACE) {
                     validateCanWriteAttributeOrNamespace("namespace declaration");
+                    if (replayEvents != null) {
+                        recordContentMutation();
+                        replayEvents.add(new ReplayEvent(ReplayKind.ITEM, null, null, null, null, false, item));
+                        return;
+                    }
                     namespace(namespacePrefix(ni), ni.stringValue());
                     return;
                 }
@@ -264,7 +320,11 @@ public class CaptureSerializer extends XmlSerializer {
                 if (kind != NodeKind.TEXT || !ni.stringValue().isEmpty()) {
                     insideTag = false;
                 }
-                CopyRuntime.copyNodeToBuilder(ni.nodeStore(), ni.nodeId(), elemBuilder);
+                if (replayEvents != null) {
+                    replayEvents.add(new ReplayEvent(ReplayKind.ITEM, null, null, null, null, false, item));
+                } else {
+                    CopyRuntime.copyNodeToBuilder(ni.nodeStore(), ni.nodeId(), elemBuilder);
+                }
             } else {
                 recordContentMutation();
                 boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
@@ -272,10 +332,14 @@ public class CaptureSerializer extends XmlSerializer {
                 if (lastWasAtomic || (val != null && !val.isEmpty())) {
                     insideTag = false;
                 }
-                if (lastWasAtomic) {
-                    elemBuilder.addText(" ");
+                if (replayEvents != null) {
+                    replayEvents.add(new ReplayEvent(ReplayKind.ITEM, null, null, null, null, false, item));
+                } else {
+                    if (lastWasAtomic) {
+                        elemBuilder.addText(" ");
+                    }
+                    elemBuilder.addText(val);
                 }
-                elemBuilder.addText(val);
                 if (!lastWasAtomicStack.isEmpty()) {
                     lastWasAtomicStack.pop();
                     lastWasAtomicStack.push(true);
@@ -305,7 +369,11 @@ public class CaptureSerializer extends XmlSerializer {
                 topLevelLastWasAtomic = false;
                 hasWrittenTopLevelChild = true;
             }
-            capturedItems.add(item);
+            if (replayEvents != null) {
+                replayEvents.add(new ReplayEvent(ReplayKind.ITEM, null, null, null, null, false, item));
+            } else {
+                capturedItems.add(item);
+            }
         }
     }
 
@@ -381,14 +449,22 @@ public class CaptureSerializer extends XmlSerializer {
             if (text.length() > 0) {
                 insideTag = false;
             }
-            elemBuilder.addText(text);
+            if (replayEvents != null) {
+                replayEvents.add(new ReplayEvent(ReplayKind.CHARACTERS, null, null, null, text, disableOutputEscaping, null));
+            } else {
+                elemBuilder.addText(text);
+            }
         } else {
             topLevelLastWasAtomic = false;
             if (text.length() > 0) {
                 hasWrittenTopLevelChild = true;
             }
-            FlatNodeStore s = FlatNodeStore.singleRootNode(resolveNamePool(), NodeKind.TEXT, NamePool.NULL_NAME, text);
-            capturedItems.add(NodeItem.of(s, 0));
+            if (replayEvents != null) {
+                replayEvents.add(new ReplayEvent(ReplayKind.CHARACTERS, null, null, null, text, disableOutputEscaping, null));
+            } else {
+                FlatNodeStore s = FlatNodeStore.singleRootNode(resolveNamePool(), NodeKind.TEXT, NamePool.NULL_NAME, text);
+                capturedItems.add(NodeItem.of(s, 0));
+            }
         }
     }
 
@@ -408,10 +484,14 @@ public class CaptureSerializer extends XmlSerializer {
             if (lastWasAtomic || !val.isEmpty()) {
                 insideTag = false;
             }
-            if (lastWasAtomic) {
-                elemBuilder.addText(" ");
+            if (replayEvents != null) {
+                replayEvents.add(new ReplayEvent(ReplayKind.ATOMIC_VALUE, null, val, null, null, false, null));
+            } else {
+                if (lastWasAtomic) {
+                    elemBuilder.addText(" ");
+                }
+                elemBuilder.addText(val);
             }
-            elemBuilder.addText(val);
             if (!lastWasAtomicStack.isEmpty()) {
                 lastWasAtomicStack.pop();
                 lastWasAtomicStack.push(true);
@@ -421,7 +501,11 @@ public class CaptureSerializer extends XmlSerializer {
                 hasWrittenTopLevelChild = true;
             }
             topLevelLastWasAtomic = true;
-            capturedItems.add(StringValue.of(val));
+            if (replayEvents != null) {
+                replayEvents.add(new ReplayEvent(ReplayKind.ATOMIC_VALUE, null, val, null, null, false, null));
+            } else {
+                capturedItems.add(StringValue.of(val));
+            }
         }
     }
 
@@ -433,6 +517,24 @@ public class CaptureSerializer extends XmlSerializer {
             hasWrittenTopLevelChild = true;
             topLevelLastWasAtomic = false;
         }
+        insideTag = true;
+        elemPrefixStack.push(prefix != null ? prefix : "");
+        elemLocalStack.push(localName != null ? localName : "");
+        elemUriStack.push(uri != null ? uri : "");
+        Map<String, String> currentScope = new java.util.HashMap<>();
+        if (prefix != null && uri != null && !uri.isEmpty()) {
+            currentScope.put(prefix, uri);
+        }
+        nsScopeStack.push(currentScope);
+        elementDepth++;
+        lastWasAtomicStack.push(false);
+        if (replayEvents != null) {
+            if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty()) && hasActiveDefaultNamespace()) {
+                currentScope.put("", "");
+            }
+            replayEvents.add(new ReplayEvent(ReplayKind.START_ELEMENT, prefix, localName, uri, null, false, null));
+            return;
+        }
         if (isRoot || elemBuilder == null) {
             elemBuilder = FlatNodeStore.builder(resolveNamePool());
             String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
@@ -440,20 +542,9 @@ public class CaptureSerializer extends XmlSerializer {
                 elemBuilder.setBaseUri(curBase);
             }
         }
-        insideTag = true;
-        elemPrefixStack.push(prefix != null ? prefix : "");
-        elemLocalStack.push(localName != null ? localName : "");
-        elemUriStack.push(uri != null ? uri : "");
         int code = elemBuilder.getNamePool().allocate(prefix != null ? prefix : "", uri != null ? uri : "", localName != null ? localName : "");
-        Map<String, String> currentScope = new java.util.HashMap<>();
-        if (prefix != null && uri != null && !uri.isEmpty()) {
-            currentScope.put(prefix, uri);
-        }
-        nsScopeStack.push(currentScope);
         int elemId = isRoot ? elemBuilder.startRootElement(code) : elemBuilder.startElement(code);
         elemIdStack.push(elemId);
-        elementDepth++;
-        lastWasAtomicStack.push(false);
         if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty()) && hasActiveDefaultNamespace()) {
             namespace("", "");
         }
@@ -475,6 +566,13 @@ public class CaptureSerializer extends XmlSerializer {
         if (!elemUriStack.isEmpty()) elemUriStack.pop();
         if (!lastWasAtomicStack.isEmpty()) {
             lastWasAtomicStack.pop();
+        }
+        if (replayEvents != null) {
+            if (elementDepth > 0) {
+                elementDepth--;
+            }
+            replayEvents.add(new ReplayEvent(ReplayKind.END_ELEMENT, prefix, localName, null, null, false, null));
+            return;
         }
         if (elementDepth > 0) {
             elemBuilder.endElement();
@@ -501,6 +599,9 @@ public class CaptureSerializer extends XmlSerializer {
             lastWasAtomicStack.push(false);
         }
         topLevelLastWasAtomic = false;
+        if (replayEvents != null) {
+            replayEvents.add(new ReplayEvent(ReplayKind.RESET_ATOMIC, null, null, null, null, false, null));
+        }
     }
 
     private String resolveNamespaceUri(String prefix) {
@@ -531,6 +632,10 @@ public class CaptureSerializer extends XmlSerializer {
         validateCanWriteAttributeOrNamespace("attribute");
         recordContentMutation();
         String val = value != null ? value : "";
+        if (replayEvents != null) {
+            replayEvents.add(new ReplayEvent(ReplayKind.ATTRIBUTE, name, val, null, null, false, null));
+            return;
+        }
         int colon = name.indexOf(':');
         String prefix = colon > 0 ? name.substring(0, colon) : "";
         String local = colon > 0 ? name.substring(colon + 1) : name;
@@ -555,6 +660,16 @@ public class CaptureSerializer extends XmlSerializer {
         String u = uri != null ? uri : "";
         if (!nsScopeStack.isEmpty()) {
             nsScopeStack.peek().put(p, u);
+        }
+        if (replayEvents != null) {
+            if (elementDepth == 0) {
+                if (topLevelNsScope == null) {
+                    topLevelNsScope = new java.util.HashMap<>();
+                }
+                topLevelNsScope.put(p, u);
+            }
+            replayEvents.add(new ReplayEvent(ReplayKind.NAMESPACE, p, u, null, null, false, null));
+            return;
         }
         if (elementDepth > 0) {
             if (!elemIdStack.isEmpty()) {
@@ -583,6 +698,16 @@ public class CaptureSerializer extends XmlSerializer {
     public void comment(CharSequence text) {
         recordContentMutation();
         CharSequence t = text != null ? text : "";
+        if (replayEvents != null) {
+            if (elementDepth > 0 || hasDocumentRoot) {
+                insideTag = false;
+            } else {
+                hasWrittenTopLevelChild = true;
+                topLevelLastWasAtomic = false;
+            }
+            replayEvents.add(new ReplayEvent(ReplayKind.COMMENT, null, null, null, t, false, null));
+            return;
+        }
         if (elementDepth > 0 || hasDocumentRoot) {
             insideTag = false;
             elemBuilder.addComment(t);
@@ -599,6 +724,16 @@ public class CaptureSerializer extends XmlSerializer {
         recordContentMutation();
         String tgt = target != null ? target : "";
         CharSequence d = data != null ? data : "";
+        if (replayEvents != null) {
+            if (elementDepth > 0 || hasDocumentRoot) {
+                insideTag = false;
+            } else {
+                hasWrittenTopLevelChild = true;
+                topLevelLastWasAtomic = false;
+            }
+            replayEvents.add(new ReplayEvent(ReplayKind.PROCESSING_INSTRUCTION, tgt, null, null, d, false, null));
+            return;
+        }
         if (elementDepth > 0 || hasDocumentRoot) {
             insideTag = false;
             elemBuilder.addProcessingInstruction(tgt, d);
@@ -635,36 +770,63 @@ public class CaptureSerializer extends XmlSerializer {
     public void emitComplexContent(XmlSerializer target) {
         List<Item> processed = processComplexContentItems(capturedItems, false);
         for (Item itm : processed) {
-            if (itm instanceof NodeItem ni) {
-                byte kind = ni.nodeKind();
-                switch (kind) {
-                    case NodeKind.ATTRIBUTE -> {
-                        String aPrefix = ni.prefix();
-                        String aLocal = ni.localName();
-                        String aUri = ni.uri();
-                        if (aUri != null && !aUri.isEmpty() && !"xml".equals(aPrefix)) {
-                            if (aPrefix == null || aPrefix.isEmpty()) {
-                                aPrefix = target.generateInventedPrefix("ns");
-                            } else {
-                                String existingUri = target.getInScopeUri(aPrefix);
-                                if (existingUri != null && !existingUri.equals(aUri)) {
-                                    aPrefix = target.generateInventedPrefix(aPrefix);
-                                }
-                            }
-                            target.namespace(aPrefix, aUri);
-                        }
-                        String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                        target.attribute(aName, ni.stringValue());
-                    }
-                    case NodeKind.NAMESPACE -> target.namespace(namespacePrefix(ni), ni.stringValue());
-                    case NodeKind.TEXT -> target.characters(ni.stringValue(), false);
-                    case NodeKind.COMMENT -> target.comment(ni.stringValue());
-                    case NodeKind.PROCESSING_INSTRUCTION -> target.processingInstruction(ni.localName(), ni.stringValue());
-                    default -> CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), target);
-                }
-            } else {
-                target.characters(itm.stringValue(), false);
+            emitComplexItemToTarget(itm, target);
+        }
+    }
+
+    public void replayTo(XmlSerializer target) {
+        if (replayEvents == null || target == null) {
+            return;
+        }
+        for (ReplayEvent ev : replayEvents) {
+            switch (ev.kind()) {
+                case START_DOCUMENT -> target.startDocument();
+                case END_DOCUMENT -> target.endDocument();
+                case SET_BASE_URI -> target.setBaseUri(ev.a());
+                case START_ELEMENT -> target.startElement(ev.a(), ev.b(), ev.c());
+                case END_ELEMENT -> target.endElement(ev.a(), ev.b());
+                case ATTRIBUTE -> target.attribute(ev.a(), ev.b());
+                case NAMESPACE -> target.namespace(ev.a(), ev.b());
+                case CHARACTERS -> target.characters(ev.text(), ev.flag());
+                case ATOMIC_VALUE -> target.atomicValue(ev.b());
+                case COMMENT -> target.comment(ev.text());
+                case PROCESSING_INSTRUCTION -> target.processingInstruction(ev.a(), ev.text());
+                case RESET_ATOMIC -> target.resetAtomicState();
+                case ITEM -> emitComplexItemToTarget(ev.item(), target);
             }
+        }
+    }
+
+    private static void emitComplexItemToTarget(Item itm, XmlSerializer target) {
+        if (itm instanceof NodeItem ni) {
+            byte kind = ni.nodeKind();
+            switch (kind) {
+                case NodeKind.ATTRIBUTE -> {
+                    String aPrefix = ni.prefix();
+                    String aLocal = ni.localName();
+                    String aUri = ni.uri();
+                    if (aUri != null && !aUri.isEmpty() && !"xml".equals(aPrefix)) {
+                        if (aPrefix == null || aPrefix.isEmpty()) {
+                            aPrefix = target.generateInventedPrefix("ns");
+                        } else {
+                            String existingUri = target.getInScopeUri(aPrefix);
+                            if (existingUri != null && !existingUri.equals(aUri)) {
+                                aPrefix = target.generateInventedPrefix(aPrefix);
+                            }
+                        }
+                        target.namespace(aPrefix, aUri);
+                    }
+                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+                    target.attribute(aName, ni.stringValue());
+                }
+                case NodeKind.NAMESPACE -> target.namespace(namespacePrefix(ni), ni.stringValue());
+                case NodeKind.TEXT -> target.characters(ni.stringValue(), false);
+                case NodeKind.COMMENT -> target.comment(ni.stringValue());
+                case NodeKind.PROCESSING_INSTRUCTION -> target.processingInstruction(ni.localName(), ni.stringValue());
+                default -> CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), target);
+            }
+        } else {
+            target.item(itm);
         }
     }
 
@@ -855,10 +1017,14 @@ public class CaptureSerializer extends XmlSerializer {
         if (sw != null && sw.getBuffer().length() > 0) {
             return sw.toString();
         }
-        if (!capturedItems.isEmpty()) {
+        if ((replayEvents != null && !replayEvents.isEmpty()) || !capturedItems.isEmpty()) {
             StringWriter tempSw = new StringWriter();
             XmlSerializer tempSer = new XmlSerializer(tempSw, getProperties());
-            emitComplexContent(tempSer);
+            if (replayEvents != null) {
+                replayTo(tempSer);
+            } else {
+                emitComplexContent(tempSer);
+            }
             return tempSw.toString();
         }
         return "";

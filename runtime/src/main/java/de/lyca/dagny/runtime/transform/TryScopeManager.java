@@ -34,7 +34,8 @@ public final class TryScopeManager {
                     p.htmlVersion(), p.allowDuplicateNames()
             );
             boolean hasAs = current instanceof CaptureSerializer cs && cs.hasAsType();
-            bufferSer = new CaptureSerializer(sw, hasAs, sanitized, current);
+            boolean replayMode = !(current instanceof CaptureSerializer cs) || cs.isReplayMode();
+            bufferSer = new CaptureSerializer(sw, hasAs, sanitized, current, replayMode);
         }
 
         int mutations = current != null ? current.contentMutationCount() : 0;
@@ -64,7 +65,9 @@ public final class TryScopeManager {
         ctrl.popScope();
 
         if (scope.rollbackOutput() && scope.bufferSerializer() instanceof CaptureSerializer bufCs && scope.origSerializer() != null) {
-            if (scope.origSerializer() instanceof CaptureSerializer origCs) {
+            if (bufCs.isReplayMode()) {
+                bufCs.replayTo(scope.origSerializer());
+            } else if (scope.origSerializer() instanceof CaptureSerializer origCs) {
                 for (Item itm : bufCs.getCapturedItems()) {
                     origCs.recordItem(itm);
                 }

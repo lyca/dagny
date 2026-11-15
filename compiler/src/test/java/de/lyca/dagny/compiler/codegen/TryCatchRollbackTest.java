@@ -331,6 +331,41 @@ class TryCatchRollbackTest {
                 .hasMessageContaining("XTDE3530");
     }
 
+    @Test
+    @DisplayName("4.1.8 xsl:try rollback-output='yes' preserves disable-output-escaping across top-level, elements, and nested xsl:try")
+    void testTryPreservesDisableOutputEscaping() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:param name="p" select="1"/>
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:try>
+                                <xsl:value-of select="'&amp;lt;'" disable-output-escaping="yes"/>
+                                <z><xsl:value-of select="'&amp;gt;'" disable-output-escaping="yes"/></z>
+                                <xsl:try>
+                                    <xsl:value-of select="'&amp;amp;'" disable-output-escaping="yes"/>
+                                    <xsl:catch><err/></xsl:catch>
+                                </xsl:try>
+                                <xsl:value-of select="10 idiv $p"/>
+                                <xsl:catch><err/></xsl:catch>
+                            </xsl:try>
+                            <xsl:variable name="inVar">
+                                <xsl:try>
+                                    <xsl:value-of select="'&amp;lt;'" disable-output-escaping="yes"/>
+                                    <xsl:catch/>
+                                </xsl:try>
+                            </xsl:variable>
+                            <v><xsl:value-of select="$inVar"/></v>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        TransformResult res = transform(xml, xslt);
+        assertThat(res.primaryOutput()).contains("<out>&lt;<z>&gt;</z>&amp;10<v>&amp;lt;</v></out>");
+    }
+
     private static TransformResult transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));
