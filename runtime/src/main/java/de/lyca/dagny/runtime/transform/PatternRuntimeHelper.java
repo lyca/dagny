@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -140,5 +142,110 @@ public final class PatternRuntimeHelper {
             anc = store.getParent(anc);
         }
         return false;
+    }
+
+    public static void rethrowIfFatalPatternError(Throwable t) {
+        if (t instanceof XsltStaticError se) {
+            throw se;
+        }
+        if (t instanceof XsltDynamicError de && "XTDE0640".equals(de.errorCode())) {
+            throw de;
+        }
+        if (t instanceof Error err) {
+            throw err;
+        }
+    }
+
+    public static boolean isChildPositionMatchingName(NodeStore store, int nodeId, String uri, String localName, long targetPos) {
+        if (targetPos <= 0 || !isValidNode(store, nodeId)) {
+            return false;
+        }
+        long pos = 1;
+        int prev = store.getPrevSibling(nodeId);
+        while (prev != NodeStore.NULL_NODE) {
+            if (matchesName(store, prev, uri, localName, NodeKind.ELEMENT)) {
+                if (++pos > targetPos) {
+                    return false;
+                }
+            }
+            prev = store.getPrevSibling(prev);
+        }
+        return pos == targetPos;
+    }
+
+    public static boolean isLastChildMatchingName(NodeStore store, int nodeId, String uri, String localName) {
+        if (!isValidNode(store, nodeId)) {
+            return false;
+        }
+        int next = store.getNextSibling(nodeId);
+        while (next != NodeStore.NULL_NODE) {
+            if (matchesName(store, next, uri, localName, NodeKind.ELEMENT)) {
+                return false;
+            }
+            next = store.getNextSibling(next);
+        }
+        return true;
+    }
+
+    public static boolean isChildPositionMatchingWildcard(NodeStore store, int nodeId, int mode, String matchStr, long targetPos) {
+        if (targetPos <= 0 || !isValidNode(store, nodeId)) {
+            return false;
+        }
+        long pos = 1;
+        int prev = store.getPrevSibling(nodeId);
+        while (prev != NodeStore.NULL_NODE) {
+            if (matchesWildcard(store, prev, NodeKind.ELEMENT, mode, matchStr)) {
+                if (++pos > targetPos) {
+                    return false;
+                }
+            }
+            prev = store.getPrevSibling(prev);
+        }
+        return pos == targetPos;
+    }
+
+    public static boolean isLastChildMatchingWildcard(NodeStore store, int nodeId, int mode, String matchStr) {
+        if (!isValidNode(store, nodeId)) {
+            return false;
+        }
+        int next = store.getNextSibling(nodeId);
+        while (next != NodeStore.NULL_NODE) {
+            if (matchesWildcard(store, next, NodeKind.ELEMENT, mode, matchStr)) {
+                return false;
+            }
+            next = store.getNextSibling(next);
+        }
+        return true;
+    }
+
+    public static boolean isChildPositionMatchingKind(NodeStore store, int nodeId, byte kind, String cleanName, long targetPos) {
+        if (targetPos <= 0 || !isValidNode(store, nodeId)) {
+            return false;
+        }
+        long pos = 1;
+        int prev = store.getPrevSibling(nodeId);
+        while (prev != NodeStore.NULL_NODE) {
+            if (matchesKind(store, prev, AXIS_MODE_CHILD, kind, cleanName)) {
+                if (++pos > targetPos) {
+                    return false;
+                }
+            }
+            prev = store.getPrevSibling(prev);
+        }
+        return pos == targetPos;
+    }
+
+    public static boolean isLastChildMatchingKind(NodeStore store, int nodeId, byte kind, String cleanName) {
+        if (!isValidNode(store, nodeId)) {
+            return false;
+        }
+        int next = store.getNextSibling(nodeId);
+        while (next != NodeStore.NULL_NODE) {
+            if (matchesKind(store, next, AXIS_MODE_CHILD, kind, cleanName)) {
+                return false;
+            }
+            next = store.getNextSibling(next);
+        }
+        return true;
     }
 }

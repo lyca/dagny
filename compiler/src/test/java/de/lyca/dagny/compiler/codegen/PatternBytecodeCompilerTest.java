@@ -318,4 +318,174 @@ class PatternBytecodeCompilerTest {
         compiled.transform(new XmlTreeLoader().load(new StringReader("<dummy/>")), new XmlSerializer(out));
         assertThat(out.toString()).endsWith("<out><matched></matched></out>");
     }
+
+    @Test
+    void testBooleanAndPositionalPatternPredicatesCompileDirectly() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    xmlns:ns="urn:test:ns"
+                    exclude-result-prefixes="xs ns">
+                    <xsl:template match="/"><out><xsl:apply-templates select="root/*/* | root/txt/text() | root/a//b | root/tail"/></out></xsl:template>
+                    <xsl:template match="item[@type = 'a']"><type-a><xsl:value-of select="@id"/></type-a></xsl:template>
+                    <xsl:template match="item[@id]" priority="-0.1"><has-id><xsl:value-of select="@id"/></has-id></xsl:template>
+                    <xsl:template match="item[not(@hidden)]" priority="-0.2"><visible/></xsl:template>
+                    <xsl:template match="item[contains(@cls, 'hot')]" priority="1"><hot/></xsl:template>
+                    <xsl:template match="item[xs:integer(@num) gt 5]" priority="2"><gt5/></xsl:template>
+                    <xsl:template match="section[@lang = 'en']/para[@active = 'yes']" priority="2"><en-active/></xsl:template>
+                    <xsl:template match="a[@k = '1']//b[@m = '2']" priority="2"><anc-pred/></xsl:template>
+                    <xsl:template match="para[1]"><first-para/></xsl:template>
+                    <xsl:template match="para[last()]" priority="1"><last-para/></xsl:template>
+                    <xsl:template match="section/para[2]" priority="2"><sec-para2/></xsl:template>
+                    <xsl:template match="ns:row[1][@flag = 'y']" priority="1"><ns-row-1-y/></xsl:template>
+                    <xsl:template match="text()[1]"><t1><xsl:value-of select="."/></t1></xsl:template>
+                    <xsl:template match="*[last()]" priority="-2"><last-star/></xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestPredicatePatterns");
+        ClassModel model = ClassFile.of().parse(bytes);
+
+        for (MethodModel method : model.methods()) {
+            String name = method.methodName().stringValue();
+            if (name.startsWith("applyTemplates_")) {
+                method.findAttribute(java.lang.classfile.Attributes.code()).ifPresent((CodeModel code) -> {
+                    for (var element : code) {
+                        if (element instanceof InvokeInstruction inv
+                                && "matchesPattern".equals(inv.name().stringValue())) {
+                            throw new AssertionError("Unexpected call to matchesPattern in predicate-compiled method " + name);
+                        }
+                    }
+                });
+            }
+        }
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        String xml = "<root xmlns:ns='urn:test:ns'>"
+                + "<group>"
+                + "<item type='a' id='1'/>"
+                + "<item id='2'/>"
+                + "<item hidden='yes'/>"
+                + "<item plain='1'/>"
+                + "<item cls='super-hot'/>"
+                + "<item num='10'/>"
+                + "<item num='abc' hidden='yes'/>"
+                + "<para/><other/><para/>"
+                + "</group>"
+                + "<section lang='en'>"
+                + "<para/><para active='yes'/><para/>"
+                + "</section>"
+                + "<rows><ns:row flag='y'/><ns:row flag='y'/></rows>"
+                + "<a k='1'><x><b m='2'/></x></a>"
+                + "<txt>first</txt>"
+                + "<tail>t1</tail>"
+                + "</root>";
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
+        StringWriter writer = new StringWriter();
+        compiled.transform(store, new XmlSerializer(writer));
+        String out = writer.toString();
+        assertThat(out).contains("<type-a>1</type-a>");
+        assertThat(out).contains("<has-id>2</has-id>");
+        assertThat(out).contains("<visible></visible>");
+        assertThat(out).contains("<hot></hot>");
+        assertThat(out).contains("<gt5></gt5>"); // num='abc' must NOT throw FORG0001!
+        assertThat(out).contains("<first-para></first-para><last-para></last-para>");
+        assertThat(out).contains("<sec-para2></sec-para2>");
+        assertThat(out).contains("<ns-row-1-y></ns-row-1-y><last-star></last-star>");
+        assertThat(out).contains("<anc-pred></anc-pred>");
+        assertThat(out).contains("<t1>first</t1>");
+    }
+
+    @Test
+    void testPredicateFallbackPreservesPositionalAndDetachedSemantics() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="detached" as="element(p)">
+                            <p>solo</p>
+                        </xsl:variable>
+                        <out>
+                            <a><xsl:apply-templates select="root/item"/></a>
+                            <b><xsl:apply-templates select="$detached"/></b>
+                            <c><xsl:apply-templates select="root/box"/></c>
+                        </out>
+                    </xsl:template>
+                    <!-- Boolean predicate BEFORE [1]: must fall back and pick first matching @flag='y' -->
+                    <xsl:template match="item[@flag = 'y'][1]" priority="2">[Y1:<xsl:value-of select="@n"/>]</xsl:template>
+                    <xsl:template match="item">[I:<xsl:value-of select="@n"/>]</xsl:template>
+                    <!-- Detached parentless node: [1] and [last()] must match -->
+                    <xsl:template match="p[last()]" priority="1">[P:<xsl:value-of select="."/>]</xsl:template>
+                    <!-- Non-constant numeric predicate (count(*) + 1): must act as position, not boolean -->
+                    <xsl:template match="box[count(*) + 1]">[B:<xsl:value-of select="@n"/>]</xsl:template>
+                </xsl:stylesheet>
+                """;
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(new XsltLoader().load(new StringReader(xslt)));
+        String xml = """
+                <root>
+                    <item n='1'/>
+                    <item n='2' flag='y'/>
+                    <item n='3' flag='y'/>
+                    <box n='1'><c/></box>
+                    <box n='2'><c/></box>
+                </root>
+                """;
+        StringWriter writer = new StringWriter();
+        compiled.transform(new XmlTreeLoader().load(new StringReader(xml)), new XmlSerializer(writer));
+        // box[1] has count(*)+1 == 2 != pos 1 -> no match -> text content ""
+        // box[2] has count(*)+1 == 2 == pos 2 -> [B:2]
+        assertThat(writer.toString()).endsWith("<out><a>[I:1][Y1:2][I:3]</a><b>[P:solo]</b><c>[B:2]</c></out>");
+    }
+
+    @Test
+    void testManyEqualPriorityPredicateRulesRespectMethodLimitAndCompileDirectly() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:mode on-multiple-match="fail"/>
+                    <xsl:template match="/"><out><xsl:apply-templates select="root/*"/></out></xsl:template>
+                """);
+        for (int i = 0; i < 45; i++) {
+            xslt.append("    <xsl:template match=\"*[contains(@cls, ' c_").append(i).append(" ')]\">[W:").append(i).append("]</xsl:template>\n");
+        }
+        for (int i = 0; i < 40; i++) {
+            xslt.append("    <xsl:template match=\"e[@k = 'v_").append(i).append("']\">[E:").append(i).append("]</xsl:template>\n");
+        }
+        xslt.append("</xsl:stylesheet>");
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt.toString()));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestManyPredicateRules");
+        ClassModel model = ClassFile.of().parse(bytes);
+
+        for (MethodModel method : model.methods()) {
+            String name = method.methodName().stringValue();
+            if (name.startsWith("applyTemplates_")) {
+                method.findAttribute(java.lang.classfile.Attributes.code()).ifPresent((CodeModel code) -> {
+                    if (code instanceof java.lang.classfile.attribute.CodeAttribute ca) {
+                        assertThat(ca.codeLength()).isLessThan(32_768);
+                    }
+                    for (var element : code) {
+                        if (element instanceof InvokeInstruction inv
+                                && "matchesPattern".equals(inv.name().stringValue())) {
+                            throw new AssertionError("Unexpected call to matchesPattern in batched dispatch method " + name);
+                        }
+                    }
+                });
+            }
+        }
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        String xml = "<root><x cls=' c_42 '/><e k='v_37'/></root>";
+        StringWriter writer = new StringWriter();
+        compiled.transform(new XmlTreeLoader().load(new StringReader(xml)), new XmlSerializer(writer));
+        assertThat(writer.toString()).endsWith("<out>[W:42][E:37]</out>");
+
+        FlatNodeStore conflictXml = new XmlTreeLoader().load(new StringReader("<root><e k='v_5' cls=' c_3 '/></root>"));
+        assertThatThrownBy(() -> compiled.transform(conflictXml, new XmlSerializer(new StringWriter())))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XTDE0540");
+    }
 }

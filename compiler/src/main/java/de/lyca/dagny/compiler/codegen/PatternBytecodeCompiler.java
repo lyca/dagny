@@ -153,7 +153,7 @@ final class PatternBytecodeCompiler {
             StylesheetConstantPool constantPool
     ) {
         if (!streamableMode && tryEmitDirectPatternMatch(
-                cob, patternAst, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore)) {
+                cob, patternAst, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore, constantPool)) {
             return;
         }
         cob.aload(2); // store
@@ -170,7 +170,8 @@ final class PatternBytecodeCompiler {
             byte dispatchKind,
             boolean inFingerprintBucket,
             Label nextRuleLabel,
-            ClassDesc cdNodeStore
+            ClassDesc cdNodeStore,
+            StylesheetConstantPool constantPool
     ) {
         XPathNode unwrapped = unwrapEmptyFilters(patternAst);
         if (unwrapped == null) {
@@ -213,7 +214,7 @@ final class PatternBytecodeCompiler {
             return false;
         }
 
-        if (!isSupportedStepChain(steps)) {
+        if (!isSupportedStepChain(steps, constantPool != null)) {
             return false;
         }
 
@@ -225,12 +226,13 @@ final class PatternBytecodeCompiler {
         if (!lastStepTestGuaranteed) {
             emitStepNodeTestCheck(cob, 3, lastStep, nextRuleLabel, cdNodeStore);
         }
+        PatternPredicateBytecodeCompiler.emitStepPredicates(cob, 3, lastStep, nextRuleLabel, constantPool);
 
         if (steps.size() == 1 && !isAbsolute) {
             return true;
         }
 
-        emitPrefixChain(cob, 3, steps, steps.size() - 2, isAbsolute, nextRuleLabel, cdNodeStore);
+        emitPrefixChain(cob, 3, steps, steps.size() - 2, isAbsolute, nextRuleLabel, cdNodeStore, constantPool);
         return true;
     }
 
@@ -243,11 +245,12 @@ final class PatternBytecodeCompiler {
         }
     }
 
-    private static boolean isSupportedStepChain(List<StepExpr> steps) {
+    private static boolean isSupportedStepChain(List<StepExpr> steps, boolean hasConstantPool) {
         int size = steps.size();
         for (int i = 0; i < size; i++) {
             StepExpr s = steps.get(i);
-            if (!s.predicates().isEmpty() || !isSupportedNodeTest(s.nodeTest())) {
+            if (!isSupportedNodeTest(s.nodeTest())
+                    || !PatternPredicateBytecodeCompiler.isSupportedStepPredicates(s, hasConstantPool)) {
                 return false;
             }
             Axis axis = s.axis();
@@ -282,15 +285,8 @@ final class PatternBytecodeCompiler {
                 && kt.elementTest() == null && kt.typeName() == null && !kt.isSchema();
     }
 
-    private static void emitPrefixChain(
-            CodeBuilder cob,
-            int curNodeSlot,
-            List<StepExpr> steps,
-            int stepIdx,
-            boolean isAbsolute,
-            Label failLabel,
-            ClassDesc cdNodeStore
-    ) {
+    private static void emitPrefixChain(CodeBuilder cob, int curNodeSlot, List<StepExpr> steps, int stepIdx,
+                                        boolean isAbsolute, Label failLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
         if (stepIdx < 0) {
             if (isAbsolute) {
                 cob.aload(2);
@@ -314,12 +310,12 @@ final class PatternBytecodeCompiler {
                 }
                 return;
             }
-            emitAncestorSearch(cob, curNodeSlot, steps, steps.get(stepIdx - 1), stepIdx - 2, isAbsolute, failLabel, cdNodeStore);
+            emitAncestorSearch(cob, curNodeSlot, steps, steps.get(stepIdx - 1), stepIdx - 2, isAbsolute, failLabel, cdNodeStore, constantPool);
             return;
         }
 
         if (nextStep.axis() == Axis.DESCENDANT) {
-            emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1, isAbsolute, failLabel, cdNodeStore);
+            emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1, isAbsolute, failLabel, cdNodeStore, constantPool);
             return;
         }
 
@@ -332,20 +328,14 @@ final class PatternBytecodeCompiler {
         cob.iflt(failLabel);
 
         emitStepNodeTestCheck(cob, parentSlot, step, failLabel, cdNodeStore);
-        emitPrefixChain(cob, parentSlot, steps, stepIdx - 1, isAbsolute, failLabel, cdNodeStore);
+        PatternPredicateBytecodeCompiler.emitStepPredicates(cob, parentSlot, step, failLabel, constantPool);
+        emitPrefixChain(cob, parentSlot, steps, stepIdx - 1, isAbsolute, failLabel, cdNodeStore, constantPool);
     }
 
-    private static void emitAncestorSearch(
-            CodeBuilder cob,
-            int curNodeSlot,
-            List<StepExpr> steps,
-            StepExpr ancStep,
-            int nextIdx,
-            boolean isAbsolute,
-            Label failLabel,
-            ClassDesc cdNodeStore
-    ) {
-        if (nextIdx < 0 && ancStep.axis() == Axis.CHILD && ancStep.nodeTest() instanceof NameTest nt) {
+    private static void emitAncestorSearch(CodeBuilder cob, int curNodeSlot, List<StepExpr> steps, StepExpr ancStep,
+                                           int nextIdx, boolean isAbsolute, Label failLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
+        if (nextIdx < 0 && ancStep.axis() == Axis.CHILD && ancStep.predicates().isEmpty()
+                && ancStep.nodeTest() instanceof NameTest nt) {
             cob.aload(2);
             cob.iload(curNodeSlot);
             cob.loadConstant(nt.uri() != null ? nt.uri() : "");
@@ -371,7 +361,8 @@ final class PatternBytecodeCompiler {
         cob.iflt(failLabel);
 
         emitStepNodeTestCheck(cob, ancSlot, ancStep, tryNextAnc, cdNodeStore);
-        emitPrefixChain(cob, ancSlot, steps, nextIdx, isAbsolute, tryNextAnc, cdNodeStore);
+        PatternPredicateBytecodeCompiler.emitStepPredicates(cob, ancSlot, ancStep, tryNextAnc, constantPool);
+        emitPrefixChain(cob, ancSlot, steps, nextIdx, isAbsolute, tryNextAnc, cdNodeStore, constantPool);
         cob.goto_(matched);
 
         cob.labelBinding(tryNextAnc);
@@ -384,13 +375,7 @@ final class PatternBytecodeCompiler {
         cob.labelBinding(matched);
     }
 
-    private static void emitStepNodeTestCheck(
-            CodeBuilder cob,
-            int nodeSlot,
-            StepExpr step,
-            Label failLabel,
-            ClassDesc cdNodeStore
-    ) {
+    private static void emitStepNodeTestCheck(CodeBuilder cob, int nodeSlot, StepExpr step, Label failLabel, ClassDesc cdNodeStore) {
         NodeTest test = step.nodeTest();
         Axis axis = step.axis();
         if (test instanceof NameTest nt) {
@@ -402,21 +387,8 @@ final class PatternBytecodeCompiler {
             cob.invokestatic(CD_PATTERN_HELPER, "matchesName", MTD_MATCH_NAME);
             cob.ifeq(failLabel);
         } else if (test instanceof WildcardTest wt) {
-            int mode;
-            String matchStr;
-            if (wt.localName() != null) {
-                mode = WILDCARD_LOCAL;
-                matchStr = wt.localName();
-            } else if (wt.uri() != null) {
-                mode = WILDCARD_URI;
-                matchStr = wt.uri();
-            } else if (wt.prefix() != null) {
-                mode = WILDCARD_PREFIX;
-                matchStr = wt.prefix();
-            } else {
-                mode = WILDCARD_ANY;
-                matchStr = null;
-            }
+            int mode = wildcardMode(wt);
+            String matchStr = wildcardMatchStr(wt);
             cob.aload(2);
             cob.iload(nodeSlot);
             cob.loadConstant((int) requiredKindForAxis(axis));
@@ -435,11 +407,7 @@ final class PatternBytecodeCompiler {
                 case SELF, DESCENDANT_OR_SELF -> AXIS_MODE_SELF;
                 default -> AXIS_MODE_CHILD;
             };
-            String cleanName = null;
-            if (kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")) {
-                int colon = kt.name().indexOf(':');
-                cleanName = colon >= 0 ? kt.name().substring(colon + 1) : kt.name();
-            }
+            String cleanName = cleanKindTestName(kt);
             cob.aload(2);
             cob.iload(nodeSlot);
             cob.loadConstant(axisMode);
@@ -452,6 +420,28 @@ final class PatternBytecodeCompiler {
             cob.invokestatic(CD_PATTERN_HELPER, "matchesKind", MTD_MATCH_KIND);
             cob.ifeq(failLabel);
         }
+    }
+
+    static int wildcardMode(WildcardTest wt) {
+        if (wt.localName() != null) return WILDCARD_LOCAL;
+        if (wt.uri() != null) return WILDCARD_URI;
+        if (wt.prefix() != null) return WILDCARD_PREFIX;
+        return WILDCARD_ANY;
+    }
+
+    static String wildcardMatchStr(WildcardTest wt) {
+        if (wt.localName() != null) return wt.localName();
+        if (wt.uri() != null) return wt.uri();
+        if (wt.prefix() != null) return wt.prefix();
+        return null;
+    }
+
+    static String cleanKindTestName(KindTest kt) {
+        if (kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")) {
+            int colon = kt.name().indexOf(':');
+            return colon >= 0 ? kt.name().substring(colon + 1) : kt.name();
+        }
+        return null;
     }
 
     private static byte requiredKindForAxis(Axis axis) {
