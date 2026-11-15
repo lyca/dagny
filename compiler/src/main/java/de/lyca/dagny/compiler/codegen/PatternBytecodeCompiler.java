@@ -12,10 +12,52 @@ import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+
 /**
  * Compile-time analyzer and bytecode compiler for XSLT template match patterns.
  */
 final class PatternBytecodeCompiler {
+
+    private static final ClassDesc CD_PATTERN_HELPER =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.PatternRuntimeHelper");
+    private static final ClassDesc CD_NODE_STORE =
+            ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
+
+    private static final MethodTypeDesc MTD_GET_NODE_KIND =
+            MethodTypeDesc.of(ConstantDescs.CD_byte, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_GET_PARENT =
+            MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_STORE_NODE_BOOL =
+            MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_MATCH_NAME = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_byte);
+    private static final MethodTypeDesc MTD_MATCH_WILDCARD = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_byte, ConstantDescs.CD_int, ConstantDescs.CD_String);
+    private static final MethodTypeDesc MTD_MATCH_KIND = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_int, ConstantDescs.CD_byte, ConstantDescs.CD_String);
+    private static final MethodTypeDesc MTD_MATCH_ANCESTOR = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean);
+
+    private static final int AXIS_MODE_CHILD = 0;
+    private static final int AXIS_MODE_SELF = 1;
+    private static final int AXIS_MODE_ATTRIBUTE = 2;
+    private static final int AXIS_MODE_NAMESPACE = 3;
+
+    private static final int WILDCARD_ANY = 0;
+    private static final int WILDCARD_LOCAL = 1;
+    private static final int WILDCARD_URI = 2;
+    private static final int WILDCARD_PREFIX = 3;
 
     private PatternBytecodeCompiler() {}
 
@@ -29,7 +71,11 @@ final class PatternBytecodeCompiler {
             return false;
         }
         StepExpr step = extractSingleRelativeStep(patternAst);
-        if (step == null || !step.predicates().isEmpty()) {
+        return step != null && step.predicates().isEmpty() && isStepGuaranteedByBucketOnly(step, expectedKind);
+    }
+
+    private static boolean isStepGuaranteedByBucketOnly(StepExpr step, byte expectedKind) {
+        if (expectedKind != NodeKind.ELEMENT && expectedKind != NodeKind.ATTRIBUTE) {
             return false;
         }
         boolean axisMatches = expectedKind == NodeKind.ELEMENT
@@ -44,13 +90,8 @@ final class PatternBytecodeCompiler {
         }
         if (test instanceof KindTest kt) {
             return kt.kind() == expectedKind
-                    && kt.elementTest() == null
-                    && kt.typeName() == null
-                    && !kt.isSchema()
-                    && kt.name() != null
-                    && !kt.name().isEmpty()
-                    && !kt.name().equals("*")
-                    && !kt.name().contains(":");
+                    && kt.elementTest() == null && kt.typeName() == null && !kt.isSchema()
+                    && kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*") && !kt.name().contains(":");
         }
         return false;
     }
@@ -67,49 +108,358 @@ final class PatternBytecodeCompiler {
             return expectedKind == NodeKind.DOCUMENT;
         }
         StepExpr step = extractSingleRelativeStep(unwrapped);
-        if (step == null || !step.predicates().isEmpty()) {
-            return false;
-        }
+        return step != null && step.predicates().isEmpty() && isStepGuaranteedByKindOnly(step, expectedKind);
+    }
+
+    private static boolean isStepGuaranteedByKindOnly(StepExpr step, byte expectedKind) {
         Axis axis = step.axis();
         NodeTest test = step.nodeTest();
         if (test instanceof WildcardTest wt) {
-            return wt.prefix() == null
-                    && wt.localName() == null
-                    && wt.uri() == null
+            return wt.prefix() == null && wt.localName() == null && wt.uri() == null
                     && ((expectedKind == NodeKind.ELEMENT && (axis == Axis.CHILD || axis == Axis.SELF))
-                            || (expectedKind == NodeKind.ATTRIBUTE && axis == Axis.ATTRIBUTE));
+                    || (expectedKind == NodeKind.ATTRIBUTE && axis == Axis.ATTRIBUTE));
         }
-        if (!(test instanceof KindTest kt)) {
+        if (!(test instanceof KindTest kt) || kt.elementTest() != null || kt.typeName() != null || kt.isSchema()) {
             return false;
         }
-        if (kt.elementTest() != null || kt.typeName() != null || kt.isSchema()) {
-            return false;
-        }
-        boolean hasNameFilter = kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*");
-        if (hasNameFilter) {
+        if (kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")) {
             return false;
         }
         return switch (expectedKind) {
             case NodeKind.DOCUMENT -> axis == Axis.SELF
-                    && (kt.kind() == NodeKind.DOCUMENT || kt.kind() == NodeKind.ANY)
-                    && kt.name() == null;
+                    && (kt.kind() == NodeKind.DOCUMENT || kt.kind() == NodeKind.ANY) && kt.name() == null;
             case NodeKind.ELEMENT -> (axis == Axis.CHILD || axis == Axis.SELF)
                     && (kt.kind() == NodeKind.ELEMENT || (kt.kind() == NodeKind.ANY && kt.name() == null));
             case NodeKind.ATTRIBUTE -> axis == Axis.ATTRIBUTE
                     && (kt.kind() == NodeKind.ATTRIBUTE || (kt.kind() == NodeKind.ANY && kt.name() == null));
-            case NodeKind.TEXT -> (axis == Axis.CHILD || axis == Axis.SELF)
-                    && (kt.kind() == NodeKind.TEXT || kt.kind() == NodeKind.ANY)
-                    && kt.name() == null;
-            case NodeKind.COMMENT -> (axis == Axis.CHILD || axis == Axis.SELF)
-                    && (kt.kind() == NodeKind.COMMENT || kt.kind() == NodeKind.ANY)
-                    && kt.name() == null;
-            case NodeKind.PROCESSING_INSTRUCTION -> (axis == Axis.CHILD || axis == Axis.SELF)
-                    && (kt.kind() == NodeKind.PROCESSING_INSTRUCTION || kt.kind() == NodeKind.ANY)
-                    && kt.name() == null;
+            case NodeKind.TEXT, NodeKind.COMMENT, NodeKind.PROCESSING_INSTRUCTION -> (axis == Axis.CHILD || axis == Axis.SELF)
+                    && (kt.kind() == expectedKind || kt.kind() == NodeKind.ANY) && kt.name() == null;
             case NodeKind.NAMESPACE -> (axis == Axis.NAMESPACE || axis == Axis.SELF)
-                    && (kt.kind() == NodeKind.NAMESPACE || kt.kind() == NodeKind.ANY)
-                    && kt.name() == null;
+                    && (kt.kind() == NodeKind.NAMESPACE || kt.kind() == NodeKind.ANY) && kt.name() == null;
             default -> false;
+        };
+    }
+
+    static void emitPatternCheck(
+            CodeBuilder cob,
+            XPathNode patternAst,
+            byte dispatchKind,
+            boolean inFingerprintBucket,
+            boolean streamableMode,
+            Label nextRuleLabel,
+            ClassDesc cdNodeStore,
+            ClassDesc cdHelper,
+            ClassDesc cdXPathNode,
+            StylesheetConstantPool constantPool
+    ) {
+        if (!streamableMode && tryEmitDirectPatternMatch(
+                cob, patternAst, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore)) {
+            return;
+        }
+        cob.aload(2); // store
+        cob.iload(3); // contextNode
+        BytecodeCompiler.emitPatternNode(cob, constantPool, patternAst, cdXPathNode);
+        cob.invokestatic(cdHelper, "matchesPattern",
+                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+        cob.ifeq(nextRuleLabel);
+    }
+
+    static boolean tryEmitDirectPatternMatch(
+            CodeBuilder cob,
+            XPathNode patternAst,
+            byte dispatchKind,
+            boolean inFingerprintBucket,
+            Label nextRuleLabel,
+            ClassDesc cdNodeStore
+    ) {
+        XPathNode unwrapped = unwrapEmptyFilters(patternAst);
+        if (unwrapped == null) {
+            return false;
+        }
+        if (unwrapped instanceof WildcardExpr) {
+            if (dispatchKind != NodeKind.ELEMENT) {
+                guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
+                cob.aload(2);
+                cob.iload(3);
+                cob.invokeinterface(cdNodeStore, "getNodeKind", MTD_GET_NODE_KIND);
+                cob.loadConstant((int) NodeKind.ELEMENT);
+                cob.if_icmpne(nextRuleLabel);
+            }
+            return true;
+        }
+
+        boolean isAbsolute;
+        List<StepExpr> steps;
+        if (unwrapped instanceof StepExpr step) {
+            isAbsolute = false;
+            steps = List.of(step);
+        } else if (unwrapped instanceof PathExpr path && path.initialExpr() == null) {
+            isAbsolute = path.isAbsolute();
+            steps = path.steps();
+            if (steps.isEmpty()) {
+                if (!isAbsolute) {
+                    return false;
+                }
+                if (dispatchKind != NodeKind.DOCUMENT) {
+                    guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
+                    cob.aload(2);
+                    cob.iload(3);
+                    cob.invokeinterface(cdNodeStore, "getNodeKind", MTD_GET_NODE_KIND);
+                    cob.ifne(nextRuleLabel); // NodeKind.DOCUMENT == 0
+                }
+                return true;
+            }
+        } else {
+            return false;
+        }
+
+        if (!isSupportedStepChain(steps)) {
+            return false;
+        }
+
+        guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
+
+        StepExpr lastStep = steps.get(steps.size() - 1);
+        boolean lastStepTestGuaranteed = (inFingerprintBucket && isStepGuaranteedByBucketOnly(lastStep, dispatchKind))
+                || isStepGuaranteedByKindOnly(lastStep, dispatchKind);
+        if (!lastStepTestGuaranteed) {
+            emitStepNodeTestCheck(cob, 3, lastStep, nextRuleLabel, cdNodeStore);
+        }
+
+        if (steps.size() == 1 && !isAbsolute) {
+            return true;
+        }
+
+        emitPrefixChain(cob, 3, steps, steps.size() - 2, isAbsolute, nextRuleLabel, cdNodeStore);
+        return true;
+    }
+
+    private static void guardStoreAndNode(CodeBuilder cob, byte dispatchKind, Label nextRuleLabel) {
+        if (dispatchKind == NodeKind.ANY) {
+            cob.aload(2);
+            cob.iload(3);
+            cob.invokestatic(CD_PATTERN_HELPER, "isValidNode", MTD_STORE_NODE_BOOL);
+            cob.ifeq(nextRuleLabel);
+        }
+    }
+
+    private static boolean isSupportedStepChain(List<StepExpr> steps) {
+        int size = steps.size();
+        for (int i = 0; i < size; i++) {
+            StepExpr s = steps.get(i);
+            if (!s.predicates().isEmpty() || !isSupportedNodeTest(s.nodeTest())) {
+                return false;
+            }
+            Axis axis = s.axis();
+            if (i < size - 1) {
+                if (axis != Axis.CHILD && !isDescendantOrSelfAnyMarker(s)) {
+                    return false;
+                }
+            } else {
+                boolean validLastAxis = axis == Axis.CHILD || axis == Axis.ATTRIBUTE
+                        || axis == Axis.NAMESPACE || axis == Axis.SELF
+                        || (size > 1 && axis == Axis.DESCENDANT);
+                if (!validLastAxis) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSupportedNodeTest(NodeTest test) {
+        if (test instanceof NameTest || test instanceof WildcardTest) {
+            return true;
+        }
+        return test instanceof KindTest kt && kt.typeName() == null && !kt.isSchema() && kt.elementTest() == null;
+    }
+
+    private static boolean isDescendantOrSelfAnyMarker(StepExpr step) {
+        return step.axis() == Axis.DESCENDANT_OR_SELF
+                && step.predicates().isEmpty()
+                && step.nodeTest() instanceof KindTest kt
+                && kt.kind() == NodeKind.ANY && kt.name() == null
+                && kt.elementTest() == null && kt.typeName() == null && !kt.isSchema();
+    }
+
+    private static void emitPrefixChain(
+            CodeBuilder cob,
+            int curNodeSlot,
+            List<StepExpr> steps,
+            int stepIdx,
+            boolean isAbsolute,
+            Label failLabel,
+            ClassDesc cdNodeStore
+    ) {
+        if (stepIdx < 0) {
+            if (isAbsolute) {
+                cob.aload(2);
+                cob.iload(curNodeSlot);
+                cob.invokestatic(CD_PATTERN_HELPER, "isDocumentChild", MTD_STORE_NODE_BOOL);
+                cob.ifeq(failLabel);
+            }
+            return;
+        }
+
+        StepExpr step = steps.get(stepIdx);
+        StepExpr nextStep = steps.get(stepIdx + 1);
+
+        if (isDescendantOrSelfAnyMarker(step)) {
+            if (stepIdx == 0) {
+                if (isAbsolute) {
+                    cob.aload(2);
+                    cob.iload(curNodeSlot);
+                    cob.invokestatic(CD_PATTERN_HELPER, "hasDocumentRoot", MTD_STORE_NODE_BOOL);
+                    cob.ifeq(failLabel);
+                }
+                return;
+            }
+            emitAncestorSearch(cob, curNodeSlot, steps, steps.get(stepIdx - 1), stepIdx - 2, isAbsolute, failLabel, cdNodeStore);
+            return;
+        }
+
+        if (nextStep.axis() == Axis.DESCENDANT) {
+            emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1, isAbsolute, failLabel, cdNodeStore);
+            return;
+        }
+
+        int parentSlot = cob.allocateLocal(TypeKind.INT);
+        cob.aload(2);
+        cob.iload(curNodeSlot);
+        cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+        cob.dup();
+        cob.istore(parentSlot);
+        cob.iflt(failLabel);
+
+        emitStepNodeTestCheck(cob, parentSlot, step, failLabel, cdNodeStore);
+        emitPrefixChain(cob, parentSlot, steps, stepIdx - 1, isAbsolute, failLabel, cdNodeStore);
+    }
+
+    private static void emitAncestorSearch(
+            CodeBuilder cob,
+            int curNodeSlot,
+            List<StepExpr> steps,
+            StepExpr ancStep,
+            int nextIdx,
+            boolean isAbsolute,
+            Label failLabel,
+            ClassDesc cdNodeStore
+    ) {
+        if (nextIdx < 0 && ancStep.axis() == Axis.CHILD && ancStep.nodeTest() instanceof NameTest nt) {
+            cob.aload(2);
+            cob.iload(curNodeSlot);
+            cob.loadConstant(nt.uri() != null ? nt.uri() : "");
+            cob.loadConstant(nt.localName() != null ? nt.localName() : "");
+            cob.loadConstant(isAbsolute ? 1 : 0);
+            cob.invokestatic(CD_PATTERN_HELPER, "matchAncestorStep", MTD_MATCH_ANCESTOR);
+            cob.ifeq(failLabel);
+            return;
+        }
+
+        int ancSlot = cob.allocateLocal(TypeKind.INT);
+        Label loopCheck = cob.newLabel();
+        Label tryNextAnc = cob.newLabel();
+        Label matched = cob.newLabel();
+
+        cob.aload(2);
+        cob.iload(curNodeSlot);
+        cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+        cob.istore(ancSlot);
+
+        cob.labelBinding(loopCheck);
+        cob.iload(ancSlot);
+        cob.iflt(failLabel);
+
+        emitStepNodeTestCheck(cob, ancSlot, ancStep, tryNextAnc, cdNodeStore);
+        emitPrefixChain(cob, ancSlot, steps, nextIdx, isAbsolute, tryNextAnc, cdNodeStore);
+        cob.goto_(matched);
+
+        cob.labelBinding(tryNextAnc);
+        cob.aload(2);
+        cob.iload(ancSlot);
+        cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+        cob.istore(ancSlot);
+        cob.goto_(loopCheck);
+
+        cob.labelBinding(matched);
+    }
+
+    private static void emitStepNodeTestCheck(
+            CodeBuilder cob,
+            int nodeSlot,
+            StepExpr step,
+            Label failLabel,
+            ClassDesc cdNodeStore
+    ) {
+        NodeTest test = step.nodeTest();
+        Axis axis = step.axis();
+        if (test instanceof NameTest nt) {
+            cob.aload(2);
+            cob.iload(nodeSlot);
+            cob.loadConstant(nt.uri() != null ? nt.uri() : "");
+            cob.loadConstant(nt.localName() != null ? nt.localName() : "");
+            cob.loadConstant((int) requiredKindForAxis(axis));
+            cob.invokestatic(CD_PATTERN_HELPER, "matchesName", MTD_MATCH_NAME);
+            cob.ifeq(failLabel);
+        } else if (test instanceof WildcardTest wt) {
+            int mode;
+            String matchStr;
+            if (wt.localName() != null) {
+                mode = WILDCARD_LOCAL;
+                matchStr = wt.localName();
+            } else if (wt.uri() != null) {
+                mode = WILDCARD_URI;
+                matchStr = wt.uri();
+            } else if (wt.prefix() != null) {
+                mode = WILDCARD_PREFIX;
+                matchStr = wt.prefix();
+            } else {
+                mode = WILDCARD_ANY;
+                matchStr = null;
+            }
+            cob.aload(2);
+            cob.iload(nodeSlot);
+            cob.loadConstant((int) requiredKindForAxis(axis));
+            cob.loadConstant(mode);
+            if (matchStr != null) {
+                cob.loadConstant(matchStr);
+            } else {
+                cob.aconst_null();
+            }
+            cob.invokestatic(CD_PATTERN_HELPER, "matchesWildcard", MTD_MATCH_WILDCARD);
+            cob.ifeq(failLabel);
+        } else if (test instanceof KindTest kt) {
+            int axisMode = switch (axis) {
+                case ATTRIBUTE -> AXIS_MODE_ATTRIBUTE;
+                case NAMESPACE -> AXIS_MODE_NAMESPACE;
+                case SELF, DESCENDANT_OR_SELF -> AXIS_MODE_SELF;
+                default -> AXIS_MODE_CHILD;
+            };
+            String cleanName = null;
+            if (kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")) {
+                int colon = kt.name().indexOf(':');
+                cleanName = colon >= 0 ? kt.name().substring(colon + 1) : kt.name();
+            }
+            cob.aload(2);
+            cob.iload(nodeSlot);
+            cob.loadConstant(axisMode);
+            cob.loadConstant((int) kt.kind());
+            if (cleanName != null) {
+                cob.loadConstant(cleanName);
+            } else {
+                cob.aconst_null();
+            }
+            cob.invokestatic(CD_PATTERN_HELPER, "matchesKind", MTD_MATCH_KIND);
+            cob.ifeq(failLabel);
+        }
+    }
+
+    private static byte requiredKindForAxis(Axis axis) {
+        return switch (axis) {
+            case ATTRIBUTE -> NodeKind.ATTRIBUTE;
+            case NAMESPACE -> NodeKind.NAMESPACE;
+            case SELF -> (byte) -1;
+            default -> NodeKind.ELEMENT;
         };
     }
 
