@@ -570,26 +570,19 @@ final class InstructionBytecodeCompiler {
 
                 for (var attr : elem.attributes().entrySet()) {
                     AttributeValueTemplate avt = attr.getValue();
-                    if (!avt.hasExpressions()) {
-                        StringBuilder sb = new StringBuilder();
-                        for (var part : avt.parts()) {
-                            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
-                                sb.append(lit.text());
-                            }
-                        }
+                    if (avt == null || !avt.hasExpressions()) {
                         cob.aload(4);
                         cob.loadConstant(attr.getKey());
-                        cob.loadConstant(sb.toString());
+                        AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, constantPool, 1, 2, 3);
                         cob.invokevirtual(cdXmlSerializer, "attribute",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     } else {
+                        int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                        AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, constantPool, 1, 2, 3);
+                        cob.astore(valSlot);
                         cob.aload(4); // serializer
                         cob.loadConstant(attr.getKey());
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        BytecodeCompiler.emitLoadConstant(cob, constantPool.registerAvt(avt), cdAvt);
-                        cob.invokestatic(cdHelper, "evaluateAvt",
-                                MethodTypeDesc.of(ConstantDescs.CD_String, cdNodeStore, ConstantDescs.CD_int, cdAvt));
+                        cob.aload(valSlot);
                         cob.invokevirtual(cdXmlSerializer, "attribute",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     }
