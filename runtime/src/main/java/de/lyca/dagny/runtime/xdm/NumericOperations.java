@@ -328,8 +328,12 @@ public final class NumericOperations {
     }
 
     public static AtomicItem negate(AtomicItem a) {
+        return negate(a, isBackwardsCompatible());
+    }
+
+    public static AtomicItem negate(AtomicItem a, boolean bc) {
         checkNumericOrUntyped(a);
-        if (isBackwardsCompatible()) {
+        if (bc) {
             return DoubleValue.of(-toPrecisionDouble(a));
         }
         if (a instanceof NumericItem ni) {
@@ -347,7 +351,7 @@ public final class NumericOperations {
             try {
                 return DoubleValue.of(-Double.parseDouble(ua.stringValue().trim()));
             } catch (NumberFormatException e) {
-                if (isBackwardsCompatible()) {
+                if (bc) {
                     return DoubleValue.NaN;
                 }
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());

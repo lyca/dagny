@@ -261,4 +261,115 @@ class XPathBytecodeEquivalenceTest {
     void testCompoundEquivalence(String expr) throws Throwable {
         assertEquivalent(expr);
     }
+
+    // --- Conditionals, Unary, and Remaining Binary Operators ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // IfExpr
+            "if (true()) then 'yes' else 'no'",
+            "if (false()) then 10 else 20",
+            "if (@id = 'ord-42') then 10 + 5 else 0",
+            "if (item[@id = 'i2']) then 'found' else 'missing'",
+            "if (@status = 'inactive') then 'bad' else if (@category = 'books') then 'book-ok' else 'other'",
+
+            // UnaryExpr
+            "+42",
+            "-42",
+            "-(-5)",
+            "+(10 - 3)",
+            "-total",
+            "+discount",
+
+            // Relational comparisons (general + value)
+            "1 < 2", "2 < 1", "2 <= 2", "3 <= 2",
+            "3 > 2", "2 > 3", "2 >= 2", "1 >= 2",
+            "1 lt 2", "2 lt 1", "2 le 2", "3 le 2",
+            "3 gt 2", "2 gt 3", "2 ge 2", "1 ge 2",
+            "'a' lt 'b'", "'b' gt 'a'",
+            "total > discount",
+            "discount < total",
+
+            // idiv, mod, concat (||), range (to)
+            "17 idiv 5",
+            "-17 idiv 5",
+            "17 mod 5",
+            "10.5 mod 3.0",
+            "'hello' || ' ' || 'world'",
+            "@id || ':' || @category",
+            "1 to 5",
+            "5 to 1",
+            "3 to 3",
+
+            // Short-circuit logical and / or
+            "true() and false()",
+            "true() and true()",
+            "false() and (1 div 0 = 0)",
+            "false() or true()",
+            "true() or (1 div 0 = 0)",
+            "false() or false()",
+            "@id = 'ord-42' and @status = 'active'",
+            "@id = 'none' or @category = 'books'",
+
+            // Set & node-comparison operators
+            "item | total",
+            "item | item",
+            "child::* intersect item",
+            "child::* except total",
+            "item[1] is item[1]",
+            "item[1] is item[2]",
+            "item[1] << item[2]",
+            "item[2] << item[1]",
+            "item[2] >> item[1]",
+            "item[1] >> item[2]"
+    })
+    @DisplayName("Conditionals, unary, relational, logical, range, and set operators match interpreter")
+    void testOperatorsAndConditionalsEquivalence(String expr) throws Throwable {
+        assertEquivalent(expr);
+    }
+
+    // --- Multi-step Paths, Axes, Predicates, and FilterExpr ---
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // Multi-step and root paths
+            "item/@id",
+            "/order/item",
+            "/order/item/@id",
+            "/order/item/text()",
+            "./item/node()",
+            "descendant::item",
+            "descendant-or-self::*",
+            "self::order",
+
+            // Reverse & sibling axes
+            "item[1]/following-sibling::*",
+            "total/preceding-sibling::item",
+            "item[1]/parent::order",
+            "item[1]/ancestor::*",
+            "item[1]/ancestor-or-self::order",
+            "item[1]/following::*",
+            "total/preceding::*",
+
+            // Step predicates (positional & general)
+            "item[1]",
+            "item[2]",
+            "item[last()]",
+            "item[99]",
+            "item[@id = 'i2']",
+            "item[@id != 'i1']",
+            "item[. = 'Item Two']",
+            "child::*[. = '100']",
+
+            // FilterExpr with positional & general predicates
+            "(item)[1]",
+            "(item)[last()]",
+            "(item)[@id = 'i2']",
+            "(10 to 20)[3]",
+            "(1 to 10)[. mod 2 = 0]"
+    })
+    @DisplayName("Multi-step paths, all axes, predicates, and filter expressions match interpreter")
+    void testMultiStepPathsAndPredicatesEquivalence(String expr) throws Throwable {
+        assertEquivalent(expr);
+    }
 }

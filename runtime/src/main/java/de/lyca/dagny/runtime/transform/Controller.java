@@ -121,6 +121,7 @@ public final class Controller {
     public static TransformBridge getDefaultTransformBridge() { return defaultTransformBridge; }
 
     private static final String NULL_MODE = "\0null";
+    private static final Item ABSENT_CURRENT_SENTINEL = StringValue.of("__DAGNY_ABSENT_CURRENT__");
     private static final TemplateRule NULL_RULE = new TemplateRule() {
         @Override public String name() { return null; }
         @Override public String mode() { return null; }
@@ -154,6 +155,7 @@ public final class Controller {
     private final Deque<String> modeStack = new ArrayDeque<>();
     private final Deque<TemplateRule> ruleStack = new ArrayDeque<>();
     private final Deque<IterationContext> iterationStack = new ArrayDeque<>();
+    private final Deque<Item> xsltCurrentItemStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
     private final Map<String, Sequence> nextFrameParams = new HashMap<>();
@@ -304,6 +306,7 @@ public final class Controller {
             int groupingDepth,
             int mergeDepth,
             int iterationDepth,
+            int xsltCurrentItemDepth,
             int iterateDepth,
             int focusResetDepth,
             int precedenceDepth,
@@ -340,6 +343,7 @@ public final class Controller {
                 groupingStack.size(),
                 mergeStack.size(),
                 iterationStack.size(),
+                xsltCurrentItemStack.size(),
                 iterateStack.size(),
                 focusResetStack.size(),
                 precedenceStack.size(),
@@ -404,6 +408,9 @@ public final class Controller {
         }
         while (iterationStack.size() > snapshot.iterationDepth()) {
             popIteration();
+        }
+        while (xsltCurrentItemStack.size() > snapshot.xsltCurrentItemDepth()) {
+            popPinnedCurrent();
         }
         while (iterateStack.size() > snapshot.iterateDepth()) {
             iterateStack.pop();
@@ -1365,6 +1372,54 @@ public final class Controller {
 
     public Deque<IterationContext> iterationStack() { return iterationStack; }
 
+    // --- Pinned fn:current() Support for Compiled Nested Focus Scopes ---
+
+    public Item pinnedCurrentItem() {
+        if (xsltCurrentItemStack.isEmpty()) return null;
+        Item top = xsltCurrentItemStack.peek();
+        return top == ABSENT_CURRENT_SENTINEL ? null : top;
+    }
+
+    public boolean hasPinnedCurrentBarrier() {
+        return !xsltCurrentItemStack.isEmpty() && xsltCurrentItemStack.peek() == ABSENT_CURRENT_SENTINEL;
+    }
+
+    public void pushPinnedCurrentIfAbsent(NodeStore store, int contextNode) {
+        if (!xsltCurrentItemStack.isEmpty() && xsltCurrentItemStack.peek() != ABSENT_CURRENT_SENTINEL) {
+            xsltCurrentItemStack.push(xsltCurrentItemStack.peek());
+            return;
+        }
+        Item item = resolveCurrentEntryItem(store, contextNode);
+        xsltCurrentItemStack.push(item != null ? item : ABSENT_CURRENT_SENTINEL);
+    }
+
+    private Item resolveCurrentEntryItem(NodeStore store, int contextNode) {
+        if (contextNode >= 1_000_000_000) {
+            Item synth = getSyntheticItem(contextNode);
+            if (synth != null) return synth;
+        }
+        if (contextNode < 0) {
+            Item iterItem = currentIterationItem();
+            if (iterItem != null) return iterItem;
+            if (hasStreamContext()) {
+                StreamedNodeItem sni = currentStreamedNode();
+                if (sni != null) return sni;
+            }
+            return null;
+        }
+        return store != null ? NodeItem.of(store, contextNode) : null;
+    }
+
+    public void pushCurrentItemBarrier() {
+        xsltCurrentItemStack.push(ABSENT_CURRENT_SENTINEL);
+    }
+
+    public void popPinnedCurrent() {
+        if (!xsltCurrentItemStack.isEmpty()) {
+            xsltCurrentItemStack.pop();
+        }
+    }
+
     // --- Synthetic Nodes Delegation ---
 
     public int registerSyntheticItem(Item item) { return transientNodes.register(item); }
@@ -1392,6 +1447,7 @@ public final class Controller {
         modeStack.clear();
         ruleStack.clear();
         iterationStack.clear();
+        xsltCurrentItemStack.clear();
         pendingParamsStack.clear();
         pendingTunnelParamsStack.clear();
         nextFrameParams.clear();

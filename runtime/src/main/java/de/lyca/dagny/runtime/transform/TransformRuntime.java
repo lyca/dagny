@@ -1507,6 +1507,10 @@ public final class TransformRuntime {
     public static Sequence divide(Controller ctrl, Sequence left, Sequence right) {
         return TransformExpressionHelper.divide(ctrl, left, right);
     }
+    public static Sequence integerDivide(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.integerDivide(ctrl, left, right); }
+    public static Sequence mod(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.mod(ctrl, left, right); }
+    public static Sequence unaryPlus(Controller ctrl, Sequence seq) { return TransformExpressionHelper.unaryPlus(ctrl, seq); }
+    public static Sequence negateSequence(Controller ctrl, Sequence seq) { return TransformExpressionHelper.negateSequence(ctrl, seq); }
 
     public static Sequence generalEqual(Controller ctrl, Sequence left, Sequence right) {
         return TransformExpressionHelper.generalEqual(ctrl, left, right);
@@ -1520,4 +1524,21 @@ public final class TransformRuntime {
     public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) {
         return TransformExpressionHelper.valueNotEqual(ctrl, left, right);
     }
+    public static Sequence generalLessThan(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.generalLessThan(ctrl, left, right); }
+    public static Sequence generalLessOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.generalLessOrEqual(ctrl, left, right); }
+    public static Sequence generalGreaterThan(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.generalGreaterThan(ctrl, left, right); }
+    public static Sequence generalGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.generalGreaterOrEqual(ctrl, left, right); }
+    public static Sequence valueLessThan(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.valueLessThan(ctrl, left, right); }
+    public static Sequence valueLessOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.valueLessOrEqual(ctrl, left, right); }
+    public static Sequence valueGreaterThan(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.valueGreaterThan(ctrl, left, right); }
+    public static Sequence valueGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.valueGreaterOrEqual(ctrl, left, right); }
+    public static Sequence concatOperator(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.concatOperator(ctrl, left, right); }
+    public static Sequence range(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.range(ctrl, left, right); }
+    public static Sequence union(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.union(ctrl, left, right); }
+    public static Sequence intersect(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.intersect(ctrl, left, right); }
+    public static Sequence except(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.except(ctrl, left, right); }
+    public static Sequence nodeIs(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.nodeIs(ctrl, left, right); }
+    public static Sequence nodeBefore(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.nodeBefore(ctrl, left, right); }
+    public static Sequence nodeAfter(Controller ctrl, Sequence left, Sequence right) { return TransformExpressionHelper.nodeAfter(ctrl, left, right); }
+    public static boolean isStreamingFocusActive(Controller ctrl, NodeStore store, int contextNode) { return TransformExpressionHelper.isStreamingFocusActive(ctrl, store, contextNode); }
 }

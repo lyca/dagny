@@ -929,7 +929,13 @@ public final class TransformInstructionHelper {
         if ("abstract".equals(func.visibility())) {
             throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
         }
-        return func.invoke(store, contextNode, args, ctrl);
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        if (eff != null) eff.pushCurrentItemBarrier();
+        try {
+            return func.invoke(store, contextNode, args, ctrl);
+        } finally {
+            if (eff != null) eff.popPinnedCurrent();
+        }
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {

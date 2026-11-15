@@ -767,6 +767,16 @@ final class XPathFunctionEvaluator {
                     if (arity != 0) {
                         throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
                     }
+                    Controller c = ctx.controller() != null ? ctx.controller() : Controller.current();
+                    if (c != null) {
+                        if (c.hasPinnedCurrentBarrier()) {
+                            throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+                        }
+                        Item pinned = c.pinnedCurrentItem();
+                        if (pinned != null) {
+                            return pinned;
+                        }
+                    }
                     if (ctx.currentItem() != null) {
                         return ctx.currentItem();
                     }

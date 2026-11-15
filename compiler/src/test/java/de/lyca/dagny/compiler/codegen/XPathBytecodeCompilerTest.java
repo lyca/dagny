@@ -115,9 +115,14 @@ class XPathBytecodeCompilerTest {
                     BinaryExpr valNe = new BinaryExpr(BinaryOp.NE_V, slotVar, new LiteralExpr(IntegerValue.of(2)));
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, valNe)).isTrue();
 
-                    // Unsupported binary op falls back
+                    // Integer division & remaining binary ops compile directly
                     BinaryExpr idiv = new BinaryExpr(BinaryOp.IDIV, slotVar, new LiteralExpr(IntegerValue.of(2)));
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, idiv)).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, idiv)).isTrue();
+
+                    // Unsupported AST node falls back
+                    de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr mapExpr =
+                            new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(new ContextItemExpr(), new ContextItemExpr(), false);
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, mapExpr)).isFalse();
 
                     // Simple path steps
                     StepExpr childStar = new StepExpr(Axis.CHILD, new WildcardTest(null), List.of());
@@ -132,9 +137,9 @@ class XPathBytecodeCompilerTest {
                     StepExpr attrStar = new StepExpr(Axis.ATTRIBUTE, new WildcardTest(null), List.of());
                     assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, attrStar)).isTrue();
 
-                    // Step with predicates falls back
+                    // Step with predicates now compiles directly
                     StepExpr stepWithPred = new StepExpr(Axis.CHILD, new NameTest(null, "foo"), List.of(new LiteralExpr(IntegerValue.of(1))));
-                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, stepWithPred)).isFalse();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, stepWithPred)).isTrue();
 
                     // PathExpr with single step
                     PathExpr relPath = new PathExpr(false, List.of(childName));
@@ -206,5 +211,37 @@ class XPathBytecodeCompilerTest {
         String out = runTransform(xslt, xml);
         assertThat(out).contains("<is-empty>yes</is-empty>");
         assertThat(out).contains("<val>node-text</val>");
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates multi-step paths, predicates, conditionals, unary ops, and current() in predicates")
+    void testCompiledPathsPredicatesConditionalsAndCurrent() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/doc">
+                        <out>
+                            <neg><xsl:value-of select="-items/item[1] + 5"/></neg>
+                            <cond><xsl:value-of select="if (items/item[last()] > 25) then 'big' else 'small'"/></cond>
+                            <concat><xsl:value-of select="items/item[2]/@code || ':' || (10 idiv 3) || ':' || (10 mod 3)"/></concat>
+                            <xsl:for-each select="refs/ref">
+                                <matched id="{@target}"><xsl:value-of select="/doc/items/item[@code = current()/@target]"/></matched>
+                            </xsl:for-each>
+                            <slice><xsl:value-of select="/doc/items/item[position() &gt; 1][1]"/></slice>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <doc>
+                    <items><item code="a">10</item><item code="b">20</item><item code="c">30</item></items>
+                    <refs><ref target="c"/><ref target="a"/></refs>
+                </doc>
+                """;
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<neg>-5</neg>");
+        assertThat(out).contains("<cond>big</cond>");
+        assertThat(out).contains("<concat>b:3:1</concat>");
+        assertThat(out).contains("<matched id=\"c\">30</matched><matched id=\"a\">10</matched>");
+        assertThat(out).contains("<slice>20</slice>");
     }
 }
