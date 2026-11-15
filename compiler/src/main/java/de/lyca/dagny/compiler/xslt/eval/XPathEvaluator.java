@@ -2,8 +2,7 @@ package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.runtime.error.*;
 
-import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
-import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
@@ -198,7 +197,7 @@ public final class XPathEvaluator {
                 if (slots != null && slot < slots.length && slots[slot] != null) {
                     return slots[slot];
                 }
-                if (controller != null && !isDynamicEvaluation) {
+                if (controller != null && !isDynamicEvaluation && !insideFunctionItem) {
                     Sequence val = controller.lookupVariable(slot);
                     if (val != null) {
                         return val;
@@ -666,7 +665,7 @@ public final class XPathEvaluator {
         if (uri != null) {
             FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), allArgs.size());
             if (fDef != null) {
-                return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), allArgs);
+                return AstInstructionEvaluator.invokeFunction(fDef, ctx.store(), ctx.contextNode(), allArgs, ctx.controller());
             }
         }
         String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())

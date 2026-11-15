@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TemplateFrame;
+import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -91,6 +92,23 @@ public record FunctionDefinition(
     }
 
     @Override
+    public List<SequenceType> parameterTypes() {
+        if (params == null) {
+            return List.of();
+        }
+        List<SequenceType> types = new ArrayList<>(params.size());
+        for (ParamInstruction p : params) {
+            types.add(p.asType() != null ? p.asType() : SequenceType.ANY);
+        }
+        return types;
+    }
+
+    @Override
+    public SequenceType returnType() {
+        return asSequenceType != null ? asSequenceType : SequenceType.ANY;
+    }
+
+    @Override
     public Sequence invoke(NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {
         if (ctrl == null) {
             ctrl = TransformRuntime.getController();
@@ -161,7 +179,10 @@ public record FunctionDefinition(
             }
             try {
                 if (compiled != null && fnIdx != null) {
-                    compiled.invokeFunction(fnIdx, ctrl, store, -1, cs);
+                    Sequence[] argArray = (args != null && !args.isEmpty())
+                            ? args.toArray(Sequence[]::new)
+                            : TransformFunctionHelper.EMPTY_ARGS;
+                    return compiled.invokeFunction(fnIdx, ctrl, argArray);
                 } else {
                     AstInstructionEvaluator.evaluateFunctionInstructions(store, -1, body, cs.getCapturedItems());
                 }

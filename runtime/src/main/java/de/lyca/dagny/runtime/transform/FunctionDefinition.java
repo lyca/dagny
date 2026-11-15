@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.List;
@@ -39,6 +40,14 @@ public interface FunctionDefinition {
 
     default String streamability() {
         return "unclassified";
+    }
+
+    default List<SequenceType> parameterTypes() {
+        return null;
+    }
+
+    default SequenceType returnType() {
+        return SequenceType.ANY;
     }
 
     default Sequence invoke(NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {

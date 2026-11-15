@@ -56,6 +56,10 @@ final class XPathFunctionBytecodeCompiler {
     private XPathFunctionBytecodeCompiler() {}
 
     static boolean isSupportedFunction(FunctionCallExpr fn, boolean requireDirect) {
+        return isSupportedFunction(fn, null, requireDirect);
+    }
+
+    static boolean isSupportedFunction(FunctionCallExpr fn, StylesheetConstantPool pool, boolean requireDirect) {
         if (fn == null || fn.arguments() == null) {
             return false;
         }
@@ -69,7 +73,7 @@ final class XPathFunctionBytecodeCompiler {
         }
         String effUri = effectiveUri(fn);
         if (effUri == null) {
-            return false;
+            return pool != null && pool.resolveCompiledFunction(fn) != null;
         }
         String localName = fn.localName();
         int arity = fn.arguments().size();
@@ -102,6 +106,13 @@ final class XPathFunctionBytecodeCompiler {
     static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
                                  int controllerSlot, int storeSlot, int contextNodeSlot) {
         String effUri = effectiveUri(fn);
+        if (effUri == null && pool != null) {
+            StylesheetConstantPool.CompiledFunctionTarget target = pool.resolveCompiledFunction(fn);
+            if (target != null) {
+                emitCompiledUserFunctionCall(cob, target, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                return;
+            }
+        }
         String localName = fn.localName();
         List<XPathNode> args = fn.arguments();
         int arity = args.size();
@@ -161,6 +172,39 @@ final class XPathFunctionBytecodeCompiler {
         cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "callBuiltInFunction",
                 MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, XPathBytecodeCompiler.CD_SEQUENCE.arrayType()));
+    }
+
+    private static void emitCompiledUserFunctionCall(CodeBuilder cob, StylesheetConstantPool.CompiledFunctionTarget target,
+                                                     List<XPathNode> args, StylesheetConstantPool pool,
+                                                     int controllerSlot, int storeSlot, int contextNodeSlot) {
+        int arity = args.size();
+        if (arity == 0) {
+            cob.aload(0);
+            cob.aload(controllerSlot);
+            cob.getstatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "EMPTY_ARGS", MethodDescriptors.CD_SEQUENCE_ARRAY);
+            cob.invokevirtual(target.ownerClass(), target.methodName(), MethodDescriptors.MTD_FUNCTION);
+            return;
+        }
+        int[] argSlots = new int[arity];
+        for (int i = 0; i < arity; i++) {
+            argSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(argSlots[i]);
+        }
+        int arraySlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.loadConstant(arity);
+        cob.anewarray(XPathBytecodeCompiler.CD_SEQUENCE);
+        for (int i = 0; i < arity; i++) {
+            cob.dup();
+            cob.loadConstant(i);
+            cob.aload(argSlots[i]);
+            cob.aastore();
+        }
+        cob.astore(arraySlot);
+        cob.aload(0);
+        cob.aload(controllerSlot);
+        cob.aload(arraySlot);
+        cob.invokevirtual(target.ownerClass(), target.methodName(), MethodDescriptors.MTD_FUNCTION);
     }
 
     static boolean tryEmitFunctionTest(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,

@@ -24,6 +24,7 @@ import de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.ExecutableFunction;
 
 import java.lang.classfile.instruction.SwitchCase;
 import de.lyca.dagny.compiler.xslt.dispatch.Int2ObjectMap;
@@ -92,7 +93,9 @@ public final class BytecodeCompiler {
                     .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
             Class<?> clazz = lookup.lookupClass();
             Constructor<?> constructor = clazz.getDeclaredConstructor();
-            return (CompiledStylesheet) constructor.newInstance();
+            CompiledStylesheet compiled = (CompiledStylesheet) constructor.newInstance();
+            executable.bindCompiledStylesheet(compiled);
+            return compiled;
         } catch (Throwable e) {
             if (e instanceof RuntimeException re) throw re;
             throw new IllegalStateException("Failed to instantiate compiled stylesheet: " + className, e);
@@ -152,6 +155,7 @@ public final class BytecodeCompiler {
         XPathNode wildcardChildrenAst = XPathParser.parse("?*");
         XPathNode attributeAst = XPathParser.parse("@*");
         ChunkManager chunkManager = new ChunkManager();
+        constantPool.enableCompiledFunctions(thisClass, stylesheet.functions(), stylesheet.namespaces());
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
@@ -473,52 +477,13 @@ public final class BytecodeCompiler {
                 });
             }
 
-
-
-            // Synthesize dedicated bytecode methods for each stylesheet function: function_0, function_1, ...
-            for (int i = 0; i < stylesheet.functions().size(); i++) {
-                FunctionDefinition fn = stylesheet.functions().get(i);
-                final int fnIdx = i;
-                clb.withMethodBody("function_" + fnIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    if ("abstract".equals(fn.visibility())) {
-                        cob.loadConstant(fn.name() != null ? fn.name() : "");
-                        cob.invokestatic(cdHelper, "throwAbstractFunctionError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        cob.return_();
-                        return;
-                    }
-                    if (fn.declaringStylesheet() != null) {
-                        cob.loadConstant(className);
-                        cob.loadConstant(fnIdx);
-                        cob.aload(1);
-                        cob.invokestatic(cdHelper, "pushFunctionPackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
-                    }
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    if (fn.body() != null && !fn.body().isEmpty()) {
-                        cob.trying(tryBlock -> {
-                            if (!definitelyEmitsBytecode(fn.body())) {
-                                tryBlock.nop();
-                            }
-                            emitInstructions(tryBlock, thisClass, fn.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
-                        }, catches -> catches.catchingAll(catchBlock -> {
-                            int exSlot = catchBlock.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
-                            catchBlock.astore(exSlot);
-                            catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            if (fn.declaringStylesheet() != null) {
-                                catchBlock.aload(1);
-                                catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
-                            }
-                            catchBlock.aload(exSlot);
-                            catchBlock.athrow();
-                        }));
-                    }
-                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    if (fn.declaringStylesheet() != null) {
-                        cob.aload(1);
-                        cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
-                    }
-                    cob.return_();
-                });
-            }
+            // Synthesize dedicated Sequence-returning bytecode methods for each stylesheet function: function_0, function_1, ...
+            FunctionBytecodeCompiler.emitFunctionMethods(
+                    clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
+                    constantPool, stylesheet,
+                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                    sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
+            );
 
             FlowInstructionCompiler.emitFlowMethods(
                     clb, thisClass, templateType, forEachType, analyzeStringType,
@@ -872,11 +837,11 @@ public final class BytecodeCompiler {
             });
 
             // Synthesize invokeFunction
-            MethodTypeDesc invokeFunctionType = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
-            clb.withMethodBody("invokeFunction", invokeFunctionType, ClassFile.ACC_PUBLIC, cob -> {
+            clb.withMethodBody("invokeFunction", MethodDescriptors.MTD_INVOKE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
                 int count = stylesheet.functions().size();
                 if (count == 0) {
-                    cob.return_();
+                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                    cob.areturn();
                     return;
                 }
                 Label defLabel = cob.newLabel();
@@ -893,14 +858,13 @@ public final class BytecodeCompiler {
                     cob.labelBinding(caseLabels.get(i));
                     cob.aload(0); // this
                     cob.aload(2); // controller
-                    cob.aload(3); // store
-                    cob.iload(4); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "function_" + i, templateType);
-                    cob.return_();
+                    cob.aload(3); // args (Sequence[])
+                    cob.invokevirtual(thisClass, "function_" + i, MethodDescriptors.MTD_FUNCTION);
+                    cob.areturn();
                 }
                 cob.labelBinding(defLabel);
-                cob.return_();
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
             });
 
             // Entry point: getWhitespaceFilter()Lde/lyca/dagny/runtime/loader/WhitespaceFilter;
@@ -1244,8 +1208,19 @@ public final class BytecodeCompiler {
                 stylesheet.namespaces(),
                 stylesheet.isBackwardsCompatible()
         );
-        List<de.lyca.dagny.runtime.transform.FunctionDefinition> functions =
-                stylesheet.functions() != null ? new ArrayList<>(stylesheet.functions()) : List.of();
+        List<de.lyca.dagny.runtime.transform.FunctionDefinition> functions;
+        if (stylesheet.functions() != null && !stylesheet.functions().isEmpty()) {
+            functions = new ArrayList<>(stylesheet.functions().size());
+            for (int i = 0; i < stylesheet.functions().size(); i++) {
+                FunctionDefinition fn = stylesheet.functions().get(i);
+                functions.add(new ExecutableFunction(
+                        i, fn.name(), fn.namespaceUri(), fn.arity(), fn.visibility(),
+                        fn.declaredVisibility(), fn.cached(), fn.streamability(),
+                        fn.parameterTypes(), fn.returnType()));
+            }
+        } else {
+            functions = List.of();
+        }
         Map<StructuredQName, de.lyca.dagny.runtime.transform.KeyDefinition> keys = new LinkedHashMap<>();
         if (stylesheet.keys() != null) {
             int keyIdx = 0;

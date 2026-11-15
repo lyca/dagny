@@ -75,6 +75,13 @@ public final class Frame {
     }
 
     /**
+     * Returns a shallow snapshot copy of the variable slot array in this frame.
+     */
+    public Sequence[] slotsSnapshot() {
+        return slots != null ? slots.clone() : null;
+    }
+
+    /**
      * Binds a named variable into this frame. Supports Clark notation and local-name fallbacks.
      */
     public void setVariable(String name, Sequence value) {

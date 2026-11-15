@@ -150,13 +150,8 @@ final class XPathAstAnalysis {
     static boolean hasStreamingSensitiveAxis(XPathNode node) {
         if (node == null) return false;
         return switch (node) {
-            case StepExpr step -> step.axis() != Axis.ATTRIBUTE && step.axis() != Axis.SELF;
-            case PathExpr path -> {
-                for (StepExpr s : path.steps()) {
-                    if (s.axis() != Axis.ATTRIBUTE && s.axis() != Axis.SELF) yield true;
-                }
-                yield hasStreamingSensitiveAxis(path.initialExpr());
-            }
+            case StepExpr _ -> true;
+            case PathExpr _ -> true;
             case BinaryExpr bin -> hasStreamingSensitiveAxis(bin.left()) || hasStreamingSensitiveAxis(bin.right());
             case UnaryExpr u -> hasStreamingSensitiveAxis(u.operand());
             case IfExpr i -> hasStreamingSensitiveAxis(i.condition())
@@ -193,15 +188,8 @@ final class XPathAstAnalysis {
             case StepExpr s -> !s.predicates().isEmpty() || (s.axis() != Axis.CHILD && s.axis() != Axis.ATTRIBUTE);
             case FilterExpr _ -> hasStreamingSensitiveAxis(node);
             case IfExpr _, FunctionCallExpr _, LetExpr _, ForExpr _, SequenceConstructorExpr _ -> hasStreamingSensitiveAxis(node);
-            case BinaryExpr b -> isStreamingSensitiveOp(b.op())
-                    && (hasStreamingSensitiveAxis(b.left()) || hasStreamingSensitiveAxis(b.right()));
-            default -> false;
-        };
-    }
-
-    private static boolean isStreamingSensitiveOp(BinaryOp op) {
-        return switch (op) {
-            case UNION, INTERSECT, EXCEPT, PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD -> true;
+            case BinaryExpr b -> hasStreamingSensitiveAxis(b.left()) || hasStreamingSensitiveAxis(b.right());
+            case UnaryExpr u -> hasStreamingSensitiveAxis(u.operand());
             default -> false;
         };
     }

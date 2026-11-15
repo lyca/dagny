@@ -791,8 +791,7 @@ public final class Controller {
         if (activeFunctions.isEmpty() && exec != null && !exec.functions().isEmpty()) {
             for (FunctionDefinition f : exec.functions()) {
                 activeFunctions.put(f.name() + "#" + f.arity(), f);
-                String name = f.name();
-                String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
+                String local = TransformFunctionHelper.extractLocal(f.name());
                 activeFunctions.putIfAbsent(local + "#" + f.arity(), f);
                 if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
                     activeFunctions.put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), f);

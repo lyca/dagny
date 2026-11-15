@@ -282,7 +282,7 @@ public final class DagnyTransformer extends Transformer {
                 local = initialFunction;
             }
 
-            de.lyca.dagny.compiler.xslt.model.FunctionDefinition func = AstInstructionEvaluator.getFunctionByQName(uri, local, arity);
+            de.lyca.dagny.runtime.transform.FunctionDefinition func = TransformRuntime.getFunctionByQName(uri, local, arity);
             if (func == null) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
             }
@@ -290,8 +290,11 @@ public final class DagnyTransformer extends Transformer {
             if (!"public".equals(vis) && !"final".equals(vis)) {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
             }
+            if ("abstract".equals(func.visibility())) {
+                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + initialFunction + "#" + arity);
+            }
 
-            Sequence result = AstInstructionEvaluator.executeFunction(store, -1, func.name(), funcArgs);
+            Sequence result = func.invoke(store, -1, funcArgs, controller);
             this.lastRawResult = result;
             controller.setRawResultSequence(result);
             TransformRuntime.emitSequence(result, serializer);

@@ -5,8 +5,7 @@ import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
-import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -961,7 +960,7 @@ final class XPathContextFunctionEvaluator {
             @Override
             public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
                 DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
-                return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), finalFDef.name(), args);
+                return AstInstructionEvaluator.invokeFunction(finalFDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
             }
 
             @Override
@@ -977,19 +976,12 @@ final class XPathContextFunctionEvaluator {
 
             @Override
             public List<SequenceType> parameterTypes() {
-                if (finalFDef != null && finalFDef.params() != null) {
-                    List<SequenceType> types = new ArrayList<>();
-                    for (ParamInstruction p : finalFDef.params()) {
-                        types.add(p.asType() != null ? p.asType() : SequenceType.ANY);
-                    }
-                    return types;
-                }
-                return null;
+                return finalFDef != null ? finalFDef.parameterTypes() : null;
             }
 
             @Override
             public SequenceType returnType() {
-                return finalFDef != null && finalFDef.asSequenceType() != null ? finalFDef.asSequenceType() : SequenceType.ANY;
+                return finalFDef != null ? finalFDef.returnType() : SequenceType.ANY;
             }
         };
     }
@@ -1313,7 +1305,7 @@ final class XPathContextFunctionEvaluator {
                         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + fName + "#" + finalArity);
                     }
                     DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
-                    return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), fName, args);
+                    return AstInstructionEvaluator.invokeFunction(fDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
                 }
                 @Override
                 public int arity() { return finalArity; }
@@ -1323,18 +1315,11 @@ final class XPathContextFunctionEvaluator {
                 }
                 @Override
                 public List<SequenceType> parameterTypes() {
-                    if (fDef.params() != null) {
-                        List<SequenceType> types = new ArrayList<>();
-                        for (ParamInstruction p : fDef.params()) {
-                            types.add(p.asType() != null ? p.asType() : SequenceType.ANY);
-                        }
-                        return types;
-                    }
-                    return null;
+                    return fDef.parameterTypes();
                 }
                 @Override
                 public SequenceType returnType() {
-                    return fDef.asSequenceType() != null ? fDef.asSequenceType() : SequenceType.ANY;
+                    return fDef.returnType();
                 }
             };
         }

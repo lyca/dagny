@@ -4,7 +4,6 @@ import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.model.*;
-import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.codegen.MergePreparer;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -74,49 +73,40 @@ public final class AstInstructionEvaluator {
         return false;
     }
 
-    public static FunctionDefinition getFunction(String name, int arity) {
+    public static de.lyca.dagny.runtime.transform.FunctionDefinition getFunction(String name, int arity) {
         Controller ctrl = Controller.current();
         if (ctrl == null) return null;
-        FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get(name + "#" + arity);
+        de.lyca.dagny.runtime.transform.FunctionDefinition f = ctrl.activeFunctions().get(name + "#" + arity);
         if (f != null) return f;
         if (name.startsWith("Q{")) {
             int close = name.indexOf('}');
             if (close != -1) {
-                return (FunctionDefinition) ctrl.activeFunctions().get(name.substring(close + 1) + "#" + arity);
+                return ctrl.activeFunctions().get(name.substring(close + 1) + "#" + arity);
             }
         } else if (name.contains(":")) {
-            return (FunctionDefinition) ctrl.activeFunctions().get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+            return ctrl.activeFunctions().get(name.substring(name.indexOf(':') + 1) + "#" + arity);
         }
         return null;
     }
 
-    
+    public static de.lyca.dagny.runtime.transform.FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
+        return TransformRuntime.getFunctionByQName(uri, local, arity);
+    }
 
-    public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
-        Controller ctrl = Controller.current();
-        if (ctrl == null) return null;
-        if (uri != null && !uri.isEmpty()) {
-            FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get("Q{" + uri + "}" + local + "#" + arity);
-            if (f != null) {
-                return f;
-            }
-        } else {
-            FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get("Q{}" + local + "#" + arity);
-            if (f != null) {
-                return f;
-            }
+    public static Sequence invokeFunction(de.lyca.dagny.runtime.transform.FunctionDefinition func, NodeStore store, int contextNode, List<Sequence> args, Controller ctrl) {
+        if (func == null) {
+            return Sequence.empty();
         }
-        FunctionDefinition f = (FunctionDefinition) ctrl.activeFunctions().get(local + "#" + arity);
-        if (f != null) {
-            String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
-            String targetUri = uri != null ? uri : "";
-            if (!fUri.equals(targetUri)) {
-                return null;
-            }
-            if ("abstract".equals(f.visibility())) return null;
-            return f;
+        if ("abstract".equals(func.visibility())) {
+            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + func.name() + "#" + func.arity());
         }
-        return null;
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        if (eff != null) eff.pushCurrentItemBarrier();
+        try {
+            return func.invoke(store, contextNode, args, eff);
+        } finally {
+            if (eff != null) eff.popPinnedCurrent();
+        }
     }
 
 

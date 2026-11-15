@@ -1,22 +1,82 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
+import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * Constant pool managing pre-bound ASTs, patterns, and types for stylesheet bytecode generation.
- * Eliminates runtime ANTLR parsing by providing constants resolved via JVM ConstantDynamic.
+ * Constant pool managing pre-bound ASTs, patterns, types, and direct compiled function targets
+ * for stylesheet bytecode generation.
  */
 public final class StylesheetConstantPool {
 
+    record CompiledFunctionTarget(ClassDesc ownerClass, String methodName, int index, boolean isAbstract) {}
+
     private final List<Object> constants = new ArrayList<>();
     private final Map<Object, Integer> indexMap = new HashMap<>();
+    private final Map<String, CompiledFunctionTarget> compiledFunctions = new HashMap<>();
+    private final Set<String> ambiguousFunctionKeys = new HashSet<>();
+    private Map<String, String> stylesheetNamespaces = Map.of();
+
+    public void enableCompiledFunctions(ClassDesc ownerClass, List<FunctionDefinition> functions, Map<String, String> namespaces) {
+        compiledFunctions.clear();
+        ambiguousFunctionKeys.clear();
+        this.stylesheetNamespaces = namespaces != null ? namespaces : Map.of();
+        if (ownerClass == null || functions == null || functions.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < functions.size(); i++) {
+            FunctionDefinition fn = functions.get(i);
+            String uri = fn.namespaceUri() != null ? fn.namespaceUri() : "";
+            String local = TransformFunctionHelper.extractLocal(fn.name());
+            String key = "Q{" + uri + "}" + local + "#" + fn.arity();
+            if (compiledFunctions.containsKey(key)) {
+                ambiguousFunctionKeys.add(key);
+            } else {
+                compiledFunctions.put(key, new CompiledFunctionTarget(
+                        ownerClass, "function_" + i, i, "abstract".equals(fn.visibility())));
+            }
+        }
+        for (String ambKey : ambiguousFunctionKeys) {
+            compiledFunctions.remove(ambKey);
+        }
+    }
+
+    CompiledFunctionTarget resolveCompiledFunction(FunctionCallExpr fn) {
+        if (fn == null || compiledFunctions.isEmpty()) {
+            return null;
+        }
+        String uri = fn.namespaceUri();
+        if (uri == null || uri.isEmpty()) {
+            String prefix = fn.prefix();
+            if (prefix == null || prefix.isEmpty()) {
+                return null;
+            }
+            if (fn.inScopeNamespaces() != null) {
+                uri = fn.inScopeNamespaces().get(prefix);
+            }
+            if (uri == null || uri.isEmpty()) {
+                uri = stylesheetNamespaces.get(prefix);
+            }
+        }
+        if (uri == null || uri.isEmpty()) {
+            return null;
+        }
+        int arity = fn.arguments() != null ? fn.arguments().size() : 0;
+        return compiledFunctions.get("Q{" + uri + "}" + fn.localName() + "#" + arity);
+    }
 
     public int registerXPath(XPathNode ast) {
         return register(ast);
@@ -26,7 +86,7 @@ public final class StylesheetConstantPool {
         return register(pattern);
     }
 
-    public int registerAvt(de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate avt) {
+    public int registerAvt(AttributeValueTemplate avt) {
         return register(avt);
     }
 

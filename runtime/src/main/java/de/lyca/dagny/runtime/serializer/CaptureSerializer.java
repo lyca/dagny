@@ -34,6 +34,11 @@ import java.util.Set;
  */
 public class CaptureSerializer extends XmlSerializer {
     private final StringWriter sw;
+    private static final Appendable NOOP_APPENDABLE = new Appendable() {
+        @Override public Appendable append(CharSequence csq) { return this; }
+        @Override public Appendable append(CharSequence csq, int start, int end) { return this; }
+        @Override public Appendable append(char c) { return this; }
+    };
     private final boolean hasAsType;
     private Sequence capturedSequence = null;
     private final List<Item> capturedItems = new ArrayList<>();
@@ -48,12 +53,16 @@ public class CaptureSerializer extends XmlSerializer {
     private final Deque<String> elemUriStack = new ArrayDeque<>();
     private final Deque<Boolean> lastWasAtomicStack = new ArrayDeque<>();
 
+    public CaptureSerializer(boolean hasAsType) {
+        this((StringWriter) null, hasAsType, resolveDefaultOutputProperties());
+    }
+
     public CaptureSerializer(StringWriter sw, boolean hasAsType) {
         this(sw, hasAsType, resolveDefaultOutputProperties());
     }
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties) {
-        super(sw, sanitizeCaptureProperties(properties));
+        super(sw != null ? sw : NOOP_APPENDABLE, sanitizeCaptureProperties(properties));
         this.sw = sw;
         this.hasAsType = hasAsType;
         setTemporaryOutputState(true);
@@ -653,7 +662,7 @@ public class CaptureSerializer extends XmlSerializer {
 
     @Override
     public String toString() {
-        if (sw.getBuffer().length() > 0) {
+        if (sw != null && sw.getBuffer().length() > 0) {
             return sw.toString();
         }
         if (!capturedItems.isEmpty()) {

@@ -1,7 +1,6 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
-import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
-import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.collation.CollationContext;
@@ -38,7 +37,20 @@ final class XPathFunctionEvaluator {
                 capturedVars.putIfAbsent(e.getKey(), e.getValue());
             }
         }
-        Sequence[] capturedSlots = ctx.slots() != null ? ctx.slots().clone() : null;
+        Sequence[] frameSlots = (ctx.controller() != null && ctx.controller().currentFrame() != null)
+                ? ctx.controller().currentFrame().slotsSnapshot()
+                : null;
+        Sequence[] capturedSlots;
+        if (ctx.slots() == null) {
+            capturedSlots = frameSlots;
+        } else if (frameSlots == null) {
+            capturedSlots = ctx.slots().clone();
+        } else {
+            capturedSlots = Arrays.copyOf(frameSlots, Math.max(ctx.slots().length, frameSlots.length));
+            for (int i = 0; i < ctx.slots().length; i++) {
+                if (ctx.slots()[i] != null) capturedSlots[i] = ctx.slots()[i];
+            }
+        }
         return new FunctionItem() {
             @Override
             public Sequence invoke(List<Sequence> args) {
@@ -274,8 +286,10 @@ final class XPathFunctionEvaluator {
                     if (finalBuiltin != null) {
                         return finalBuiltin.call(fullArgs.toArray(Sequence[]::new));
                     }
-                    String targetName = finalFDef != null ? finalFDef.name() : finalFullName;
-                    return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), targetName, fullArgs);
+                    if (finalFDef != null) {
+                        return AstInstructionEvaluator.invokeFunction(finalFDef, effCtx.store(), effCtx.contextNode(), fullArgs, effCtx.controller());
+                    }
+                    return AstInstructionEvaluator.executeFunction(effCtx.store(), effCtx.contextNode(), finalFullName, fullArgs);
                 }
 
                 @Override
@@ -1266,7 +1280,7 @@ final class XPathFunctionEvaluator {
         if (uri != null) {
             FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), argValues.size());
             if (fDef != null) {
-                return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fDef.name(), argValues);
+                return AstInstructionEvaluator.invokeFunction(fDef, ctx.store(), ctx.contextNode(), argValues, ctx.controller());
             }
         }
 

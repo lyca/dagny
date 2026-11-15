@@ -868,7 +868,7 @@ public final class TransformRuntime {
 
     public static XmlSerializer createCaptureSerializer(boolean hasAsType) {
         enterTemporaryOutputState();
-        return new CaptureSerializer(new StringWriter(), hasAsType);
+        return new CaptureSerializer(hasAsType);
     }
 
     public static String finishCaptureSerializer(XmlSerializer serializer) {
@@ -1422,11 +1422,18 @@ public final class TransformRuntime {
 
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
         Controller ctrl = Controller.current();
-        if (ctrl == null) {
+        if (ctrl == null || local == null) {
             return null;
         }
-        for (FunctionDefinition f : ctrl.activeFunctions().values()) {
-            if (f.arity() == arity && Objects.equals(f.namespaceUri(), uri) && f.name().endsWith(local)) {
+        String effUri = uri != null ? uri : "";
+        FunctionDefinition f = ctrl.activeFunctions().get("Q{" + effUri + "}" + local + "#" + arity);
+        if (f != null) {
+            return f;
+        }
+        f = ctrl.activeFunctions().get(local + "#" + arity);
+        if (f != null) {
+            String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
+            if (effUri.equals(fUri)) {
                 return f;
             }
         }

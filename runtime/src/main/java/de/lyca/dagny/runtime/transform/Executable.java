@@ -129,8 +129,7 @@ public record Executable(
         for (int i = 0; i < functions.size(); i++) {
             FunctionDefinition f = functions.get(i);
             indexMap.put(f.name() + "#" + f.arity(), i);
-            String name = f.name();
-            String local = name.contains(":") ? name.substring(name.indexOf(":") + 1) : name;
+            String local = TransformFunctionHelper.extractLocal(f.name());
             indexMap.putIfAbsent(local + "#" + f.arity(), i);
             if (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) {
                 indexMap.put("Q{" + f.namespaceUri() + "}" + local + "#" + f.arity(), i);
@@ -144,10 +143,22 @@ public record Executable(
     public Integer getFunctionIndex(String name, int arity) {
         if (functionIndices == null || name == null) return null;
         Integer idx = functionIndices.get(name + "#" + arity);
-        if (idx == null && name.contains(":")) {
-            idx = functionIndices.get(name.substring(name.indexOf(':') + 1) + "#" + arity);
+        if (idx == null) {
+            String local = TransformFunctionHelper.extractLocal(name);
+            if (!local.equals(name)) {
+                idx = functionIndices.get(local + "#" + arity);
+            }
         }
         return idx;
+    }
+
+    public void bindCompiledStylesheet(CompiledStylesheet compiled) {
+        if (compiled == null || functions == null) return;
+        for (FunctionDefinition fn : functions) {
+            if (fn instanceof ExecutableFunction ef) {
+                ef.bind(compiled);
+            }
+        }
     }
 
     public TransformRuntime.DynamicElementContext getElementContext(int elementId) {

@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 /**
  * Interface implemented by byte-code compiled XSLT stylesheets.
@@ -95,6 +96,7 @@ public interface CompiledStylesheet {
     default void invokeTemplate(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
     }
 
-    default void invokeFunction(int index, Controller controller, NodeStore store, int contextNode, XmlSerializer serializer) {
+    default Sequence invokeFunction(int index, Controller controller, Sequence[] args) {
+        return Sequence.empty();
     }
 }

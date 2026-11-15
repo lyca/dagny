@@ -17,6 +17,7 @@ import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
@@ -206,7 +207,7 @@ public final class XPathBytecodeCompiler {
     private static void emitWithCurrentPinIfNeeded(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                                    int controllerSlot, int storeSlot, int contextNodeSlot) {
         if (!XPathAstAnalysis.containsCurrentCall(node)
-                || (!canCompileOuterConstruct(node, pool != null) && pool != null)) {
+                || (!canCompileOuterConstruct(node, pool) && pool != null)) {
             emitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
@@ -232,16 +233,17 @@ public final class XPathBytecodeCompiler {
         cob.aload(resSlot);
     }
 
-    private static boolean canCompileOuterConstruct(XPathNode node, boolean hasPool) {
+    private static boolean canCompileOuterConstruct(XPathNode node, StylesheetConstantPool pool) {
+        boolean requireDirect = pool == null;
         return switch (node) {
             case BinaryExpr b -> isSupportedBinaryOp(b.op());
             case UnaryExpr _, IfExpr _, SequenceConstructorExpr _ -> true;
-            case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, !hasPool);
-            case LetExpr l -> XPathFlworBytecodeCompiler.isSupportedLet(l, !hasPool);
-            case ForExpr f -> XPathFlworBytecodeCompiler.isSupportedFor(f, !hasPool);
-            case StepExpr s -> XPathPathBytecodeCompiler.isSupportedStep(s, !hasPool);
-            case PathExpr p -> XPathPathBytecodeCompiler.isSupportedPath(p, !hasPool);
-            case FilterExpr f -> XPathFilterBytecodeCompiler.isSupportedFilter(f, !hasPool);
+            case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, requireDirect);
+            case LetExpr l -> XPathFlworBytecodeCompiler.isSupportedLet(l, requireDirect);
+            case ForExpr f -> XPathFlworBytecodeCompiler.isSupportedFor(f, requireDirect);
+            case StepExpr s -> XPathPathBytecodeCompiler.isSupportedStep(s, requireDirect);
+            case PathExpr p -> XPathPathBytecodeCompiler.isSupportedPath(p, requireDirect);
+            case FilterExpr f -> XPathFilterBytecodeCompiler.isSupportedFilter(f, requireDirect);
             default -> false;
         };
     }
@@ -265,6 +267,10 @@ public final class XPathBytecodeCompiler {
             cob.invokevirtual(CD_CONTROLLER, "getLocalVariable", MethodTypeDesc.of(CD_SEQUENCE, ConstantDescs.CD_int));
             return;
         }
+        if (node instanceof VariableRefExpr vr && pool != null) {
+            emitNamedVariableLookup(cob, vr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
         if (node instanceof ContextItemExpr) {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
@@ -273,7 +279,7 @@ public final class XPathBytecodeCompiler {
                     MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int));
             return;
         }
-        if (node instanceof FunctionCallExpr fn && XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool == null)) {
+        if (node instanceof FunctionCallExpr fn && XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, pool == null)) {
             XPathFunctionBytecodeCompiler.emitFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
@@ -372,6 +378,32 @@ public final class XPathBytecodeCompiler {
             return true;
         }
         return false;
+    }
+
+    private static void emitNamedVariableLookup(CodeBuilder cob, VariableRefExpr vr, StylesheetConstantPool pool,
+                                                int controllerSlot, int storeSlot, int contextNodeSlot) {
+        StructuredQName qname = vr.qname();
+        String localName = qname.localName();
+        String varName = qname.prefix().isEmpty() ? localName : qname.prefix() + ":" + localName;
+        String eqName = qname.eqName();
+        String clark = !qname.prefix().isEmpty() && !qname.uri().isEmpty() ? "Q{" + qname.uri() + "}" + localName : null;
+        boolean hasUri = !qname.uri().isEmpty();
+
+        Label done = cob.newLabel();
+        cob.aload(controllerSlot);
+        if (eqName != null) cob.loadConstant(eqName); else cob.aconst_null();
+        cob.loadConstant(varName);
+        if (clark != null) cob.loadConstant(clark); else cob.aconst_null();
+        cob.loadConstant(localName);
+        cob.loadConstant(hasUri ? 1 : 0);
+        cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "lookupNamedVariable",
+                MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean));
+        cob.dup();
+        cob.ifnonnull(done);
+        cob.pop();
+        emitInterpreterFallback(cob, vr, pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.labelBinding(done);
     }
 
     static void emitInterpreterFallback(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
