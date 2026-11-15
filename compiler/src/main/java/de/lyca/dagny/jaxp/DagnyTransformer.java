@@ -1,6 +1,5 @@
 package de.lyca.dagny.jaxp;
 
-import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -326,6 +325,7 @@ public final class DagnyTransformer extends Transformer {
         }
 
         if (initMatchSel != null && initialTemplate == null) {
+            compiledStylesheet.transform(controller, store, initialMode, "__dagny_init_globals_only__", serializer);
             Sequence selSeq = toSequence(initMatchSel);
             var it = selSeq.iterate();
             while (it.hasNext()) {

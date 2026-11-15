@@ -892,7 +892,7 @@ public final class TransformInstructionHelper {
 
     static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, String initialTemplate) {
         if (ctrl == null || store == null) return;
-        if (initialTemplate != null && !initialTemplate.isEmpty()) {
+        if (initialTemplate != null && !initialTemplate.isEmpty() && !"__dagny_init_globals_only__".equals(initialTemplate)) {
             java.util.Set<String> all = new java.util.HashSet<>();
             for (AccumulatorDefinition ad : ctrl.currentAccumulators()) {
                 all.add(ad.name());

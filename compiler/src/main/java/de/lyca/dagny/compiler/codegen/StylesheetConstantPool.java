@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
 import java.lang.constant.ClassDesc;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +31,15 @@ public final class StylesheetConstantPool {
     private final Map<String, CompiledFunctionTarget> compiledFunctions = new HashMap<>();
     private final Set<String> ambiguousFunctionKeys = new HashSet<>();
     private Map<String, String> stylesheetNamespaces = Map.of();
+    private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
+
+    public void setSortBodyIndices(IdentityHashMap<SortInstruction, Integer> indices) {
+        this.sortBodyIndices = indices != null ? indices : new IdentityHashMap<>();
+    }
+
+    public int sortBodyIndex(SortInstruction sort) {
+        return sort != null ? sortBodyIndices.getOrDefault(sort, -1) : -1;
+    }
 
     public void enableCompiledFunctions(ClassDesc ownerClass, List<FunctionDefinition> functions, Map<String, String> namespaces) {
         compiledFunctions.clear();

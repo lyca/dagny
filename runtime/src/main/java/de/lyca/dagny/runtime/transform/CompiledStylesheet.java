@@ -99,4 +99,12 @@ public interface CompiledStylesheet {
     default Sequence invokeFunction(int index, Controller controller, Sequence[] args) {
         return Sequence.empty();
     }
+
+    default Sequence invokeCompiledBody(int index, Controller controller, NodeStore store, int contextNode) {
+        return Sequence.empty();
+    }
+
+    default int compiledBodyIndex(Object key) {
+        return -1;
+    }
 }

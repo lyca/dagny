@@ -93,7 +93,7 @@ final class NodeSorter {
                     Sequence seq = ast != null ? ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast) : Sequence.empty();
                     Item head = seq.head();
                     String rawStr;
-                    if (ast instanceof java.util.List<?> && seq.size() > 1) {
+                    if ((ast instanceof CompiledBodyRef || ast instanceof java.util.List<?>) && seq.size() > 1) {
                         StringBuilder sb = new StringBuilder();
                         SequenceIterator sit = seq.iterate();
                         while (sit.hasNext()) {

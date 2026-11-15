@@ -4,11 +4,11 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
-import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -44,9 +44,17 @@ public record KeyDefinition(
     @Override
     public Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         if (body != null && !body.isEmpty()) {
-            List<Item> items = new ArrayList<>();
-            de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, node, body, items);
-            return Sequence.of(items.toArray(Item[]::new));
+            Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+            CompiledStylesheet compiled = (effCtrl != null && effCtrl.activeCompiledStylesheet() != null)
+                    ? effCtrl.activeCompiledStylesheet()
+                    : TransformRuntime.getActiveStylesheet();
+            if (compiled != null) {
+                int idx = compiled.compiledBodyIndex(this);
+                if (idx >= 0) {
+                    return compiled.invokeCompiledBody(idx, effCtrl, store, node);
+                }
+            }
+            return Sequence.empty();
         }
         if (useAst == null || store == null || node < 0) return Sequence.empty();
         XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, node, 1, 1, Map.of());

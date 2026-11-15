@@ -35,6 +35,11 @@ final class DynamicContextRegistrar {
                 collectDynamicContextsInInstructions(gv.body(), elemMap, attrMap);
             }
         }
+        if (stylesheet.keys() != null) {
+            for (KeyDefinition kd : stylesheet.keys()) {
+                collectDynamicContextsInInstructions(kd.body(), elemMap, attrMap);
+            }
+        }
         if (stylesheet.accumulators() != null) {
             for (AccumulatorDefinition acc : stylesheet.accumulators()) {
                 for (AccumulatorRule rule : acc.rules()) {
@@ -123,6 +128,29 @@ final class DynamicContextRegistrar {
             for (WithParamInstruction wp : call.withParams()) {
                 visitor.accept(wp.body());
             }
+        } else if (inst instanceof ApplyTemplatesInstruction ati) {
+            if (ati.withParams() != null) {
+                for (WithParamInstruction wp : ati.withParams()) {
+                    visitor.accept(wp.body());
+                }
+            }
+            if (ati.sorts() != null) {
+                for (SortInstruction s : ati.sorts()) {
+                    visitor.accept(s.body());
+                }
+            }
+        } else if (inst instanceof NextMatchInstruction nmi) {
+            if (nmi.withParams() != null) {
+                for (WithParamInstruction wp : nmi.withParams()) {
+                    visitor.accept(wp.body());
+                }
+            }
+        } else if (inst instanceof ApplyImportsInstruction aii) {
+            if (aii.withParams() != null) {
+                for (WithParamInstruction wp : aii.withParams()) {
+                    visitor.accept(wp.body());
+                }
+            }
         } else if (inst instanceof SequenceInstruction seq) {
             visitor.accept(seq.children());
         } else if (inst instanceof DocumentInstruction docInst) {
@@ -153,13 +181,37 @@ final class DynamicContextRegistrar {
             visitor.accept(sdi.children());
             visitor.accept(sdi.fallbacks());
         } else if (inst instanceof MergeInstruction mi) {
+            if (mi.sources() != null) {
+                for (MergeSourceDefinition src : mi.sources()) {
+                    if (src.mergeKeys() != null) {
+                        for (MergeKeyDefinition mk : src.mergeKeys()) {
+                            visitor.accept(mk.children());
+                        }
+                    }
+                }
+            }
             visitor.accept(mi.actionChildren());
             visitor.accept(mi.fallbacks());
         } else if (inst instanceof ForEachInstruction fe) {
+            if (fe.sorts() != null) {
+                for (SortInstruction s : fe.sorts()) {
+                    visitor.accept(s.body());
+                }
+            }
             visitor.accept(fe.body());
         } else if (inst instanceof ForEachGroupInstruction feg) {
+            if (feg.sorts() != null) {
+                for (SortInstruction s : feg.sorts()) {
+                    visitor.accept(s.body());
+                }
+            }
             visitor.accept(feg.body());
         } else if (inst instanceof IterateInstruction iter) {
+            if (iter.params() != null) {
+                for (ParamInstruction p : iter.params()) {
+                    visitor.accept(p.body());
+                }
+            }
             visitor.accept(iter.body());
             if (iter.onCompletion() != null) {
                 visitor.accept(iter.onCompletion().body());

@@ -1,0 +1,289 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
+
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.SwitchCase;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Compiles auxiliary instruction constructor bodies ({@code <xsl:sort>}, {@code <xsl:key>},
+ * and {@code <xsl:accumulator-rule>}) into {@code Sequence}-returning JVM bytecode methods
+ * on the generated {@code CompiledStylesheet} class.
+ */
+final class AuxBodyBytecodeCompiler {
+
+    private static final ClassDesc CD_COMPILED_BODY_INDEX_TABLE =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledBodyIndexTable");
+    private static final MethodTypeDesc MTD_COMPILED_BODY = MethodTypeDesc.of(
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_INVOKE_COMPILED_BODY = MethodTypeDesc.of(
+            MethodDescriptors.CD_SEQUENCE,
+            ConstantDescs.CD_int,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+
+    private AuxBodyBytecodeCompiler() {}
+
+    record AuxBodyCollection(
+            List<List<XsltInstruction>> bodies,
+            IdentityHashMap<SortInstruction, Integer> sortIndices,
+            IdentityHashMap<KeyDefinition, Integer> keyIndices,
+            IdentityHashMap<AccumulatorRule, Integer> accRuleIndices,
+            CompiledBodyIndexTable lookupTable
+    ) {
+        int sortBodyIndex(SortInstruction sort) {
+            return sort != null ? sortIndices.getOrDefault(sort, -1) : -1;
+        }
+
+        int keyBodyIndex(KeyDefinition key) {
+            return key != null ? keyIndices.getOrDefault(key, -1) : -1;
+        }
+    }
+
+    static AuxBodyCollection collect(Stylesheet stylesheet) {
+        List<List<XsltInstruction>> bodies = new ArrayList<>();
+        IdentityHashMap<SortInstruction, Integer> sortIndices = new IdentityHashMap<>();
+        IdentityHashMap<KeyDefinition, Integer> keyIndices = new IdentityHashMap<>();
+        IdentityHashMap<AccumulatorRule, Integer> accRuleIndices = new IdentityHashMap<>();
+        IdentityHashMap<Object, Integer> allKeyed = new IdentityHashMap<>();
+
+        if (stylesheet == null) {
+            return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
+        }
+
+        if (stylesheet.templates() != null) {
+            for (TemplateRule tr : stylesheet.templates()) {
+                collectSortBodies(tr.body(), bodies, sortIndices, allKeyed);
+            }
+        }
+        if (stylesheet.globalVariables() != null) {
+            for (VariableInstruction gv : stylesheet.globalVariables()) {
+                collectSortBodies(gv.body(), bodies, sortIndices, allKeyed);
+            }
+        }
+        if (stylesheet.functions() != null) {
+            for (FunctionDefinition fn : stylesheet.functions()) {
+                collectSortBodies(fn.body(), bodies, sortIndices, allKeyed);
+            }
+        }
+        if (stylesheet.keys() != null) {
+            for (KeyDefinition kd : stylesheet.keys()) {
+                if (kd.body() != null && !kd.body().isEmpty() && !keyIndices.containsKey(kd)) {
+                    int idx = bodies.size();
+                    bodies.add(kd.body());
+                    keyIndices.put(kd, idx);
+                    allKeyed.put(kd, idx);
+                    collectSortBodies(kd.body(), bodies, sortIndices, allKeyed);
+                }
+            }
+        }
+        if (stylesheet.accumulators() != null) {
+            for (AccumulatorDefinition acc : stylesheet.accumulators()) {
+                if (acc.rules() != null) {
+                    for (AccumulatorRule rule : acc.rules()) {
+                        if (rule.body() != null && !rule.body().isEmpty() && !accRuleIndices.containsKey(rule)) {
+                            int idx = bodies.size();
+                            bodies.add(rule.body());
+                            accRuleIndices.put(rule, idx);
+                            allKeyed.put(rule, idx);
+                            collectSortBodies(rule.body(), bodies, sortIndices, allKeyed);
+                        }
+                    }
+                }
+            }
+        }
+        if (stylesheet.attributeSets() != null) {
+            for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
+                if (asd.attributes() != null) {
+                    for (AttributeInstruction attr : asd.attributes()) {
+                        collectSortBodies(attr.children(), bodies, sortIndices, allKeyed);
+                    }
+                }
+            }
+        }
+
+        return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
+    }
+
+    private static void collectSortBodies(
+            List<XsltInstruction> instructions,
+            List<List<XsltInstruction>> bodies,
+            IdentityHashMap<SortInstruction, Integer> sortIndices,
+            IdentityHashMap<Object, Integer> allKeyed
+    ) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            List<SortInstruction> sorts = switch (inst) {
+                case ApplyTemplatesInstruction ati -> ati.sorts();
+                case ForEachInstruction fe -> fe.sorts();
+                case ForEachGroupInstruction feg -> feg.sorts();
+                default -> null;
+            };
+            if (sorts != null) {
+                for (SortInstruction s : sorts) {
+                    if (s.body() != null && !s.body().isEmpty() && !sortIndices.containsKey(s)) {
+                        int idx = bodies.size();
+                        bodies.add(s.body());
+                        sortIndices.put(s, idx);
+                        allKeyed.put(s, idx);
+                    }
+                }
+            }
+            DynamicContextRegistrar.visitChildren(inst, children -> collectSortBodies(children, bodies, sortIndices, allKeyed));
+        }
+    }
+
+    static void emitAuxBodyMethods(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            ClassDesc cdCharSequence,
+            ClassDesc cdHelper,
+            ClassDesc cdXPathNode,
+            ClassDesc cdAvt,
+            StylesheetConstantPool constantPool,
+            Stylesheet stylesheet,
+            AuxBodyCollection auxBodies,
+            Map<ForEachInstruction, Integer> forEachIndexMap,
+            Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+            Map<IterateInstruction, Integer> iterateIndexMap,
+            Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+            MethodTypeDesc analyzeStringType,
+            Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+            Map<String, String> namedTemplateMethodMap,
+            CompilationContext ctx,
+            ChunkManager chunkManager
+    ) {
+        List<List<XsltInstruction>> bodies = auxBodies.bodies();
+        for (int i = 0; i < bodies.size(); i++) {
+            final int idx = i;
+            final List<XsltInstruction> body = bodies.get(i);
+
+            clb.withMethodBody("compiledBodyRaw_" + idx, MethodDescriptors.MTD_TEMPLATE, ClassFile.ACC_PRIVATE, cob -> {
+                InstructionBytecodeCompiler.emitInstructions(
+                        cob, thisClass, body,
+                        MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_NODE_STORE,
+                        MethodDescriptors.CD_XML_SERIALIZER, cdCharSequence, cdHelper,
+                        cdXPathNode, cdAvt, constantPool, stylesheet,
+                        forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
+                        analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
+                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                );
+                cob.return_();
+            });
+
+            clb.withMethodBody("compiledBody_" + idx, MTD_COMPILED_BODY, ClassFile.ACC_PRIVATE, cob ->
+                    emitCompiledBodyWrapper(cob, thisClass, idx));
+        }
+
+        // Synthesize invokeCompiledBody(int, Controller, NodeStore, int)Sequence
+        clb.withMethodBody("invokeCompiledBody", MTD_INVOKE_COMPILED_BODY, ClassFile.ACC_PUBLIC, cob -> {
+            int count = bodies.size();
+            if (count == 0) {
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1); // index
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0); // this
+                cob.aload(2); // controller
+                cob.aload(3); // store
+                cob.iload(4); // contextNode
+                cob.invokevirtual(thisClass, "compiledBody_" + i, MTD_COMPILED_BODY);
+                cob.areturn();
+            }
+            cob.labelBinding(defLabel);
+            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+            cob.areturn();
+        });
+
+        // Synthesize compiledBodyIndex(Object)int
+        clb.withMethodBody("compiledBodyIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC, cob -> {
+            if (bodies.isEmpty()) {
+                cob.iconst_m1();
+                cob.ireturn();
+                return;
+            }
+            int lookupIdx = constantPool.registerObject(auxBodies.lookupTable());
+            BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
+            cob.aload(1);
+            cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "indexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object));
+            cob.ireturn();
+        });
+    }
+
+    private static void emitCompiledBodyWrapper(CodeBuilder cob, ClassDesc thisClass, int idx) {
+        cob.aload(1);
+        cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
+        cob.astore(1);
+
+        cob.aload(1);
+        cob.invokevirtual(MethodDescriptors.CD_CONTROLLER, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+        int csSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.aload(1);
+        cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "createFunctionSequenceCollector",
+                MethodTypeDesc.of(MethodDescriptors.CD_CAPTURE_SERIALIZER, MethodDescriptors.CD_CONTROLLER));
+        cob.astore(csSlot);
+
+        cob.trying(bodyTry -> {
+            bodyTry.aload(0);
+            bodyTry.aload(1);
+            bodyTry.aload(2);
+            bodyTry.iload(3);
+            bodyTry.aload(csSlot);
+            bodyTry.invokevirtual(thisClass, "compiledBodyRaw_" + idx, MethodDescriptors.MTD_TEMPLATE);
+        }, bodyCatches -> bodyCatches.catchingAll(bodyCatch -> {
+            int bodyExSlot = bodyCatch.allocateLocal(TypeKind.REFERENCE);
+            bodyCatch.astore(bodyExSlot);
+            bodyCatch.aload(1);
+            bodyCatch.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "abortFunctionSequenceCollector",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, MethodDescriptors.CD_CONTROLLER));
+            bodyCatch.aload(1);
+            bodyCatch.invokevirtual(MethodDescriptors.CD_CONTROLLER, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+            bodyCatch.aload(bodyExSlot);
+            bodyCatch.athrow();
+        }));
+
+        int resSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.aload(1);
+        cob.aload(csSlot);
+        cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "finishFunctionSequenceCollector",
+                MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE, MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_XML_SERIALIZER));
+        cob.astore(resSlot);
+
+        cob.aload(1);
+        cob.invokevirtual(MethodDescriptors.CD_CONTROLLER, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+        cob.aload(resSlot);
+        cob.areturn();
+    }
+}

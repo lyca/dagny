@@ -153,10 +153,19 @@ public record Executable(
     }
 
     public void bindCompiledStylesheet(CompiledStylesheet compiled) {
-        if (compiled == null || functions == null) return;
-        for (FunctionDefinition fn : functions) {
-            if (fn instanceof ExecutableFunction ef) {
-                ef.bind(compiled);
+        if (compiled == null) return;
+        if (functions != null) {
+            for (FunctionDefinition fn : functions) {
+                if (fn instanceof ExecutableFunction ef) {
+                    ef.bind(compiled);
+                }
+            }
+        }
+        if (keys != null) {
+            for (KeyDefinition kd : keys.values()) {
+                if (kd instanceof ExecutableKeyDefinition ekd) {
+                    ekd.bind(compiled);
+                }
             }
         }
     }

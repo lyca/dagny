@@ -23,7 +23,9 @@ import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.ExecutableKeyDefinition;
 import de.lyca.dagny.runtime.transform.ExecutableFunction;
 
 import java.lang.classfile.instruction.SwitchCase;
@@ -196,6 +198,9 @@ public final class BytecodeCompiler {
         ClassDesc cdStaxStreamCursor = ClassDesc.of("de.lyca.dagny.runtime.streaming.StaxStreamCursor");
         ClassDesc cdStreamContext = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamContext");
 
+        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
+        constantPool.setSortBodyIndices(auxBodies.sortIndices());
+
         // Collect all instruction bodies
         List<List<XsltInstruction>> allInstructionBodies = new ArrayList<>();
         for (TemplateRule rule : stylesheet.templates()) {
@@ -207,6 +212,7 @@ public final class BytecodeCompiler {
         for (FunctionDefinition fn : stylesheet.functions()) {
             if (fn.body() != null) allInstructionBodies.add(fn.body());
         }
+        allInstructionBodies.addAll(auxBodies.bodies());
 
         // Collect all for-each instructions
         List<ForEachInstruction> forEachList = new ArrayList<>();
@@ -481,6 +487,14 @@ public final class BytecodeCompiler {
             FunctionBytecodeCompiler.emitFunctionMethods(
                     clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                     constantPool, stylesheet,
+                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
+                    sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
+            );
+
+            // Synthesize Sequence-returning bytecode methods for xsl:sort, xsl:key, and xsl:accumulator-rule bodies
+            AuxBodyBytecodeCompiler.emitAuxBodyMethods(
+                    clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
+                    constantPool, stylesheet, auxBodies,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                     sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
@@ -1130,7 +1144,11 @@ public final class BytecodeCompiler {
             cob.dup();
             cob.loadConstant(i);
             if (s.body() != null && !s.body().isEmpty()) {
-                emitLoadConstant(cob, pool.registerObject(s.body()), ConstantDescs.CD_Object);
+                int bodyIdx = pool.sortBodyIndex(s);
+                if (bodyIdx < 0) {
+                    throw new IllegalStateException("Missing compiled sort body index for xsl:sort");
+                }
+                emitLoadConstant(cob, pool.registerObject(new CompiledBodyRef(bodyIdx)), ConstantDescs.CD_Object);
             } else {
                 emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet), cdXPathNode);
             }
@@ -1221,11 +1239,15 @@ public final class BytecodeCompiler {
         } else {
             functions = List.of();
         }
+        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
         Map<StructuredQName, de.lyca.dagny.runtime.transform.KeyDefinition> keys = new LinkedHashMap<>();
         if (stylesheet.keys() != null) {
             int keyIdx = 0;
             for (var k : stylesheet.keys()) {
-                keys.put(new StructuredQName("", String.valueOf(keyIdx++), k.name()), k);
+                int bodyIdx = auxBodies.keyBodyIndex(k);
+                de.lyca.dagny.runtime.transform.KeyDefinition runtimeKey =
+                        bodyIdx >= 0 ? new ExecutableKeyDefinition(bodyIdx, k) : k;
+                keys.put(new StructuredQName("", String.valueOf(keyIdx++), k.name()), runtimeKey);
             }
         }
         Map<StructuredQName, de.lyca.dagny.runtime.transform.AccumulatorDefinition> accumulators = new LinkedHashMap<>();

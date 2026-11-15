@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -306,7 +307,18 @@ public final class GroupingRuntime {
                             ? controller.evalSequenceWithFocus(store, initNode, i + 1, n, sortAst)
                             : Sequence.empty();
                     Item head = sortSeq.head();
-                    String rawStr = head != null ? head.stringValue() : "";
+                    String rawStr;
+                    if ((sortAst instanceof CompiledBodyRef || sortAst instanceof List<?>) && sortSeq.size() > 1) {
+                        StringBuilder sb = new StringBuilder();
+                        SequenceIterator sit = sortSeq.iterate();
+                        while (sit.hasNext()) {
+                            sb.append(sit.next().stringValue());
+                        }
+                        rawStr = sb.toString();
+                        head = StringValue.of(rawStr);
+                    } else {
+                        rawStr = head != null ? head.stringValue() : "";
+                    }
                     String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
                     if ("number".equalsIgnoreCase(dataType)) {
                         try {

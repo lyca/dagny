@@ -2,18 +2,17 @@ package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
-import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,15 +153,21 @@ public record AccumulatorDefinition(
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, nodeId, 1, 1, vars);
             res = XPathEvaluator.eval(rule.selectAst(), ctx);
         } else if (rule.body() != null && !rule.body().isEmpty()) {
-            List<Item> items = new ArrayList<>();
             if (ctrl != null) {
-                ctrl.pushFrame();
-                ctrl.bindVariable("value", currentVal);
-                try {
-                    AstInstructionEvaluator.evaluateFunctionInstructions(store, nodeId, rule.body(), items);
-                    res = Sequence.of(items.toArray(new Item[0]));
-                } finally {
-                    ctrl.popFrame();
+                CompiledStylesheet compiled = ctrl.activeCompiledStylesheet() != null
+                        ? ctrl.activeCompiledStylesheet()
+                        : TransformRuntime.getActiveStylesheet();
+                int bodyIdx = compiled != null ? compiled.compiledBodyIndex(rule) : -1;
+                if (bodyIdx >= 0) {
+                    ctrl.pushFrame();
+                    ctrl.bindVariable("value", currentVal);
+                    try {
+                        res = compiled.invokeCompiledBody(bodyIdx, ctrl, store, nodeId);
+                    } finally {
+                        ctrl.popFrame();
+                    }
+                } else {
+                    res = Sequence.empty();
                 }
             } else {
                 res = Sequence.empty();
@@ -199,22 +204,28 @@ public record AccumulatorDefinition(
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, node, 1, 1, vars);
                 res = XPathEvaluator.eval(rule.selectAst(), ctx);
             } else if (rule.body() != null && !rule.body().isEmpty()) {
-                List<Item> items = new ArrayList<>();
                 if (ctrl != null) {
-                    StreamedNodeItem prev = ctrl.hasStreamContext() ? ctrl.streamContext().currentNode() : null;
-                    if (ctrl.hasStreamContext() && node != null) {
-                        ctrl.streamContext().setCurrentNode(node);
-                    }
-                    ctrl.pushFrame();
-                    ctrl.bindVariable("value", currentVal);
-                    try {
-                        AstInstructionEvaluator.evaluateFunctionInstructions(null, NodeStore.NULL_NODE, rule.body(), items);
-                        res = Sequence.of(items.toArray(new Item[0]));
-                    } finally {
-                        ctrl.popFrame();
-                        if (ctrl.hasStreamContext()) {
-                            ctrl.streamContext().setCurrentNode(prev);
+                    CompiledStylesheet compiled = ctrl.activeCompiledStylesheet() != null
+                            ? ctrl.activeCompiledStylesheet()
+                            : TransformRuntime.getActiveStylesheet();
+                    int bodyIdx = compiled != null ? compiled.compiledBodyIndex(rule) : -1;
+                    if (bodyIdx >= 0) {
+                        StreamedNodeItem prev = ctrl.hasStreamContext() ? ctrl.streamContext().currentNode() : null;
+                        if (ctrl.hasStreamContext() && node != null) {
+                            ctrl.streamContext().setCurrentNode(node);
                         }
+                        ctrl.pushFrame();
+                        ctrl.bindVariable("value", currentVal);
+                        try {
+                            res = compiled.invokeCompiledBody(bodyIdx, ctrl, null, NodeStore.NULL_NODE);
+                        } finally {
+                            ctrl.popFrame();
+                            if (ctrl.hasStreamContext()) {
+                                ctrl.streamContext().setCurrentNode(prev);
+                            }
+                        }
+                    } else {
+                        res = Sequence.empty();
                     }
                 } else {
                     res = Sequence.empty();
