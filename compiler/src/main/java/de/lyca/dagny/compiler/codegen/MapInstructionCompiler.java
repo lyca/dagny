@@ -165,12 +165,7 @@ final class MapInstructionCompiler {
             } else if (child instanceof SequenceInstruction seq) {
                 if (seq.select() != null || seq.selectAst() != null) {
                     XPathNode selectAst = BytecodeCompiler.resolveAst(seq.selectAst(), seq.select(), ctx.stylesheet());
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), selectAst, ctx.cdXPathNode());
-                    cob.invokevirtual(ctx.cdController(), "evalSequence",
-                            MethodTypeDesc.of(cdSequence, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_Object));
+                    XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
                     int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
                     cob.astore(seqSlot);
 
@@ -192,11 +187,7 @@ final class MapInstructionCompiler {
                     continue;
                 }
                 Label endIf = cob.newLabel();
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), testAst, ctx.cdXPathNode());
-                cob.invokestatic(ctx.cdHelper(), "test",
-                        MethodTypeDesc.of(ConstantDescs.CD_boolean, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
+                XPathBytecodeCompiler.emitXPathBoolean(cob, testAst, ctx.constantPool(), 1, 2, 3);
                 cob.ifeq(endIf);
 
                 compileMapChildren(cob, ifInst.body(), builderSlot, ctx);
@@ -208,11 +199,7 @@ final class MapInstructionCompiler {
                 for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
                     Label nextWhen = cob.newLabel();
                     XPathNode testAst = BytecodeCompiler.resolveAst(wc.testAst(), wc.test(), ctx.stylesheet());
-                    cob.aload(2); // store
-                    cob.iload(3); // contextNode
-                    BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), testAst, ctx.cdXPathNode());
-                    cob.invokestatic(ctx.cdHelper(), "test",
-                            MethodTypeDesc.of(ConstantDescs.CD_boolean, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
+                    XPathBytecodeCompiler.emitXPathBoolean(cob, testAst, ctx.constantPool(), 1, 2, 3);
                     cob.ifeq(nextWhen);
 
                     compileMapChildren(cob, wc.body(), builderSlot, ctx);
@@ -229,7 +216,11 @@ final class MapInstructionCompiler {
                 XPathNode feSelectAst = BytecodeCompiler.resolveAst(fe.selectAst(), fe.select(), ctx.stylesheet());
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), feSelectAst, ctx.cdXPathNode());
+                if (feSelectAst != null) {
+                    XPathBytecodeCompiler.emitXPathEvaluation(cob, feSelectAst, ctx.constantPool(), 1, 2, 3);
+                } else {
+                    cob.aconst_null();
+                }
                 cob.invokestatic(ctx.cdHelper(), "prepareForEach",
                         MethodTypeDesc.of(cdForEachExecutionState, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
                 int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -315,12 +306,7 @@ final class MapInstructionCompiler {
     private static void emitEvaluateKey(CodeBuilder cob, MapEntryInstruction entry, MapContext ctx) {
         XPathNode keyAst = BytecodeCompiler.resolveAst(entry.keyAst(), entry.key(), ctx.stylesheet());
         if (keyAst != null) {
-            cob.aload(1); // controller
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), keyAst, ctx.cdXPathNode());
-            cob.invokevirtual(ctx.cdController(), "evalSequence",
-                    MethodTypeDesc.of(cdSequence, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_Object));
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, keyAst, ctx.constantPool(), 1, 2, 3);
         } else {
             cob.invokestatic(cdSequence, "empty", MethodTypeDesc.of(cdSequence), true);
         }
@@ -329,12 +315,7 @@ final class MapInstructionCompiler {
     private static void emitEvaluateValue(CodeBuilder cob, MapEntryInstruction entry, MapContext ctx) {
         if (entry.selectAst() != null || entry.select() != null) {
             XPathNode selectAst = BytecodeCompiler.resolveAst(entry.selectAst(), entry.select(), ctx.stylesheet());
-            cob.aload(1); // controller
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), selectAst, ctx.cdXPathNode());
-            cob.invokevirtual(ctx.cdController(), "evalSequence",
-                    MethodTypeDesc.of(cdSequence, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_Object));
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
         } else if (entry.children() != null && !entry.children().isEmpty()) {
             int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
             cob.aload(4);

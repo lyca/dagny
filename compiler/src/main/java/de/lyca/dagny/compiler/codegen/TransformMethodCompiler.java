@@ -298,23 +298,14 @@ final class TransformMethodCompiler {
             cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
         }
         if (gv.select() != null || gv.selectAst() != null) {
-            cob.aload(1); // controller in slot 1
-            cob.aload(2); // store in slot 2
+            int ctxSlot = 3;
             if (gv.contextItemAbsent()) {
+                ctxSlot = cob.allocateLocal(TypeKind.INT);
                 cob.iconst_m1();
-            } else {
-                cob.iload(3); // initNode in slot 3
+                cob.istore(ctxSlot);
             }
-            cob.loadConstant(gv.name());
-            BytecodeCompiler.emitXPathNode(cob, constantPool, BytecodeCompiler.resolveAst(gv.selectAst(), gv.select(), gv.xpathDefaultNamespace(), gv.inScopeNamespaces(), stylesheet), cdXPathNode);
-            if (gv.asType() != null) {
-                cob.loadConstant(gv.asType().toString());
-                cob.invokevirtual(cdController, "bindVariable",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_Object, ConstantDescs.CD_String));
-            } else {
-                cob.invokevirtual(cdController, "bindVariable",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_Object));
-            }
+            var selectAst = BytecodeCompiler.resolveAst(gv.selectAst(), gv.select(), gv.xpathDefaultNamespace(), gv.inScopeNamespaces(), stylesheet);
+            InstructionBytecodeCompiler.emitVariableBinding(cob, cdController, cdHelper, constantPool, gv, selectAst, ctxSlot);
         } else {
             boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
             if (allText) {

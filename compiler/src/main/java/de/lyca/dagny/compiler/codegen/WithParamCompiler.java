@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
@@ -71,23 +72,21 @@ final class WithParamCompiler {
     }
 
     private static void emitPassParamInternal(CodeBuilder cob, WithParamInstruction wp, WithParamContext ctx, boolean tunnel) {
-        String methodName = tunnel ? "passTunnelParam" : "passParam";
         String methodLiteralName = tunnel ? "passTunnelParamLiteral" : "passParamLiteral";
         String methodCapturedName = tunnel ? "passCapturedTunnelParam" : "passCapturedParam";
+        String methodValueName = tunnel ? "passTunnelParamValue" : "passParamValue";
 
         if (wp.select() != null || wp.selectAst() != null) {
-            cob.aload(2); // store
-            cob.iload(3); // contextNode
             cob.loadConstant(wp.name());
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(wp.selectAst(), wp.select(), ctx.stylesheet()), ctx.cdXPathNode());
+            XPathNode selectAst = BytecodeCompiler.resolveAst(wp.selectAst(), wp.select(), ctx.stylesheet());
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
             if (wp.asType() != null) {
                 cob.loadConstant(wp.asType().toString());
-                cob.invokestatic(ctx.cdHelper(), methodName,
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode(), ConstantDescs.CD_String));
             } else {
-                cob.invokestatic(ctx.cdHelper(), methodName,
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode()));
+                cob.aconst_null();
             }
+            cob.invokestatic(ctx.cdHelper(), methodValueName,
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, ConstantDescs.CD_String));
         } else if (wp.asType() == null && wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(BytecodeCompiler::isTrulyStatic)) {
             StringBuilder sb = new StringBuilder();
             for (XsltInstruction child : wp.body()) {
@@ -106,7 +105,6 @@ final class WithParamCompiler {
             }
         } else if (wp.body() == null || wp.body().isEmpty()) {
             if (wp.asType() != null) {
-                String methodValueName = tunnel ? "passTunnelParamValue" : "passParamValue";
                 cob.loadConstant(wp.name());
                 cob.invokestatic(cdSequence, "empty", MethodTypeDesc.of(cdSequence), true);
                 cob.loadConstant(wp.asType().toString());

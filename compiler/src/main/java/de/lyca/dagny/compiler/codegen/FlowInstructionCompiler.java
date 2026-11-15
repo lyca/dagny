@@ -421,7 +421,8 @@ final class FlowInstructionCompiler {
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         cob.loadConstant(param.name());
-                        emitXPathNode(cob, constantPool, resolveAst(param.selectAst(), param.select(), stylesheet), cdXPathNode);
+                        XPathNode paramSelectAst = resolveAst(param.selectAst(), param.select(), stylesheet);
+                        XPathBytecodeCompiler.emitXPathEvaluation(cob, paramSelectAst, constantPool, 1, 2, 3);
                         if (param.asType() != null) {
                             cob.loadConstant(param.asType().toString());
                             cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
@@ -552,7 +553,8 @@ final class FlowInstructionCompiler {
                     if (iter.onCompletion().select() != null || iter.onCompletion().selectAst() != null) {
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
-                        emitXPathNode(cob, constantPool, resolveAst(iter.onCompletion().selectAst(), iter.onCompletion().select(), stylesheet), cdXPathNode);
+                        XPathNode compSelectAst = resolveAst(iter.onCompletion().selectAst(), iter.onCompletion().select(), stylesheet);
+                        XPathBytecodeCompiler.emitXPathEvaluation(cob, compSelectAst, constantPool, 1, 2, 3);
                         cob.aload(4); // serializer
                         cob.invokestatic(cdCopyRuntime, "sequence",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer));

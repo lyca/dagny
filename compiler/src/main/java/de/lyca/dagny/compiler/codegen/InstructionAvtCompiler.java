@@ -125,7 +125,8 @@ final class InstructionAvtCompiler {
             if ((selectVal != null && !selectVal.isEmpty()) || attr.selectAst() != null) {
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(attr.selectAst(), selectVal, ctx.stylesheet()), ctx.cdXPathNode());
+                XPathNode selectAst = BytecodeCompiler.resolveAst(attr.selectAst(), selectVal, ctx.stylesheet());
+                XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
                 if (attr.separatorTemplate() != null && attr.separatorTemplate().hasExpressions()) {
                     cob.aload(2);
                     cob.iload(3);
@@ -182,7 +183,8 @@ final class InstructionAvtCompiler {
         String selectExpr = nsInst.select();
         XPathNode selectAst = nsInst.selectAst();
         if (selectExpr != null || selectAst != null) {
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(selectAst, selectExpr, ctx.stylesheet()), ctx.cdXPathNode());
+            XPathNode resolved = BytecodeCompiler.resolveAst(selectAst, selectExpr, ctx.stylesheet());
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, resolved, ctx.constantPool(), 1, 2, 3);
             cob.loadConstant("");
         } else if (nsInst.children() != null && !nsInst.children().isEmpty()) {
             cob.aconst_null();
@@ -222,7 +224,8 @@ final class InstructionAvtCompiler {
             cob.iload(3); // contextNode
             emitLoadAvtOrConstant(cob, ctx.constantPool(), piInst.nameTemplate(), piInst.nameAvt(), ctx.cdAvt());
             cob.loadConstant("");
-            BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(piInst.selectAst(), piInst.select(), ctx.stylesheet()), ctx.cdXPathNode());
+            XPathNode piSelect = BytecodeCompiler.resolveAst(piInst.selectAst(), piInst.select(), ctx.stylesheet());
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, piSelect, ctx.constantPool(), 1, 2, 3);
             cob.invokestatic(ctx.cdHelper(), "processingInstruction",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdAvt(), ConstantDescs.CD_String, ctx.cdXPathNode()));
         } else if (piInst.children() != null && !piInst.children().isEmpty()) {
@@ -287,8 +290,18 @@ final class InstructionAvtCompiler {
         cob.aload(4); // serializer
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(num.valueAst(), num.value(), ctx.stylesheet()), ctx.cdXPathNode());
-        BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), BytecodeCompiler.resolveAst(num.selectAst(), num.select(), ctx.stylesheet()), ctx.cdXPathNode());
+        XPathNode valueAst = BytecodeCompiler.resolveAst(num.valueAst(), num.value(), ctx.stylesheet());
+        if (valueAst != null) {
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, valueAst, ctx.constantPool(), 1, 2, 3);
+        } else {
+            cob.aconst_null();
+        }
+        XPathNode selectAst = BytecodeCompiler.resolveAst(num.selectAst(), num.select(), ctx.stylesheet());
+        if (selectAst != null) {
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
+        } else {
+            cob.aconst_null();
+        }
         cob.loadConstant(num.level() != null ? num.level() : "single");
         BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.countAst(), num.count(), null, ctx.stylesheet()), ctx.cdXPathNode());
         BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.fromAst(), num.from(), null, ctx.stylesheet()), ctx.cdXPathNode());
@@ -331,7 +344,8 @@ final class InstructionAvtCompiler {
                     if (hasSelect) {
                         contentTry.aload(2); // store
                         contentTry.iload(3); // contextNode
-                        BytecodeCompiler.emitXPathNode(contentTry, ctx.constantPool(), BytecodeCompiler.resolveAst(msg.selectAst(), msg.select(), ctx.stylesheet()), ctx.cdXPathNode());
+                        XPathNode msgSelect = BytecodeCompiler.resolveAst(msg.selectAst(), msg.select(), ctx.stylesheet());
+                        XPathBytecodeCompiler.emitXPathEvaluation(contentTry, msgSelect, ctx.constantPool(), 1, 2, 3);
                         contentTry.invokestatic(ctx.cdHelper(), "evaluateMessage",
                                 MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
                     } else {
@@ -359,7 +373,8 @@ final class InstructionAvtCompiler {
                                 } else if (child instanceof ValueOfInstruction val) {
                                     contentTry.aload(2); // store
                                     contentTry.iload(3); // contextNode
-                                    BytecodeCompiler.emitXPathNode(contentTry, ctx.constantPool(), BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", ctx.stylesheet()), ctx.cdXPathNode());
+                                    XPathNode valSelect = BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", ctx.stylesheet());
+                                    XPathBytecodeCompiler.emitXPathEvaluation(contentTry, valSelect, ctx.constantPool(), 1, 2, 3);
                                     contentTry.invokestatic(ctx.cdHelper(), "evaluateMessage",
                                             MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
                                     contentTry.invokevirtual(ClassDesc.of("java.lang.StringBuilder"), "append",

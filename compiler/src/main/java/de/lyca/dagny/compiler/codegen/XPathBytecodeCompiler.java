@@ -343,9 +343,37 @@ public final class XPathBytecodeCompiler {
             }
             return;
         }
+        if (node instanceof FunctionCallExpr fn && fn.arguments().isEmpty()
+                && (fn.namespaceUri() == null || fn.namespaceUri().isEmpty()
+                || "http://www.w3.org/2005/xpath-functions".equals(fn.namespaceUri()))) {
+            if ("true".equals(fn.localName())) {
+                cob.iconst_1();
+                return;
+            }
+            if ("false".equals(fn.localName())) {
+                cob.iconst_0();
+                return;
+            }
+        }
 
         emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
         cob.invokestatic(CD_TRANSFORM_RUNTIME, "test", MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_SEQUENCE));
+    }
+
+    /**
+     * Emits bytecode to evaluate the effective boolean value of {@code node},
+     * leaving a primitive {@code boolean} ({@code 0} or {@code 1}) on top of the operand stack.
+     */
+    public static void emitXPathBoolean(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    /**
+     * Overload using standard slot indices: Controller=1, NodeStore=2, contextNode=3.
+     */
+    public static void emitXPathBoolean(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool) {
+        emitXPathBoolean(cob, node, pool, 1, 2, 3);
     }
 
     /**

@@ -23,50 +23,18 @@ public final class ParamAndVariableHelper {
     public static final Controller.VariableBinder VARIABLE_BINDER = new Controller.VariableBinder() {
         @Override
         public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
-            boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
-            if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
+            if (!shouldEvaluateVariable(ctrl, name)) {
                 return;
-            }
-            if (isGlobal) {
-                if (!ctrl.currentlyEvaluatingVariables().add(name)) {
-                    throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
-                }
             }
             try {
                 Sequence val = (ast != null)
                         ? ctrl.evalSequence(store, contextNode, ast)
                         : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-                if (asTypeStr != null) {
-                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
-                }
-                ctrl.currentFrame().setVariable(name, val);
-            } catch (XsltException e) {
-                if (("XTDE0640".equals(e.errorCode()) && isGlobal) || e instanceof de.lyca.dagny.runtime.error.StaticError
-                        || (e.errorCode() != null && (e.errorCode().startsWith("XPST") || e.errorCode().startsWith("XTSE")))) {
-                    throw e;
-                }
-                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
-                if (declaredOutsideTry) {
-                    e.setCatchable(false);
-                }
-                XsltDynamicError xde = (e instanceof XsltDynamicError err) ? err : new XsltDynamicError(e.errorCode(), e.getMessage(), e);
-                if (declaredOutsideTry) {
-                    xde.setCatchable(false);
-                }
-                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, xde);
-                ctrl.currentFrame().setVariable(name, errSeq);
-            } catch (Exception e) {
-                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
-                XsltDynamicError de = new XsltDynamicError("FOER0000", e.getMessage(), e);
-                if (declaredOutsideTry) {
-                    de.setCatchable(false);
-                }
-                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, de);
-                ctrl.currentFrame().setVariable(name, errSeq);
+                bindEvaluatedVariable(ctrl, name, val, asTypeStr);
+            } catch (Throwable t) {
+                handleVariableEvaluationError(ctrl, name, t);
             } finally {
-                if (isGlobal) {
-                    ctrl.currentlyEvaluatingVariables().remove(name);
-                }
+                finishVariableEvaluation(ctrl, name);
             }
         }
 
@@ -99,6 +67,71 @@ public final class ParamAndVariableHelper {
             }
         }
     };
+
+    public static boolean shouldEvaluateVariable(Controller ctrl, String name) {
+        boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+        if (isGlobal) {
+            if (ctrl.globalFrame().getVariable(name) != null) {
+                return false;
+            }
+            if (!ctrl.currentlyEvaluatingVariables().add(name)) {
+                throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+            }
+        }
+        return true;
+    }
+
+    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, String asTypeStr) {
+        if (val == null) {
+            val = (asTypeStr != null) ? Sequence.empty() : StringValue.EMPTY;
+        }
+        if (asTypeStr != null) {
+            val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+        }
+        ctrl.currentFrame().setVariable(name, val);
+    }
+
+    public static void handleVariableEvaluationError(Controller ctrl, String name, Throwable t) {
+        boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+        try {
+            if (t instanceof Error err) {
+                throw err;
+            }
+            if (t instanceof XsltException e) {
+                if (("XTDE0640".equals(e.errorCode()) && isGlobal)
+                        || e instanceof de.lyca.dagny.runtime.error.StaticError
+                        || (e.errorCode() != null && (e.errorCode().startsWith("XPST") || e.errorCode().startsWith("XTSE")))) {
+                    throw e;
+                }
+                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
+                if (declaredOutsideTry) {
+                    e.setCatchable(false);
+                }
+                XsltDynamicError xde = (e instanceof XsltDynamicError err) ? err : new XsltDynamicError(e.errorCode(), e.getMessage(), e);
+                if (declaredOutsideTry) {
+                    xde.setCatchable(false);
+                }
+                ctrl.currentFrame().setVariable(name, new TransformRuntime.ErrorSequence(name, xde));
+            } else {
+                boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
+                XsltDynamicError de = new XsltDynamicError("FOER0000", t.getMessage(), t);
+                if (declaredOutsideTry) {
+                    de.setCatchable(false);
+                }
+                ctrl.currentFrame().setVariable(name, new TransformRuntime.ErrorSequence(name, de));
+            }
+        } finally {
+            if (isGlobal) {
+                ctrl.currentlyEvaluatingVariables().remove(name);
+            }
+        }
+    }
+
+    public static void finishVariableEvaluation(Controller ctrl, String name) {
+        if (ctrl.currentFrame() == ctrl.globalFrame()) {
+            ctrl.currentlyEvaluatingVariables().remove(name);
+        }
+    }
 
     public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) {
         Sequence val = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();

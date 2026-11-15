@@ -620,6 +620,22 @@ public final class TransformRuntime {
         return ParamAndVariableHelper.currentlyEvaluatingVariable();
     }
 
+    public static boolean shouldEvaluateVariable(Controller ctrl, String name) {
+        return ParamAndVariableHelper.shouldEvaluateVariable(ctrl, name);
+    }
+
+    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, String asTypeStr) {
+        ParamAndVariableHelper.bindEvaluatedVariable(ctrl, name, val, asTypeStr);
+    }
+
+    public static void handleVariableEvaluationError(Controller ctrl, String name, Throwable t) {
+        ParamAndVariableHelper.handleVariableEvaluationError(ctrl, name, t);
+    }
+
+    public static void finishVariableEvaluation(Controller ctrl, String name) {
+        ParamAndVariableHelper.finishVariableEvaluation(ctrl, name);
+    }
+
     // --- Iteration & Focus & Loops ---
 
     public static void enterFocusReset() { getController().enterFocusReset(); }
