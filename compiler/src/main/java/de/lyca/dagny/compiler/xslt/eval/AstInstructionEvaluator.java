@@ -986,11 +986,11 @@ public final class AstInstructionEvaluator {
                             ch = store.getNextSibling(ch);
                         }
                     } else if (kind == NodeKind.ELEMENT) {
-                        java.io.StringWriter sw = new java.io.StringWriter();
-                        XmlSerializer s = new XmlSerializer(sw);
+                        CaptureSerializer s = new CaptureSerializer(false);
                         String pfx = store.getPrefix(node);
                         String loc = store.getLocalName(node);
-                        s.startElement(pfx != null ? pfx : "", loc);
+                        String uri = store.getUri(node);
+                        s.startElement(pfx != null ? pfx : "", loc, uri != null ? uri : "");
                         int attr = store.getFirstAttribute(node);
                         while (attr != -1) {
                             s.attribute(store.getLocalName(attr), store.getStringValue(attr));
@@ -1010,17 +1010,11 @@ public final class AstInstructionEvaluator {
                             }
                         }
                         s.endElement();
-                        NodeStore ns;
-                        try {
-                            ns = DocumentRuntime.loadXmlFragment(TransformRuntime.getController(), sw.toString());
-                        } catch (Exception e) {
-                            throw new XsltDynamicError("XTDE0000", "Failed to construct XML fragment: " + e.getMessage(), e);
+                        if (!s.getCapturedItems().isEmpty() && s.getCapturedItems().get(0) instanceof NodeItem ni) {
+                            resultItems.add(ni);
+                        } else {
+                            resultItems.add(s.constructComplexContentDocument());
                         }
-                        int elem = ns.getFirstChild(ns.getDocumentNode());
-                        while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
-                            elem = ns.getNextSibling(elem);
-                        }
-                        resultItems.add(NodeItem.of(ns, elem != -1 ? elem : ns.getDocumentNode()));
                     } else {
                         resultItems.add(NodeItem.of(store, node));
                     }
@@ -1260,15 +1254,13 @@ public final class AstInstructionEvaluator {
 
     private static NodeItem constructDocumentFromInstruction(NodeStore store, int contextNode, DocumentInstruction inst) {
         try {
-            java.io.StringWriter sw = new java.io.StringWriter();
-            XmlSerializer s = new XmlSerializer(sw);
+            CaptureSerializer cs = new CaptureSerializer(false);
             if (inst.children() != null) {
                 for (XsltInstruction child : inst.children()) {
-                    serializeInstructionToXml(store, contextNode, child, s);
+                    serializeInstructionToXml(store, contextNode, child, cs);
                 }
             }
-            NodeStore ns = DocumentRuntime.loadXmlFragment(TransformRuntime.getController(), sw.toString());
-            return NodeItem.of(ns, ns.getDocumentNode());
+            return cs.constructComplexContentDocument();
         } catch (de.lyca.dagny.runtime.error.XsltDynamicError | de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltStaticError e) {
             throw e;
         } catch (Exception e) {
@@ -1278,15 +1270,14 @@ public final class AstInstructionEvaluator {
 
     private static NodeItem constructElementFromInstruction(NodeStore store, int contextNode, XsltInstruction inst) {
         try {
-            java.io.StringWriter sw = new java.io.StringWriter();
-            XmlSerializer s = new XmlSerializer(sw);
-            serializeInstructionToXml(store, contextNode, inst, s);
-            NodeStore ns = DocumentRuntime.loadXmlFragment(TransformRuntime.getController(), sw.toString());
-            int elem = ns.getFirstChild(ns.getDocumentNode());
-            while (elem != -1 && ns.getNodeKind(elem) != NodeKind.ELEMENT) {
-                elem = ns.getNextSibling(elem);
+            CaptureSerializer cs = new CaptureSerializer(false);
+            serializeInstructionToXml(store, contextNode, inst, cs);
+            for (Item item : cs.getCapturedItems()) {
+                if (item instanceof NodeItem ni && ni.nodeKind() == NodeKind.ELEMENT) {
+                    return ni;
+                }
             }
-            return NodeItem.of(ns, elem != -1 ? elem : ns.getDocumentNode());
+            return cs.constructComplexContentDocument();
         } catch (de.lyca.dagny.runtime.error.XsltDynamicError | de.lyca.dagny.runtime.error.XsltTypeError | de.lyca.dagny.runtime.error.XsltStaticError e) {
             throw e;
         } catch (Exception e) {

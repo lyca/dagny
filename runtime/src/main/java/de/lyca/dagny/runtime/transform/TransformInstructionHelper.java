@@ -20,13 +20,11 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
 import java.util.Map;
-import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Comparator;
@@ -231,39 +229,6 @@ public final class TransformInstructionHelper {
         }
     }
 
-    static Sequence parseXmlNodesFromLiteral(Controller ctrl, String text, String asTypeStr) {
-        if (text == null || asTypeStr == null || (!asTypeStr.contains("element") && !asTypeStr.contains("node") && !asTypeStr.contains("comment") && !asTypeStr.contains("processing-instruction"))) {
-            return null;
-        }
-        try {
-            String trimmed = text.trim();
-            if (trimmed.isEmpty()) return null;
-            String xml = "<_root_>" + trimmed + "</_root_>";
-            NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
-                    ? ctrl.initialDocument().getNamePool()
-                    : NamePool.getDefault();
-            NodeStore ns = new XmlTreeLoader(pool).load(new StringReader(xml));
-            int root = ns.getDocumentNode();
-            int syntheticElem = ns.getFirstChild(root);
-            List<NodeItem> items = new ArrayList<>();
-            for (int child = ns.getFirstChild(syntheticElem); child != NodeStore.NULL_NODE; child = ns.getNextSibling(child)) {
-                byte kind = ns.getNodeKind(child);
-                if (asTypeStr.contains("element") && kind == NodeKind.ELEMENT) {
-                    items.add(NodeItem.of(CopyRuntime.createRootlessElementStore(ctrl, ns, child), 0));
-                } else if (asTypeStr.contains("comment") && kind == NodeKind.COMMENT) {
-                    items.add(NodeItem.of(ns, child));
-                } else if (asTypeStr.contains("processing-instruction") && kind == NodeKind.PROCESSING_INSTRUCTION) {
-                    items.add(NodeItem.of(ns, child));
-                } else if (asTypeStr.contains("node")) {
-                    items.add(NodeItem.of(ns, child));
-                }
-            }
-            return Sequence.of(items.toArray(Item[]::new));
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     static Sequence createLiteralValue(Controller ctrl, String text, String asTypeStr) {
         if (text == null && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))) {
             return Sequence.empty();
@@ -271,36 +236,6 @@ public final class TransformInstructionHelper {
         NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
                 ? ctrl.initialDocument().getNamePool()
                 : NamePool.getDefault();
-        Sequence parsed = parseXmlNodesFromLiteral(ctrl, text, asTypeStr);
-        if (parsed != null) {
-            return parsed;
-        }
-        if (text != null && text.trim().startsWith("<") && text.trim().endsWith(">")) {
-            try {
-                String trimmed = text.trim();
-                NodeStore ns = DocumentRuntime.loadXmlFragment(ctrl, trimmed);
-                if (asTypeStr == null || asTypeStr.contains("document") || asTypeStr.contains("node") || asTypeStr.contains("item")) {
-                    return Sequence.of(NodeItem.of(ns, ns.getDocumentNode()));
-                } else if (asTypeStr.contains("element")) {
-                    int root = ns.getDocumentNode();
-                    int child = ns.getFirstChild(root);
-                    List<Item> elements = new ArrayList<>();
-                    while (child != NodeStore.NULL_NODE) {
-                        if (ns.getNodeKind(child) == NodeKind.ELEMENT) {
-                            elements.add(NodeItem.of(ns, child));
-                        }
-                        child = ns.getNextSibling(child);
-                    }
-                    return !elements.isEmpty()
-                            ? Sequence.of(elements.toArray(Item[]::new))
-                            : Sequence.of(NodeItem.of(ns, root));
-                } else {
-                    String strVal = ns.getStringValue(ns.getDocumentNode());
-                    return de.lyca.dagny.runtime.xdm.StringValue.of(strVal);
-                }
-            } catch (Exception ignored) {
-            }
-        }
         if (asTypeStr != null && asTypeStr.contains("text()")) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int tid = b.addRootText(text != null ? text : "");

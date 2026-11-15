@@ -20,7 +20,6 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.io.File;
 import java.io.InputStream;
-import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -355,51 +354,6 @@ public final class DocumentRuntime {
                 throw xde;
             }
             throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + uri, e);
-        }
-    }
-
-    public static NodeStore loadXmlFragment(String xmlFragment) throws Exception {
-        return loadXmlFragment(Controller.current(), xmlFragment);
-    }
-
-    public static NodeStore loadXmlFragment(Controller ctrl, String xmlFragment) throws Exception {
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
-        WhitespaceFilter filter = null;
-        if (ctrl != null) {
-            CompiledStylesheet sheet = ctrl.activeCompiledStylesheet();
-            if (sheet != null) {
-                filter = sheet.getWhitespaceFilter();
-            }
-            if (filter == null) {
-                filter = ctrl.getAttachment("whitespaceFilter");
-            }
-        }
-        String baseUri = currentBaseUri(ctrl);
-        String xml = xmlFragment.startsWith("<?xml") ? xmlFragment : "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + xmlFragment;
-        XmlTreeLoader fragLoader = new XmlTreeLoader(resolveNamePool(ctrl, null));
-        try {
-            return fragLoader.load(new StringReader(xml), filter, null, baseUri);
-        } catch (Exception e) {
-            String wrapped = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<_dagny_wrap>" + xmlFragment + "</_dagny_wrap>";
-            NodeStore wrapStore = fragLoader.load(new StringReader(wrapped), filter, null, baseUri);
-            int wrapElem = wrapStore.getFirstChild(wrapStore.getDocumentNode());
-            while (wrapElem != -1 && wrapStore.getNodeKind(wrapElem) != NodeKind.ELEMENT) {
-                wrapElem = wrapStore.getNextSibling(wrapElem);
-            }
-            if (wrapElem == -1) return wrapStore;
-
-            FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(wrapStore.getNamePool());
-            if (baseUri != null) {
-                builder.setBaseUri(baseUri);
-            }
-            builder.startDocument();
-            for (int child = wrapStore.getFirstChild(wrapElem); child != -1; child = wrapStore.getNextSibling(child)) {
-                CopyRuntime.copyNodeToBuilder(wrapStore, child, builder);
-            }
-            builder.endDocument();
-            return builder.build();
         }
     }
 

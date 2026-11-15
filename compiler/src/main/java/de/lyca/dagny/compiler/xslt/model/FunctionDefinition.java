@@ -161,7 +161,7 @@ public record FunctionDefinition(
                 ctrl.currentFrame().setParam(param.name(), val);
             }
 
-            CaptureSerializer cs = new CaptureSerializer(new java.io.StringWriter(), true);
+            CaptureSerializer cs = new CaptureSerializer(true);
             CompiledStylesheet compiled = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
             if (compiled == null) {
                 compiled = TransformRuntime.getActiveStylesheet();
