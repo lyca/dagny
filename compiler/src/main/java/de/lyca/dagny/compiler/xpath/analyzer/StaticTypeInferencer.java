@@ -360,7 +360,10 @@ public final class StaticTypeInferencer {
             }
 
             // If we reached here with concrete date/time/duration atomic types, the combination is invalid!
-            if (!backwardsCompatible && (isDateOrTimeOrDuration(lat) || isDateOrTimeOrDuration(rat))) {
+            if (!backwardsCompatible
+                    && lat != AtomicItemType.ANY_ATOMIC_TYPE && rat != AtomicItemType.ANY_ATOMIC_TYPE
+                    && lat != AtomicItemType.UNTYPED_ATOMIC && rat != AtomicItemType.UNTYPED_ATOMIC
+                    && (isDateOrTimeOrDuration(lat) || isDateOrTimeOrDuration(rat))) {
                 throw new TypeError(TypeError.XPTY0004, loc,
                         "Operator " + op + " not defined for " + lat + " and " + rat);
             }

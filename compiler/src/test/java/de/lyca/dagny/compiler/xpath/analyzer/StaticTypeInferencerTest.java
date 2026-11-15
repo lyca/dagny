@@ -334,4 +334,10 @@ class StaticTypeInferencerTest {
         assertThat(parseAndInfer("map { 'a': 1 } eq 3").staticType()).isEqualTo(SequenceType.BOOLEAN);
         assertThat(parseAndInfer("upper-case#1 || 'x'").staticType()).isEqualTo(SequenceType.STRING);
     }
+
+    @Test
+    void testDatePlusAnyAtomicTypeDoesNotThrowStaticXPTY0004() {
+        XPathNode node = parseAndInfer("xs:date('2004-03-01') + (xs:dayTimeDuration('P1D') * .)");
+        assertThat(node.staticType()).isEqualTo(SequenceType.ANY_ATOMIC_TYPE_OPTIONAL);
+    }
 }
