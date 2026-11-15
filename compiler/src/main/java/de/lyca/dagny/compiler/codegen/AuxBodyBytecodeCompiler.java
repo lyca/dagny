@@ -20,7 +20,8 @@ import java.util.Map;
 
 /**
  * Compiles auxiliary instruction constructor bodies ({@code <xsl:sort>}, {@code <xsl:key>},
- * and {@code <xsl:accumulator-rule>}) into {@code Sequence}-returning JVM bytecode methods
+ * {@code <xsl:accumulator-rule>}, {@code <xsl:merge-key>}, {@code <xsl:attribute-set>/<xsl:attribute>},
+ * and {@code <xsl:evaluate>/<xsl:with-param>}) into {@code Sequence}-returning JVM bytecode methods
  * on the generated {@code CompiledStylesheet} class.
  */
 final class AuxBodyBytecodeCompiler {
@@ -70,17 +71,17 @@ final class AuxBodyBytecodeCompiler {
 
         if (stylesheet.templates() != null) {
             for (TemplateRule tr : stylesheet.templates()) {
-                collectSortBodies(tr.body(), bodies, sortIndices, allKeyed);
+                collectAuxBodies(tr.body(), bodies, sortIndices, allKeyed);
             }
         }
         if (stylesheet.globalVariables() != null) {
             for (VariableInstruction gv : stylesheet.globalVariables()) {
-                collectSortBodies(gv.body(), bodies, sortIndices, allKeyed);
+                collectAuxBodies(gv.body(), bodies, sortIndices, allKeyed);
             }
         }
         if (stylesheet.functions() != null) {
             for (FunctionDefinition fn : stylesheet.functions()) {
-                collectSortBodies(fn.body(), bodies, sortIndices, allKeyed);
+                collectAuxBodies(fn.body(), bodies, sortIndices, allKeyed);
             }
         }
         if (stylesheet.keys() != null) {
@@ -90,7 +91,7 @@ final class AuxBodyBytecodeCompiler {
                     bodies.add(kd.body());
                     keyIndices.put(kd, idx);
                     allKeyed.put(kd, idx);
-                    collectSortBodies(kd.body(), bodies, sortIndices, allKeyed);
+                    collectAuxBodies(kd.body(), bodies, sortIndices, allKeyed);
                 }
             }
         }
@@ -103,7 +104,7 @@ final class AuxBodyBytecodeCompiler {
                             bodies.add(rule.body());
                             accRuleIndices.put(rule, idx);
                             allKeyed.put(rule, idx);
-                            collectSortBodies(rule.body(), bodies, sortIndices, allKeyed);
+                            collectAuxBodies(rule.body(), bodies, sortIndices, allKeyed);
                         }
                     }
                 }
@@ -113,7 +114,12 @@ final class AuxBodyBytecodeCompiler {
             for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
                 if (asd.attributes() != null) {
                     for (AttributeInstruction attr : asd.attributes()) {
-                        collectSortBodies(attr.children(), bodies, sortIndices, allKeyed);
+                        if (attr.selectAst() == null && attr.children() != null && !attr.children().isEmpty() && !allKeyed.containsKey(attr)) {
+                            int idx = bodies.size();
+                            bodies.add(attr.children());
+                            allKeyed.put(attr, idx);
+                        }
+                        collectAuxBodies(attr.children(), bodies, sortIndices, allKeyed);
                     }
                 }
             }
@@ -122,7 +128,7 @@ final class AuxBodyBytecodeCompiler {
         return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
     }
 
-    private static void collectSortBodies(
+    private static void collectAuxBodies(
             List<XsltInstruction> instructions,
             List<List<XsltInstruction>> bodies,
             IdentityHashMap<SortInstruction, Integer> sortIndices,
@@ -146,7 +152,28 @@ final class AuxBodyBytecodeCompiler {
                     }
                 }
             }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectSortBodies(children, bodies, sortIndices, allKeyed));
+            if (inst instanceof MergeInstruction mi && mi.sources() != null) {
+                for (MergeSourceDefinition src : mi.sources()) {
+                    if (src.mergeKeys() != null) {
+                        for (MergeKeyDefinition mk : src.mergeKeys()) {
+                            if (mk.selectAst() == null && mk.children() != null && !mk.children().isEmpty() && !allKeyed.containsKey(mk)) {
+                                int idx = bodies.size();
+                                bodies.add(mk.children());
+                                allKeyed.put(mk, idx);
+                            }
+                        }
+                    }
+                }
+            } else if (inst instanceof EvaluateInstruction evalInst && evalInst.withParams() != null) {
+                for (WithParamInstruction wp : evalInst.withParams()) {
+                    if (wp.selectAst() == null && wp.body() != null && !wp.body().isEmpty() && !allKeyed.containsKey(wp)) {
+                        int idx = bodies.size();
+                        bodies.add(wp.body());
+                        allKeyed.put(wp, idx);
+                    }
+                }
+            }
+            DynamicContextRegistrar.visitChildren(inst, children -> collectAuxBodies(children, bodies, sortIndices, allKeyed));
         }
     }
 

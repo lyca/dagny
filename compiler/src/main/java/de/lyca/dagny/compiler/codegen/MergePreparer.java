@@ -9,8 +9,11 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompiledBodyRef;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
+import de.lyca.dagny.runtime.transform.ControllerEvaluationHelper;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.MergeExecutionState;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
@@ -233,20 +236,21 @@ public final class MergePreparer {
         return XPathEvaluator.eval(ast, ctx);
     }
 
-    private static Sequence evalInstructionsWithFocus(NodeStore defaultStore, Item contextItem, int position, int size, List<XsltInstruction> instructions) {
-        NodeStore store = (contextItem instanceof NodeItem ni) ? ni.nodeStore() : defaultStore;
-        int contextNode = TransformRuntime.toContextNode(store, contextItem);
-        TransformRuntime.pushIteration(position, size);
-        TransformRuntime.pushScope();
+    private static Sequence evalMergeKeyBodyWithFocus(Item contextItem, int position, int size, MergeKeyDefinition mk) {
+        Controller ctrl = TransformRuntime.getController();
+        CompiledStylesheet compiled = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
+        if (compiled == null) {
+            compiled = TransformRuntime.getActiveStylesheet();
+        }
+        int bodyIdx = compiled != null ? compiled.compiledBodyIndex(mk) : -1;
+        if (bodyIdx < 0) {
+            return Sequence.empty();
+        }
         TransformRuntime.enterTemporaryOutputState();
         try {
-            List<Item> items = new ArrayList<>();
-            de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, contextNode, instructions, items);
-            return Sequence.of(items.toArray(Item[]::new));
+            return ControllerEvaluationHelper.evalSequenceWithFocus(ctrl, contextItem, position, size, new CompiledBodyRef(bodyIdx));
         } finally {
             TransformRuntime.exitTemporaryOutputState();
-            TransformRuntime.popScope();
-            TransformRuntime.popIteration();
         }
     }
 
@@ -266,7 +270,7 @@ public final class MergePreparer {
                 if (mkSelectAst != null) {
                     kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, mkSelectAst);
                 } else if (mk.children() != null && !mk.children().isEmpty()) {
-                    kSeq = evalInstructionsWithFocus(defaultStore, itm, 1, 1, mk.children());
+                    kSeq = evalMergeKeyBodyWithFocus(itm, 1, 1, mk);
                 } else {
                     kSeq = evalSequenceWithFocus(defaultStore, itm, 1, 1, de.lyca.dagny.compiler.xpath.ast.ContextItemExpr.INSTANCE);
                 }

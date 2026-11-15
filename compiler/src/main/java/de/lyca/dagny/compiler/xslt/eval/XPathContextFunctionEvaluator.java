@@ -414,7 +414,7 @@ final class XPathContextFunctionEvaluator {
                     uri = ctx.inScopeNamespaces().get(prefix);
                 }
                 if (uri == null) {
-                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
+                    de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = XPathFunctionHelper.getCurrentStylesheet();
                     if (sheet != null && sheet.namespaces() != null) {
                         uri = sheet.namespaces().get(prefix);
                     }
@@ -938,10 +938,10 @@ final class XPathContextFunctionEvaluator {
 
         FunctionDefinition fDef = null;
         if (uri != null) {
-            fDef = AstInstructionEvaluator.getFunctionByQName(uri, local, arity);
+            fDef = XPathFunctionHelper.getFunctionByQName(uri, local, arity);
         }
-        if (fDef == null && AstInstructionEvaluator.hasFunction(name, arity)) {
-            fDef = AstInstructionEvaluator.getFunction(name, arity);
+        if (fDef == null && XPathFunctionHelper.hasFunction(name, arity)) {
+            fDef = XPathFunctionHelper.getFunction(name, arity);
         }
         if (fDef == null && (uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "math".equals(prefix) || "map".equals(prefix) || "array".equals(prefix) || "xs".equals(prefix))) {
             throw new XsltStaticError("XPST0017", "Unknown function: " + name + "#" + arity);
@@ -960,7 +960,7 @@ final class XPathContextFunctionEvaluator {
             @Override
             public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
                 DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
-                return AstInstructionEvaluator.invokeFunction(finalFDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
+                return XPathFunctionHelper.invokeFunction(finalFDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
             }
 
             @Override
@@ -1286,7 +1286,7 @@ final class XPathContextFunctionEvaluator {
         }
 
         // 2. Check user stylesheet function
-        FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, local, arity);
+        FunctionDefinition fDef = XPathFunctionHelper.getFunctionByQName(uri, local, arity);
         if (fDef != null) {
             final String fName = fDef.name();
             final String fPrefix = fName.contains(":") ? fName.substring(0, fName.indexOf(':')) : "";
@@ -1305,7 +1305,7 @@ final class XPathContextFunctionEvaluator {
                         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + fName + "#" + finalArity);
                     }
                     DynamicContext effCtx = ((callContext instanceof DynamicContext dc) ? dc : ctx).withoutFocus();
-                    return AstInstructionEvaluator.invokeFunction(fDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
+                    return XPathFunctionHelper.invokeFunction(fDef, effCtx.store(), effCtx.contextNode(), args, effCtx.controller());
                 }
                 @Override
                 public int arity() { return finalArity; }

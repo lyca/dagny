@@ -1,9 +1,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TemplateFrame;
@@ -161,7 +159,6 @@ public record FunctionDefinition(
                 ctrl.currentFrame().setParam(param.name(), val);
             }
 
-            CaptureSerializer cs = new CaptureSerializer(true);
             CompiledStylesheet compiled = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
             if (compiled == null) {
                 compiled = TransformRuntime.getActiveStylesheet();
@@ -173,38 +170,25 @@ public record FunctionDefinition(
                 fnIdx = TransformRuntime.getFunctionIndex(compiled.getClass().getName(), name, arity());
             }
 
+            if (compiled == null || fnIdx == null) {
+                throw new IllegalStateException("Compiled stylesheet or function index missing for function: " + name + "#" + arity());
+            }
+
             TransformRuntime.enterTemporaryOutputState();
             if (ctrl != null) {
                 ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
             }
             try {
-                if (compiled != null && fnIdx != null) {
-                    Sequence[] argArray = (args != null && !args.isEmpty())
-                            ? args.toArray(Sequence[]::new)
-                            : TransformFunctionHelper.EMPTY_ARGS;
-                    return compiled.invokeFunction(fnIdx, ctrl, argArray);
-                } else {
-                    AstInstructionEvaluator.evaluateFunctionInstructions(store, -1, body, cs.getCapturedItems());
-                }
+                Sequence[] argArray = (args != null && !args.isEmpty())
+                        ? args.toArray(Sequence[]::new)
+                        : TransformFunctionHelper.EMPTY_ARGS;
+                return compiled.invokeFunction(fnIdx, ctrl, argArray);
             } finally {
                 if (ctrl != null) {
                     ctrl.templateFrameStack().pop();
                 }
                 TransformRuntime.exitTemporaryOutputState();
             }
-
-            Sequence rawResult = cs.getCapturedSequence();
-            Sequence result = rawResult;
-            if (asSequenceType != null) {
-                result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, asSequenceType);
-            } else if (asType != null && !asType.isBlank()) {
-                result = TypeValidator.validateAndCoerceFunctionReturn("function " + name + " return", rawResult, SequenceTypeParser.parse(asType));
-            }
-
-            if (cached && cacheKey != null && cacheCtrl != null) {
-                cacheCtrl.putCachedFunctionResult(cacheKey, result);
-            }
-            return result;
         } finally {
             if (declaringStylesheet != null) {
                 ctrl.popPackageStylesheet();

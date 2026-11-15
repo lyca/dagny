@@ -2,7 +2,12 @@ package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.List;
 
@@ -37,27 +42,24 @@ public record AttributeSetDefinition(
             String attrName = c != null ? c.evaluateAvt(store, contextNode, attr.nameAvt()) : attr.nameAvt();
             String val = "";
             if (attr.selectAst() != null && c != null) {
-                de.lyca.dagny.runtime.xdm.Sequence seq = c.evalSequence(store, contextNode, attr.selectAst());
+                Sequence seq = c.evalSequence(store, contextNode, attr.selectAst());
                 val = seq.head() != null ? seq.head().stringValue() : "";
             } else if (attr.children() != null && !attr.children().isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (XsltInstruction child : attr.children()) {
-                    if (child instanceof LiteralText lt) {
-                        sb.append(lt.text());
-                    } else if (child instanceof TextInstruction ti) {
-                        sb.append(ti.text());
-                    } else if (child instanceof ValueOfInstruction voi && voi.selectAst() != null && c != null) {
-                        de.lyca.dagny.runtime.xdm.Sequence vseq = c.evalSequence(store, contextNode, voi.selectAst());
-                        sb.append(vseq.head() != null ? vseq.head().stringValue() : "");
-                    } else {
-                        java.util.List<de.lyca.dagny.runtime.xdm.Item> temp = new java.util.ArrayList<>();
-                        de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateFunctionInstructions(store, contextNode, java.util.List.of(child), temp);
-                        for (de.lyca.dagny.runtime.xdm.Item it : temp) {
-                            sb.append(it.stringValue());
-                        }
-                    }
+                CompiledStylesheet compiled = c != null ? c.activeCompiledStylesheet() : null;
+                if (compiled == null) {
+                    compiled = TransformRuntime.getActiveStylesheet();
                 }
-                val = sb.toString();
+                int bodyIdx = compiled != null ? compiled.compiledBodyIndex(attr) : -1;
+                if (bodyIdx >= 0) {
+                    Sequence seq = compiled.invokeCompiledBody(bodyIdx, c, store, contextNode);
+                    StringBuilder sb = new StringBuilder();
+                    SequenceIterator it = seq.iterate();
+                    while (it.hasNext()) {
+                        Item item = it.next();
+                        sb.append(item.stringValue());
+                    }
+                    val = sb.toString();
+                }
             }
             serializer.attribute(attrName, val);
         }

@@ -17,9 +17,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Attribute Value Template (AVT) evaluator extracted from {@link AstInstructionEvaluator}.
+ * Attribute Value Template (AVT) evaluator.
  */
-final class AstAvtEvaluator {
+public final class AstAvtEvaluator {
 
     private AstAvtEvaluator() {}
 

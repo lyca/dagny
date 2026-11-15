@@ -601,7 +601,7 @@ public final class XPathEvaluator {
         if (ctx.controller() != null && ctx.controller().getAttachment("stylesheet") instanceof de.lyca.dagny.compiler.xslt.model.Stylesheet ss) {
             activeStylesheet = ss;
         } else {
-            activeStylesheet = AstInstructionEvaluator.getCurrentStylesheet();
+            activeStylesheet = XPathFunctionHelper.getCurrentStylesheet();
         }
         if (activeStylesheet != null && activeStylesheet.globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName))) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
@@ -635,7 +635,7 @@ public final class XPathEvaluator {
         }
         String uri = fn.namespaceUri();
         if (uri == null && fn.prefix() != null && !fn.prefix().isEmpty()) {
-            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = AstInstructionEvaluator.getCurrentStylesheet();
+            de.lyca.dagny.compiler.xslt.model.Stylesheet sheet = XPathFunctionHelper.getCurrentStylesheet();
             if (sheet != null && sheet.namespaces() != null) {
                 uri = sheet.namespaces().get(fn.prefix());
             }
@@ -663,19 +663,19 @@ public final class XPathEvaluator {
             return func.call(allArgs.toArray(new Sequence[0]));
         }
         if (uri != null) {
-            FunctionDefinition fDef = AstInstructionEvaluator.getFunctionByQName(uri, fn.localName(), allArgs.size());
+            FunctionDefinition fDef = XPathFunctionHelper.getFunctionByQName(uri, fn.localName(), allArgs.size());
             if (fDef != null) {
-                return AstInstructionEvaluator.invokeFunction(fDef, ctx.store(), ctx.contextNode(), allArgs, ctx.controller());
+                return XPathFunctionHelper.invokeFunction(fDef, ctx.store(), ctx.contextNode(), allArgs, ctx.controller());
             }
         }
         String fullFuncName = (fn.prefix() != null && !fn.prefix().isEmpty())
                 ? fn.prefix() + ":" + fn.localName()
                 : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
-        if (AstInstructionEvaluator.hasFunction(fullFuncName, allArgs.size())) {
-            return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
+        if (XPathFunctionHelper.hasFunction(fullFuncName, allArgs.size())) {
+            return XPathFunctionHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, allArgs);
         }
-        if (AstInstructionEvaluator.hasFunction(fn.localName(), allArgs.size())) {
-            return AstInstructionEvaluator.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), allArgs);
+        if (XPathFunctionHelper.hasFunction(fn.localName(), allArgs.size())) {
+            return XPathFunctionHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), allArgs);
         }
         return Sequence.empty();
     }

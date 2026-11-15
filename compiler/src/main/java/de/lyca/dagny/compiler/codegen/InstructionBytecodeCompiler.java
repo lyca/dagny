@@ -816,7 +816,7 @@ final class InstructionBytecodeCompiler {
 
             } else if (inst instanceof EvaluateInstruction evalInst) {
                 TransformRuntime.DynamicEvaluator evaluator = (store, contextNode, serializer) ->
-                        de.lyca.dagny.compiler.xslt.eval.AstInstructionEvaluator.evaluateDynamic(store, contextNode, evalInst, serializer);
+                        de.lyca.dagny.compiler.xslt.eval.AstDynamicEvaluator.evaluateDynamic(store, contextNode, evalInst, serializer);
                 int idx = constantPool.registerObject(evaluator);
                 cob.aload(2); // store
                 cob.iload(3); // contextNode

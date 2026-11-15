@@ -13,6 +13,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
@@ -26,16 +27,14 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
- * Evaluates {@code xsl:evaluate} dynamic instructions extracted from {@link AstInstructionEvaluator}.
+ * Evaluates {@code xsl:evaluate} dynamic XPath instructions.
  */
-final class AstDynamicEvaluator {
+public final class AstDynamicEvaluator {
 
     private AstDynamicEvaluator() {}
 
@@ -65,9 +64,14 @@ final class AstDynamicEvaluator {
                         }
                         val = StringValue.of(sb.toString());
                     } else {
-                        List<Item> pItems = new ArrayList<>();
-                        AstInstructionEvaluator.evaluateFunctionInstructions(store, contextNode, wp.body(), pItems);
-                        val = Sequence.of(pItems.toArray(Item[]::new));
+                        CompiledStylesheet compiled = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
+                        if (compiled == null) {
+                            compiled = TransformRuntime.getActiveStylesheet();
+                        }
+                        int bodyIdx = compiled != null ? compiled.compiledBodyIndex(wp) : -1;
+                        if (bodyIdx >= 0) {
+                            val = compiled.invokeCompiledBody(bodyIdx, ctrl, store, contextNode);
+                        }
                     }
                 }
                 if (wp.asType() != null) {
