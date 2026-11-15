@@ -64,10 +64,9 @@ public final class RuntimeCopyAndAttributeHelper {
         if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             try {
                 de.lyca.dagny.runtime.nodestore.NamePool pool = store != null ? store.getNamePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
-                de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = new de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder(pool);
-                int nid = b.addRootNamespace(prefix, uri);
-                de.lyca.dagny.runtime.nodestore.FlatNodeStore nsStore = b.build();
-                TransformRuntime.recordTemplateItem(de.lyca.dagny.runtime.xdm.NodeItem.of(nsStore, nid));
+                int code = pool.allocate("", "", prefix != null ? prefix : "");
+                de.lyca.dagny.runtime.nodestore.FlatNodeStore nsStore = de.lyca.dagny.runtime.nodestore.FlatNodeStore.singleRootNode(pool, NodeKind.NAMESPACE, code, uri);
+                TransformRuntime.recordTemplateItem(de.lyca.dagny.runtime.xdm.NodeItem.of(nsStore, 0));
                 return;
             } catch (Exception ignored) {
             }

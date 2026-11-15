@@ -54,6 +54,15 @@ public final class FlatNodeStore implements NodeStore {
     private final String documentUri;
     private final String baseUri;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
+    private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
+    private static final int[] SINGLE_ZERO_ARRAY = { 0 };
+    private static final int[] DOUBLE_ZERO_ARRAY = { 0, 0 };
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
+    private static final byte[] SINGLE_KIND_TEXT = { NodeKind.TEXT };
+    private static final byte[] SINGLE_KIND_ATTRIBUTE = { NodeKind.ATTRIBUTE };
+    private static final byte[] SINGLE_KIND_NAMESPACE = { NodeKind.NAMESPACE };
+    private static final byte[] SINGLE_KIND_COMMENT = { NodeKind.COMMENT };
+    private static final byte[] SINGLE_KIND_PI = { NodeKind.PROCESSING_INSTRUCTION };
     private final long documentId;
 
     public FlatNodeStore(
@@ -478,6 +487,35 @@ public final class FlatNodeStore implements NodeStore {
 
     public static FlatNodeStoreBuilder builder(NamePool namePool) {
         return new FlatNodeStoreBuilder(namePool);
+    }
+
+    /**
+     * Creates an immutable single-node {@link FlatNodeStore} for a root text, attribute,
+     * namespace, comment, or processing-instruction node without allocating a builder.
+     */
+    public static FlatNodeStore singleRootNode(NamePool namePool, byte kind, int nameCode, CharSequence text) {
+        NamePool resolvedPool = namePool != null ? namePool : NamePool.getDefault();
+        byte[] kindArr = switch (kind) {
+            case NodeKind.TEXT -> SINGLE_KIND_TEXT;
+            case NodeKind.ATTRIBUTE -> SINGLE_KIND_ATTRIBUTE;
+            case NodeKind.NAMESPACE -> SINGLE_KIND_NAMESPACE;
+            case NodeKind.COMMENT -> SINGLE_KIND_COMMENT;
+            case NodeKind.PROCESSING_INSTRUCTION -> SINGLE_KIND_PI;
+            default -> new byte[] { kind };
+        };
+        int[] nameArr = (nameCode == NamePool.NULL_NAME) ? SINGLE_NULL_NODE_ARRAY : new int[] { nameCode };
+        int len = text != null ? text.length() : 0;
+        int[] offsets = len == 0 ? DOUBLE_ZERO_ARRAY : new int[] { 0, len };
+        char[] buf = null;
+        if (len > 0) {
+            buf = (text instanceof String s) ? s.toCharArray() : text.toString().toCharArray();
+        }
+        return new FlatNodeStore(
+                SINGLE_NULL_NODE_ARRAY, SINGLE_NULL_NODE_ARRAY, SINGLE_NULL_NODE_ARRAY,
+                kindArr, nameArr, offsets, SINGLE_ZERO_ARRAY,
+                SINGLE_ZERO_ARRAY, SINGLE_ZERO_ARRAY, EMPTY_INT_ARRAY, EMPTY_INT_ARRAY,
+                buf, resolvedPool, 1
+        );
     }
 
     @Override

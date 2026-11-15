@@ -1,9 +1,13 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.xdm.Item;
+
+import java.io.StringWriter;
 
 /**
  * Handles transactional xsl:try scope execution, output buffering,
@@ -14,10 +18,10 @@ public final class TryScopeManager {
     private TryScopeManager() {}
 
     public static XmlSerializer enterTryScope(Controller ctrl, XmlSerializer current, boolean rollbackOutput) {
-        java.io.StringWriter sw = null;
+        StringWriter sw = null;
         XmlSerializer bufferSer = null;
         if (rollbackOutput) {
-            sw = new java.io.StringWriter();
+            sw = new StringWriter();
             OutputProperties p = current != null && current.getProperties() != null
                     ? current.getProperties()
                     : (ctrl.serializer() != null && ctrl.serializer().getProperties() != null
@@ -29,11 +33,8 @@ public final class TryScopeManager {
                     p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
                     p.htmlVersion(), p.allowDuplicateNames()
             );
-            if (current instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
-                bufferSer = new de.lyca.dagny.runtime.serializer.CaptureSerializer(sw, cs.hasAsType(), sanitized);
-            } else {
-                bufferSer = new XmlSerializer(sw, sanitized);
-            }
+            boolean hasAs = current instanceof CaptureSerializer cs && cs.hasAsType();
+            bufferSer = new CaptureSerializer(sw, hasAs, sanitized, current);
         }
 
         int mutations = current != null ? current.contentMutationCount() : 0;
@@ -62,16 +63,13 @@ public final class TryScopeManager {
         TryScope scope = ctrl.tryScopeStack().pop();
         ctrl.popScope();
 
-        if (scope.rollbackOutput() && scope.bufferSerializer() != null && scope.origSerializer() != null) {
-            if (scope.origSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer origCs && scope.bufferSerializer() instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer bufCs) {
-                for (de.lyca.dagny.runtime.xdm.Item itm : bufCs.getCapturedItems()) {
+        if (scope.rollbackOutput() && scope.bufferSerializer() instanceof CaptureSerializer bufCs && scope.origSerializer() != null) {
+            if (scope.origSerializer() instanceof CaptureSerializer origCs) {
+                for (Item itm : bufCs.getCapturedItems()) {
                     origCs.recordItem(itm);
                 }
-            } else if (scope.bufferWriter() != null) {
-                String bufferedText = scope.bufferWriter().toString();
-                if (!bufferedText.isEmpty()) {
-                    scope.origSerializer().characters(bufferedText, true);
-                }
+            } else {
+                bufCs.emitComplexContent(scope.origSerializer());
             }
         }
 

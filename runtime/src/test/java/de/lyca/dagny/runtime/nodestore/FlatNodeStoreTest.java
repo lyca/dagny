@@ -887,12 +887,31 @@ class FlatNodeStoreTest {
 
         assertThat(store.getRawValue(comment).toString()).isEqualTo("comment-val");
         assertThat(store.getStringValue(comment)).isEqualTo("comment-val");
-
         assertThat(store.getRawValue(pi).toString()).isEqualTo("pi-val");
         assertThat(store.getStringValue(pi)).isEqualTo("pi-val");
 
         // String value of root concatenates descendants text
         assertThat(store.getStringValue(root)).isEqualTo("chunk-merged");
+    }
+
+    @Test
+    void testSingleRootNodeLightweightStores() {
+        NamePool pool = NamePool.getDefault();
+        FlatNodeStore textStore = FlatNodeStore.singleRootNode(pool, NodeKind.TEXT, NamePool.NULL_NAME, "hello");
+        assertThat(textStore.nodeCount()).isEqualTo(1);
+        assertThat(textStore.getDocumentNode()).isEqualTo(-1);
+        assertThat(textStore.getNodeKind(0)).isEqualTo(NodeKind.TEXT);
+        assertThat(textStore.getNameCode(0)).isEqualTo(NamePool.NULL_NAME);
+        assertThat(textStore.getStringValue(0)).isEqualTo("hello");
+        assertThat(textStore.getParent(0)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(textStore.getFirstChild(0)).isEqualTo(NodeStore.NULL_NODE);
+
+        int attrCode = pool.allocate("p", "urn:example", "attr");
+        FlatNodeStore attrStore = FlatNodeStore.singleRootNode(pool, NodeKind.ATTRIBUTE, attrCode, "");
+        assertThat(attrStore.getNodeKind(0)).isEqualTo(NodeKind.ATTRIBUTE);
+        assertThat(attrStore.getLocalName(0)).isEqualTo("attr");
+        assertThat(attrStore.getUri(0)).isEqualTo("urn:example");
+        assertThat(attrStore.getStringValue(0)).isEmpty();
     }
 
     private static int sub1VirtualNs(FlatNodeStore store, int elem) {

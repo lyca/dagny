@@ -252,6 +252,85 @@ class TryCatchRollbackTest {
         assertThat(resNoClean.primaryOutput()).contains("<clean-recovery>NoErrorOutput</clean-recovery>");
     }
 
+    @Test
+    @DisplayName("4.1.6 xsl:try rollback-output='yes' preserves structural attributes/namespaces on commit and discards on rollback")
+    void testTryStructuralAttributesAndNamespaces() throws Exception {
+        String xml = "<root/>";
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:try rollback-output="yes">
+                                <xsl:attribute name="bad">should-rollback</xsl:attribute>
+                                <xsl:namespace name="badns" select="'urn:bad'"/>
+                                <xsl:message terminate="yes" select="'fail'"/>
+                                <xsl:catch>
+                                    <xsl:attribute name="recovered">true</xsl:attribute>
+                                </xsl:catch>
+                            </xsl:try>
+                            <xsl:try rollback-output="yes">
+                                <xsl:namespace name="p" select="'urn:good'"/>
+                                <xsl:attribute name="p:attr" namespace="urn:extra">val</xsl:attribute>
+                                <child/>
+                                <xsl:catch/>
+                            </xsl:try>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        TransformResult res = transform(xml, xslt);
+        assertThat(res.primaryOutput())
+                .contains("recovered=\"true\"")
+                .contains("xmlns:p=\"urn:good\"")
+                .contains("xmlns:p_0=\"urn:extra\"")
+                .contains("p_0:attr=\"val\"")
+                .contains("<child></child>")
+                .doesNotContain("should-rollback")
+                .doesNotContain("urn:bad");
+    }
+
+    @Test
+    @DisplayName("4.1.7 xsl:try rollback-output='yes' enforces XTDE0410 after child content and XTDE3530 in CaptureSerializer")
+    void testTryAttributeAfterChildAndCaptureSerializerRollbackNo() throws Exception {
+        String xml = "<root/>";
+        String xsltXtde0410 = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:try rollback-output="yes">
+                                <child/>
+                                <xsl:attribute name="late">fail</xsl:attribute>
+                                <xsl:catch errors="err:XTDE0410" xmlns:err="http://www.w3.org/2005/xqt-errors">
+                                    <caught code="{$err:code}"/>
+                                </xsl:catch>
+                            </xsl:try>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        TransformResult res0410 = transform(xml, xsltXtde0410);
+        assertThat(res0410.primaryOutput()).contains("XTDE0410");
+
+        String xsltXtde3530InVar = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="v">
+                            <xsl:try rollback-output="no">
+                                <partial/>
+                                <xsl:message terminate="yes" select="'boom'"/>
+                                <xsl:catch><recovered/></xsl:catch>
+                            </xsl:try>
+                        </xsl:variable>
+                        <xsl:sequence select="$v"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> transform(xml, xsltXtde3530InVar))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XTDE3530");
+    }
+
     private static TransformResult transform(String xml, String xslt) throws Exception {
         XmlTreeLoader xmlLoader = new XmlTreeLoader();
         FlatNodeStore xmlStore = xmlLoader.load(new StringReader(xml));

@@ -627,4 +627,39 @@ class ControllerTest {
         c.popScope();
         assertThat(c.frameCount()).isEqualTo(initialFrames);
     }
+
+    @Test
+    @DisplayName("TryScope structurally buffers attributes and namespaces for an open element and supports rollback")
+    void testTryScopeStructuralAttributeAndNamespaceBuffering() {
+        Controller c = new Controller();
+        StringWriter out = new StringWriter();
+        XmlSerializer origSer = new XmlSerializer(out);
+
+        origSer.startElement("", "root", "");
+        XmlSerializer tryFail = c.enterTryScope(origSer, true);
+        tryFail.namespace("p", "urn:discard");
+        tryFail.attribute("discarded", "no");
+        XmlSerializer afterRollback = c.rollbackTryScope(new RuntimeException("fail"));
+        assertThat(afterRollback).isSameAs(origSer);
+        assertThat(origSer.isInsideTag()).isTrue();
+        c.popScope();
+
+        XmlSerializer tryOk = c.enterTryScope(origSer, true);
+        tryOk.namespace("ok", "urn:ok");
+        tryOk.attribute("kept", "yes");
+        tryOk.startElement("", "child", "");
+        tryOk.characters("text", false);
+        tryOk.endElement("", "child");
+        XmlSerializer committed = c.commitTryScope();
+        assertThat(committed).isSameAs(origSer);
+
+        origSer.endElement("", "root");
+        origSer.endDocument();
+        assertThat(out.toString())
+                .contains("xmlns:ok=\"urn:ok\"")
+                .contains("kept=\"yes\"")
+                .contains("<child>text</child>")
+                .doesNotContain("discarded")
+                .doesNotContain("urn:discard");
+    }
 }

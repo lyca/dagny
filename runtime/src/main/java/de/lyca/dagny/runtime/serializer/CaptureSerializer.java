@@ -1,9 +1,9 @@
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -26,11 +26,10 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * CaptureSerializer records immediate sequence constructor items and constructs
- * complex content trees or raw item sequences conforming to W3C XSLT 3.0 §§5.7.1 & 5.7.2.
+ * complex content trees or raw item sequences conforming to W3C XSLT 3.0 §§5.7.1 &amp; 5.7.2.
  */
 public class CaptureSerializer extends XmlSerializer {
     private final StringWriter sw;
@@ -40,11 +39,14 @@ public class CaptureSerializer extends XmlSerializer {
         @Override public Appendable append(char c) { return this; }
     };
     private final boolean hasAsType;
+    private final XmlSerializer parentSerializer;
     private Sequence capturedSequence = null;
     private final List<Item> capturedItems = new ArrayList<>();
 
     private int elementDepth = 0;
     private boolean hasDocumentRoot = false;
+    private boolean hasWrittenTopLevelChild = false;
+    private boolean topLevelLastWasAtomic = false;
     private FlatNodeStoreBuilder elemBuilder = null;
     private final Deque<Integer> elemIdStack = new ArrayDeque<>();
     private final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
@@ -54,17 +56,22 @@ public class CaptureSerializer extends XmlSerializer {
     private final Deque<Boolean> lastWasAtomicStack = new ArrayDeque<>();
 
     public CaptureSerializer(boolean hasAsType) {
-        this((StringWriter) null, hasAsType, resolveDefaultOutputProperties());
+        this((StringWriter) null, hasAsType, resolveDefaultOutputProperties(), null);
     }
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType) {
-        this(sw, hasAsType, resolveDefaultOutputProperties());
+        this(sw, hasAsType, resolveDefaultOutputProperties(), null);
     }
 
     public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties) {
+        this(sw, hasAsType, properties, null);
+    }
+
+    public CaptureSerializer(StringWriter sw, boolean hasAsType, OutputProperties properties, XmlSerializer parentSerializer) {
         super(sw != null ? sw : NOOP_APPENDABLE, sanitizeCaptureProperties(properties));
         this.sw = sw;
         this.hasAsType = hasAsType;
+        this.parentSerializer = parentSerializer;
         setTemporaryOutputState(true);
     }
 
@@ -101,12 +108,15 @@ public class CaptureSerializer extends XmlSerializer {
                 p.characterMaps(),
                 p.escapeUriAttributes(),
                 p.isMethodExplicit(),
-                p.includeContentType()
+                p.includeContentType(),
+                p.htmlVersion(),
+                p.allowDuplicateNames()
         );
     }
 
     @Override
     public void startDocument() {
+        recordContentMutation();
         if (elemBuilder == null && elementDepth == 0) {
             elemBuilder = FlatNodeStore.builder(resolveNamePool());
             String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
@@ -115,6 +125,8 @@ public class CaptureSerializer extends XmlSerializer {
             }
             elemBuilder.startDocument();
             hasDocumentRoot = true;
+            hasWrittenTopLevelChild = true;
+            topLevelLastWasAtomic = false;
         }
     }
 
@@ -136,13 +148,52 @@ public class CaptureSerializer extends XmlSerializer {
         }
     }
 
+    @Override
     public boolean hasActiveDefaultNamespace() {
         for (Map<String, String> scope : nsScopeStack) {
             if (scope.containsKey("")) {
                 return !scope.get("").isEmpty();
             }
         }
-        return false;
+        return parentSerializer != null && parentSerializer.hasActiveDefaultNamespace();
+    }
+
+    @Override
+    public String getInScopeUri(String prefix) {
+        String p = prefix != null ? prefix : "";
+        for (Map<String, String> scope : nsScopeStack) {
+            if (scope.containsKey(p)) {
+                return scope.get(p);
+            }
+        }
+        return parentSerializer != null ? parentSerializer.getInScopeUri(p) : null;
+    }
+
+    @Override
+    public void validateCanWriteAttributeOrNamespace(String kind) {
+        if (isClosed()) {
+            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+        }
+        if (elementDepth > 0) {
+            if (!insideTag) {
+                throw new XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+            }
+            return;
+        }
+        if (hasDocumentRoot) {
+            throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+        }
+        if (hasAsType) {
+            return;
+        }
+        if (parentSerializer != null) {
+            parentSerializer.validateCanWriteAttributeOrNamespace(kind);
+            if (hasWrittenTopLevelChild) {
+                throw new XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+            }
+            return;
+        }
+        throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
     }
 
     @Override
@@ -178,23 +229,82 @@ public class CaptureSerializer extends XmlSerializer {
         if (item == null) return;
         if (elementDepth > 0 || hasDocumentRoot) {
             if (item instanceof NodeItem ni) {
+                byte kind = ni.nodeKind();
+                if (kind == NodeKind.ATTRIBUTE) {
+                    validateCanWriteAttributeOrNamespace("attribute");
+                    recordContentMutation();
+                    String aPrefix = ni.prefix() != null ? ni.prefix() : "";
+                    String aLocal = ni.localName() != null ? ni.localName() : "";
+                    String aUri = ni.uri() != null ? ni.uri() : "";
+                    if (!aUri.isEmpty() && !"xml".equals(aPrefix)) {
+                        if (aPrefix.isEmpty()) {
+                            aPrefix = generateInventedPrefix("ns");
+                        } else {
+                            String existingUri = getInScopeUri(aPrefix);
+                            if (existingUri != null && !existingUri.equals(aUri)) {
+                                aPrefix = generateInventedPrefix(aPrefix);
+                            }
+                        }
+                        namespace(aPrefix, aUri);
+                    }
+                    int code = elemBuilder.getNamePool().allocate(aPrefix, aUri, aLocal);
+                    elemBuilder.addAttribute(code, ni.stringValue());
+                    return;
+                }
+                if (kind == NodeKind.NAMESPACE) {
+                    validateCanWriteAttributeOrNamespace("namespace declaration");
+                    namespace(namespacePrefix(ni), ni.stringValue());
+                    return;
+                }
+                recordContentMutation();
                 if (!lastWasAtomicStack.isEmpty()) {
                     lastWasAtomicStack.pop();
                     lastWasAtomicStack.push(false);
                 }
+                if (kind != NodeKind.TEXT || !ni.stringValue().isEmpty()) {
+                    insideTag = false;
+                }
                 CopyRuntime.copyNodeToBuilder(ni.nodeStore(), ni.nodeId(), elemBuilder);
             } else {
+                recordContentMutation();
                 boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
+                String val = item.stringValue();
+                if (lastWasAtomic || (val != null && !val.isEmpty())) {
+                    insideTag = false;
+                }
                 if (lastWasAtomic) {
                     elemBuilder.addText(" ");
                 }
-                elemBuilder.addText(item.stringValue());
+                elemBuilder.addText(val);
                 if (!lastWasAtomicStack.isEmpty()) {
                     lastWasAtomicStack.pop();
                     lastWasAtomicStack.push(true);
                 }
             }
         } else {
+            recordContentMutation();
+            if (item instanceof NodeItem ni) {
+                topLevelLastWasAtomic = false;
+                byte kind = ni.nodeKind();
+                if (kind == NodeKind.DOCUMENT) {
+                    if (ni.nodeStore().getFirstChild(ni.nodeId()) != NodeStore.NULL_NODE) {
+                        hasWrittenTopLevelChild = true;
+                    }
+                } else if (kind != NodeKind.ATTRIBUTE && kind != NodeKind.NAMESPACE) {
+                    if (kind != NodeKind.TEXT || !ni.stringValue().isEmpty()) {
+                        hasWrittenTopLevelChild = true;
+                    }
+                }
+            } else if (item instanceof AtomicItem || (item instanceof StringValue && !(item instanceof NodeItem))) {
+                String val = item.stringValue();
+                if ((val != null && !val.isEmpty()) || topLevelLastWasAtomic) {
+                    hasWrittenTopLevelChild = true;
+                }
+                topLevelLastWasAtomic = true;
+            } else {
+                topLevelLastWasAtomic = false;
+                hasWrittenTopLevelChild = true;
+            }
             capturedItems.add(item);
         }
     }
@@ -237,9 +347,9 @@ public class CaptureSerializer extends XmlSerializer {
         List<Item> merged = new ArrayList<>(capturedItems.size());
         StringBuilder pendingText = null;
         for (Item itm : capturedItems) {
-            if (itm instanceof NodeItem ni && ni.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.TEXT) {
-                String val = ni.stringValue();
-                if (val != null && !val.isEmpty()) {
+            if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
+                CharSequence val = ni.nodeStore().getRawValue(ni.nodeId());
+                if (val != null && val.length() > 0) {
                     if (pendingText == null) pendingText = new StringBuilder();
                     pendingText.append(val);
                 }
@@ -260,17 +370,25 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
+        if (!text.toString().isBlank()) {
+            recordContentMutation();
+        }
         if (elementDepth > 0 || hasDocumentRoot) {
             if (!lastWasAtomicStack.isEmpty()) {
                 lastWasAtomicStack.pop();
                 lastWasAtomicStack.push(false);
             }
+            if (text.length() > 0) {
+                insideTag = false;
+            }
             elemBuilder.addText(text);
         } else {
-            FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-            int tid = b.addRootText(text);
-            FlatNodeStore s = b.build();
-            capturedItems.add(NodeItem.of(s, tid));
+            topLevelLastWasAtomic = false;
+            if (text.length() > 0) {
+                hasWrittenTopLevelChild = true;
+            }
+            FlatNodeStore s = FlatNodeStore.singleRootNode(resolveNamePool(), NodeKind.TEXT, NamePool.NULL_NAME, text);
+            capturedItems.add(NodeItem.of(s, 0));
         }
     }
 
@@ -282,8 +400,14 @@ public class CaptureSerializer extends XmlSerializer {
     @Override
     public void atomicValue(String val) {
         if (val == null) return;
+        if (!val.isBlank()) {
+            recordContentMutation();
+        }
         if (elementDepth > 0 || hasDocumentRoot) {
             boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
+            if (lastWasAtomic || !val.isEmpty()) {
+                insideTag = false;
+            }
             if (lastWasAtomic) {
                 elemBuilder.addText(" ");
             }
@@ -293,13 +417,22 @@ public class CaptureSerializer extends XmlSerializer {
                 lastWasAtomicStack.push(true);
             }
         } else {
+            if (!val.isEmpty() || topLevelLastWasAtomic) {
+                hasWrittenTopLevelChild = true;
+            }
+            topLevelLastWasAtomic = true;
             capturedItems.add(StringValue.of(val));
         }
     }
 
     @Override
     public void startElement(String prefix, String localName, String uri) {
+        recordContentMutation();
         boolean isRoot = (elementDepth == 0 && !hasDocumentRoot);
+        if (isRoot) {
+            hasWrittenTopLevelChild = true;
+            topLevelLastWasAtomic = false;
+        }
         if (isRoot || elemBuilder == null) {
             elemBuilder = FlatNodeStore.builder(resolveNamePool());
             String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
@@ -367,6 +500,7 @@ public class CaptureSerializer extends XmlSerializer {
             lastWasAtomicStack.pop();
             lastWasAtomicStack.push(false);
         }
+        topLevelLastWasAtomic = false;
     }
 
     private String resolveNamespaceUri(String prefix) {
@@ -380,6 +514,10 @@ public class CaptureSerializer extends XmlSerializer {
             String u = scope.get(prefix);
             if (u != null) return u;
         }
+        if (parentSerializer != null) {
+            String u = parentSerializer.getInScopeUri(prefix);
+            if (u != null) return u;
+        }
         Controller ctrl = Controller.current();
         if (ctrl != null && ctrl.stylesheetNamespaces() != null) {
             String u = ctrl.stylesheetNamespaces().get(prefix);
@@ -388,10 +526,10 @@ public class CaptureSerializer extends XmlSerializer {
         return "";
     }
 
-
-
     @Override
     public void attribute(String name, String value) {
+        validateCanWriteAttributeOrNamespace("attribute");
+        recordContentMutation();
         String val = value != null ? value : "";
         int colon = name.indexOf(':');
         String prefix = colon > 0 ? name.substring(0, colon) : "";
@@ -402,15 +540,17 @@ public class CaptureSerializer extends XmlSerializer {
             int code = elemBuilder.getNamePool().allocate(prefix, uri, local);
             elemBuilder.addAttribute(code, val);
         } else {
-            FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-            int attrId = b.addRootAttribute(prefix, uri, local, val);
-            FlatNodeStore attrStore = b.build();
-            capturedItems.add(NodeItem.of(attrStore, attrId));
+            NamePool pool = resolveNamePool();
+            int code = pool.allocate(prefix, uri, local);
+            FlatNodeStore attrStore = FlatNodeStore.singleRootNode(pool, NodeKind.ATTRIBUTE, code, val);
+            capturedItems.add(NodeItem.of(attrStore, 0));
         }
     }
 
     @Override
     public void namespace(String prefix, String uri) {
+        validateCanWriteAttributeOrNamespace("namespace declaration");
+        recordContentMutation();
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
         if (!nsScopeStack.isEmpty()) {
@@ -432,37 +572,43 @@ public class CaptureSerializer extends XmlSerializer {
                 elemBuilder.addNamespaceDeclaration(elemIdStack.peek(), p, u);
             }
         } else {
-            FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-            int nsId = b.addRootNamespace(p, u);
-            FlatNodeStore nsStore = b.build();
-            capturedItems.add(NodeItem.of(nsStore, nsId));
+            NamePool pool = resolveNamePool();
+            int code = pool.allocate("", "", p);
+            FlatNodeStore nsStore = FlatNodeStore.singleRootNode(pool, NodeKind.NAMESPACE, code, u);
+            capturedItems.add(NodeItem.of(nsStore, 0));
         }
     }
 
     @Override
     public void comment(CharSequence text) {
+        recordContentMutation();
         CharSequence t = text != null ? text : "";
         if (elementDepth > 0 || hasDocumentRoot) {
+            insideTag = false;
             elemBuilder.addComment(t);
         } else {
-            FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-            int cId = b.addRootComment(t);
-            FlatNodeStore commentStore = b.build();
-            capturedItems.add(NodeItem.of(commentStore, cId));
+            hasWrittenTopLevelChild = true;
+            topLevelLastWasAtomic = false;
+            FlatNodeStore commentStore = FlatNodeStore.singleRootNode(resolveNamePool(), NodeKind.COMMENT, NamePool.NULL_NAME, t);
+            capturedItems.add(NodeItem.of(commentStore, 0));
         }
     }
 
     @Override
     public void processingInstruction(String target, CharSequence data) {
+        recordContentMutation();
         String tgt = target != null ? target : "";
         CharSequence d = data != null ? data : "";
         if (elementDepth > 0 || hasDocumentRoot) {
+            insideTag = false;
             elemBuilder.addProcessingInstruction(tgt, d);
         } else {
-            FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-            int piId = b.addRootProcessingInstruction(tgt, d);
-            FlatNodeStore piStore = b.build();
-            capturedItems.add(NodeItem.of(piStore, piId));
+            hasWrittenTopLevelChild = true;
+            topLevelLastWasAtomic = false;
+            NamePool pool = resolveNamePool();
+            int code = pool.allocate(tgt);
+            FlatNodeStore piStore = FlatNodeStore.singleRootNode(pool, NodeKind.PROCESSING_INSTRUCTION, code, d);
+            capturedItems.add(NodeItem.of(piStore, 0));
         }
     }
 
@@ -492,8 +638,25 @@ public class CaptureSerializer extends XmlSerializer {
             if (itm instanceof NodeItem ni) {
                 byte kind = ni.nodeKind();
                 switch (kind) {
-                    case NodeKind.ATTRIBUTE -> target.attribute(ni.qName(), ni.stringValue());
-                    case NodeKind.NAMESPACE -> target.namespace(ni.prefix(), ni.stringValue());
+                    case NodeKind.ATTRIBUTE -> {
+                        String aPrefix = ni.prefix();
+                        String aLocal = ni.localName();
+                        String aUri = ni.uri();
+                        if (aUri != null && !aUri.isEmpty() && !"xml".equals(aPrefix)) {
+                            if (aPrefix == null || aPrefix.isEmpty()) {
+                                aPrefix = target.generateInventedPrefix("ns");
+                            } else {
+                                String existingUri = target.getInScopeUri(aPrefix);
+                                if (existingUri != null && !existingUri.equals(aUri)) {
+                                    aPrefix = target.generateInventedPrefix(aPrefix);
+                                }
+                            }
+                            target.namespace(aPrefix, aUri);
+                        }
+                        String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+                        target.attribute(aName, ni.stringValue());
+                    }
+                    case NodeKind.NAMESPACE -> target.namespace(namespacePrefix(ni), ni.stringValue());
                     case NodeKind.TEXT -> target.characters(ni.stringValue(), false);
                     case NodeKind.COMMENT -> target.comment(ni.stringValue());
                     case NodeKind.PROCESSING_INSTRUCTION -> target.processingInstruction(ni.localName(), ni.stringValue());
@@ -505,6 +668,15 @@ public class CaptureSerializer extends XmlSerializer {
         }
     }
 
+    private static String namespacePrefix(NodeItem ni) {
+        String local = ni.localName();
+        if (local != null && !local.isEmpty()) {
+            return local;
+        }
+        String prefix = ni.prefix();
+        return prefix != null ? prefix : "";
+    }
+
     /**
      * Executes the 11 ordered steps of W3C XSLT 3.0 §5.7.1 (Constructing Complex Content).
      */
@@ -513,10 +685,8 @@ public class CaptureSerializer extends XmlSerializer {
             return Collections.emptyList();
         }
 
-        // Step 1: Prepend attributes/namespaces (already at beginning if generated earlier)
-
         // Step 2: Recursively flatten arrays
-        List<Item> step2Items = new ArrayList<>();
+        List<Item> step2Items = new ArrayList<>(rawItems.size());
         for (Item itm : rawItems) {
             if (itm instanceof ArrayItem arr) {
                 flattenArray(arr, step2Items);
@@ -525,68 +695,90 @@ public class CaptureSerializer extends XmlSerializer {
             }
         }
 
-        // Step 3 & 4: Convert atomic values to strings; merge consecutive strings separated by space (#x20)
-        List<Item> step4Items = new ArrayList<>();
-        List<String> consecutiveStrings = new ArrayList<>();
+        // Step 3 & 4: Convert atomic values to strings and merge consecutive atomics with " "
+        // (stored directly as String objects to avoid intermediate single-node FlatNodeStore allocations)
+        List<Object> step4Objects = new ArrayList<>(step2Items.size());
+        StringBuilder atomicRun = null;
 
         for (Item itm : step2Items) {
             if (itm instanceof AtomicItem ai) {
-                consecutiveStrings.add(ai.stringValue());
+                if (atomicRun == null) {
+                    atomicRun = new StringBuilder();
+                } else {
+                    atomicRun.append(' ');
+                }
+                atomicRun.append(ai.stringValue());
             } else if (itm instanceof StringValue sv && !(itm instanceof NodeItem)) {
-                consecutiveStrings.add(sv.stringValue());
-            } else {
-                if (!consecutiveStrings.isEmpty()) {
-                    String joined = String.join(" ", consecutiveStrings);
-                    step4Items.add(createSyntheticTextNode(joined));
-                    consecutiveStrings.clear();
+                if (atomicRun == null) {
+                    atomicRun = new StringBuilder();
+                } else {
+                    atomicRun.append(' ');
                 }
-                step4Items.add(itm);
+                atomicRun.append(sv.stringValue());
+            } else {
+                if (atomicRun != null) {
+                    step4Objects.add(atomicRun.toString());
+                    atomicRun = null;
+                }
+                step4Objects.add(itm);
             }
         }
-        if (!consecutiveStrings.isEmpty()) {
-            String joined = String.join(" ", consecutiveStrings);
-            step4Items.add(createSyntheticTextNode(joined));
-            consecutiveStrings.clear();
+        if (atomicRun != null) {
+            step4Objects.add(atomicRun.toString());
         }
 
-        // Step 5: Document nodes: replace document node by its children
-        List<Item> step5Items = new ArrayList<>();
-        for (Item itm : step4Items) {
-            if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.DOCUMENT) {
-                NodeStore store = ni.nodeStore();
-                int c = store.getFirstChild(ni.nodeId());
-                while (c != -1) {
-                    step5Items.add(NodeItem.of(store, c));
-                    c = store.getNextSibling(c);
-                }
-            } else {
-                step5Items.add(itm);
-            }
-        }
-
-        // Step 6 & 7: Zero-length text node removal, and merging adjacent text nodes
-        List<Item> step7Items = new ArrayList<>();
+        // Step 5, 6 & 7: Expand document nodes, drop zero-length text, and merge adjacent text nodes
+        List<Item> step7Items = new ArrayList<>(step4Objects.size());
         StringBuilder pendingText = null;
 
-        for (Item itm : step5Items) {
-            if (itm instanceof NodeItem ni && ni.nodeKind() == NodeKind.TEXT) {
-                String val = ni.stringValue();
-                if (val != null && !val.isEmpty()) {
+        for (Object obj : step4Objects) {
+            if (obj instanceof String s) {
+                if (!s.isEmpty()) {
                     if (pendingText == null) pendingText = new StringBuilder();
-                    pendingText.append(val);
+                    pendingText.append(s);
                 }
-                // Zero-length text nodes discarded per Step 6
+            } else if (obj instanceof NodeItem ni) {
+                byte kind = ni.nodeKind();
+                if (kind == NodeKind.DOCUMENT) {
+                    NodeStore store = ni.nodeStore();
+                    for (int c = store.getFirstChild(ni.nodeId()); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                        if (store.getNodeKind(c) == NodeKind.TEXT) {
+                            CharSequence val = store.getRawValue(c);
+                            if (val != null && val.length() > 0) {
+                                if (pendingText == null) pendingText = new StringBuilder();
+                                pendingText.append(val);
+                            }
+                        } else {
+                            if (pendingText != null && pendingText.length() > 0) {
+                                step7Items.add(createSyntheticTextNode(pendingText.toString()));
+                                pendingText.setLength(0);
+                            }
+                            step7Items.add(NodeItem.of(store, c));
+                        }
+                    }
+                } else if (kind == NodeKind.TEXT) {
+                    CharSequence val = ni.nodeStore().getRawValue(ni.nodeId());
+                    if (val != null && val.length() > 0) {
+                        if (pendingText == null) pendingText = new StringBuilder();
+                        pendingText.append(val);
+                    }
+                } else {
+                    if (pendingText != null && pendingText.length() > 0) {
+                        step7Items.add(createSyntheticTextNode(pendingText.toString()));
+                        pendingText.setLength(0);
+                    }
+                    step7Items.add(ni);
+                }
             } else {
                 if (pendingText != null && pendingText.length() > 0) {
                     step7Items.add(createSyntheticTextNode(pendingText.toString()));
-                    pendingText = null;
+                    pendingText.setLength(0);
                 }
-                step7Items.add(itm);
+                step7Items.add((Item) obj);
             }
         }
         if (pendingText != null && pendingText.length() > 0) {
             step7Items.add(createSyntheticTextNode(pendingText.toString()));
-            pendingText = null;
         }
 
         // Step 8: Error checks (XTDE0410, XTDE0420, XTDE0450)
@@ -620,7 +812,7 @@ public class CaptureSerializer extends XmlSerializer {
                 if (ni.nodeKind() == NodeKind.ATTRIBUTE) {
                     attributesByQName.put(ni.qName(), itm);
                 } else if (ni.nodeKind() == NodeKind.NAMESPACE) {
-                    namespacesByPrefix.put(ni.prefix(), itm);
+                    namespacesByPrefix.put(namespacePrefix(ni), itm);
                 } else {
                     nonAttrNs.add(itm);
                 }
@@ -629,7 +821,7 @@ public class CaptureSerializer extends XmlSerializer {
             }
         }
 
-        List<Item> result = new ArrayList<>();
+        List<Item> result = new ArrayList<>(namespacesByPrefix.size() + attributesByQName.size() + nonAttrNs.size());
         result.addAll(namespacesByPrefix.values());
         result.addAll(attributesByQName.values());
         result.addAll(nonAttrNs);
@@ -654,10 +846,8 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     public static NodeItem createSyntheticTextNode(String text) {
-        FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
-        int id = b.addRootText(text);
-        FlatNodeStore s = b.build();
-        return NodeItem.of(s, id);
+        FlatNodeStore s = FlatNodeStore.singleRootNode(resolveNamePool(), NodeKind.TEXT, NamePool.NULL_NAME, text);
+        return NodeItem.of(s, 0);
     }
 
     @Override

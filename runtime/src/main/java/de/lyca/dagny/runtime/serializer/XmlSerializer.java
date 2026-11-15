@@ -48,6 +48,10 @@ public class XmlSerializer {
     public int contentMutationCount() {
         return contentMutationCount;
     }
+
+    protected void recordContentMutation() {
+        contentMutationCount++;
+    }
     protected boolean temporaryOutputState = false;
 
     public boolean isTemporaryOutputState() {
@@ -590,6 +594,7 @@ public class XmlSerializer {
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
+        contentMutationCount++;
         pendingAttributes.put(name, value != null ? value : "");
     }
 
@@ -601,6 +606,7 @@ public class XmlSerializer {
             return;
         }
         validateCanWriteAttributeOrNamespace("namespace declaration");
+        contentMutationCount++;
         String p = prefix != null ? prefix : "";
         String u = uri != null ? uri : "";
 

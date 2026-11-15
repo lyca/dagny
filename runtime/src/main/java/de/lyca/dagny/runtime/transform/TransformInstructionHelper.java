@@ -105,26 +105,21 @@ public final class TransformInstructionHelper {
                 throw new XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
             }
             if (!cs.hasAsType()) {
-                throw new XsltDynamicError("XTDE0420", "Cannot create attribute node as child of a document node");
+                cs.validateCanWriteAttributeOrNamespace("attribute");
             }
-            try {
-                NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
-                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-                int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
-                FlatNodeStore attrStore = b.build();
-                cs.recordItem(NodeItem.of(attrStore, aid));
-                return;
-            } catch (Exception ignored) {
-            }
+            NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
+            int code = pool.allocate(prefix, uri != null ? uri : "", local);
+            FlatNodeStore attrStore = FlatNodeStore.singleRootNode(pool, NodeKind.ATTRIBUTE, code, value);
+            cs.recordItem(NodeItem.of(attrStore, 0));
+            return;
         }
 
         if (TransformRuntime.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer) && !(serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             try {
                 NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
-                FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-                int aid = b.addRootAttribute(prefix, uri != null ? uri : "", local, value);
-                FlatNodeStore attrStore = b.build();
-                TransformRuntime.recordTemplateItem(NodeItem.of(attrStore, aid));
+                int code = pool.allocate(prefix, uri != null ? uri : "", local);
+                FlatNodeStore attrStore = FlatNodeStore.singleRootNode(pool, NodeKind.ATTRIBUTE, code, value);
+                TransformRuntime.recordTemplateItem(NodeItem.of(attrStore, 0));
                 return;
             } catch (Exception ignored) {
             }
@@ -162,10 +157,8 @@ public final class TransformInstructionHelper {
 
         try {
             NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-            int cid = b.addRootComment(text);
-            FlatNodeStore commentStore = b.build();
-            TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, cid));
+            FlatNodeStore commentStore = FlatNodeStore.singleRootNode(pool, NodeKind.COMMENT, NamePool.NULL_NAME, text);
+            TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, 0));
         } catch (Exception ignored) {
         }
 
