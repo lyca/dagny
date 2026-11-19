@@ -20,23 +20,28 @@ public record VariableInstruction(
         boolean required,
         boolean isParam,
         Map<String, String> inScopeNamespaces,
-        String xpathDefaultNamespace
+        String xpathDefaultNamespace,
+        int slotIndex
 ) implements XsltInstruction {
 
     public VariableInstruction {
         inScopeNamespaces = inScopeNamespaces != null ? Map.copyOf(inScopeNamespaces) : Map.of();
     }
 
+    public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible, boolean required, boolean isParam, Map<String, String> inScopeNamespaces, String xpathDefaultNamespace) {
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, inScopeNamespaces, xpathDefaultNamespace, -1);
+    }
+
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible, boolean required, boolean isParam) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, Map.of(), null);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, Map.of(), null, -1);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri, boolean backwardsCompatible) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, false, false, Map.of(), null);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, false, false, Map.of(), null, -1);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent, String baseUri) {
-        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false, false, false, Map.of(), null);
+        this(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, false, false, false, Map.of(), null, -1);
     }
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body, SequenceType asType, String visibility, String asTypeStr, boolean contextItemAbsent) {
@@ -57,5 +62,9 @@ public record VariableInstruction(
 
     public VariableInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
         this(name, select, selectAst, body, null, "private", null, false, null, false);
+    }
+
+    public VariableInstruction withSlotIndex(int slotIndex) {
+        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, inScopeNamespaces, xpathDefaultNamespace, slotIndex);
     }
 }

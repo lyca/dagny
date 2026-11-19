@@ -12,18 +12,27 @@ public record ParamInstruction(
         boolean tunnel,
         boolean required,
         List<XsltInstruction> body,
-        SequenceType asType
+        SequenceType asType,
+        int slotIndex
 ) implements XsltInstruction {
 
+    public ParamInstruction(String name, String select, XPathNode selectAst, boolean tunnel, boolean required, List<XsltInstruction> body, SequenceType asType) {
+        this(name, select, selectAst, tunnel, required, body, asType, -1);
+    }
+
     public ParamInstruction(String name, String select, XPathNode selectAst, boolean tunnel, List<XsltInstruction> body, SequenceType asType) {
-        this(name, select, selectAst, tunnel, false, body, asType);
+        this(name, select, selectAst, tunnel, false, body, asType, -1);
     }
 
     public ParamInstruction(String name, String select, XPathNode selectAst, boolean tunnel, List<XsltInstruction> body) {
-        this(name, select, selectAst, tunnel, false, body, null);
+        this(name, select, selectAst, tunnel, false, body, null, -1);
     }
 
     public ParamInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(name, select, selectAst, false, false, body, null);
+        this(name, select, selectAst, false, false, body, null, -1);
+    }
+
+    public ParamInstruction withSlotIndex(int slotIndex) {
+        return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType, slotIndex);
     }
 }

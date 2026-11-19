@@ -46,7 +46,7 @@ public final class StylesheetStaticAnalyzer {
 
         List<VariableInstruction> globals = new ArrayList<>(stylesheet.globalVariables().size());
         for (VariableInstruction vi : stylesheet.globalVariables()) {
-            globals.add(instrAnalyzer.analyzeVariable(vi, globalScope, rootCtx, rootNs, state));
+            globals.add(instrAnalyzer.analyzeVariable(vi, globalScope.createIsolatedChildScope(), rootCtx, rootNs, state));
         }
 
         List<TemplateRule> templates = new ArrayList<>(stylesheet.templates().size());
@@ -94,12 +94,12 @@ public final class StylesheetStaticAnalyzer {
         StaticContext patternCtx = new StaticContext(base, collation, tr.xpathDefaultNamespace(), null, ns, tr.backwardsCompatible());
         StaticContext bodyCtx = new StaticContext(base, collation, null, null, ns, tr.backwardsCompatible());
 
-        XPathNode patternAst = instrAnalyzer.analyzeExpr(tr.patternAst(), globalScope, patternCtx, state);
+        XPathNode patternAst = instrAnalyzer.analyzeExpr(tr.patternAst(), globalScope.createIsolatedChildScope(), patternCtx, state);
         List<XsltInstruction> body = null;
         if (tr.body() != null) {
             body = state.bodyCache().get(tr.body());
             if (body == null) {
-                body = instrAnalyzer.analyzeInstructions(tr.body(), globalScope.createChildScope(), bodyCtx, state);
+                body = instrAnalyzer.analyzeInstructions(tr.body(), globalScope.createIsolatedChildScope(), bodyCtx, state);
                 state.bodyCache().put(tr.body(), body);
             }
         }
@@ -116,14 +116,14 @@ public final class StylesheetStaticAnalyzer {
             FunctionDefinition fd, StaticVariableScope globalScope, StaticContext rootCtx,
             Map<String, String> rootNs, AnalysisState state) {
         if (fd.declaringStylesheet() != null) return fd;
-        StaticVariableScope fnScope = globalScope.createChildScope();
+        StaticVariableScope fnScope = globalScope.createIsolatedChildScope();
         List<ParamInstruction> params = new ArrayList<>(fd.params() != null ? fd.params().size() : 0);
         if (fd.params() != null) {
             for (ParamInstruction p : fd.params()) {
-                XPathNode selectAst = instrAnalyzer.analyzeExpr(p.selectAst(), globalScope, rootCtx, state);
-                List<XsltInstruction> pBody = instrAnalyzer.analyzeInstructions(p.body(), globalScope.createChildScope(), rootCtx, state);
-                StylesheetInstructionAnalyzer.declareQName(fnScope, p.name(), rootNs);
-                params.add(new ParamInstruction(p.name(), p.select(), selectAst, p.tunnel(), p.required(), pBody, p.asType()));
+                XPathNode selectAst = instrAnalyzer.analyzeExpr(p.selectAst(), globalScope.createIsolatedChildScope(), rootCtx, state);
+                List<XsltInstruction> pBody = instrAnalyzer.analyzeInstructions(p.body(), globalScope.createIsolatedChildScope(), rootCtx, state);
+                int slot = StylesheetInstructionAnalyzer.reserveSlotQName(fnScope, p.name(), rootNs);
+                params.add(new ParamInstruction(p.name(), p.select(), selectAst, p.tunnel(), p.required(), pBody, p.asType(), slot));
             }
         }
         List<XsltInstruction> body = instrAnalyzer.analyzeInstructions(fd.body(), fnScope, rootCtx, state);
@@ -139,7 +139,7 @@ public final class StylesheetStaticAnalyzer {
         List<AttributeInstruction> attrs = new ArrayList<>(asd.attributes() != null ? asd.attributes().size() : 0);
         if (asd.attributes() != null) {
             for (AttributeInstruction attr : asd.attributes()) {
-                attrs.add((AttributeInstruction) instrAnalyzer.analyzeInstruction(attr, globalScope.createChildScope(), rootCtx, state));
+                attrs.add((AttributeInstruction) instrAnalyzer.analyzeInstruction(attr, globalScope.createIsolatedChildScope(), rootCtx, state));
             }
         }
         return new AttributeSetDefinition(asd.name(), asd.useAttributeSets(), attrs, asd.importPrecedence(), asd.visibility(), asd.streamable());
@@ -148,19 +148,19 @@ public final class StylesheetStaticAnalyzer {
     private KeyDefinition analyzeKey(
             KeyDefinition kd, StaticVariableScope globalScope, StaticContext rootCtx, AnalysisState state) {
         return new KeyDefinition(
-                kd.name(), kd.match(), instrAnalyzer.analyzeExpr(kd.matchAst(), globalScope, rootCtx, state),
-                kd.use(), instrAnalyzer.analyzeExpr(kd.useAst(), globalScope, rootCtx, state),
+                kd.name(), kd.match(), instrAnalyzer.analyzeExpr(kd.matchAst(), globalScope.createIsolatedChildScope(), rootCtx, state),
+                kd.use(), instrAnalyzer.analyzeExpr(kd.useAst(), globalScope.createIsolatedChildScope(), rootCtx, state),
                 kd.composite(), kd.collation(), kd.hasSequenceConstructor(),
-                instrAnalyzer.analyzeInstructions(kd.body(), globalScope.createChildScope(), rootCtx, state));
+                instrAnalyzer.analyzeInstructions(kd.body(), globalScope.createIsolatedChildScope(), rootCtx, state));
     }
 
     private AccumulatorDefinition analyzeAccumulator(
             AccumulatorDefinition acc, StaticVariableScope globalScope, StaticContext rootCtx, AnalysisState state) {
-        XPathNode initAst = instrAnalyzer.analyzeExpr(acc.initialValueAst(), globalScope, rootCtx, state);
+        XPathNode initAst = instrAnalyzer.analyzeExpr(acc.initialValueAst(), globalScope.createIsolatedChildScope(), rootCtx, state);
         List<AccumulatorRule> rules = new ArrayList<>(acc.rules().size());
         for (AccumulatorRule rule : acc.rules()) {
-            XPathNode matchAst = instrAnalyzer.analyzeExpr(rule.matchAst(), globalScope, rootCtx, state);
-            StaticVariableScope ruleScope = globalScope.createChildScope();
+            XPathNode matchAst = instrAnalyzer.analyzeExpr(rule.matchAst(), globalScope.createIsolatedChildScope(), rootCtx, state);
+            StaticVariableScope ruleScope = globalScope.createIsolatedChildScope();
             ruleScope.declareNamedVariable(StructuredQName.of("", "", "value"));
             XPathNode selectAst = instrAnalyzer.analyzeExpr(rule.selectAst(), ruleScope, rootCtx, state);
             List<XsltInstruction> body = instrAnalyzer.analyzeInstructions(rule.body(), ruleScope.createChildScope(), rootCtx, state);

@@ -17,9 +17,19 @@ public final class Frame {
     private final Map<String, Sequence> parameters = new HashMap<>();
     private final Map<String, Sequence> tunnelParameters;
     private final Frame parent;
+    private final boolean scopeFrame;
 
     public Frame(Frame parent, int initialSlotCapacity, Map<String, Sequence> initialParams, Map<String, Sequence> tunnelParams) {
+        this(parent, initialSlotCapacity, initialParams, tunnelParams, false);
+    }
+
+    public Frame(Frame parent, int initialSlotCapacity, boolean scopeFrame) {
+        this(parent, initialSlotCapacity, null, null, scopeFrame);
+    }
+
+    private Frame(Frame parent, int initialSlotCapacity, Map<String, Sequence> initialParams, Map<String, Sequence> tunnelParams, boolean scopeFrame) {
         this.parent = parent;
+        this.scopeFrame = scopeFrame;
         this.slots = new Sequence[Math.max(16, initialSlotCapacity)];
         if (initialParams != null && !initialParams.isEmpty()) {
             for (Map.Entry<String, Sequence> entry : initialParams.entrySet()) {
@@ -36,15 +46,15 @@ public final class Frame {
     }
 
     public Frame(Frame parent, int initialSlotCapacity) {
-        this(parent, initialSlotCapacity, null, null);
+        this(parent, initialSlotCapacity, null, null, false);
     }
 
     public Frame(Frame parent) {
-        this(parent, 16, null, null);
+        this(parent, 16, null, null, false);
     }
 
     public Frame() {
-        this(null, 16, null, null);
+        this(null, 16, null, null, false);
     }
 
     public static Frame forClosure(Frame parent, Sequence[] capturedSlots, Map<String, Sequence> capturedVars, int minSlots) {
@@ -77,19 +87,42 @@ public final class Frame {
     }
 
     /**
-     * Looks up variable value at the given slot index.
+     * Looks up variable value at the given slot index, delegating to parent scope frames
+     * within the same template/function invocation when unbound in the current scope frame.
      */
     public Sequence getSlot(int slot) {
-        if (slot >= 0 && slot < slots.length) {
+        if (slot < 0) {
+            return null;
+        }
+        if (slot < slots.length && slots[slot] != null) {
             return slots[slot];
+        }
+        if (scopeFrame && parent != null) {
+            return parent.getSlot(slot);
         }
         return null;
     }
 
     /**
-     * Returns a shallow snapshot copy of the variable slot array in this frame.
+     * Returns a shallow snapshot copy of visible variable slots across this frame and enclosing scope frames.
      */
     public Sequence[] slotsSnapshot() {
+        if (scopeFrame && parent != null) {
+            Sequence[] parentSnap = parent.slotsSnapshot();
+            if (parentSnap == null) {
+                return slots != null ? slots.clone() : null;
+            }
+            int len = Math.max(parentSnap.length, slots != null ? slots.length : 0);
+            Sequence[] merged = Arrays.copyOf(parentSnap, len);
+            if (slots != null) {
+                for (int i = 0; i < slots.length; i++) {
+                    if (slots[i] != null) {
+                        merged[i] = slots[i];
+                    }
+                }
+            }
+            return merged;
+        }
         return slots != null ? slots.clone() : null;
     }
 

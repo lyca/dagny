@@ -35,10 +35,29 @@ public final class StaticVariableScope {
         return new StaticVariableScope(this, this.slotCounter);
     }
 
+    /**
+     * Creates a child scope that retains lexical parent lookup (e.g. globals)
+     * while resetting local slot allocation to start at 0.
+     */
+    public StaticVariableScope createIsolatedChildScope() {
+        return new StaticVariableScope(this, new AtomicInteger(0));
+    }
+
     public int declareVariable(StructuredQName qname) {
         Objects.requireNonNull(qname, "qname must not be null");
         int slot = slotCounter.getAndIncrement();
         registerBinding(qname, slot);
+        return slot;
+    }
+
+    /**
+     * Reserves the next slot index while still resolving references by name ({@code -1})
+     * until codegen emits runtime slot bindings for that instruction kind.
+     */
+    public int reserveNamedVariableSlot(StructuredQName qname) {
+        Objects.requireNonNull(qname, "qname must not be null");
+        int slot = slotCounter.getAndIncrement();
+        registerBinding(qname, -1);
         return slot;
     }
 

@@ -1157,7 +1157,7 @@ public final class Controller {
      * Pushes a new execution frame/scope, invoking scope hooks if present.
      */
     public Frame pushScopeFrame(int slotCapacity) {
-        Frame frame = new Frame(frames.peek(), slotCapacity);
+        Frame frame = new Frame(frames.peek(), slotCapacity, true);
         frames.push(frame);
         return frame;
     }

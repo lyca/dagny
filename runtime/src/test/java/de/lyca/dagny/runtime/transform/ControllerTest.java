@@ -662,4 +662,39 @@ class ControllerTest {
                 .doesNotContain("discarded")
                 .doesNotContain("urn:discard");
     }
+
+    @Test
+    @DisplayName("Scope frames inherit parent slots within the same template without leaking across template calls")
+    void testScopeFrameSlotInheritanceAndCallIsolation() {
+        Controller c = new Controller();
+        c.globalFrame().setSlot(0, StringValue.of("global-slot-0"));
+
+        // Template frame isolates slots from globalFrame
+        c.pushTemplateFrame(16);
+        assertThat(c.lookupVariable(0)).isNull();
+        c.bindVariable(0, IntegerValue.of(42));
+        c.bindVariable(1, StringValue.of("outer"));
+
+        // Nested scope frame (e.g. for-each / try) sees parent template slots and merges into snapshot
+        c.pushScopeFrame(16);
+        c.bindVariable(2, StringValue.of("inner"));
+        assertThat(c.lookupVariable(0)).isEqualTo(IntegerValue.of(42));
+        assertThat(c.lookupVariable(1)).isEqualTo(StringValue.of("outer"));
+        assertThat(c.lookupVariable(2)).isEqualTo(StringValue.of("inner"));
+
+        Sequence[] snap = c.currentFrame().slotsSnapshot();
+        assertThat(snap).isNotNull();
+        assertThat(snap[0]).isEqualTo(IntegerValue.of(42));
+        assertThat(snap[1]).isEqualTo(StringValue.of("outer"));
+        assertThat(snap[2]).isEqualTo(StringValue.of("inner"));
+
+        // Recursive / nested template invocation must not see outer template slots
+        c.pushTemplateFrame(16);
+        assertThat(c.lookupVariable(0)).isNull();
+        assertThat(c.lookupVariable(1)).isNull();
+        assertThat(c.lookupVariable(2)).isNull();
+        c.popFrame();
+        c.popFrame();
+        c.popFrame();
+    }
 }

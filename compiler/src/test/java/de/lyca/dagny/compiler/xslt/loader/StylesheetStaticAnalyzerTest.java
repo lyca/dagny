@@ -292,6 +292,63 @@ class StylesheetStaticAnalyzerTest {
         assertAvtResolved(mk.caseOrderTemplate(), VariableRefExpr.class, null);
     }
 
+    @Test
+    void testAssignsIsolatedSlotIndicesToLocalTemplateAndFunctionVariablesAndParams() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:local="http://local/"
+                                exclude-result-prefixes="local">
+                    <xsl:param name="gParam" select="'g'"/>
+                    <xsl:variable name="gVar" select="'v'"/>
+                    <xsl:function name="local:compute">
+                        <xsl:param name="a"/>
+                        <xsl:param name="b"/>
+                        <xsl:variable name="sum" select="$a + $b"/>
+                        <xsl:sequence select="let $k := $sum + 1 return $k"/>
+                    </xsl:function>
+                    <xsl:template match="root">
+                        <xsl:param name="p1" select="1"/>
+                        <xsl:param name="tun" tunnel="yes" select="2"/>
+                        <xsl:variable name="x" select="$p1 + 10"/>
+                        <xsl:variable name="x" select="$x + 20"/>
+                        <xsl:value-of select="let $y := $x * 2 return $y"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        // Globals retain slotIndex -1
+        assertThat(stylesheet.globalVariables()).hasSize(2);
+        assertThat(stylesheet.globalVariables().get(0).slotIndex()).isEqualTo(-1);
+        assertThat(stylesheet.globalVariables().get(1).slotIndex()).isEqualTo(-1);
+
+        // Function gets isolated slot counter: params 0, 1; local variable 2; XPath let 3
+        FunctionDefinition fn = stylesheet.functions().get(0);
+        assertThat(fn.params().get(0).slotIndex()).isEqualTo(0);
+        assertThat(fn.params().get(1).slotIndex()).isEqualTo(1);
+        VariableInstruction fnSum = (VariableInstruction) fn.body().get(0);
+        assertThat(fnSum.slotIndex()).isEqualTo(2);
+        SequenceInstruction fnRet = (SequenceInstruction) fn.body().get(1);
+        LetExpr fnLet = (LetExpr) fnRet.selectAst();
+        assertThat(fnLet.bindings().get(0).slotIndex()).isEqualTo(3);
+
+        // Template gets independent slot counter starting at 0; tunnel param keeps -1; shadowed var gets distinct slot
+        TemplateRule tr = stylesheet.templates().get(0);
+        ParamInstruction p1 = (ParamInstruction) tr.body().get(0);
+        ParamInstruction tun = (ParamInstruction) tr.body().get(1);
+        VariableInstruction x1 = (VariableInstruction) tr.body().get(2);
+        VariableInstruction x2 = (VariableInstruction) tr.body().get(3);
+        ValueOfInstruction vo = (ValueOfInstruction) tr.body().get(4);
+        assertThat(p1.slotIndex()).isEqualTo(0);
+        assertThat(tun.slotIndex()).isEqualTo(-1);
+        assertThat(x1.slotIndex()).isEqualTo(1);
+        assertThat(x2.slotIndex()).isEqualTo(2);
+        LetExpr tmplLet = (LetExpr) vo.selectAst();
+        assertThat(tmplLet.bindings().get(0).slotIndex()).isEqualTo(3);
+    }
+
     private static void assertAvtResolved(AttributeValueTemplate avt, Class<? extends XPathNode> expectedNode, Class<? extends XPathNode> secondNode) {
         assertThat(avt).isNotNull();
         AttributeValueTemplate.ExpressionPart ep = (AttributeValueTemplate.ExpressionPart) avt.parts().get(0);

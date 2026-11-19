@@ -50,14 +50,16 @@ final class StylesheetInstructionAnalyzer {
         return switch (inst) {
             case VariableInstruction vi -> {
                 VariableInstruction updated = analyzeVariable(vi, scope, ctx, ctx.namespaces(), state);
-                declareQName(scope, vi.name(), mergeNs(ctx.namespaces(), vi.inScopeNamespaces()));
-                yield updated;
+                int slot = reserveSlotQName(scope, vi.name(), mergeNs(ctx.namespaces(), vi.inScopeNamespaces()));
+                yield updated.withSlotIndex(slot);
             }
             case ParamInstruction pi -> {
                 XPathNode sel = analyzeExpr(pi.selectAst(), scope, ctx, state);
                 List<XsltInstruction> body = analyzeInstructions(pi.body(), scope.createChildScope(), ctx, state);
-                declareQName(scope, pi.name(), ctx.namespaces());
-                yield new ParamInstruction(pi.name(), pi.select(), sel, pi.tunnel(), pi.required(), body, pi.asType());
+                int slot = pi.tunnel()
+                        ? declareQNameAndReturnMinusOne(scope, pi.name(), ctx.namespaces())
+                        : reserveSlotQName(scope, pi.name(), ctx.namespaces());
+                yield new ParamInstruction(pi.name(), pi.select(), sel, pi.tunnel(), pi.required(), body, pi.asType(), slot);
             }
             case LiteralResultElement lre -> analyzeLre(lre, scope, ctx, state);
             case IfInstruction ii -> new IfInstruction(
@@ -320,8 +322,8 @@ final class StylesheetInstructionAnalyzer {
             for (ParamInstruction p : ii.params()) {
                 XPathNode pSel = analyzeExpr(p.selectAst(), scope, ctx, state);
                 List<XsltInstruction> pBody = analyzeInstructions(p.body(), scope.createChildScope(), ctx, state);
-                declareQName(iterScope, p.name(), ctx.namespaces());
-                params.add(new ParamInstruction(p.name(), p.select(), pSel, p.tunnel(), p.required(), pBody, p.asType()));
+                int slot = reserveSlotQName(iterScope, p.name(), ctx.namespaces());
+                params.add(new ParamInstruction(p.name(), p.select(), pSel, p.tunnel(), p.required(), pBody, p.asType(), slot));
             }
         }
         List<XsltInstruction> body = analyzeInstructions(ii.body(), iterScope, ctx, state);
@@ -441,24 +443,44 @@ final class StylesheetInstructionAnalyzer {
     }
 
     static void declareQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {
-        if (rawName == null || rawName.isBlank()) return;
+        StructuredQName qname = parseQName(rawName, ns);
+        if (qname != null) {
+            scope.declareNamedVariable(qname);
+        }
+    }
+
+    static int reserveSlotQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {
+        StructuredQName qname = parseQName(rawName, ns);
+        return qname != null ? scope.reserveNamedVariableSlot(qname) : -1;
+    }
+
+    static int declareSlotQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {
+        StructuredQName qname = parseQName(rawName, ns);
+        return qname != null ? scope.declareVariable(qname) : -1;
+    }
+
+    private static int declareQNameAndReturnMinusOne(StaticVariableScope scope, String rawName, Map<String, String> ns) {
+        declareQName(scope, rawName, ns);
+        return -1;
+    }
+
+    private static StructuredQName parseQName(String rawName, Map<String, String> ns) {
+        if (rawName == null || rawName.isBlank()) return null;
         String name = rawName.trim();
         if (name.startsWith("$")) name = name.substring(1);
         if (name.startsWith("Q{")) {
             int close = name.indexOf('}');
             if (close != -1) {
-                scope.declareNamedVariable(StructuredQName.of("", name.substring(2, close), name.substring(close + 1)));
-                return;
+                return StructuredQName.of("", name.substring(2, close), name.substring(close + 1));
             }
         }
         int colon = name.indexOf(':');
         if (colon > 0) {
             String prefix = name.substring(0, colon);
             String uri = ns != null ? ns.getOrDefault(prefix, "") : "";
-            scope.declareNamedVariable(StructuredQName.of(prefix, uri, name.substring(colon + 1)));
-            return;
+            return StructuredQName.of(prefix, uri, name.substring(colon + 1));
         }
-        scope.declareNamedVariable(StructuredQName.of("", "", name));
+        return StructuredQName.of("", "", name);
     }
 
     static Map<String, String> mergeNs(Map<String, String> base, Map<String, String> local) {
