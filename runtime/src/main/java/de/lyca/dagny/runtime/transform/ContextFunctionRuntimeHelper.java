@@ -8,16 +8,13 @@ import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.JsonSerializationSupport;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
-import de.lyca.dagny.runtime.xdm.DecimalValue;
-import de.lyca.dagny.runtime.xdm.FloatValue;
-import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -427,89 +424,7 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static String serializeToJson(Item item) {
-        StringBuilder sb = new StringBuilder();
-        serializeItemToJson(item, sb);
-        return sb.toString();
-    }
-
-    private static void serializeItemToJson(Item item, StringBuilder sb) {
-        if (item == null) {
-            sb.append("null");
-            return;
-        }
-        if (item instanceof MapItem mi) {
-            sb.append("{");
-            boolean first = true;
-            for (Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
-                if (!first) sb.append(",");
-                first = false;
-                escapeJsonString(entry.getKey().stringValue(), sb);
-                sb.append(":");
-                Sequence val = entry.getValue();
-                if (val == null || val.isEmpty()) {
-                    sb.append("null");
-                } else if (val.size() == 1) {
-                    serializeItemToJson(val.head(), sb);
-                } else {
-                    sb.append("[");
-                    for (int i = 0; i < val.size(); i++) {
-                        if (i > 0) sb.append(",");
-                        serializeItemToJson(val.itemAt(i), sb);
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("}");
-        } else if (item instanceof ArrayItem ai) {
-            sb.append("[");
-            for (int i = 1; i <= ai.arrayLength(); i++) {
-                if (i > 1) sb.append(",");
-                Sequence member = ai.get(i);
-                if (member == null || member.isEmpty()) {
-                    sb.append("null");
-                } else if (member.size() == 1) {
-                    serializeItemToJson(member.head(), sb);
-                } else {
-                    sb.append("[");
-                    for (int j = 0; j < member.size(); j++) {
-                        if (j > 0) sb.append(",");
-                        serializeItemToJson(member.itemAt(j), sb);
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("]");
-        } else if (item instanceof BooleanValue bv) {
-            sb.append(bv.asBoolean() ? "true" : "false");
-        } else if (item instanceof IntegerItem || item instanceof DoubleValue || item instanceof DecimalValue || item instanceof FloatValue) {
-            sb.append(item.stringValue());
-        } else {
-            escapeJsonString(item.stringValue(), sb);
-        }
-    }
-
-    private static void escapeJsonString(String s, StringBuilder sb) {
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        sb.append('"');
+        return JsonSerializationSupport.serializeToJson(item);
     }
 
     // --- Accumulators, Entities, Regex, Lang, Resolve-URI ---

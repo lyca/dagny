@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.util.ArrayList;
 import java.util.Deque;
@@ -237,5 +238,72 @@ public final class RuntimeTemplateHelper {
     public static double getCurrentPriority() {
         Deque<Double> s = getController().priorityStack();
         return !s.isEmpty() ? s.peek() : Double.NEGATIVE_INFINITY;
+    }
+
+    public static void recordTemplateItems(Deque<TemplateFrame> templateFrameStack, Sequence seq) {
+        if (seq == null || seq.isEmpty()) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) break;
+                if (frame.outputItems() != null) {
+                    SequenceIterator it = seq.iterate();
+                    while (it.hasNext()) frame.outputItems().add(it.next());
+                    break;
+                }
+            }
+        }
+    }
+
+    public static void recordTemplateItem(Deque<TemplateFrame> templateFrameStack, Item item) {
+        if (item == null) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) break;
+                if (frame.outputItems() != null) {
+                    frame.outputItems().add(item);
+                    break;
+                }
+            }
+        }
+    }
+
+    public static void recordTemplateText(Deque<TemplateFrame> templateFrameStack, CharSequence text, boolean disableOutputEscaping) {
+        if (text == null) return;
+        for (TemplateFrame frame : templateFrameStack) {
+            if (frame != null) {
+                if (frame.barrier()) break;
+                if (frame.outputItems() != null) {
+                    if (disableOutputEscaping) {
+                        frame.setHasDoe(true);
+                        if (!frame.outputItems().isEmpty()) {
+                            Item last = frame.outputItems().get(frame.outputItems().size() - 1);
+                            if (last instanceof DoeStringValue dsv) {
+                                frame.outputItems().set(frame.outputItems().size() - 1, DoeStringValue.of(dsv.stringValue() + text.toString()));
+                                break;
+                            }
+                        }
+                        frame.outputItems().add(DoeStringValue.of(text.toString()));
+                    } else {
+                        if (!frame.outputItems().isEmpty()) {
+                            Item last = frame.outputItems().get(frame.outputItems().size() - 1);
+                            if (last instanceof StringValue sv && !(last instanceof DoeStringValue)) {
+                                frame.outputItems().set(frame.outputItems().size() - 1, StringValue.of(sv.stringValue() + text.toString()));
+                                break;
+                            }
+                        }
+                        frame.outputItems().add(StringValue.of(text.toString()));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    public static boolean isTemplateReturningSequence(Deque<TemplateFrame> templateFrameStack) {
+        if (!templateFrameStack.isEmpty()) {
+            TemplateFrame frame = templateFrameStack.peek();
+            return frame != null && frame.asType() != null;
+        }
+        return false;
     }
 }

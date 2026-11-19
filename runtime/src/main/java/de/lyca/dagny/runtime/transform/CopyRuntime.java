@@ -6,17 +6,13 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.JsonSerializationSupport;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
-import de.lyca.dagny.runtime.xdm.BooleanValue;
-import de.lyca.dagny.runtime.xdm.DecimalValue;
-import de.lyca.dagny.runtime.xdm.DoubleValue;
-import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
-import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -25,7 +21,6 @@ import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -866,79 +861,11 @@ public final class CopyRuntime {
     }
 
     public static String serializeJson(Item item) {
-        return serializeJson(item, false);
+        return JsonSerializationSupport.serializeJson(item, false);
     }
 
     public static String serializeJson(Item item, boolean allowDuplicateNames) {
-        if (item instanceof MapItem map) {
-            StringBuilder sb = new StringBuilder("{");
-            boolean first = true;
-            Set<String> seenKeys = new HashSet<>();
-            for (var entry : map.asMap().entrySet()) {
-                String keyStr = entry.getKey().stringValue();
-                if (!allowDuplicateNames && !seenKeys.add(keyStr)) {
-                    throw new XsltDynamicError("SERE0022", "Duplicate key in JSON map serialization: " + keyStr);
-                }
-                if (!first) sb.append(",");
-                first = false;
-                sb.append('"').append(escapeJson(keyStr)).append('"').append(":");
-                Sequence val = entry.getValue();
-                if (val == null || val.isEmpty()) {
-                    sb.append("null");
-                } else if (val.size() == 1) {
-                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
-                } else {
-                    sb.append("[");
-                    SequenceIterator itSeq = val.iterate();
-                    boolean firstItem = true;
-                    while (itSeq.hasNext()) {
-                        if (!firstItem) sb.append(",");
-                        firstItem = false;
-                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("}");
-            return sb.toString();
-        } else if (item instanceof ArrayItem arr) {
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 1; i <= arr.arrayLength(); i++) {
-                if (i > 1) sb.append(",");
-                Sequence val = arr.get(i);
-                if (val == null || val.isEmpty()) {
-                    sb.append("null");
-                } else if (val.size() == 1) {
-                    sb.append(serializeJsonItem(val.head(), allowDuplicateNames));
-                } else {
-                    sb.append("[");
-                    SequenceIterator itSeq = val.iterate();
-                    boolean firstItem = true;
-                    while (itSeq.hasNext()) {
-                        if (!firstItem) sb.append(",");
-                        firstItem = false;
-                        sb.append(serializeJsonItem(itSeq.next(), allowDuplicateNames));
-                    }
-                    sb.append("]");
-                }
-            }
-            sb.append("]");
-            return sb.toString();
-        } else {
-            return serializeJsonItem(item, allowDuplicateNames);
-        }
-    }
-
-    private static String serializeJsonItem(Item it, boolean allowDuplicateNames) {
-        if (it == null) return "null";
-        if (it instanceof MapItem m) return serializeJson(m, allowDuplicateNames);
-        if (it instanceof ArrayItem a) return serializeJson(a, allowDuplicateNames);
-        if (it instanceof BooleanValue bv) return bv.asBoolean() ? "true" : "false";
-        if (it instanceof IntegerItem iv) return iv.stringValue();
-        if (it instanceof DoubleValue dv) return dv.stringValue();
-        if (it instanceof DecimalValue dec) return dec.stringValue();
-        if (it instanceof FloatValue fv) return fv.stringValue();
-        return '"' + escapeJson(it.stringValue()) + '"';
+        return JsonSerializationSupport.serializeJson(item, allowDuplicateNames);
     }
 
     public static void serializeStreamedNode(StreamedNodeItem sni, boolean copyNamespaces, XmlSerializer serializer) {
@@ -1020,26 +947,5 @@ public final class CopyRuntime {
             return true;
         }
         return false;
-    }
-
-    private static String escapeJson(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"') sb.append("\\\"");
-            else if (c == '\\') sb.append("\\\\");
-            else if (c == '\b') sb.append("\\b");
-            else if (c == '\f') sb.append("\\f");
-            else if (c == '\n') sb.append("\\n");
-            else if (c == '\r') sb.append("\\r");
-            else if (c == '\t') sb.append("\\t");
-            else if (c < 0x20) {
-                sb.append(String.format("\\u%04x", (int) c));
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 }
