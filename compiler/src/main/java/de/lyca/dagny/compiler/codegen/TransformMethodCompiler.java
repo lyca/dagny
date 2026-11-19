@@ -305,7 +305,7 @@ final class TransformMethodCompiler {
                 cob.istore(ctxSlot);
             }
             var selectAst = BytecodeCompiler.resolveAst(gv.selectAst(), gv.select(), gv.xpathDefaultNamespace(), gv.inScopeNamespaces(), stylesheet);
-            InstructionBytecodeCompiler.emitVariableBinding(cob, cdController, cdHelper, constantPool, gv, selectAst, ctxSlot);
+            VariableBytecodeCompiler.emitVariableBinding(cob, cdController, cdHelper, constantPool, gv, selectAst, ctxSlot);
         } else {
             boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
             if (allText) {
