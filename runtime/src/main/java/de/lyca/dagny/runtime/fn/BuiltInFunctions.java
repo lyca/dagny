@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -306,13 +307,26 @@ public final class BuiltInFunctions {
         if (Double.isNaN(dStart)) {
             return Sequence.empty();
         }
+        if (dStart == Double.NEGATIVE_INFINITY) {
+            return seq;
+        }
+        if (dStart == Double.POSITIVE_INFINITY) {
+            return Sequence.empty();
+        }
         long start = Math.round(dStart);
-        Sequence.Builder builder = Sequence.builder();
+        if (seq instanceof RangeSequence rs) {
+            if (start <= 1) return rs;
+            BigInteger sliceStart = BigInteger.valueOf(rs.start()).add(BigInteger.valueOf(start - 1));
+            BigInteger rsEnd = BigInteger.valueOf(rs.end());
+            if (sliceStart.compareTo(rsEnd) > 0) return Sequence.empty();
+            return RangeSequence.of(sliceStart.longValueExact(), rsEnd.longValueExact());
+        }
         int size = seq.size();
-        for (int p = 1; p <= size; p++) {
-            if (p >= start) {
-                builder.add(seq.itemAt(p - 1));
-            }
+        if (start > size) return Sequence.empty();
+        if (start <= 1) return seq;
+        Sequence.Builder builder = Sequence.builder();
+        for (int i = (int) (start - 1); i < size; i++) {
+            builder.add(seq.itemAt(i));
         }
         return builder.build();
     }
@@ -343,14 +357,41 @@ public final class BuiltInFunctions {
         if (Double.isNaN(dStart) || Double.isNaN(dLen) || dLen <= 0) {
             return Sequence.empty();
         }
+        if (dStart == Double.POSITIVE_INFINITY || (dStart == Double.NEGATIVE_INFINITY && dLen == Double.POSITIVE_INFINITY)) {
+            return Sequence.empty();
+        }
         long start = Math.round(dStart);
-        long len = Math.round(dLen);
-        Sequence.Builder builder = Sequence.builder();
-        int size = seq.size();
-        for (int p = 1; p <= size; p++) {
-            if (p >= start && p < start + len) {
-                builder.add(seq.itemAt(p - 1));
+        long len = dLen == Double.POSITIVE_INFINITY ? Long.MAX_VALUE : Math.round(dLen);
+        if (seq instanceof RangeSequence rs) {
+            BigInteger bStart = BigInteger.valueOf(start);
+            BigInteger firstPos = bStart.max(BigInteger.ONE);
+            BigInteger rsStart = BigInteger.valueOf(rs.start());
+            BigInteger rsEnd = BigInteger.valueOf(rs.end());
+            BigInteger sliceStart = rsStart.add(firstPos.subtract(BigInteger.ONE));
+            BigInteger sliceEnd;
+            if (dLen == Double.POSITIVE_INFINITY) {
+                sliceEnd = rsEnd;
+            } else {
+                BigInteger bEndIncl = bStart.add(BigInteger.valueOf(len)).subtract(BigInteger.ONE);
+                if (bEndIncl.compareTo(BigInteger.ONE) < 0) return Sequence.empty();
+                sliceEnd = rsStart.add(bEndIncl.subtract(BigInteger.ONE)).min(rsEnd);
             }
+            if (sliceStart.compareTo(sliceEnd) > 0) return Sequence.empty();
+            return RangeSequence.of(sliceStart.longValueExact(), sliceEnd.longValueExact());
+        }
+        int size = seq.size();
+        if (start > size) return Sequence.empty();
+        int fromIdx = (int) Math.max(0L, start - 1);
+        int toIdx = size;
+        if (dLen != Double.POSITIVE_INFINITY) {
+            BigInteger endExcl = BigInteger.valueOf(start).add(BigInteger.valueOf(len));
+            if (endExcl.compareTo(BigInteger.ONE) <= 0) return Sequence.empty();
+            toIdx = endExcl.compareTo(BigInteger.valueOf(size + 1L)) >= 0 ? size : endExcl.intValue() - 1;
+        }
+        if (fromIdx >= toIdx) return Sequence.empty();
+        Sequence.Builder builder = Sequence.builder();
+        for (int i = fromIdx; i < toIdx; i++) {
+            builder.add(seq.itemAt(i));
         }
         return builder.build();
     }
