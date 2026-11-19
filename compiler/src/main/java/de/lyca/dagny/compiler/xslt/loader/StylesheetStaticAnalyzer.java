@@ -122,7 +122,7 @@ public final class StylesheetStaticAnalyzer {
             for (ParamInstruction p : fd.params()) {
                 XPathNode selectAst = instrAnalyzer.analyzeExpr(p.selectAst(), globalScope.createIsolatedChildScope(), rootCtx, state);
                 List<XsltInstruction> pBody = instrAnalyzer.analyzeInstructions(p.body(), globalScope.createIsolatedChildScope(), rootCtx, state);
-                int slot = StylesheetInstructionAnalyzer.reserveSlotQName(fnScope, p.name(), rootNs);
+                int slot = StylesheetInstructionAnalyzer.declareSlotQName(fnScope, p.name(), rootNs);
                 params.add(new ParamInstruction(p.name(), p.select(), selectAst, p.tunnel(), p.required(), pBody, p.asType(), slot));
             }
         }

@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.EvaluateInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
@@ -214,11 +215,24 @@ final class FunctionBytecodeCompiler {
         if (params == null || params.isEmpty()) {
             return;
         }
+        boolean hasEvaluate = containsEvaluate(fn.body());
         for (int i = 0; i < params.size(); i++) {
             ParamInstruction param = params.get(i);
+            int slotIndex = param.slotIndex();
+            if (slotIndex >= 0 && param.asType() == null && !hasEvaluate) {
+                tryBlock.aload(1);
+                tryBlock.aload(2);
+                tryBlock.loadConstant(i);
+                tryBlock.loadConstant(slotIndex);
+                tryBlock.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "bindFunctionParam",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_SEQUENCE_ARRAY,
+                                ConstantDescs.CD_int, ConstantDescs.CD_int));
+                continue;
+            }
             tryBlock.aload(1);
             tryBlock.aload(2);
             tryBlock.loadConstant(i);
+            tryBlock.loadConstant(slotIndex);
             tryBlock.loadConstant(param.name());
             tryBlock.loadConstant("function " + fnName + " parameter $" + param.name());
             if (param.asType() != null) {
@@ -227,10 +241,33 @@ final class FunctionBytecodeCompiler {
             } else {
                 tryBlock.aconst_null();
             }
+            tryBlock.loadConstant(hasEvaluate ? 1 : 0);
             tryBlock.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "bindFunctionParam",
                     MethodTypeDesc.of(ConstantDescs.CD_void, MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_SEQUENCE_ARRAY,
-                            ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
+                            ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String,
+                            MethodDescriptors.CD_SEQUENCE_TYPE, ConstantDescs.CD_boolean));
         }
+    }
+
+    private static boolean containsEvaluate(List<XsltInstruction> instructions) {
+        if (instructions == null || instructions.isEmpty()) {
+            return false;
+        }
+        for (XsltInstruction inst : instructions) {
+            if (inst instanceof EvaluateInstruction) {
+                return true;
+            }
+            final boolean[] found = new boolean[1];
+            DynamicContextRegistrar.visitChildren(inst, childList -> {
+                if (!found[0] && containsEvaluate(childList)) {
+                    found[0] = true;
+                }
+            });
+            if (found[0]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void emitCollectedBodyCall(CodeBuilder tryBlock, ClassDesc thisClass, int fnIdx) {

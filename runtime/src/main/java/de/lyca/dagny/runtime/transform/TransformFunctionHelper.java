@@ -105,13 +105,27 @@ public final class TransformFunctionHelper {
     }
 
     public static void bindFunctionParam(Controller ctrl, Sequence[] args, int index, String paramName, String errDesc, SequenceType asType) {
+        bindFunctionParam(ctrl, args, index, -1, paramName, errDesc, asType, true);
+    }
+
+    public static void bindFunctionParam(Controller ctrl, Sequence[] args, int index, int slotIndex) {
+        Sequence val = (args != null && index < args.length && args[index] != null) ? args[index] : Sequence.empty();
+        ctrl.bindVariable(slotIndex, val);
+    }
+
+    public static void bindFunctionParam(Controller ctrl, Sequence[] args, int index, int slotIndex, String paramName, String errDesc, SequenceType asType, boolean bindNameFallback) {
         Sequence val = (args != null && index < args.length && args[index] != null) ? args[index] : Sequence.empty();
         if (asType != null) {
             val = TypeValidator.validateAndCoerceFunctionParam(errDesc, val, asType);
         }
         Frame frame = ctrl.currentFrame();
-        frame.setVariable(paramName, val);
-        frame.setParam(paramName, val);
+        if (slotIndex >= 0) {
+            frame.setSlot(slotIndex, val);
+        }
+        if (slotIndex < 0 || bindNameFallback) {
+            frame.setVariable(paramName, val);
+            frame.setParam(paramName, val);
+        }
     }
 
     public static CaptureSerializer createFunctionSequenceCollector(Controller ctrl) {

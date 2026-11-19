@@ -330,6 +330,10 @@ class StylesheetStaticAnalyzerTest {
         assertThat(fn.params().get(1).slotIndex()).isEqualTo(1);
         VariableInstruction fnSum = (VariableInstruction) fn.body().get(0);
         assertThat(fnSum.slotIndex()).isEqualTo(2);
+        List<VariableRefExpr> fnRefs = findAll(fnSum.selectAst(), VariableRefExpr.class);
+        assertThat(fnRefs).hasSize(2);
+        assertThat(fnRefs.get(0).slotIndex()).isEqualTo(0);
+        assertThat(fnRefs.get(1).slotIndex()).isEqualTo(1);
         SequenceInstruction fnRet = (SequenceInstruction) fn.body().get(1);
         LetExpr fnLet = (LetExpr) fnRet.selectAst();
         assertThat(fnLet.bindings().get(0).slotIndex()).isEqualTo(3);
@@ -347,6 +351,50 @@ class StylesheetStaticAnalyzerTest {
         assertThat(x2.slotIndex()).isEqualTo(2);
         LetExpr tmplLet = (LetExpr) vo.selectAst();
         assertThat(tmplLet.bindings().get(0).slotIndex()).isEqualTo(3);
+    }
+
+    @Test
+    void testFunctionParameterSlotBindingSupportsRecursionTypedParamsAndClosures() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:local="http://local/"
+                                exclude-result-prefixes="xs local">
+                    <xsl:function name="local:fact" as="xs:integer">
+                        <xsl:param name="n" as="xs:integer"/>
+                        <xsl:sequence select="if ($n le 1) then 1 else $n * local:fact($n - 1)"/>
+                    </xsl:function>
+                    <xsl:function name="local:adder">
+                        <xsl:param name="base"/>
+                        <xsl:variable name="res" as="xs:integer*">
+                            <xsl:for-each select="1 to 3">
+                                <xsl:variable name="f" select="function($x) { $base + $x }"/>
+                                <xsl:sequence select="$f(.)"/>
+                            </xsl:for-each>
+                        </xsl:variable>
+                        <xsl:sequence select="$res"/>
+                    </xsl:function>
+                    <xsl:function name="local:dyn" as="xs:integer">
+                        <xsl:param name="v" as="xs:integer"/>
+                        <xsl:evaluate xpath="$v + 7" as="xs:integer">
+                            <xsl:with-param name="v" select="$v"/>
+                        </xsl:evaluate>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:value-of select="local:fact(5)"/>|<xsl:value-of select="local:adder(10)" separator=","/>|<xsl:value-of select="local:dyn(5)"/>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw, stylesheet.effectiveOutputProperties()));
+        assertThat(sw.toString()).contains("<out>120|11,12,13|12</out>");
     }
 
     private static void assertAvtResolved(AttributeValueTemplate avt, Class<? extends XPathNode> expectedNode, Class<? extends XPathNode> secondNode) {
