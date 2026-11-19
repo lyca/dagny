@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-14T19:14:36.528481883Z
-# Total passing test cases: 10476
+# Generated: 2026-11-19T22:42:33.225363734Z
+# Total passing test cases: 10485
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -385,6 +385,7 @@ attribute-0805
 attribute-0901
 attribute-0902
 attribute-1301
+attribute-1302
 attribute-1401
 attribute-set-0101
 attribute-set-0102
@@ -419,6 +420,7 @@ attribute-set-1511
 attribute-set-1512
 attribute-set-1513
 attribute-set-1801
+attribute-set-1802
 attribute-set-1803
 attribute-set-1804
 attribute-set-1805
@@ -471,6 +473,7 @@ avt-0601
 avt-0701
 avt-0801
 avt-0901
+avt-1001
 avt-1101
 avt-1201
 avt-1202
@@ -622,6 +625,7 @@ axes-126
 axes-127
 axes-128
 axes-129
+axes-130
 axes-131
 axes-132
 axes-133
@@ -2364,6 +2368,7 @@ error-XPST0081a
 error-XPST0081c
 error-XPST0081d
 error-XPTY0004a
+error-XPTY0004b
 error-XPTY0004c
 error-XPTY0004d
 error-XPTY0004e
@@ -3290,6 +3295,7 @@ key-078
 key-079
 key-080
 key-081
+key-082
 key-083
 key-084
 key-086
@@ -4607,6 +4613,7 @@ on-non-empty-003
 on-non-empty-004
 on-non-empty-005
 on-non-empty-006
+on-non-empty-007
 on-non-empty-008
 on-non-empty-009
 on-non-empty-010
@@ -5047,6 +5054,7 @@ param-0103
 param-0104
 param-0105
 param-0106
+param-0107
 param-0108
 param-0109
 param-0110
@@ -6626,6 +6634,7 @@ result-document-1137
 result-document-1138
 result-document-1139
 result-document-1140
+result-document-1141
 result-document-1142
 result-document-1143
 result-document-1144
