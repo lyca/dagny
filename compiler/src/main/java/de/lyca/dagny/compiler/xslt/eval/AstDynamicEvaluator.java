@@ -143,10 +143,12 @@ public final class AstDynamicEvaluator {
             dynamicNamespaces.putAll(inScope);
         }
 
-        String baseUri = inst.baseUriAvt() != null ? TransformRuntime.evaluateAvt(store, contextNode, inst.baseUriAvt()) : null;
+        Object baseUriTarget = inst.baseUriTemplate() != null ? inst.baseUriTemplate() : inst.baseUriAvt();
+        String baseUri = baseUriTarget != null ? TransformRuntime.evaluateAvt(store, contextNode, baseUriTarget) : null;
         boolean isSchemaAware = false;
-        if (inst.schemaAwareAvt() != null) {
-            String saVal = TransformRuntime.evaluateAvt(store, contextNode, inst.schemaAwareAvt()).trim();
+        Object schemaAwareTarget = inst.schemaAwareTemplate() != null ? inst.schemaAwareTemplate() : inst.schemaAwareAvt();
+        if (schemaAwareTarget != null) {
+            String saVal = TransformRuntime.evaluateAvt(store, contextNode, schemaAwareTarget).trim();
             if ("yes".equals(saVal) || "true".equals(saVal) || "1".equals(saVal)) {
                 isSchemaAware = true;
             } else if ("no".equals(saVal) || "false".equals(saVal) || "0".equals(saVal)) {

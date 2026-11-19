@@ -475,12 +475,28 @@ public final class TransformRuntime {
         TransformInstructionHelper.bindParam(store, contextNode, name, defaultSelectAst, asTypeStr);
     }
 
+    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst) {
+        bindParam(store, contextNode, slotIndex, name, defaultSelectAst, null);
+    }
+
+    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, String asTypeStr) {
+        TransformInstructionHelper.bindParam(store, contextNode, slotIndex, name, defaultSelectAst, asTypeStr);
+    }
+
     public static void bindParamLiteral(String name, String text) {
         bindParamLiteral(name, text, null);
     }
 
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
         TransformInstructionHelper.bindParamLiteral(name, text, asTypeStr);
+    }
+
+    public static void bindParamLiteral(int slotIndex, String name, String text) {
+        bindParamLiteral(slotIndex, name, text, null);
+    }
+
+    public static void bindParamLiteral(int slotIndex, String name, String text, String asTypeStr) {
+        TransformInstructionHelper.bindParamLiteral(slotIndex, name, text, asTypeStr);
     }
 
     public static void pushTunnelParams() {
@@ -596,12 +612,20 @@ public final class TransformRuntime {
         TransformInstructionHelper.bindCapturedParam(getController(), name, capturedSerializer, asTypeStr);
     }
 
+    public static void bindCapturedParam(int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        TransformInstructionHelper.bindCapturedParam(getController(), slotIndex, name, capturedSerializer, asTypeStr);
+    }
+
     public static void bindCapturedTunnelParam(String name, XmlSerializer capturedSerializer, String asTypeStr) {
         TransformInstructionHelper.bindCapturedTunnelParam(getController(), name, capturedSerializer, asTypeStr);
     }
 
     public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) {
         TransformInstructionHelper.bindCapturedVariable(getController(), name, capturedSerializer, asTypeStr);
+    }
+
+    public static void bindCapturedVariable(int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        TransformInstructionHelper.bindCapturedVariable(getController(), slotIndex, name, capturedSerializer, asTypeStr);
     }
 
     public static void startEvaluatingVariable(String name) {
@@ -628,8 +652,16 @@ public final class TransformRuntime {
         ParamAndVariableHelper.bindEvaluatedVariable(ctrl, name, val, asTypeStr);
     }
 
+    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, String asTypeStr) {
+        ParamAndVariableHelper.bindEvaluatedVariable(ctrl, slotIndex, name, val, asTypeStr);
+    }
+
     public static void handleVariableEvaluationError(Controller ctrl, String name, Throwable t) {
         ParamAndVariableHelper.handleVariableEvaluationError(ctrl, name, t);
+    }
+
+    public static void handleVariableEvaluationError(Controller ctrl, int slotIndex, String name, Throwable t) {
+        ParamAndVariableHelper.handleVariableEvaluationError(ctrl, slotIndex, name, t);
     }
 
     public static void finishVariableEvaluation(Controller ctrl, String name) {
@@ -768,12 +800,28 @@ public final class TransformRuntime {
         IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, asTypeStr);
     }
 
+    public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) {
+        IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, null);
+    }
+
+    public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
+        IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, asTypeStr);
+    }
+
     public static void bindIterateParamLiteral(String name, String value) {
         IterateRuntime.bindIterateParamLiteral(getController(), name, value, null);
     }
 
     public static void bindIterateParamLiteral(String name, String value, String asTypeStr) {
         IterateRuntime.bindIterateParamLiteral(getController(), name, value, asTypeStr);
+    }
+
+    public static void bindIterateParamLiteral(int slotIndex, String name, String value) {
+        IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, null);
+    }
+
+    public static void bindIterateParamLiteral(int slotIndex, String name, String value, String asTypeStr) {
+        IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, asTypeStr);
     }
 
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast) {
@@ -784,12 +832,28 @@ public final class TransformRuntime {
         IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, asTypeStr);
     }
 
+    public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) {
+        IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, null);
+    }
+
+    public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
+        IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, asTypeStr);
+    }
+
     public static void setNextIterateParamLiteral(String name, String value) {
         IterateRuntime.setNextIterateParamLiteral(getController(), name, value, null);
     }
 
     public static void setNextIterateParamLiteral(String name, String value, String asTypeStr) {
         IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asTypeStr);
+    }
+
+    public static void setNextIterateParamLiteral(int slotIndex, String name, String value) {
+        IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, null);
+    }
+
+    public static void setNextIterateParamLiteral(int slotIndex, String name, String value, String asTypeStr) {
+        IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, asTypeStr);
     }
 
     public static void advanceIterateParams() { IterateRuntime.advanceIterateParams(getController()); }

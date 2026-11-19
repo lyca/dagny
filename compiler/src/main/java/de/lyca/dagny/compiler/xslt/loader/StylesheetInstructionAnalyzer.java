@@ -26,10 +26,22 @@ final class StylesheetInstructionAnalyzer {
     record AnalysisState(
             StaticNameResolver.FunctionChecker fnChecker,
             Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
-            boolean inTryBlock
+            boolean inTryBlock,
+            Map<StructuredQName, Integer> iterateParamSlots
     ) {
+        AnalysisState(
+                StaticNameResolver.FunctionChecker fnChecker,
+                Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
+                boolean inTryBlock) {
+            this(fnChecker, bodyCache, inTryBlock, null);
+        }
+
         AnalysisState withTryBlock() {
-            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true);
+            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true, iterateParamSlots);
+        }
+
+        AnalysisState withIterateParamSlots(Map<StructuredQName, Integer> slots) {
+            return new AnalysisState(fnChecker, bodyCache, inTryBlock, slots);
         }
     }
 
@@ -50,7 +62,7 @@ final class StylesheetInstructionAnalyzer {
         return switch (inst) {
             case VariableInstruction vi -> {
                 VariableInstruction updated = analyzeVariable(vi, scope, ctx, ctx.namespaces(), state);
-                int slot = reserveSlotQName(scope, vi.name(), mergeNs(ctx.namespaces(), vi.inScopeNamespaces()));
+                int slot = declareSlotQName(scope, vi.name(), mergeNs(ctx.namespaces(), vi.inScopeNamespaces()));
                 yield updated.withSlotIndex(slot);
             }
             case ParamInstruction pi -> {
@@ -58,7 +70,7 @@ final class StylesheetInstructionAnalyzer {
                 List<XsltInstruction> body = analyzeInstructions(pi.body(), scope.createChildScope(), ctx, state);
                 int slot = pi.tunnel()
                         ? declareQNameAndReturnMinusOne(scope, pi.name(), ctx.namespaces())
-                        : reserveSlotQName(scope, pi.name(), ctx.namespaces());
+                        : declareSlotQName(scope, pi.name(), ctx.namespaces());
                 yield new ParamInstruction(pi.name(), pi.select(), sel, pi.tunnel(), pi.required(), body, pi.asType(), slot);
             }
             case LiteralResultElement lre -> analyzeLre(lre, scope, ctx, state);
@@ -82,7 +94,24 @@ final class StylesheetInstructionAnalyzer {
             case NextMatchInstruction nm -> new NextMatchInstruction(
                     analyzeWithParams(nm.withParams(), scope, ctx, state),
                     analyzeInstructions(nm.fallbacks(), scope.createChildScope(), ctx, state));
-            case NextIterationInstruction ni -> new NextIterationInstruction(analyzeWithParams(ni.withParams(), scope, ctx, state));
+            case NextIterationInstruction ni -> {
+                List<WithParamInstruction> resolved = new ArrayList<>(ni.withParams() != null ? ni.withParams().size() : 0);
+                if (ni.withParams() != null) {
+                    Map<StructuredQName, Integer> iterSlots = state.iterateParamSlots();
+                    for (WithParamInstruction wp : ni.withParams()) {
+                        WithParamInstruction analyzedWp = analyzeWithParam(wp, scope, ctx, state);
+                        if (iterSlots != null) {
+                            StructuredQName qn = parseQName(wp.name(), ctx.namespaces());
+                            Integer targetSlot = qn != null ? iterSlots.get(qn) : null;
+                            if (targetSlot != null) {
+                                analyzedWp = analyzedWp.withSlotIndex(targetSlot);
+                            }
+                        }
+                        resolved.add(analyzedWp);
+                    }
+                }
+                yield new NextIterationInstruction(resolved);
+            }
             case BreakInstruction bi -> new BreakInstruction(
                     bi.select(), analyzeExpr(bi.selectAst(), scope, ctx, state),
                     analyzeInstructions(bi.body(), scope.createChildScope(), ctx, state));
@@ -318,15 +347,21 @@ final class StylesheetInstructionAnalyzer {
         XPathNode sel = analyzeExpr(ii.selectAst(), scope, ctx, state);
         StaticVariableScope iterScope = scope.createChildScope();
         List<ParamInstruction> params = new ArrayList<>(ii.params() != null ? ii.params().size() : 0);
+        Map<StructuredQName, Integer> iterParamSlots = new HashMap<>();
         if (ii.params() != null) {
             for (ParamInstruction p : ii.params()) {
                 XPathNode pSel = analyzeExpr(p.selectAst(), scope, ctx, state);
                 List<XsltInstruction> pBody = analyzeInstructions(p.body(), scope.createChildScope(), ctx, state);
-                int slot = reserveSlotQName(iterScope, p.name(), ctx.namespaces());
+                int slot = declareSlotQName(iterScope, p.name(), ctx.namespaces());
+                StructuredQName qn = parseQName(p.name(), ctx.namespaces());
+                if (qn != null && slot >= 0) {
+                    iterParamSlots.put(qn, slot);
+                }
                 params.add(new ParamInstruction(p.name(), p.select(), pSel, p.tunnel(), p.required(), pBody, p.asType(), slot));
             }
         }
-        List<XsltInstruction> body = analyzeInstructions(ii.body(), iterScope, ctx, state);
+        AnalysisState iterState = state.withIterateParamSlots(iterParamSlots);
+        List<XsltInstruction> body = analyzeInstructions(ii.body(), iterScope.createChildScope(), ctx, iterState);
         OnCompletionInstruction onCompletion = null;
         if (ii.onCompletion() != null) {
             OnCompletionInstruction oc = ii.onCompletion();
@@ -420,7 +455,7 @@ final class StylesheetInstructionAnalyzer {
     private WithParamInstruction analyzeWithParam(WithParamInstruction wp, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
         return new WithParamInstruction(
                 wp.name(), wp.select(), analyzeExpr(wp.selectAst(), scope, ctx, state),
-                wp.tunnel(), analyzeInstructions(wp.body(), scope.createChildScope(), ctx, state), wp.asType());
+                wp.tunnel(), analyzeInstructions(wp.body(), scope.createChildScope(), ctx, state), wp.asType(), wp.slotIndex());
     }
 
     private AttributeValueTemplate analyzeAvt(AttributeValueTemplate avt, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -447,11 +482,6 @@ final class StylesheetInstructionAnalyzer {
         if (qname != null) {
             scope.declareNamedVariable(qname);
         }
-    }
-
-    static int reserveSlotQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {
-        StructuredQName qname = parseQName(rawName, ns);
-        return qname != null ? scope.reserveNamedVariableSlot(qname) : -1;
     }
 
     static int declareSlotQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {

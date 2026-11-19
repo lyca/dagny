@@ -781,6 +781,10 @@ public final class TransformInstructionHelper {
     }
 
     static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        bindCapturedParam(ctrl, -1, name, capturedSerializer, asTypeStr);
+    }
+
+    static void bindCapturedParam(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
         Sequence val = ctrl.currentFrame().getParam(name);
         boolean supplied = val != null;
         if (!supplied) {
@@ -802,7 +806,11 @@ public final class TransformInstructionHelper {
             String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
             val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
         }
-        ctrl.currentFrame().setVariable(name, val);
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
+        } else {
+            ctrl.currentFrame().setVariable(name, val);
+        }
     }
 
     static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
@@ -831,8 +839,12 @@ public final class TransformInstructionHelper {
     }
 
     static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        bindCapturedVariable(ctrl, -1, name, capturedSerializer, asTypeStr);
+    }
+
+    static void bindCapturedVariable(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
         try {
-            if (ctrl != null && ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
+            if (slotIndex < 0 && ctrl != null && ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
                 return;
             }
             Sequence val = Sequence.empty();
@@ -851,11 +863,17 @@ public final class TransformInstructionHelper {
             if (asTypeStr != null) {
                 val = TypeValidator.validateAndCoerce(name, val, asTypeStr);
             }
-            ctrl.bindVariable(name, val);
-            ctrl.globalFrame().setVariable(name, val);
+            if (slotIndex >= 0) {
+                ctrl.bindVariable(slotIndex, val);
+            } else {
+                ctrl.bindVariable(name, val);
+                ctrl.globalFrame().setVariable(name, val);
+            }
         } finally {
             TransformRuntime.exitTemporaryOutputState();
-            TransformRuntime.finishEvaluatingVariable(name);
+            if (slotIndex < 0) {
+                TransformRuntime.finishEvaluatingVariable(name);
+            }
         }
     }
 
@@ -960,6 +978,10 @@ public final class TransformInstructionHelper {
     }
 
     public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
+        bindParam(store, contextNode, -1, name, defaultSelectAst, asTypeStr);
+    }
+
+    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, String asTypeStr) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
         boolean supplied = val != null;
@@ -970,10 +992,18 @@ public final class TransformInstructionHelper {
             String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
             val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
         }
-        ctrl.currentFrame().setVariable(name, val);
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
+        } else {
+            ctrl.currentFrame().setVariable(name, val);
+        }
     }
 
     public static void bindParamLiteral(String name, String text, String asTypeStr) {
+        bindParamLiteral(-1, name, text, asTypeStr);
+    }
+
+    public static void bindParamLiteral(int slotIndex, String name, String text, String asTypeStr) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
         boolean supplied = val != null;
@@ -986,7 +1016,11 @@ public final class TransformInstructionHelper {
             String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
             val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
         }
-        ctrl.currentFrame().setVariable(name, val);
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
+        } else {
+            ctrl.currentFrame().setVariable(name, val);
+        }
     }
 
     public static void addMapEntry(MapItem.Builder builder, Sequence keySeq, Sequence valSeq) {

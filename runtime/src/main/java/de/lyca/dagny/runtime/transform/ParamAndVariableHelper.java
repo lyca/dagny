@@ -40,7 +40,12 @@ public final class ParamAndVariableHelper {
 
         @Override
         public void bindVariableLiteral(Controller ctrl, String name, String text, String asTypeStr) {
-            boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+            bindVariableLiteral(ctrl, -1, name, text, asTypeStr);
+        }
+
+        @Override
+        public void bindVariableLiteral(Controller ctrl, int slotIndex, String name, String text, String asTypeStr) {
+            boolean isGlobal = slotIndex < 0 && ctrl.currentFrame() == ctrl.globalFrame();
             if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
                 return;
             }
@@ -56,17 +61,25 @@ public final class ParamAndVariableHelper {
                 if (asTypeStr != null) {
                     val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
                 }
-                ctrl.currentFrame().setVariable(name, val);
+                bindSlotOrName(ctrl, slotIndex, name, val);
             } catch (XsltDynamicError e) {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
                 }
                 TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
-                ctrl.currentFrame().setVariable(name, errSeq);
+                bindSlotOrName(ctrl, slotIndex, name, errSeq);
             }
         }
     };
+
+    private static void bindSlotOrName(Controller ctrl, int slotIndex, String name, Sequence val) {
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
+        } else {
+            ctrl.currentFrame().setVariable(name, val);
+        }
+    }
 
     public static boolean shouldEvaluateVariable(Controller ctrl, String name) {
         boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
@@ -82,17 +95,25 @@ public final class ParamAndVariableHelper {
     }
 
     public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, String asTypeStr) {
+        bindEvaluatedVariable(ctrl, -1, name, val, asTypeStr);
+    }
+
+    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, String asTypeStr) {
         if (val == null) {
             val = (asTypeStr != null) ? Sequence.empty() : StringValue.EMPTY;
         }
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
         }
-        ctrl.currentFrame().setVariable(name, val);
+        bindSlotOrName(ctrl, slotIndex, name, val);
     }
 
     public static void handleVariableEvaluationError(Controller ctrl, String name, Throwable t) {
-        boolean isGlobal = ctrl.currentFrame() == ctrl.globalFrame();
+        handleVariableEvaluationError(ctrl, -1, name, t);
+    }
+
+    public static void handleVariableEvaluationError(Controller ctrl, int slotIndex, String name, Throwable t) {
+        boolean isGlobal = slotIndex < 0 && ctrl.currentFrame() == ctrl.globalFrame();
         try {
             if (t instanceof Error err) {
                 throw err;
@@ -111,14 +132,14 @@ public final class ParamAndVariableHelper {
                 if (declaredOutsideTry) {
                     xde.setCatchable(false);
                 }
-                ctrl.currentFrame().setVariable(name, new TransformRuntime.ErrorSequence(name, xde));
+                bindSlotOrName(ctrl, slotIndex, name, new TransformRuntime.ErrorSequence(name, xde));
             } else {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 XsltDynamicError de = new XsltDynamicError("FOER0000", t.getMessage(), t);
                 if (declaredOutsideTry) {
                     de.setCatchable(false);
                 }
-                ctrl.currentFrame().setVariable(name, new TransformRuntime.ErrorSequence(name, de));
+                bindSlotOrName(ctrl, slotIndex, name, new TransformRuntime.ErrorSequence(name, de));
             }
         } finally {
             if (isGlobal) {

@@ -51,18 +51,7 @@ public final class StaticVariableScope {
     }
 
     /**
-     * Reserves the next slot index while still resolving references by name ({@code -1})
-     * until codegen emits runtime slot bindings for that instruction kind.
-     */
-    public int reserveNamedVariableSlot(StructuredQName qname) {
-        Objects.requireNonNull(qname, "qname must not be null");
-        int slot = slotCounter.getAndIncrement();
-        registerBinding(qname, -1);
-        return slot;
-    }
-
-    /**
-     * Declares an XSLT-bound variable (e.g. {@code <xsl:variable>} / {@code <xsl:param>})
+     * Declares an XSLT-bound variable (e.g. globals, tunnel params, {@code err:*})
      * that is resolved dynamically by name at runtime rather than via a numeric frame slot.
      */
     public void declareNamedVariable(StructuredQName qname) {

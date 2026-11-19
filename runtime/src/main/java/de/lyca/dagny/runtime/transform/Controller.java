@@ -284,6 +284,9 @@ public final class Controller {
     public interface VariableBinder {
         void bindVariable(Controller controller, NodeStore store, int contextNode, String name, Object ast, String asTypeStr);
         void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
+        default void bindVariableLiteral(Controller controller, int slotIndex, String name, String text, String asTypeStr) {
+            bindVariableLiteral(controller, name, text, asTypeStr);
+        }
     }
 
     /**
@@ -1284,6 +1287,14 @@ public final class Controller {
     public void bindVariableLiteral(String name, String text, String asTypeStr) {
         if (variableBinder != null) {
             variableBinder.bindVariableLiteral(this, name, text, asTypeStr);
+        }
+    }
+
+    public void bindVariableLiteral(int slotIndex, String name, String text) { bindVariableLiteral(slotIndex, name, text, null); }
+
+    public void bindVariableLiteral(int slotIndex, String name, String text, String asTypeStr) {
+        if (variableBinder != null) {
+            variableBinder.bindVariableLiteral(this, slotIndex, name, text, asTypeStr);
         }
     }
 

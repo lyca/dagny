@@ -48,7 +48,7 @@ class StylesheetStaticAnalyzerTest {
         assertThat(matchStep.resolvedName()).isEqualTo(StructuredQName.of("", "urn:doc", "root"));
         assertThat(matchStep.staticType()).isNotNull();
 
-        // Local variable has resolved StepExpr and stays compatible with XSLT variable slot (-1)
+        // Local variable has resolved StepExpr and resolves references to its local slot index (0)
         VariableInstruction varInst = (VariableInstruction) tr.body().get(0);
         StepExpr itemStep = findFirst(varInst.selectAst(), StepExpr.class);
         assertThat(itemStep).isNotNull();
@@ -60,7 +60,7 @@ class StylesheetStaticAnalyzerTest {
         VariableRefExpr varRef = findFirst(attrAvt.ast(), VariableRefExpr.class);
         assertThat(varRef).isNotNull();
         assertThat(varRef.qname()).isEqualTo(StructuredQName.of("", "", "v"));
-        assertThat(varRef.slotIndex()).isEqualTo(-1);
+        assertThat(varRef.slotIndex()).isEqualTo(0);
 
         // Attribute step MUST NOT inherit xpath-default-namespace
         List<StepExpr> attrSteps = findAll(attrAvt.ast(), StepExpr.class);
@@ -395,6 +395,98 @@ class StylesheetStaticAnalyzerTest {
         StringWriter sw = new StringWriter();
         compiled.transform(store, new XmlSerializer(sw, stylesheet.effectiveOutputProperties()));
         assertThat(sw.toString()).contains("<out>120|11,12,13|12</out>");
+    }
+
+    @Test
+    void testTemplateAndIterateSlotBindingHandlesShadowingRecursionRequiredParamsErrorsAndClosures() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="xs">
+                    <xsl:template match="/">
+                        <xsl:variable name="x" select="10"/>
+                        <xsl:variable name="x" select="$x + 5"/>
+                        <xsl:variable name="lit">abc</xsl:variable>
+                        <xsl:variable name="cap" as="xs:string">
+                            <xsl:value-of select="concat($lit, '-', $x)"/>
+                        </xsl:variable>
+                        <xsl:variable name="callRes">
+                            <xsl:call-template name="rec">
+                                <xsl:with-param name="n" select="4"/>
+                                <xsl:with-param name="tun" select="'T'" tunnel="yes"/>
+                            </xsl:call-template>
+                        </xsl:variable>
+                        <xsl:variable name="applyRes">
+                            <xsl:apply-templates select="/root/n"/>
+                        </xsl:variable>
+                        <xsl:variable name="caught">
+                            <xsl:try>
+                                <xsl:variable name="errVal" select="1 div 0"/>
+                                <xsl:value-of select="$errVal"/>
+                                <xsl:catch>ERR</xsl:catch>
+                            </xsl:try>
+                        </xsl:variable>
+                        <xsl:variable name="iterRes">
+                            <xsl:iterate select="1 to 3">
+                                <xsl:param name="acc" select="0" as="xs:integer"/>
+                                <xsl:variable name="acc" select=". * 10"/>
+                                <xsl:value-of select="$acc"/>
+                                <xsl:next-iteration>
+                                    <xsl:with-param name="acc" select="$acc + 1"/>
+                                </xsl:next-iteration>
+                                <xsl:on-completion>
+                                    <xsl:value-of select="concat(':', $acc)"/>
+                                </xsl:on-completion>
+                            </xsl:iterate>
+                        </xsl:variable>
+                        <out>
+                            <xsl:value-of select="concat($x, '|', $cap, '|', $callRes, '|', $applyRes, '|', $caught, '|', $iterRes)"/>
+                        </out>
+                    </xsl:template>
+
+                    <xsl:template name="rec">
+                        <xsl:param name="n" required="yes" as="xs:integer"/>
+                        <xsl:param name="tun" tunnel="yes"/>
+                        <xsl:variable name="doubled" select="$n * 2"/>
+                        <xsl:choose>
+                            <xsl:when test="$n le 1">
+                                <xsl:value-of select="concat($doubled, $tun)"/>
+                            </xsl:when>
+                            <xsl:otherwise>
+                                <xsl:variable name="sub">
+                                    <xsl:call-template name="rec">
+                                        <xsl:with-param name="n" select="$n - 1"/>
+                                    </xsl:call-template>
+                                </xsl:variable>
+                                <xsl:value-of select="concat($doubled, ',', $sub)"/>
+                            </xsl:otherwise>
+                        </xsl:choose>
+                    </xsl:template>
+
+                    <xsl:template match="n">
+                        <xsl:param name="def">ok</xsl:param>
+                        <xsl:variable name="v" select="string(.)"/>
+                        <xsl:for-each select="1 to 2">
+                            <xsl:value-of select="concat($def, ':', $v, '-', .)"/>
+                        </xsl:for-each>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        TemplateRule rootTpl = stylesheet.templates().get(0);
+        VariableInstruction iterVar = (VariableInstruction) rootTpl.body().get(7);
+        IterateInstruction iterInst = (IterateInstruction) iterVar.body().get(0);
+        NextIterationInstruction nextIter = (NextIterationInstruction) iterInst.body().get(2);
+        assertThat(iterInst.params().get(0).slotIndex()).isGreaterThanOrEqualTo(0);
+        assertThat(nextIter.withParams().get(0).slotIndex()).isEqualTo(iterInst.params().get(0).slotIndex());
+
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root><n>z</n></root>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw, stylesheet.effectiveOutputProperties()));
+        assertThat(sw.toString()).contains("<out>15|abc-15|8,6,4,2T|ok:z-1ok:z-2|ERR|102030:31</out>");
     }
 
     private static void assertAvtResolved(AttributeValueTemplate avt, Class<? extends XPathNode> expectedNode, Class<? extends XPathNode> secondNode) {

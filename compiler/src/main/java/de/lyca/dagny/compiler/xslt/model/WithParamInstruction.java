@@ -11,14 +11,23 @@ public record WithParamInstruction(
         XPathNode selectAst,
         boolean tunnel,
         List<XsltInstruction> body,
-        SequenceType asType
+        SequenceType asType,
+        int slotIndex
 ) implements XsltInstruction {
 
+    public WithParamInstruction(String name, String select, XPathNode selectAst, boolean tunnel, List<XsltInstruction> body, SequenceType asType) {
+        this(name, select, selectAst, tunnel, body, asType, -1);
+    }
+
     public WithParamInstruction(String name, String select, XPathNode selectAst, boolean tunnel, List<XsltInstruction> body) {
-        this(name, select, selectAst, tunnel, body, null);
+        this(name, select, selectAst, tunnel, body, null, -1);
     }
 
     public WithParamInstruction(String name, String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(name, select, selectAst, false, body, null);
+        this(name, select, selectAst, false, body, null, -1);
+    }
+
+    public WithParamInstruction withSlotIndex(int slotIndex) {
+        return new WithParamInstruction(name, select, selectAst, tunnel, body, asType, slotIndex);
     }
 }

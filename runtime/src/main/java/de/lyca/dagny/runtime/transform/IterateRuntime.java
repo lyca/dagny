@@ -14,6 +14,28 @@ import java.util.Map;
 public final class IterateRuntime {
     private IterateRuntime() {}
 
+    private static final class IterateScope {
+        private final Map<Integer, Sequence> slotParams = new HashMap<>();
+        private final Map<String, Sequence> namedParams = new HashMap<>();
+
+        void put(int slotIndex, String name, Sequence val) {
+            if (slotIndex >= 0) {
+                slotParams.put(slotIndex, val);
+            } else if (name != null) {
+                namedParams.put(name, val);
+            }
+        }
+
+        void applyTo(Frame frame) {
+            for (var e : slotParams.entrySet()) {
+                frame.setSlot(e.getKey(), e.getValue());
+            }
+            for (var e : namedParams.entrySet()) {
+                frame.setVariable(e.getKey(), e.getValue());
+            }
+        }
+    }
+
     /**
      * Execution state for iterating sequences formed by {@code xsl:iterate}.
      * Consumes items lazily via {@link SequenceIterator} and cleans up scoped synthetic handles.
@@ -150,7 +172,7 @@ public final class IterateRuntime {
     }
 
     public static void pushIterateScope(Controller ctrl) {
-        ctrl.iterateStack().push(new HashMap<String, Sequence>());
+        ctrl.iterateStack().push(new IterateScope());
     }
 
     public static void popIterateScope(Controller ctrl) {
@@ -159,65 +181,90 @@ public final class IterateRuntime {
         }
     }
 
-    @SuppressWarnings("unchecked")
     public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+        bindIterateParam(ctrl, store, contextNode, -1, name, ast, asTypeStr);
+    }
+
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
         Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
         if (asTypeStr != null) {
             val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
         }
-        ctrl.currentFrame().setVariable(name, val);
-        Map<String, Sequence> scope = (Map<String, Sequence>) ctrl.iterateStack().peek();
-        if (scope != null) scope.put(name, val);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static void bindIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
-        Sequence val;
-        if (value == null && asTypeStr != null) {
-            val = Sequence.empty();
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
         } else {
-            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
+            ctrl.currentFrame().setVariable(name, val);
         }
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        ctrl.currentFrame().setVariable(name, val);
-        Map<String, Sequence> scope = (Map<String, Sequence>) ctrl.iterateStack().peek();
-        if (scope != null) scope.put(name, val);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
-        Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        Map<String, Sequence> scope = (Map<String, Sequence>) ctrl.iterateStack().peek();
-        if (scope != null) scope.put(name, val);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
-        Sequence val;
-        if (value == null && asTypeStr != null) {
-            val = Sequence.empty();
-        } else {
-            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
-        }
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-        }
-        Map<String, Sequence> scope = (Map<String, Sequence>) ctrl.iterateStack().peek();
-        if (scope != null) scope.put(name, val);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static void advanceIterateParams(Controller ctrl) {
-        Map<String, Sequence> scope = (Map<String, Sequence>) ctrl.iterateStack().peek();
+        IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
         if (scope != null) {
-            for (var e : scope.entrySet()) {
-                ctrl.currentFrame().setVariable(e.getKey(), e.getValue());
-            }
+            scope.put(slotIndex, name, val);
+        }
+    }
+
+    public static void bindIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
+        bindIterateParamLiteral(ctrl, -1, name, value, asTypeStr);
+    }
+
+    public static void bindIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, String asTypeStr) {
+        Sequence val;
+        if (value == null && asTypeStr != null) {
+            val = Sequence.empty();
+        } else {
+            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
+        }
+        if (asTypeStr != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        if (slotIndex >= 0) {
+            ctrl.currentFrame().setSlot(slotIndex, val);
+        } else {
+            ctrl.currentFrame().setVariable(name, val);
+        }
+        IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
+        if (scope != null) {
+            scope.put(slotIndex, name, val);
+        }
+    }
+
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+        setNextIterateParam(ctrl, store, contextNode, -1, name, ast, asTypeStr);
+    }
+
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
+        Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
+        if (asTypeStr != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
+        if (scope != null) {
+            scope.put(slotIndex, name, val);
+        }
+    }
+
+    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
+        setNextIterateParamLiteral(ctrl, -1, name, value, asTypeStr);
+    }
+
+    public static void setNextIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, String asTypeStr) {
+        Sequence val;
+        if (value == null && asTypeStr != null) {
+            val = Sequence.empty();
+        } else {
+            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
+        }
+        if (asTypeStr != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        }
+        IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
+        if (scope != null) {
+            scope.put(slotIndex, name, val);
+        }
+    }
+
+    public static void advanceIterateParams(Controller ctrl) {
+        IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
+        if (scope != null) {
+            scope.applyTo(ctrl.currentFrame());
         }
     }
 
