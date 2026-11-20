@@ -1,0 +1,437 @@
+package de.lyca.dagny.runtime.transform;
+
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationContext;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.CompositeSequence;
+import de.lyca.dagny.runtime.xdm.DateTimeValue;
+import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
+import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NumericItem;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.RangeSequence;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.TimeValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
+
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+
+/**
+ * General and value comparison helper for compiled and interpreted XPath expressions.
+ */
+public final class TransformComparisonHelper {
+
+    private TransformComparisonHelper() {}
+
+    public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
+        Controller effective = ctrl != null ? ctrl : Controller.current();
+        boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());
+        String defColl = (effective != null && effective.defaultCollation() != null)
+                ? effective.defaultCollation()
+                : CollationContext.getDefaultCollation();
+        return compare(left, right, op, isValueComp, bc, defColl);
+    }
+
+    public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
+        if (left == null) left = Sequence.empty();
+        if (right == null) right = Sequence.empty();
+
+        boolean effectiveBc = !isValueComp && bc;
+        if (effectiveBc) {
+            boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
+            boolean leftHasBool = left.size() == 1 && left.head() instanceof BooleanValue;
+            boolean rightHasBool = right.size() == 1 && right.head() instanceof BooleanValue;
+            if (leftHasBool || rightHasBool) {
+                boolean b1 = leftHasBool ? ((BooleanValue) left.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(left);
+                boolean b2 = rightHasBool ? ((BooleanValue) right.head()).asBoolean() : XdmCoercion.effectiveBooleanValue(right);
+                if (isEq) {
+                    return BooleanValue.of(op == CompareOp.EQ ? b1 == b2 : b1 != b2);
+                } else {
+                    return BooleanValue.of(testDouble(op, b1 ? 1.0 : 0.0, b2 ? 1.0 : 0.0));
+                }
+            }
+        }
+
+        if (left.isEmpty() || right.isEmpty()) {
+            return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
+        }
+
+        Sequence atomLeft = XdmCoercion.atomize(left);
+        Sequence atomRight = XdmCoercion.atomize(right);
+        if (atomLeft.isEmpty() || atomRight.isEmpty()) {
+            return isValueComp ? Sequence.empty() : BooleanValue.FALSE;
+        }
+
+        if (isValueComp) {
+            if (atomLeft.size() > 1 || atomRight.size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
+            }
+            return BooleanValue.of(compareAtomicPair(atomLeft.head(), atomRight.head(), op, true, false, defaultCollation));
+        }
+
+        // Fast-path: RangeSequence and CompositeSequence comparisons
+        if (atomLeft instanceof RangeSequence rL && atomRight instanceof RangeSequence rR) {
+            return BooleanValue.of(compareRangesFast(rL, rR, op));
+        } else if (atomRight instanceof RangeSequence rR) {
+            if (atomLeft instanceof CompositeSequence compL) {
+                for (Sequence subL : compL.sequences()) {
+                    if (compare(subL, rR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itL = atomLeft.iterate();
+            while (itL.hasNext()) {
+                Item l = itL.next();
+                Boolean res = compareRangeFast(l, rR, true, op, effectiveBc);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itR = rR.iterate();
+                    while (itR.hasNext()) {
+                        if (compareAtomicPair(l, itR.next(), op, false, effectiveBc, defaultCollation)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof RangeSequence rL) {
+            if (atomRight instanceof CompositeSequence compR) {
+                for (Sequence subR : compR.sequences()) {
+                    if (compare(rL, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                        return BooleanValue.TRUE;
+                    }
+                }
+                return BooleanValue.FALSE;
+            }
+            SequenceIterator itR = atomRight.iterate();
+            while (itR.hasNext()) {
+                Item r = itR.next();
+                Boolean res = compareRangeFast(r, rL, false, op, effectiveBc);
+                if (res != null) {
+                    if (res) return BooleanValue.TRUE;
+                } else {
+                    SequenceIterator itL = rL.iterate();
+                    while (itL.hasNext()) {
+                        if (compareAtomicPair(itL.next(), r, op, false, effectiveBc, defaultCollation)) {
+                            return BooleanValue.TRUE;
+                        }
+                    }
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomLeft instanceof CompositeSequence compL) {
+            for (Sequence subL : compL.sequences()) {
+                if (compare(subL, atomRight, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
+        } else if (atomRight instanceof CompositeSequence compR) {
+            for (Sequence subR : compR.sequences()) {
+                if (compare(atomLeft, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    return BooleanValue.TRUE;
+                }
+            }
+            return BooleanValue.FALSE;
+        }
+
+        SequenceIterator itL = atomLeft.iterate();
+        while (itL.hasNext()) {
+            Item l = itL.next();
+            SequenceIterator itR = atomRight.iterate();
+            while (itR.hasNext()) {
+                Item r = itR.next();
+                if (compareAtomicPair(l, r, op, false, effectiveBc, defaultCollation)) {
+                    return BooleanValue.TRUE;
+                }
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    private static boolean compareRangesFast(RangeSequence r1, RangeSequence r2, CompareOp op) {
+        long S1 = r1.start(), E1 = r1.end();
+        long S2 = r2.start(), E2 = r2.end();
+        if (S1 > E1 || S2 > E2) return false;
+        return switch (op) {
+            case EQ -> Math.max(S1, S2) <= Math.min(E1, E2);
+            case NE -> (S1 != E1) || (S2 != E2) || (S1 != S2);
+            case LT -> S1 < E2;
+            case LE -> S1 <= E2;
+            case GT -> E1 > S2;
+            case GE -> E1 >= S2;
+        };
+    }
+
+    private static Boolean compareRangeFast(Item item, RangeSequence range, boolean itemOnLeft, CompareOp op, boolean bc) {
+        double v;
+        if (NumericOperations.isNumeric(item)) {
+            v = ((AtomicItem) item).asDouble();
+        } else if (!bc && item instanceof UntypedAtomic) {
+            try {
+                v = Double.parseDouble(item.stringValue());
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + item.stringValue(), e);
+            }
+        } else {
+            return null;
+        }
+
+        long S = range.start();
+        long E = range.end();
+        if (S > E) return false;
+
+        if (itemOnLeft) {
+            return switch (op) {
+                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case NE -> (S < E) || (v != S);
+                case LT -> v < E;
+                case LE -> v <= E;
+                case GT -> v > S;
+                case GE -> v >= S;
+            };
+        } else {
+            return switch (op) {
+                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
+                case NE -> (S < E) || (v != S);
+                case LT -> S < v;
+                case LE -> S <= v;
+                case GT -> E > v;
+                case GE -> E >= v;
+            };
+        }
+    }
+
+    private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
+        if (isValueComp) {
+            if (l instanceof UntypedAtomic ua) {
+                l = StringValue.of(ua.stringValue());
+            }
+            if (r instanceof UntypedAtomic ua) {
+                r = StringValue.of(ua.stringValue());
+            }
+        }
+
+        if (l instanceof QNameValue q1 && r instanceof QNameValue q2) {
+            if (op == CompareOp.EQ) {
+                return q1.equals(q2);
+            } else if (op == CompareOp.NE) {
+                return !q1.equals(q2);
+            }
+            throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
+        }
+
+        boolean effectiveBc = !isValueComp && bc;
+        if (effectiveBc) {
+            boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
+            if (isEq && (l instanceof BooleanValue || r instanceof BooleanValue)) {
+                boolean b1 = (l instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(l));
+                boolean b2 = (r instanceof BooleanValue bv) ? bv.asBoolean() : XdmCoercion.effectiveBooleanValue(Sequence.of(r));
+                return op == CompareOp.EQ ? b1 == b2 : b1 != b2;
+            }
+            if (NumericOperations.isNumeric(l) || NumericOperations.isNumeric(r) || !isEq) {
+                double d1 = NumericOperations.isNumeric(l) ? ((AtomicItem) l).asDouble() : BuiltInFunctions.toDouble(Sequence.of(l));
+                double d2 = NumericOperations.isNumeric(r) ? ((AtomicItem) r).asDouble() : BuiltInFunctions.toDouble(Sequence.of(r));
+                return testDouble(op, d1, d2);
+            }
+        }
+
+        if (l instanceof UntypedAtomic ua && r instanceof BooleanValue) {
+            try {
+                l = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
+            }
+        }
+        if (r instanceof UntypedAtomic ua && l instanceof BooleanValue) {
+            try {
+                r = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
+            }
+        }
+
+        if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
+            if (op == CompareOp.EQ) {
+                return b1.asBoolean() == b2.asBoolean();
+            } else if (op == CompareOp.NE) {
+                return b1.asBoolean() != b2.asBoolean();
+            }
+            throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
+        }
+
+        if (l instanceof UntypedAtomic ua && (r instanceof DateTimeValue || r instanceof DateValue || r instanceof TimeValue || r instanceof DurationValue)) {
+            try {
+                if (r instanceof DateTimeValue) l = DateTimeValue.of(ua.stringValue());
+                else if (r instanceof DateValue) l = DateValue.of(ua.stringValue());
+                else if (r instanceof TimeValue) l = TimeValue.of(ua.stringValue());
+                else if (r instanceof DurationValue dv) l = DurationValue.parse(ua.stringValue(), dv.durationType());
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
+            }
+        }
+        if (r instanceof UntypedAtomic ua && (l instanceof DateTimeValue || l instanceof DateValue || l instanceof TimeValue || l instanceof DurationValue)) {
+            try {
+                if (l instanceof DateTimeValue) r = DateTimeValue.of(ua.stringValue());
+                else if (l instanceof DateValue) r = DateValue.of(ua.stringValue());
+                else if (l instanceof TimeValue) r = TimeValue.of(ua.stringValue());
+                else if (l instanceof DurationValue dv) r = DurationValue.parse(ua.stringValue(), dv.durationType());
+            } catch (Exception e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
+            }
+        }
+
+        if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2) {
+            return testInt(op, compareDateTime(dt1, dt2), 0);
+        }
+        if (l instanceof DateValue d1 && r instanceof DateValue d2) {
+            return testInt(op, compareDate(d1, d2), 0);
+        }
+        if (l instanceof TimeValue t1 && r instanceof TimeValue t2) {
+            return testInt(op, compareTime(t1, t2), 0);
+        }
+        if (l instanceof DurationValue dur1 && r instanceof DurationValue dur2) {
+            return testInt(op, compareDuration(dur1, dur2, op), 0);
+        }
+
+        if (l instanceof NumericItem ln && r instanceof NumericItem rn) {
+            if (NumericOperations.isNaN(ln) || NumericOperations.isNaN(rn)) {
+                return op == CompareOp.NE;
+            }
+            return testInt(op, NumericOperations.compare(ln, rn), 0);
+        }
+        boolean lIsNum = NumericOperations.isNumeric(l);
+        boolean rIsNum = NumericOperations.isNumeric(r);
+        if (lIsNum && r instanceof UntypedAtomic) {
+            try {
+                return testDouble(op, ((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + r.stringValue(), e);
+            }
+        }
+        if (rIsNum && l instanceof UntypedAtomic) {
+            try {
+                return testDouble(op, Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + l.stringValue(), e);
+            }
+        }
+
+        if (!effectiveBc) {
+            if (!isStringCompatible(l) || !isStringCompatible(r)) {
+                throw new XsltTypeError("XPTY0004", "Cannot compare incompatible atomic types: "
+                        + l.getClass().getSimpleName() + " and " + r.getClass().getSimpleName() + " in XPath 2.0+ mode");
+            }
+        }
+
+        Collation col = CollationRegistry.getCollation(defaultCollation);
+        return testInt(op, col.compare(l.stringValue(), r.stringValue()), 0);
+    }
+
+    private static boolean isStringCompatible(Item item) {
+        return item instanceof StringValue || item instanceof AnyUriValue || item instanceof UntypedAtomic || item instanceof DoeStringValue;
+    }
+
+    private static boolean testDouble(CompareOp op, double a, double b) {
+        return switch (op) {
+            case EQ -> a == b;
+            case NE -> a != b;
+            case LT -> a < b;
+            case LE -> a <= b;
+            case GT -> a > b;
+            case GE -> a >= b;
+        };
+    }
+
+    private static boolean testInt(CompareOp op, int a, int b) {
+        return switch (op) {
+            case EQ -> a == b;
+            case NE -> a != b;
+            case LT -> a < b;
+            case LE -> a <= b;
+            case GT -> a > b;
+            case GE -> a >= b;
+        };
+    }
+
+    private static int compareDuration(DurationValue dur1, DurationValue dur2, CompareOp op) {
+        if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+            return Integer.compare(dur1.totalMonths(), dur2.totalMonths());
+        }
+        if (dur1.durationType() == AtomicType.DAY_TIME_DURATION && dur2.durationType() == AtomicType.DAY_TIME_DURATION) {
+            return Double.compare(dur1.totalSeconds(), dur2.totalSeconds());
+        }
+        if (op == CompareOp.EQ || op == CompareOp.NE) {
+            int m1 = dur1.totalMonths();
+            int m2 = dur2.totalMonths();
+            double s1 = dur1.totalSeconds();
+            double s2 = dur2.totalSeconds();
+            return (m1 == m2 && Double.compare(s1, s2) == 0) ? 0 : 1;
+        }
+        throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
+    }
+
+    private static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {
+        ZoneOffset off1 = dt1.offset();
+        ZoneOffset off2 = dt2.offset();
+        if (off1 != null && off2 != null) {
+            return dt1.asLocalDateTime().atOffset(off1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(off2).toInstant());
+        } else if (off1 == null && off2 == null) {
+            return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return dt1.asLocalDateTime().atOffset(eff1).toInstant()
+                    .compareTo(dt2.asLocalDateTime().atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareDate(DateValue d1, DateValue d2) {
+        ZoneOffset off1 = d1.offset();
+        ZoneOffset off2 = d2.offset();
+        if (off1 == null && off2 == null) {
+            return d1.asLocalDate().compareTo(d2.asLocalDate());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
+                    .compareTo(d2.asLocalDate().atStartOfDay().atOffset(eff2).toInstant());
+        }
+    }
+
+    private static int compareTime(TimeValue t1, TimeValue t2) {
+        ZoneOffset off1 = t1.offset();
+        ZoneOffset off2 = t2.offset();
+        if (off1 == null && off2 == null) {
+            return t1.asLocalTime().compareTo(t2.asLocalTime());
+        } else {
+            ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
+            ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
+            ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
+            LocalDate epoch = LocalDate.of(1972, 1, 1);
+            return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
+                    .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
+        }
+    }
+}

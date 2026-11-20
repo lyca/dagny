@@ -1,0 +1,433 @@
+package de.lyca.dagny.runtime.fn;
+
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
+
+import java.io.StringReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.nio.file.Paths;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.resolveCollation;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.toDouble;
+
+/**
+ * Runtime implementations for URI, collection, sequence editing, environment, RNG, and XML parsing functions.
+ */
+public final class UriCollectionAndMiscFunctions {
+    private static final String HEX_DIGITS = "0123456789ABCDEF";
+
+    private UriCollectionAndMiscFunctions() {}
+
+    public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {
+        if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
+        String token = tokenSeq.head().stringValue().trim();
+        if (token.isEmpty() || token.matches(".*\s+.*")) {
+            return BooleanValue.FALSE;
+        }
+        if (input == null || input.isEmpty()) return BooleanValue.FALSE;
+        Collation collation = resolveCollation(collationSeq);
+        SequenceIterator it = input.iterate();
+        while (it.hasNext()) {
+            String val = it.next().stringValue();
+            String[] parts = val.trim().split("\s+");
+            for (String part : parts) {
+                if (collation.equals(part, token)) {
+                    return BooleanValue.TRUE;
+                }
+            }
+        }
+        return BooleanValue.FALSE;
+    }
+
+    public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {
+        if (keySeq == null || keySeq.isEmpty()) return StringValue.of("");
+        String key = keySeq.head().stringValue();
+        Collation collation = resolveCollation(collationSeq);
+        byte[] bytes = collation.getCollationKey(key);
+        return StringValue.of(Base64.getEncoder().encodeToString(bytes));
+    }
+
+    public static Sequence randomNumberGenerator(Sequence seedSeq) {
+        long seed;
+        if (seedSeq == null || seedSeq.isEmpty()) {
+            seed = System.nanoTime();
+        } else {
+            seed = seedSeq.head().stringValue().hashCode();
+        }
+        return makeRngMap(seed);
+    }
+
+    private static MapItem makeRngMap(long seed) {
+        Random rnd = new Random(seed);
+        double d = rnd.nextDouble();
+        long nextSeed = rnd.nextLong();
+
+        Map<Item, Sequence> map = new LinkedHashMap<>();
+        map.put(StringValue.of("number"), DoubleValue.of(d));
+        map.put(StringValue.of("next"), new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                return makeRngMap(nextSeed);
+            }
+            @Override
+            public int arity() {
+                return 0;
+            }
+        });
+        map.put(StringValue.of("permute"), new FunctionItem() {
+            @Override
+            public Sequence invoke(List<Sequence> args) {
+                if (args.isEmpty() || args.get(0).isEmpty()) return Sequence.empty();
+                List<Item> items = new ArrayList<>();
+                SequenceIterator it = args.get(0).iterate();
+                while (it.hasNext()) items.add(it.next());
+                Collections.shuffle(items, new Random(seed));
+                return Sequence.of(items.toArray(Item[]::new));
+            }
+            @Override
+            public int arity() {
+                return 1;
+            }
+        });
+        return MapItem.of(map);
+    }
+
+    public static Sequence environmentVariable(Sequence nameSeq) {
+        if (nameSeq == null || nameSeq.isEmpty()) return Sequence.empty();
+        String name = nameSeq.head().stringValue();
+        String val = System.getenv(name);
+        return val != null ? StringValue.of(val) : Sequence.empty();
+    }
+
+    public static Sequence availableEnvironmentVariables() {
+        Set<String> keys = System.getenv().keySet();
+        List<Item> items = new ArrayList<>();
+        for (String k : keys) {
+            items.add(StringValue.of(k));
+        }
+        return Sequence.of(items.toArray(Item[]::new));
+    }
+
+    public static Sequence remove(Sequence target, Sequence posSeq) {
+        if (target == null || target.isEmpty()) return Sequence.empty();
+        if (posSeq == null || posSeq.isEmpty()) return target;
+        long pos = (long) toDouble(posSeq);
+        if (pos < 1 || pos > target.size()) return target;
+        List<Item> result = new ArrayList<>();
+        SequenceIterator it = target.iterate();
+        long idx = 1;
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (idx != pos) {
+                result.add(item);
+            }
+            idx++;
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence insertBefore(Sequence target, Sequence posSeq, Sequence inserts) {
+        if (inserts == null || inserts.isEmpty()) return target != null ? target : Sequence.empty();
+        if (target == null || target.isEmpty()) return inserts;
+        long pos = (long) toDouble(posSeq);
+        List<Item> result = new ArrayList<>();
+        if (pos <= 1) {
+            SequenceIterator insIt = inserts.iterate();
+            while (insIt.hasNext()) result.add(insIt.next());
+            SequenceIterator it = target.iterate();
+            while (it.hasNext()) result.add(it.next());
+            return Sequence.of(result.toArray(Item[]::new));
+        }
+        SequenceIterator it = target.iterate();
+        long idx = 1;
+        boolean inserted = false;
+        while (it.hasNext()) {
+            if (idx == pos) {
+                SequenceIterator insIt = inserts.iterate();
+                while (insIt.hasNext()) result.add(insIt.next());
+                inserted = true;
+            }
+            result.add(it.next());
+            idx++;
+        }
+        if (!inserted) {
+            SequenceIterator insIt = inserts.iterate();
+            while (insIt.hasNext()) result.add(insIt.next());
+        }
+        return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
+        if (relSeq == null || relSeq.isEmpty()) return Sequence.empty();
+        String rel = relSeq.head().stringValue();
+        try {
+            URI r = new URI(rel);
+            if (r.isAbsolute()) {
+                return AnyUriValue.of(r.toString());
+            }
+            if (baseSeq == null || baseSeq.isEmpty()) {
+                throw new XsltDynamicError("FONS0005", "Base URI is not provided");
+            }
+            String base = baseSeq.head().stringValue();
+            URI b = new URI(base);
+            if (!b.isAbsolute()) {
+                throw new XsltDynamicError("FORG0002", "Base URI must be absolute: " + base);
+            }
+            if (rel.isEmpty()) {
+                return AnyUriValue.of(b.toString());
+            }
+            return AnyUriValue.of(b.resolve(r).toString());
+        } catch (XsltDynamicError e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
+        }
+    }
+
+    public static Sequence encodeForUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
+                    || cp == '-' || cp == '_' || cp == '.' || cp == '~') {
+                sb.appendCodePoint(cp);
+            } else {
+                appendPercentEncoded(sb, s.substring(i, i + charCount));
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence iriToUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 32 || cp > 126 || cp == ' ' || cp == '<' || cp == '>' || cp == '"'
+                    || cp == '{' || cp == '}' || cp == '|' || cp == '\\' || cp == '^' || cp == '`') {
+                appendPercentEncoded(sb, s.substring(i, i + charCount));
+            } else {
+                sb.appendCodePoint(cp);
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    public static Sequence escapeHtmlUri(Sequence uriSeq) {
+        if (uriSeq == null || uriSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String s = uriSeq.head().stringValue();
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 32 || cp > 126) {
+                appendPercentEncoded(sb, s.substring(i, i + charCount));
+            } else {
+                sb.appendCodePoint(cp);
+            }
+            i += charCount;
+        }
+        return StringValue.of(sb.toString());
+    }
+
+    private static void appendPercentEncoded(StringBuilder sb, String sub) {
+        byte[] bytes = sub.getBytes(StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            int bVal = b & 0xFF;
+            sb.append('%');
+            sb.append(HEX_DIGITS.charAt((bVal >> 4) & 0xF));
+            sb.append(HEX_DIGITS.charAt(bVal & 0xF));
+        }
+    }
+
+    public static Sequence parseXml(Sequence arg) {
+        if (arg == null || arg.isEmpty()) {
+            return Sequence.empty();
+        }
+        String xml = arg.head().stringValue();
+        try {
+            Controller ctrl = Controller.current();
+            NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
+            XmlTreeLoader loader = new XmlTreeLoader(pool);
+            FlatNodeStore store = loader.load(new StringReader(xml));
+            return new NodeItem(store, 0);
+        } catch (Exception e) {
+            throw new XsltDynamicError("FODC0002", "Error parsing XML in parse-xml(): " + e.getMessage(), e);
+        }
+    }
+
+    public static Sequence codepointEqual(Sequence seq1, Sequence seq2) {
+        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) {
+            return Sequence.empty();
+        }
+        return BooleanValue.of(seq1.head().stringValue().equals(seq2.head().stringValue()));
+    }
+
+    public static Sequence normalizeUnicode(Sequence strSeq, Sequence formSeq) {
+        if (strSeq == null || strSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String str = strSeq.head().stringValue();
+        String form = "NFC";
+        if (formSeq != null && !formSeq.isEmpty()) {
+            form = formSeq.head().stringValue().trim().toUpperCase(Locale.ROOT);
+        }
+        if (form.isEmpty()) {
+            return StringValue.of(str);
+        }
+        Normalizer.Form nForm = switch (form) {
+            case "NFC" -> Normalizer.Form.NFC;
+            case "NFD" -> Normalizer.Form.NFD;
+            case "NFKC" -> Normalizer.Form.NFKC;
+            case "NFKD" -> Normalizer.Form.NFKD;
+            default -> throw new XsltDynamicError("FOCH0003", "Unsupported normalization form: " + form);
+        };
+        return StringValue.of(Normalizer.normalize(str, nForm));
+    }
+
+    public static Sequence trace(Sequence value, Sequence label) {
+        String lbl = label != null && !label.isEmpty() ? label.head().stringValue() : "";
+        System.err.println("trace [" + lbl + "]: " + (value != null ? value.toString() : "()"));
+        return value != null ? value : Sequence.empty();
+    }
+
+    public static Sequence collection() {
+        return collection(StringValue.of(""));
+    }
+
+    public static Sequence collection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        Sequence uris = uriCollection(uriSeq);
+        if (uris == null || uris.isEmpty()) {
+            return Sequence.empty();
+        }
+        List<Item> docs = new ArrayList<>();
+        SequenceIterator it = uris.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            String u = item.stringValue();
+            Sequence doc = DocumentRuntime.doc(ctrl, u, null);
+            if (doc != null && !doc.isEmpty()) {
+                docs.add(doc.head());
+            }
+        }
+        return Sequence.of(docs.toArray(new Item[0]));
+    }
+
+    public static Sequence uriCollection() {
+        return uriCollection(StringValue.of(""));
+    }
+
+    public static Sequence uriCollection(Sequence uriSeq) {
+        Controller ctrl = Controller.current();
+        String uri = (uriSeq != null && !uriSeq.isEmpty()) ? uriSeq.head().stringValue() : "";
+        List<String> list = ctrl != null ? ctrl.getCollectionUris(uri) : null;
+        if (list != null) {
+            List<Item> res = new ArrayList<>(list.size());
+            for (String u : list) {
+                res.add(AnyUriValue.of(u));
+            }
+            return Sequence.of(res.toArray(new Item[0]));
+        }
+        if (uri.contains("?select=")) {
+            int qIdx = uri.indexOf("?select=");
+            String basePart = uri.substring(0, qIdx);
+            String selectPart = uri.substring(qIdx + 8);
+            int ampIdx = selectPart.indexOf("&");
+            if (ampIdx >= 0) {
+                selectPart = selectPart.substring(0, ampIdx);
+            }
+            try {
+                Path dirPath;
+                if (basePart.isEmpty() || ".".equals(basePart)) {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr)).getParent();
+                    } else {
+                        dirPath = Paths.get(".");
+                    }
+                } else if (basePart.startsWith("file:")) {
+                    dirPath = Paths.get(new URI(basePart));
+                } else {
+                    String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+                    if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                        dirPath = Paths.get(new URI(baseUriStr).resolve(basePart));
+                    } else {
+                        dirPath = Paths.get(basePart);
+                    }
+                }
+                if (Files.isDirectory(dirPath)) {
+                    List<Item> res = new ArrayList<>();
+                    PathMatcher matcher = dirPath.getFileSystem().getPathMatcher("glob:" + selectPart);
+                    try (var stream = Files.list(dirPath)) {
+                        List<Path> matching = stream.filter(p -> matcher.matches(p.getFileName())).sorted().toList();
+                        for (Path p : matching) {
+                            res.add(AnyUriValue.of(p.toUri().toString()));
+                        }
+                    }
+                    return Sequence.of(res.toArray(new Item[0]));
+                }
+            } catch (Exception ignored) {}
+        }
+        return Sequence.empty();
+    }
+
+    public static Sequence transform(Sequence optionsSeq) {
+        if (optionsSeq == null || optionsSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+        }
+        Item opt = optionsSeq.head();
+        Controller ctrl = Controller.current();
+        Controller.TransformBridge bridge = Controller.getDefaultTransformBridge();
+        if (bridge == null) {
+            throw new XsltDynamicError("FOXT0001", "Transform bridge not configured");
+        }
+        return bridge.transform(ctrl, opt);
+    }
+}
