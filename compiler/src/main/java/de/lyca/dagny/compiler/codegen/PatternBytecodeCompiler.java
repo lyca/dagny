@@ -1,16 +1,6 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.Axis;
-import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
-import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
-import de.lyca.dagny.compiler.xpath.ast.KindTest;
-import de.lyca.dagny.compiler.xpath.ast.NameTest;
-import de.lyca.dagny.compiler.xpath.ast.NodeTest;
-import de.lyca.dagny.compiler.xpath.ast.PathExpr;
-import de.lyca.dagny.compiler.xpath.ast.StepExpr;
-import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
-import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 
 import java.lang.classfile.CodeBuilder;
@@ -99,15 +89,9 @@ final class PatternBytecodeCompiler {
 
     static boolean isGuaranteedByNodeKind(XPathNode patternAst, byte expectedKind) {
         XPathNode unwrapped = unwrapEmptyFilters(patternAst);
-        if (unwrapped == null) {
-            return false;
-        }
-        if (unwrapped instanceof ContextItemExpr) {
-            return true;
-        }
-        if (unwrapped instanceof WildcardExpr) {
-            return expectedKind == NodeKind.ELEMENT;
-        }
+        if (unwrapped == null) return false;
+        if (unwrapped instanceof ContextItemExpr) return true;
+        if (unwrapped instanceof WildcardExpr) return expectedKind == NodeKind.ELEMENT;
         if (unwrapped instanceof PathExpr path && path.isAbsolute() && path.steps().isEmpty() && path.initialExpr() == null) {
             return expectedKind == NodeKind.DOCUMENT;
         }
@@ -149,24 +133,24 @@ final class PatternBytecodeCompiler {
         return switch (unwrapped) {
             case null -> false;
             case WildcardExpr _ -> true;
-            case StepExpr step -> isSupportedStepChain(List.of(step), hasConstantPool);
-            case PathExpr path when path.initialExpr() == null ->
-                    path.steps().isEmpty() ? path.isAbsolute() : isSupportedStepChain(path.steps(), hasConstantPool);
+            case StepExpr step -> isSupportedStepChain(List.of(step), hasConstantPool, false);
+            case PathExpr path -> {
+                XPathNode init = unwrapEmptyFilters(path.initialExpr());
+                if (path.steps().isEmpty()) {
+                    yield (init == null && path.isAbsolute())
+                            || (!path.isAbsolute() && PatternCompositeBytecodeCompiler.canEmitRootExpr(init, hasConstantPool));
+                }
+                yield (init == null || (!path.isAbsolute() && PatternCompositeBytecodeCompiler.canEmitRootExpr(init, hasConstantPool)))
+                        && isSupportedStepChain(path.steps(), hasConstantPool, init != null);
+            }
             default -> PatternCompositeBytecodeCompiler.canEmitCompositePatternMatch(unwrapped, hasConstantPool);
         };
     }
 
     static void emitPatternCheck(
-            CodeBuilder cob,
-            XPathNode patternAst,
-            byte dispatchKind,
-            boolean inFingerprintBucket,
-            boolean streamableMode,
-            Label nextRuleLabel,
-            ClassDesc cdNodeStore,
-            ClassDesc cdHelper,
-            ClassDesc cdXPathNode,
-            StylesheetConstantPool constantPool
+            CodeBuilder cob, XPathNode patternAst, byte dispatchKind, boolean inFingerprintBucket,
+            boolean streamableMode, Label nextRuleLabel, ClassDesc cdNodeStore, ClassDesc cdHelper,
+            ClassDesc cdXPathNode, StylesheetConstantPool constantPool
     ) {
         if (!streamableMode && tryEmitDirectPatternMatch(
                 cob, patternAst, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore, constantPool)) {
@@ -181,18 +165,11 @@ final class PatternBytecodeCompiler {
     }
 
     static boolean tryEmitDirectPatternMatch(
-            CodeBuilder cob,
-            XPathNode patternAst,
-            byte dispatchKind,
-            boolean inFingerprintBucket,
-            Label nextRuleLabel,
-            ClassDesc cdNodeStore,
-            StylesheetConstantPool constantPool
+            CodeBuilder cob, XPathNode patternAst, byte dispatchKind, boolean inFingerprintBucket,
+            Label nextRuleLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool
     ) {
         XPathNode unwrapped = unwrapEmptyFilters(patternAst);
-        if (unwrapped == null) {
-            return false;
-        }
+        if (unwrapped == null) return false;
         if (unwrapped instanceof WildcardExpr) {
             if (dispatchKind != NodeKind.ELEMENT) {
                 guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
@@ -206,17 +183,21 @@ final class PatternBytecodeCompiler {
         }
 
         boolean isAbsolute;
+        XPathNode initialExpr = null;
         List<StepExpr> steps;
         if (unwrapped instanceof StepExpr step) {
             isAbsolute = false;
             steps = List.of(step);
-        } else if (unwrapped instanceof PathExpr path && path.initialExpr() == null) {
+        } else if (unwrapped instanceof PathExpr path) {
             isAbsolute = path.isAbsolute();
+            initialExpr = unwrapEmptyFilters(path.initialExpr());
             steps = path.steps();
             if (steps.isEmpty()) {
-                if (!isAbsolute) {
-                    return false;
+                if (initialExpr != null && !isAbsolute) {
+                    return PatternCompositeBytecodeCompiler.tryEmitCompositePatternMatch(
+                            cob, initialExpr, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore, constantPool);
                 }
+                if (!isAbsolute || initialExpr != null) return false;
                 if (dispatchKind != NodeKind.DOCUMENT) {
                     guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
                     cob.aload(2);
@@ -226,12 +207,15 @@ final class PatternBytecodeCompiler {
                 }
                 return true;
             }
+            if (initialExpr != null && (isAbsolute || !PatternCompositeBytecodeCompiler.canEmitRootExpr(initialExpr, constantPool != null))) {
+                return false;
+            }
         } else {
             return PatternCompositeBytecodeCompiler.tryEmitCompositePatternMatch(
                     cob, unwrapped, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore, constantPool);
         }
 
-        if (!isSupportedStepChain(steps, constantPool != null)) {
+        if (!isSupportedStepChain(steps, constantPool != null, initialExpr != null)) {
             return false;
         }
 
@@ -245,11 +229,11 @@ final class PatternBytecodeCompiler {
         }
         PatternPredicateBytecodeCompiler.emitStepPredicates(cob, 3, lastStep, nextRuleLabel, constantPool);
 
-        if (steps.size() == 1 && !isAbsolute) {
+        if (steps.size() == 1 && !isAbsolute && initialExpr == null) {
             return true;
         }
 
-        emitPrefixChain(cob, 3, steps, steps.size() - 2, isAbsolute, nextRuleLabel, cdNodeStore, constantPool);
+        emitPrefixChain(cob, 3, steps, steps.size() - 2, isAbsolute, initialExpr, nextRuleLabel, cdNodeStore, constantPool);
         return true;
     }
 
@@ -262,7 +246,7 @@ final class PatternBytecodeCompiler {
         }
     }
 
-    private static boolean isSupportedStepChain(List<StepExpr> steps, boolean hasConstantPool) {
+    private static boolean isSupportedStepChain(List<StepExpr> steps, boolean hasConstantPool, boolean hasInitialExpr) {
         int size = steps.size();
         for (int i = 0; i < size; i++) {
             StepExpr s = steps.get(i);
@@ -278,7 +262,7 @@ final class PatternBytecodeCompiler {
             } else {
                 boolean validLastAxis = axis == Axis.CHILD || axis == Axis.ATTRIBUTE
                         || axis == Axis.NAMESPACE || axis == Axis.SELF
-                        || (size > 1 && axis == Axis.DESCENDANT);
+                        || ((size > 1 || hasInitialExpr) && axis == Axis.DESCENDANT);
                 if (!validLastAxis) {
                     return false;
                 }
@@ -303,13 +287,23 @@ final class PatternBytecodeCompiler {
     }
 
     private static void emitPrefixChain(CodeBuilder cob, int curNodeSlot, List<StepExpr> steps, int stepIdx,
-                                        boolean isAbsolute, Label failLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
+                                        boolean isAbsolute, XPathNode initialExpr, Label failLabel,
+                                        ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
         if (stepIdx < 0) {
             if (isAbsolute) {
                 cob.aload(2);
                 cob.iload(curNodeSlot);
                 cob.invokestatic(CD_PATTERN_HELPER, "isDocumentChild", MTD_STORE_NODE_BOOL);
                 cob.ifeq(failLabel);
+            } else if (initialExpr != null) {
+                StepExpr firstStep = steps.get(0);
+                if (firstStep.axis() == Axis.DESCENDANT) {
+                    PatternCompositeBytecodeCompiler.emitDescendantRootMatch(
+                            cob, curNodeSlot, initialExpr, failLabel, cdNodeStore, constantPool);
+                } else {
+                    PatternCompositeBytecodeCompiler.emitRootNodeMatch(
+                            cob, curNodeSlot, initialExpr, firstStep.axis() != Axis.SELF, failLabel, cdNodeStore, constantPool);
+                }
             }
             return;
         }
@@ -324,15 +318,20 @@ final class PatternBytecodeCompiler {
                     cob.iload(curNodeSlot);
                     cob.invokestatic(CD_PATTERN_HELPER, "hasDocumentRoot", MTD_STORE_NODE_BOOL);
                     cob.ifeq(failLabel);
+                } else if (initialExpr != null) {
+                    PatternCompositeBytecodeCompiler.emitDescendantRootMatch(
+                            cob, curNodeSlot, initialExpr, failLabel, cdNodeStore, constantPool);
                 }
                 return;
             }
-            emitAncestorSearch(cob, curNodeSlot, steps, steps.get(stepIdx - 1), stepIdx - 2, isAbsolute, failLabel, cdNodeStore, constantPool);
+            emitAncestorSearch(cob, curNodeSlot, steps, steps.get(stepIdx - 1), stepIdx - 2,
+                    isAbsolute, initialExpr, failLabel, cdNodeStore, constantPool);
             return;
         }
 
         if (nextStep.axis() == Axis.DESCENDANT) {
-            emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1, isAbsolute, failLabel, cdNodeStore, constantPool);
+            emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1,
+                    isAbsolute, initialExpr, failLabel, cdNodeStore, constantPool);
             return;
         }
 
@@ -346,12 +345,13 @@ final class PatternBytecodeCompiler {
 
         emitStepNodeTestCheck(cob, parentSlot, step, failLabel, cdNodeStore);
         PatternPredicateBytecodeCompiler.emitStepPredicates(cob, parentSlot, step, failLabel, constantPool);
-        emitPrefixChain(cob, parentSlot, steps, stepIdx - 1, isAbsolute, failLabel, cdNodeStore, constantPool);
+        emitPrefixChain(cob, parentSlot, steps, stepIdx - 1, isAbsolute, initialExpr, failLabel, cdNodeStore, constantPool);
     }
 
     private static void emitAncestorSearch(CodeBuilder cob, int curNodeSlot, List<StepExpr> steps, StepExpr ancStep,
-                                           int nextIdx, boolean isAbsolute, Label failLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
-        if (nextIdx < 0 && ancStep.axis() == Axis.CHILD && ancStep.predicates().isEmpty()
+                                           int nextIdx, boolean isAbsolute, XPathNode initialExpr, Label failLabel,
+                                           ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
+        if (initialExpr == null && nextIdx < 0 && ancStep.axis() == Axis.CHILD && ancStep.predicates().isEmpty()
                 && ancStep.nodeTest() instanceof NameTest nt) {
             cob.aload(2);
             cob.iload(curNodeSlot);
@@ -379,7 +379,7 @@ final class PatternBytecodeCompiler {
 
         emitStepNodeTestCheck(cob, ancSlot, ancStep, tryNextAnc, cdNodeStore);
         PatternPredicateBytecodeCompiler.emitStepPredicates(cob, ancSlot, ancStep, tryNextAnc, constantPool);
-        emitPrefixChain(cob, ancSlot, steps, nextIdx, isAbsolute, tryNextAnc, cdNodeStore, constantPool);
+        emitPrefixChain(cob, ancSlot, steps, nextIdx, isAbsolute, initialExpr, tryNextAnc, cdNodeStore, constantPool);
         cob.goto_(matched);
 
         cob.labelBinding(tryNextAnc);
@@ -482,9 +482,7 @@ final class PatternBytecodeCompiler {
 
     private static StepExpr extractSingleRelativeStep(XPathNode node) {
         XPathNode unwrapped = unwrapEmptyFilters(node);
-        if (unwrapped instanceof StepExpr step) {
-            return step;
-        }
+        if (unwrapped instanceof StepExpr step) return step;
         if (unwrapped instanceof PathExpr path && !path.isAbsolute() && path.initialExpr() == null && path.steps().size() == 1) {
             return path.steps().get(0);
         }

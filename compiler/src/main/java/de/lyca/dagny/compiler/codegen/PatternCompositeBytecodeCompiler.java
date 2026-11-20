@@ -1,24 +1,40 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.Axis;
-import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
-import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
-import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
-import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
-import de.lyca.dagny.compiler.xpath.ast.PathExpr;
-import de.lyca.dagny.compiler.xpath.ast.StepExpr;
-import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.ast.*;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Bytecode compiler for composite XSLT 3.0 match patterns ({@code |}, {@code intersect},
- * {@code except}, {@code .}, top-level {@link FilterExpr}) and rooted patterns.
+ * {@code except}, {@code .}, top-level {@link FilterExpr}) and rooted patterns
+ * ({@code key()}, {@code id()}, {@code element-with-id()}, {@code doc()}, {@code $var}).
  */
 final class PatternCompositeBytecodeCompiler {
+
+    private static final ClassDesc CD_PATTERN_HELPER =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.PatternRuntimeHelper");
+    private static final ClassDesc CD_NODE_STORE =
+            ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
+    private static final ClassDesc CD_SEQUENCE =
+            ClassDesc.of("de.lyca.dagny.runtime.xdm.Sequence");
+
+    private static final MethodTypeDesc MTD_GET_PARENT =
+            MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_SEQ_IS_EMPTY =
+            MethodTypeDesc.of(ConstantDescs.CD_boolean);
+    private static final MethodTypeDesc MTD_SEQ_CONTAINS_NODE = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_SEQUENCE, CD_NODE_STORE, ConstantDescs.CD_int);
+
+    private static final Set<String> ROOT_FUNCTIONS = Set.of(
+            "key", "id", "element-with-id", "doc", "document", "root"
+    );
 
     private enum AnchorKind {
         SAME_PARENT,
@@ -35,6 +51,7 @@ final class PatternCompositeBytecodeCompiler {
         }
         return switch (node) {
             case ContextItemExpr _ -> true;
+            case VariableRefExpr _, FunctionCallExpr _ -> canEmitRootExpr(node, hasConstantPool);
             case FilterExpr filter -> canEmitFilterPattern(filter, hasConstantPool);
             case BinaryExpr bin -> canEmitBinarySetPattern(bin, hasConstantPool);
             default -> false;
@@ -55,12 +72,164 @@ final class PatternCompositeBytecodeCompiler {
         }
         return switch (node) {
             case ContextItemExpr _ -> true;
+            case VariableRefExpr _, FunctionCallExpr _ -> {
+                PatternBytecodeCompiler.guardStoreAndNode(cob, dispatchKind, nextRuleLabel);
+                emitRootNodeMatch(cob, 3, node, false, nextRuleLabel, cdNodeStore, constantPool);
+                yield true;
+            }
             case FilterExpr filter -> emitFilterPattern(
                     cob, filter, dispatchKind, nextRuleLabel, cdNodeStore, constantPool);
             case BinaryExpr bin -> emitBinarySetPattern(
                     cob, bin, dispatchKind, nextRuleLabel, cdNodeStore, constantPool);
             default -> false;
         };
+    }
+
+    static boolean canEmitRootExpr(XPathNode node, boolean hasConstantPool) {
+        if (node == null
+                || XPathAstAnalysis.containsCurrentCall(node)
+                || XPathAstAnalysis.needsIterationPush(node, hasConstantPool)
+                || PatternPredicateBytecodeCompiler.containsLocalSlotVarRef(node)) {
+            return false;
+        }
+        return switch (node) {
+            case VariableRefExpr vr -> vr.slotIndex() < 0 && hasConstantPool;
+            case FunctionCallExpr fn -> isRootFunction(fn)
+                    && (hasConstantPool || XPathBytecodeCompiler.canEmitDirect(fn));
+            case FilterExpr f -> f.predicates().isEmpty() && canEmitRootExpr(f.expr(), hasConstantPool);
+            case BinaryExpr bin -> (bin.op() == BinaryOp.UNION || bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT)
+                    && canEmitRootExpr(bin.left(), hasConstantPool)
+                    && canEmitRootExpr(bin.right(), hasConstantPool);
+            default -> false;
+        };
+    }
+
+    static void emitRootNodeMatch(
+            CodeBuilder cob,
+            int curNodeSlot,
+            XPathNode rootExpr,
+            boolean fromParent,
+            Label failLabel,
+            ClassDesc cdNodeStore,
+            StylesheetConstantPool constantPool
+    ) {
+        int targetSlot = curNodeSlot;
+        if (fromParent) {
+            targetSlot = cob.allocateLocal(TypeKind.INT);
+            cob.aload(2);
+            cob.iload(curNodeSlot);
+            cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+            cob.dup();
+            cob.istore(targetSlot);
+            cob.iflt(failLabel);
+        }
+        XPathBytecodeCompiler.emitXPathEvaluation(cob, rootExpr, constantPool, 1, 2, targetSlot);
+        cob.aload(2);
+        cob.iload(targetSlot);
+        cob.invokestatic(CD_PATTERN_HELPER, "sequenceContainsNode", MTD_SEQ_CONTAINS_NODE);
+        cob.ifeq(failLabel);
+    }
+
+    static void emitDescendantRootMatch(
+            CodeBuilder cob,
+            int curNodeSlot,
+            XPathNode rootExpr,
+            Label failLabel,
+            ClassDesc cdNodeStore,
+            StylesheetConstantPool constantPool
+    ) {
+        int ancSlot = cob.allocateLocal(TypeKind.INT);
+        cob.aload(2);
+        cob.iload(curNodeSlot);
+        cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+        cob.dup();
+        cob.istore(ancSlot);
+        cob.iflt(failLabel);
+
+        boolean canHoist = !containsContextDependency(rootExpr);
+        int seqSlot = -1;
+        if (canHoist) {
+            seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, rootExpr, constantPool, 1, 2, curNodeSlot);
+            cob.dup();
+            cob.astore(seqSlot);
+            cob.invokeinterface(CD_SEQUENCE, "isEmpty", MTD_SEQ_IS_EMPTY);
+            cob.ifne(failLabel);
+        }
+
+        Label loopCheck = cob.newLabel();
+        Label matched = cob.newLabel();
+        cob.labelBinding(loopCheck);
+        cob.iload(ancSlot);
+        cob.iflt(failLabel);
+
+        if (canHoist) {
+            cob.aload(seqSlot);
+        } else {
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, rootExpr, constantPool, 1, 2, ancSlot);
+        }
+        cob.aload(2);
+        cob.iload(ancSlot);
+        cob.invokestatic(CD_PATTERN_HELPER, "sequenceContainsNode", MTD_SEQ_CONTAINS_NODE);
+        cob.ifne(matched);
+
+        cob.aload(2);
+        cob.iload(ancSlot);
+        cob.invokeinterface(cdNodeStore, "getParent", MTD_GET_PARENT);
+        cob.istore(ancSlot);
+        cob.goto_(loopCheck);
+        cob.labelBinding(matched);
+    }
+
+    private static boolean isRootFunction(FunctionCallExpr fn) {
+        String ns = fn.namespaceUri();
+        return (ns == null || ns.isEmpty() || "http://www.w3.org/2005/xpath-functions".equals(ns))
+                && ROOT_FUNCTIONS.contains(fn.localName());
+    }
+
+    private static boolean containsContextDependency(XPathNode node) {
+        if (node == null) {
+            return false;
+        }
+        return switch (node) {
+            case LiteralExpr _, VariableRefExpr _, EmptySequenceExpr _ -> false;
+            case ContextItemExpr _, StepExpr _, WildcardExpr _ -> true;
+            case FunctionCallExpr fn -> {
+                String name = fn.localName();
+                if (fn.arguments().isEmpty() && ("position".equals(name) || "last".equals(name)
+                        || "root".equals(name) || "name".equals(name) || "local-name".equals(name)
+                        || "namespace-uri".equals(name) || "base-uri".equals(name)
+                        || "document-uri".equals(name) || "lang".equals(name) || "string".equals(name)
+                        || "number".equals(name) || "has-children".equals(name) || "nilled".equals(name))) {
+                    yield true;
+                }
+                yield anyContextDep(fn.arguments());
+            }
+            case BinaryExpr b -> containsContextDependency(b.left()) || containsContextDependency(b.right());
+            case UnaryExpr u -> containsContextDependency(u.operand());
+            case FilterExpr f -> containsContextDependency(f.expr()) || anyContextDep(f.predicates());
+            case SequenceConstructorExpr s -> anyContextDep(s.items());
+            case IfExpr i -> containsContextDependency(i.condition())
+                    || containsContextDependency(i.thenExpr())
+                    || containsContextDependency(i.elseExpr());
+            case CastExpr c -> containsContextDependency(c.expr());
+            case CastableExpr c -> containsContextDependency(c.expr());
+            case TreatExpr t -> containsContextDependency(t.expr());
+            case InstanceOfExpr i -> containsContextDependency(i.expr());
+            default -> true;
+        };
+    }
+
+    private static boolean anyContextDep(List<? extends XPathNode> nodes) {
+        if (nodes == null) {
+            return false;
+        }
+        for (XPathNode n : nodes) {
+            if (containsContextDependency(n)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean canEmitBinarySetPattern(BinaryExpr bin, boolean hasConstantPool) {
@@ -97,11 +266,13 @@ final class PatternCompositeBytecodeCompiler {
         return switch (node) {
             case ContextItemExpr _ -> AnchorKind.SAME_NODE;
             case WildcardExpr _ -> AnchorKind.SAME_PARENT;
+            case VariableRefExpr _ -> AnchorKind.ANCHOR_INDEPENDENT;
+            case FunctionCallExpr fn -> isRootFunction(fn) ? AnchorKind.ANCHOR_INDEPENDENT : AnchorKind.VARIABLE;
             case FilterExpr f -> classifyAnchor(f.expr());
             case StepExpr s -> classifyStepAnchor(s);
             case PathExpr p -> {
                 if (p.initialExpr() != null) {
-                    yield classifyAnchor(p.initialExpr()) == AnchorKind.ANCHOR_INDEPENDENT
+                    yield !p.isAbsolute() && classifyAnchor(p.initialExpr()) == AnchorKind.ANCHOR_INDEPENDENT
                             ? AnchorKind.ANCHOR_INDEPENDENT
                             : AnchorKind.VARIABLE;
                 }

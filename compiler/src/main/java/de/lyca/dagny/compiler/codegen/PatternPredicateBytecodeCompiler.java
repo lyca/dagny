@@ -129,7 +129,7 @@ final class PatternPredicateBytecodeCompiler {
         return false;
     }
 
-    private static boolean containsLocalSlotVarRef(XPathNode node) {
+    static boolean containsLocalSlotVarRef(XPathNode node) {
         if (node == null) {
             return false;
         }

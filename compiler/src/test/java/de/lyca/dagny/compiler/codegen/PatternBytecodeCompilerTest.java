@@ -495,6 +495,8 @@ class PatternBytecodeCompilerTest {
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("a/b | c/d"), true)).isTrue();
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("* except (a | b)"), true)).isTrue();
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("* intersect *[@flag]"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("//div[@id='a']//* intersect //div[@id='b']//*"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("div[@id='a']//* intersect div[@id='b']//*"), true)).isFalse();
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse(".[@active = 'true']"), true)).isTrue();
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("(a | b)[@flag = 'y']"), true)).isTrue();
         assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("(a | b)[1]"), true)).isFalse();
@@ -595,5 +597,84 @@ class PatternBytecodeCompilerTest {
             }
         }
         assertThat(sawFallback).isTrue();
+    }
+
+    @Test
+    void testKeyIdDocAndVariableRootedPatternsCompileDirectly(@TempDir Path tempDir) throws Exception {
+        Path extDoc = tempDir.resolve("ext.xml");
+        Files.writeString(extDoc, "<ext><item id='e1'>EXT</item></ext>");
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:key name="k" match="entry" use="@code"/>
+                    <xsl:variable name="globalNodes" select="/root/g"/>
+                    <xsl:template match="/">
+                        <out>
+                            <k1><xsl:apply-templates select="root/entries/*"/></k1>
+                            <k2><xsl:apply-templates select="root/entries/entry/sub/item" mode="mDesc"/></k2>
+                            <id1><xsl:apply-templates select="root/refs/*/child" mode="mId"/></id1>
+                            <id2><xsl:apply-templates select="root/refs/*" mode="mId2"/></id2>
+                            <v1><xsl:apply-templates select="root/g | root/other" mode="mVar"/></v1>
+                            <v2><xsl:apply-templates select="root/g/item | root/other/item" mode="mVarPath"/></v2>
+                            <d1><xsl:apply-templates select="doc('%s')/ext/item" mode="mDoc"/></d1>
+                        </out>
+                    </xsl:template>
+                    <xsl:template match="key('k', 'v')">[KEY:<xsl:value-of select="@n"/>]</xsl:template>
+                    <xsl:template match="entry" priority="-1">[ENTRY:<xsl:value-of select="@n"/>]</xsl:template>
+                    <xsl:template match="key('k', 'v')//item" mode="mDesc">[KEY-DESC:<xsl:value-of select="."/>]</xsl:template>
+                    <xsl:template match="id('x')/child" mode="mId">[ID-CHILD:<xsl:value-of select="."/>]</xsl:template>
+                    <xsl:template match="element-with-id('y')" mode="mId2">[EID:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match="$globalNodes" mode="mVar">[VAR:<xsl:value-of select="@n"/>]</xsl:template>
+                    <xsl:template match="$globalNodes/item" mode="mVarPath">[VAR-ITEM:<xsl:value-of select="."/>]</xsl:template>
+                    <xsl:template match="doc('%s')/ext/item" mode="mDoc">[DOC:<xsl:value-of select="@id"/>]</xsl:template>
+                </xsl:stylesheet>
+                """.formatted(extDoc.toUri().toString(), extDoc.toUri().toString());
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestRootedPatterns");
+        ClassModel model = ClassFile.of().parse(bytes);
+
+        for (MethodModel method : model.methods()) {
+            String name = method.methodName().stringValue();
+            if (name.startsWith("applyTemplates_")) {
+                method.findAttribute(java.lang.classfile.Attributes.code()).ifPresent((CodeModel code) -> {
+                    for (var element : code) {
+                        if (element instanceof InvokeInstruction inv
+                                && "matchesPattern".equals(inv.name().stringValue())) {
+                            throw new AssertionError("Unexpected call to matchesPattern in rooted-pattern method " + name);
+                        }
+                    }
+                });
+            }
+        }
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        String xml = """
+                <root>
+                    <entries>
+                        <entry code='v' n='1'><sub><item>I1</item></sub></entry>
+                        <entry code='w' n='2'><sub><item>I2</item></sub></entry>
+                    </entries>
+                    <refs>
+                        <box xml:id='x'><child>C1</child></box>
+                        <box xml:id='y'><child>C2</child></box>
+                    </refs>
+                    <g n='G'><item>VG</item></g>
+                    <other n='O'><item>VO</item></other>
+                </root>
+                """;
+        StringWriter writer = new StringWriter();
+        compiled.transform(new XmlTreeLoader().load(new StringReader(xml)), new XmlSerializer(writer));
+        assertThat(writer.toString()).endsWith(
+                "<out>"
+                + "<k1>[KEY:1][ENTRY:2]</k1>"
+                + "<k2>[KEY-DESC:I1]I2</k2>"
+                + "<id1>[ID-CHILD:C1]C2</id1>"
+                + "<id2>C1[EID:box]</id2>"
+                + "<v1>[VAR:G]VO</v1>"
+                + "<v2>[VAR-ITEM:VG]VO</v2>"
+                + "<d1>[DOC:e1]</d1>"
+                + "</out>");
     }
 }

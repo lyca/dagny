@@ -5,6 +5,11 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.Objects;
 
@@ -34,6 +39,36 @@ public final class PatternRuntimeHelper {
             return nodeId < store.nodeCount();
         }
         return store instanceof FlatNodeStore && FlatNodeStore.isVirtualNamespace(nodeId);
+    }
+
+    public static boolean sequenceContainsNode(Sequence seq, NodeStore targetStore, int targetNode) {
+        if (seq == null || targetStore == null || targetNode == NodeStore.NULL_NODE) {
+            return false;
+        }
+        if (seq instanceof NodeItem ni) {
+            return ni.nodeStore() == targetStore && ni.nodeId() == targetNode;
+        }
+        if (seq instanceof NodeSequence ns) {
+            if (ns.nodeStore() != targetStore) {
+                return false;
+            }
+            int[] ids = ns.nodeIds();
+            int len = ns.size();
+            for (int i = 0; i < len; i++) {
+                if (ids[i] == targetNode) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        SequenceIterator it = seq.iterate();
+        while (it.hasNext()) {
+            Item item = it.next();
+            if (item instanceof NodeItem ni && ni.nodeStore() == targetStore && ni.nodeId() == targetNode) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean matchesName(NodeStore store, int nodeId, String uri, String localName, byte requiredKind) {
