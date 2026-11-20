@@ -278,7 +278,7 @@ public final class FunctionLookupRuntimeHelper {
         return arity == 2 && isFnOrXsl && "key".equals(local);
     }
 
-    private static Sequence evalContextDependent(String local, List<Sequence> args, FocusSnapshot eff, Map<String, String> inScopeNs) {
+    public static Sequence evalContextDependent(String local, List<Sequence> args, FocusSnapshot eff, Map<String, String> inScopeNs) {
         if (eff == null || eff.focusAbsent()) {
             String code = switch (local) {
                 case "key" -> "XTDE1270";

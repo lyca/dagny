@@ -1,363 +1,437 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
-import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Package-private evaluator for context-dependent and XSLT-specific functions,
+ * delegating execution to {@link ContextFunctionRuntimeHelper} and {@link FunctionLookupRuntimeHelper}.
+ */
 final class XPathContextFunctionEvaluator {
 
     private XPathContextFunctionEvaluator() {}
 
-    static boolean isContextDependentFunction(String uri, String local, int arity) {
-        return FunctionLookupRuntimeHelper.isContextDependentFunction(uri, local, arity);
+    static Sequence evalContextOrXsltFunction(FunctionCallExpr fn, boolean isFn, boolean isFnOrXpath,
+                                            boolean isFnOrXsl, DynamicContext ctx) {
+        String name = fn.localName();
+        int arity = fn.arguments().size();
+
+        if (arity == 0) {
+            switch (name) {
+                case "name", "local-name", "namespace-uri", "string", "data", "number",
+                     "position", "last", "copy-of", "snapshot", "has-children",
+                     "generate-id", "string-length", "normalize-space", "node-name":
+                    return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                case "root":
+                    if (isFn) {
+                        return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    }
+                    break;
+                case "path":
+                    if (isFn) {
+                        return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    }
+                    break;
+                case "document-uri", "nilled":
+                    if (isFnOrXpath) {
+                        return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    }
+                    break;
+                case "base-uri":
+                    if (isFn) {
+                        return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    }
+                    break;
+                case "static-base-uri":
+                    if (isFn) {
+                        if (ctx.baseUri() != null && !ctx.baseUri().isEmpty()) {
+                            return AnyUriValue.of(ctx.baseUri());
+                        }
+                        return ContextFunctionRuntimeHelper.fnStaticBaseUri(ctx.controller());
+                    }
+                    break;
+                case "default-collation":
+                    if (ctx != null && ctx.defaultCollation() != null && !ctx.defaultCollation().isBlank()) {
+                        return StringValue.of(ctx.defaultCollation());
+                    }
+                    return ContextFunctionRuntimeHelper.fnDefaultCollation(ctx != null ? ctx.controller() : null);
+                case "current":
+                    if (isFnOrXsl) {
+                        return evalCurrent(ctx);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return switch (name) {
+            case "doc" -> isFn ? evalDoc(fn, ctx, false) : null;
+            case "doc-available" -> isFn ? evalDoc(fn, ctx, true) : null;
+            case "document" -> isFn ? evalDocument(fn, ctx) : null;
+            case "current-output-uri", "current-result-document" -> isFn ? evalCurrentOutputUri(name, arity, ctx) : null;
+            case "serialize" -> (isFn && arity > 0) ? evalSerialize(fn, ctx) : null;
+            case "accumulator-before", "accumulator-after" -> isFn ? evalAccumulator(fn, name, ctx) : null;
+            case "document-uri", "nilled", "root" -> {
+                if ((isFnOrXpath && !"root".equals(name)) || (isFn && "root".equals(name))) {
+                    if (arity > 1) {
+                        throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 0 or 1 arguments");
+                    }
+                }
+                yield null;
+            }
+            case "unparsed-entity-uri" -> isFnOrXpath ? evalUnparsedEntity(fn, ctx, false) : null;
+            case "unparsed-entity-public-id" -> isFnOrXpath ? evalUnparsedEntity(fn, ctx, true) : null;
+            case "regex-group" -> isFn ? evalRegexGroup(fn, ctx) : null;
+            case "current" -> {
+                if (isFnOrXsl && arity != 0) {
+                    throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
+                }
+                yield null;
+            }
+            case "function-lookup" -> (isFn && arity == 2)
+                    ? evalFunctionLookup(evalArg(fn, 0, ctx), evalArg(fn, 1, ctx), ctx) : null;
+            case "lang" -> (isFn && (arity == 1 || arity == 2)) ? evalLang(fn, ctx) : null;
+            case "resolve-uri" -> (isFn && arity == 1) ? evalResolveUri1(fn, ctx) : null;
+            case "unparsed-text" -> isFn ? evalTextDoc(fn, ctx, 0) : null;
+            case "unparsed-text-lines" -> isFn ? evalTextDoc(fn, ctx, 1) : null;
+            case "unparsed-text-available" -> isFn ? evalTextDoc(fn, ctx, 2) : null;
+            case "json-doc" -> isFn ? evalTextDoc(fn, ctx, 3) : null;
+            case "stream-available" -> isFn ? evalStreamAvailable(fn, ctx) : null;
+            case "key" -> evalKey(fn, ctx);
+            case "id" -> evalIdLookup(fn, ctx, 0);
+            case "idref" -> evalIdLookup(fn, ctx, 1);
+            case "element-with-id" -> evalIdLookup(fn, ctx, 2);
+            case "current-group" -> (arity == 0) ? evalCurrentGroup(ctx, false) : null;
+            case "current-grouping-key" -> (arity == 0) ? evalCurrentGroup(ctx, true) : null;
+            case "current-merge-group" -> (arity == 0 || arity == 1) ? evalCurrentMergeGroup(fn, ctx) : null;
+            case "current-merge-key" -> (arity == 0) ? evalCurrentMergeKey(ctx) : null;
+            case "system-property" -> (isFn && arity == 1)
+                    ? ContextFunctionRuntimeHelper.fnSystemProperty(ctx.controller(), evalArg(fn, 0, ctx),
+                            XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
+            case "function-available" -> (isFn && (arity == 1 || arity == 2)) ? evalFunctionAvailable(fn, ctx) : null;
+            case "element-available", "type-available" -> (isFn && ctx.isDynamicEvaluation())
+                    ? throwDynamicForbidden("fn:" + name + "()") : null;
+            default -> null;
+        };
     }
 
-    static Item getContextItemOrNode(DynamicContext ctx) {
-        if (ctx.contextItem() != null) return ctx.contextItem();
-        if (ctx.contextNode() >= 0 && ctx.store() != null) return NodeItem.of(ctx.store(), ctx.contextNode());
-        return null;
+    private static Sequence evalArg(FunctionCallExpr fn, int idx, DynamicContext ctx) {
+        return XPathEvaluator.eval(fn.arguments().get(idx), ctx);
     }
 
-    static Sequence evalNameLocalNameOrNamespaceUri(String name, DynamicContext ctx) {
+    private static Sequence throwDynamicForbidden(String fnName) {
+        throw new XsltDynamicError("XTDE3160", fnName + " is not allowed in dynamic XPath evaluation");
+    }
+
+    private static NodeItem requireFocusNode(DynamicContext ctx, String fnName, String absentCode) {
+        if (ctx.isFocusAbsent()) {
+            throw new XsltDynamicError(absentCode, "Context item is absent for " + fnName);
+        }
         Item ci = ctx.contextItem();
+        if (ci instanceof NodeItem ni) return ni;
+        if (ci instanceof StreamedNodeItem sni) return sni.snapshot();
         if (ci != null) {
-            if (ci instanceof XdmNode xn) {
-                if ("name".equals(name)) {
-                    return StringValue.of(xn.qName());
-                } else if ("local-name".equals(name)) {
-                    return StringValue.of(xn.localName());
-                } else {
-                    return StringValue.of(xn.uri());
-                }
-            }
-            throw new XsltDynamicError("XPTY0004", "Context item for fn:" + name + "() is not a node");
+            throw new XsltDynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
         }
-        int node = ctx.contextNode();
+        if (ctx.contextNode() >= 0 && ctx.store() != null) {
+            return NodeItem.of(ctx.store(), ctx.contextNode());
+        }
+        throw new XsltDynamicError(absentCode, "Context item is absent for " + fnName);
+    }
+
+    private static Sequence evalCurrent(DynamicContext ctx) {
+        if (ctx.isStaticContext()) {
+            throw new XsltStaticError("XPST0017", "fn:current() is not allowed in a static expression");
+        }
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:current()");
+        }
+        if (ctx.isFocusAbsent()) {
+            throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+        }
+        Controller c = ctx.controller() != null ? ctx.controller() : Controller.current();
+        if (c != null) {
+            if (c.hasPinnedCurrentBarrier()) {
+                throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+            }
+            Item pinned = c.pinnedCurrentItem();
+            if (pinned != null) {
+                return pinned;
+            }
+        }
+        if (ctx.currentItem() != null) {
+            return ctx.currentItem();
+        }
+        if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
+            return NodeItem.of(ctx.store(), ctx.currentNode());
+        }
+        throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+    }
+
+    private static Sequence evalDoc(FunctionCallExpr fn, DynamicContext ctx, boolean availableOnly) {
+        if (fn.arguments().size() != 1) {
+            throw new XsltStaticError("XPST0017", (availableOnly ? "doc-available()" : "doc()") + " takes exactly 1 argument");
+        }
+        Sequence arg = evalArg(fn, 0, ctx);
+        return availableOnly
+                ? ContextFunctionRuntimeHelper.fnDocAvailable(ctx.controller(), ctx.store(), arg)
+                : ContextFunctionRuntimeHelper.fnDoc(ctx.controller(), ctx.store(), arg);
+    }
+
+    private static Sequence evalDocument(FunctionCallExpr fn, DynamicContext ctx) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("document()");
+        }
+        int arity = fn.arguments().size();
+        if (arity == 0 || arity > 2) {
+            throw new XsltStaticError("XPST0017", "fn:document() takes 1 or 2 arguments");
+        }
+        Sequence uriSeq = evalArg(fn, 0, ctx);
+        Sequence baseSeq = arity == 2 ? evalArg(fn, 1, ctx) : null;
+        return ContextFunctionRuntimeHelper.fnDocument(ctx.controller(), ctx.store(), uriSeq, baseSeq, arity == 2, ctx.baseUri());
+    }
+
+    private static Sequence evalCurrentOutputUri(String name, int arity, DynamicContext ctx) {
+        if (ctx.isStaticContext()) {
+            throw new XsltStaticError("XPST0017", "fn:" + name + "() is not allowed in a static expression");
+        }
+        if (arity != 0) {
+            throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 0 arguments");
+        }
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:" + name + "()");
+        }
+        if (ctx.insideFunctionItem()) {
+            return Sequence.empty();
+        }
+        return ContextFunctionRuntimeHelper.fnCurrentOutputUri(ctx.controller());
+    }
+
+    private static Sequence evalSerialize(FunctionCallExpr fn, DynamicContext ctx) {
+        int arity = fn.arguments().size();
+        Sequence arg0 = evalArg(fn, 0, ctx);
+        if (arity == 1) {
+            return ContextFunctionRuntimeHelper.fnSerialize1(arg0);
+        }
+        if (arity == 2) {
+            return ContextFunctionRuntimeHelper.fnSerialize2(arg0, evalArg(fn, 1, ctx));
+        }
+        throw new XsltStaticError("XPST0017", "fn:serialize() takes 1 or 2 arguments");
+    }
+
+    private static Sequence evalAccumulator(FunctionCallExpr fn, String name, DynamicContext ctx) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:" + name + "()");
+        }
+        if (fn.arguments().size() != 1) {
+            throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
+        }
+        if (ctx.isFocusAbsent()) {
+            throw new XsltDynamicError("XTTE3360", "Context item is absent for " + name + "()");
+        }
+        boolean isAfter = "accumulator-after".equals(name);
+        Sequence nameSeq = evalArg(fn, 0, ctx);
+        if (ctx.controller() != null && ctx.controller().hasStreamContext()) {
+            return isAfter
+                    ? ContextFunctionRuntimeHelper.fnAccumulatorAfter(ctx.controller(), null, NodeStore.NULL_NODE, nameSeq)
+                    : ContextFunctionRuntimeHelper.fnAccumulatorBefore(ctx.controller(), null, NodeStore.NULL_NODE, nameSeq);
+        }
+        if (ctx.contextItem() instanceof StreamedNodeItem) {
+            if (nameSeq == null || nameSeq.isEmpty()) {
+                throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+            }
+            return Sequence.empty();
+        }
         NodeStore store = ctx.store();
-        if (node < 0 || store == null) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:" + name + "()");
+        int nodeId = ctx.contextNode();
+        if (ctx.contextItem() instanceof NodeItem ni) {
+            store = ni.nodeStore();
+            nodeId = ni.nodeId();
+        } else if (ctx.contextItem() != null || nodeId < 0 || store == null) {
+            throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + name + "()");
         }
-        if (node >= 1_000_000_000) {
-            store = TransformRuntime.resolveStore(store, node);
-            node = TransformRuntime.resolveNodeId(node);
-        }
-        Sequence nodeSeq = Sequence.of(NodeItem.of(store, node));
-        if ("name".equals(name)) {
-            return BuiltInFunctions.name(nodeSeq);
-        } else if ("local-name".equals(name)) {
-            return BuiltInFunctions.localName(nodeSeq);
-        } else {
-            return BuiltInFunctions.namespaceUri(nodeSeq);
-        }
+        return isAfter
+                ? ContextFunctionRuntimeHelper.fnAccumulatorAfter(ctx.controller(), store, nodeId, nameSeq)
+                : ContextFunctionRuntimeHelper.fnAccumulatorBefore(ctx.controller(), store, nodeId, nameSeq);
     }
 
-    static Sequence evalContextDependentFunction(String uri, String local, int arity, List<Sequence> args, DynamicContext effCtx) {
-        if (effCtx == null || effCtx.isFocusAbsent()) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for " + local + "()");
+    private static Sequence evalUnparsedEntity(FunctionCallExpr fn, DynamicContext ctx, boolean publicId) {
+        String fnLabel = publicId ? "fn:unparsed-entity-public-id()" : "fn:unparsed-entity-uri()";
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden(fnLabel);
         }
-        switch (local) {
-            case "name":
-            case "local-name":
-            case "namespace-uri":
-                return evalNameLocalNameOrNamespaceUri(local, effCtx);
-            case "node-name": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:node-name()");
-                }
-                if (!(ci instanceof XdmNode)) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:node-name() must be a node");
-                }
-                return BuiltInFunctions.nodeName(ci);
+        int arity = fn.arguments().size();
+        if (arity == 1) {
+            String errCode = publicId ? "XTDE1380" : "XTDE1370";
+            if (ctx.isFocusAbsent()) {
+                throw new XsltDynamicError(errCode, "Context item is absent for " + fnLabel);
             }
-            case "string": {
-                if (effCtx.contextItem() != null) {
-                    return StringValue.of(effCtx.contextItem().stringValue());
-                }
-                if (effCtx.contextNode() < 0 || effCtx.store() == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string()");
-                }
-                return StringValue.of(effCtx.store().getRawValue(effCtx.contextNode()).toString());
+            Item ci = ctx.contextItem();
+            if (ci instanceof StreamedNodeItem sni) {
+                Sequence nameSeq = evalArg(fn, 0, ctx);
+                return publicId
+                        ? BuiltInFunctions.unparsedEntityPublicId(nameSeq, Sequence.of(sni))
+                        : BuiltInFunctions.unparsedEntityUri(nameSeq, Sequence.of(sni));
             }
-            case "data": {
-                if (effCtx.contextItem() != null) {
-                    return XdmCoercion.atomize(effCtx.contextItem());
-                }
-                if (effCtx.contextNode() < 0 || effCtx.store() == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:data()");
-                }
-                return XdmCoercion.atomize(NodeItem.of(effCtx.store(), effCtx.contextNode()));
-            }
-            case "number": {
-                if (effCtx.contextItem() == null && (effCtx.contextNode() < 0 || effCtx.store() == null)) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:number()");
-                }
-                Sequence target = effCtx.contextItem() != null
-                        ? Sequence.of(effCtx.contextItem())
-                        : Sequence.of(NodeItem.of(effCtx.store(), effCtx.contextNode()));
-                return BuiltInFunctions.number(target);
-            }
-            case "string-length": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:string-length()");
-                }
-                String s = ci.stringValue();
-                return IntegerValue.of(s.codePointCount(0, s.length()));
-            }
-            case "normalize-space": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:normalize-space()");
-                }
-                return BuiltInFunctions.normalizeSpace(StringValue.of(ci.stringValue()));
-            }
-            case "root":
-                return XPathFunctionEvaluator.evalRoot(new FunctionCallExpr(null, "root", List.of()), effCtx);
-            case "path":
-                return XPathNodePathEvaluator.evalPathFunction(new FunctionCallExpr(null, "path", List.of()), effCtx);
-            case "base-uri": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:base-uri()");
-                }
-                if (!(ci instanceof XdmNode)) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:base-uri() is not a node");
-                }
-                return BuiltInFunctions.baseUri(Sequence.of(ci));
-            }
-            case "document-uri": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri()");
-                }
-                if (!(ci instanceof XdmNode)) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:document-uri() is not a node");
-                }
-                return BuiltInFunctions.documentUri(Sequence.of(ci));
-            }
-            case "nilled": {
-                int node = effCtx.contextNode();
-                NodeStore store = effCtx.store();
-                if (effCtx.contextItem() instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    node = ni.nodeId();
-                } else if (effCtx.contextItem() != null) {
-                    throw new XsltDynamicError("XPTY0004", "Context item is not a node for fn:nilled()");
-                }
-                if (node < 0 || store == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled()");
-                }
-                if (node >= 1_000_000_000) {
-                    store = TransformRuntime.resolveStore(store, node);
-                    node = TransformRuntime.resolveNodeId(node);
-                }
-                return BuiltInFunctions.nilled(Sequence.of(NodeItem.of(store, node)));
-            }
-            case "has-children": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:has-children()");
-                }
-                if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:has-children() is not a node");
-                }
-                return BuiltInFunctions.hasChildren(ci);
-            }
-            case "generate-id": {
-                Item ci = getContextItemOrNode(effCtx);
-                if (ci == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:generate-id()");
-                }
-                if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:generate-id() is not a node");
-                }
-                return BuiltInFunctions.generateId(ci);
-            }
-            case "position": {
-                if (effCtx.isExplicitPosition() || effCtx.position() > 1 || effCtx.size() > 1) {
-                    return IntegerValue.of(effCtx.position());
-                }
-                int curPos = TransformRuntime.currentPosition();
-                if (curPos > 0) return IntegerValue.of(curPos);
-                if (effCtx.contextNode() < 0 && effCtx.contextItem() == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
-                }
-                return IntegerValue.of(curPos > 0 ? curPos : effCtx.position());
-            }
-            case "last": {
-                if (effCtx.isExplicitPosition() || effCtx.size() > 1) {
-                    return IntegerValue.of(effCtx.size());
-                }
-                int curSize = TransformRuntime.currentSize();
-                if (curSize > 0) return IntegerValue.of(curSize);
-                if (effCtx.contextNode() < 0 && effCtx.contextItem() == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
-                }
-                return IntegerValue.of(curSize > 0 ? curSize : effCtx.size());
-            }
-            case "copy-of": {
-                if (effCtx.contextItem() != null) {
-                    return BuiltInFunctions.copyOf(effCtx.contextItem());
-                }
-                if (effCtx.contextNode() < 0 || effCtx.store() == null) {
-                    if (effCtx.controller() != null && effCtx.controller().hasStreamContext() && effCtx.controller().currentStreamedNode() != null) {
-                        return BuiltInFunctions.copyOf(effCtx.controller().currentStreamedNode());
-                    }
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:copy-of()");
-                }
-                return BuiltInFunctions.copyOf(NodeItem.of(effCtx.store(), effCtx.contextNode()));
-            }
-            case "snapshot": {
-                if (effCtx.contextItem() != null) {
-                    return BuiltInFunctions.snapshot(effCtx.contextItem());
-                }
-                if (effCtx.contextNode() < 0 || effCtx.store() == null) {
-                    if (effCtx.controller() != null && effCtx.controller().hasStreamContext() && effCtx.controller().currentStreamedNode() != null) {
-                        return BuiltInFunctions.snapshot(effCtx.controller().currentStreamedNode());
-                    }
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:snapshot()");
-                }
-                return BuiltInFunctions.snapshot(NodeItem.of(effCtx.store(), effCtx.contextNode()));
-            }
-            case "lang": {
-                int currNode = effCtx.contextNode();
-                NodeStore currStore = effCtx.store();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        currNode = ni.nodeId();
-                        currStore = ni.nodeStore();
-                    } else {
-                        throw new XsltDynamicError("XPTY0004", "Context item for fn:lang() is not a node");
-                    }
-                } else if (currNode < 0 || currStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:lang()");
-                }
-                Sequence testArg = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                return BuiltInFunctions.langNode(testArg, currStore, currNode);
-            }
-            case "id": {
-                NodeStore idStore = effCtx.store();
-                int idNode = effCtx.contextNode();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        idStore = ni.nodeStore();
-                        idNode = ni.nodeId();
-                    } else {
-                        throw new XsltDynamicError("XPTY0004", "Context item for id() is not a node");
-                    }
-                } else if (idNode < 0 || idStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for id()");
-                }
-                Sequence idRefs = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                return TransformRuntime.lookupId(idStore, idNode, idRefs, null);
-            }
-            case "idref": {
-                NodeStore idrefStore = effCtx.store();
-                int idrefNode = effCtx.contextNode();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        idrefStore = ni.nodeStore();
-                        idrefNode = ni.nodeId();
-                    } else {
-                        throw new XsltDynamicError("XPTY0004", "Context item for idref() is not a node");
-                    }
-                } else if (idrefNode < 0 || idrefStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for idref()");
-                }
-                Sequence idRefs = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                return TransformRuntime.lookupIdref(idrefStore, idrefNode, idRefs, null);
-            }
-            case "element-with-id": {
-                NodeStore elemIdStore = effCtx.store();
-                int elemIdNode = effCtx.contextNode();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        elemIdStore = ni.nodeStore();
-                        elemIdNode = ni.nodeId();
-                    } else {
-                        throw new XsltDynamicError("XPTY0004", "Context item for element-with-id() is not a node");
-                    }
-                } else if (elemIdNode < 0 || elemIdStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for element-with-id()");
-                }
-                Sequence idRefs = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                return TransformRuntime.lookupElementWithId(elemIdStore, elemIdNode, idRefs, null);
-            }
-            case "key": {
-                if (effCtx.isDynamicEvaluation()) {
-                    throw new XsltDynamicError("XTDE3160", "2-argument key() is not allowed in dynamic XPath evaluation");
-                }
-                NodeStore keyStore = effCtx.store();
-                int keyNode = effCtx.contextNode();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        keyStore = ni.nodeStore();
-                        keyNode = ni.nodeId();
-                    } else {
-                        throw new XsltDynamicError("XTDE1270", "Context item for key() is not a node");
-                    }
-                } else if (keyNode < 0 || keyStore == null) {
-                    throw new XsltDynamicError("XTDE1270", "Context item is absent for key()");
-                }
-                Sequence keyName = (args != null && !args.isEmpty()) ? args.get(0) : Sequence.empty();
-                Sequence keyValue = (args != null && args.size() > 1) ? args.get(1) : Sequence.empty();
-                return TransformRuntime.lookupKey(keyStore, keyNode, keyName, keyValue, null);
-            }
-            case "accumulator-before":
-            case "accumulator-after": {
-                if (effCtx.isDynamicEvaluation()) {
-                    throw new XsltDynamicError("XTDE3160", "fn:" + local + "() is not allowed in dynamic XPath evaluation");
-                }
-                boolean isAfter = "accumulator-after".equals(local);
-                Sequence arg0 = (args != null && !args.isEmpty()) ? args.get(0) : null;
-                if (arg0 == null || arg0.isEmpty()) {
-                    throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
-                }
-                String accName = arg0.head().stringValue();
-                if (effCtx.contextItem() instanceof StreamedNodeItem || (effCtx.controller() != null && effCtx.controller().hasStreamContext())) {
-                    return effCtx.controller() != null && effCtx.controller().hasStreamContext()
-                            ? effCtx.controller().streamContext().getAccumulatorValue(accName, isAfter)
-                            : Sequence.empty();
-                }
-                NodeStore currStore = effCtx.store();
-                int currNode = effCtx.contextNode();
-                if (effCtx.contextItem() != null) {
-                    if (effCtx.contextItem() instanceof NodeItem ni) {
-                        currStore = ni.nodeStore();
-                        currNode = ni.nodeId();
-                    } else {
-                        throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
-                    }
-                } else if (currNode < 0 || currStore == null) {
-                    throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
-                }
-                if (isAfter && effCtx.contextNode() >= 0 && effCtx.currentNode() >= 0 && effCtx.contextNode() != effCtx.currentNode()) {
-                    throw new XsltDynamicError("XTDE3350", "accumulator-after cannot be called dynamically on parent/ancestor node: " + accName);
-                }
-                return TransformRuntime.getAccumulatorValue(currStore, currNode, accName, isAfter);
-            }
-            default:
-                throw new XsltDynamicError("XPST0017", "Unknown context-dependent function: " + local + "#" + arity);
+            NodeItem ni = requireFocusNode(ctx, fnLabel, errCode);
+            Sequence nameSeq = evalArg(fn, 0, ctx);
+            return publicId
+                    ? ContextFunctionRuntimeHelper.fnUnparsedEntityPublicId1(ctx.controller(), ni.nodeStore(), ni.nodeId(), nameSeq)
+                    : ContextFunctionRuntimeHelper.fnUnparsedEntityUri1(ctx.controller(), ni.nodeStore(), ni.nodeId(), nameSeq);
         }
+        if (arity == 2) {
+            Sequence nameSeq = evalArg(fn, 0, ctx);
+            Sequence nodeSeq = evalArg(fn, 1, ctx);
+            return publicId
+                    ? ContextFunctionRuntimeHelper.fnUnparsedEntityPublicId2(ctx.controller(), nameSeq, nodeSeq)
+                    : ContextFunctionRuntimeHelper.fnUnparsedEntityUri2(ctx.controller(), nameSeq, nodeSeq);
+        }
+        throw new XsltStaticError("XPST0017", fnLabel + " takes 1 or 2 arguments");
     }
 
-    static FunctionItem evalNamedFunctionRef(NamedFunctionRefExpr namedRef, DynamicContext ctx) {
-        FunctionLookupRuntimeHelper.FocusSnapshot focus = ctx != null
-                ? ctx.toFocusSnapshot()
-                : FunctionLookupRuntimeHelper.FocusSnapshot.capture(null, null, NodeStore.NULL_NODE);
-        Map<String, String> resolvedNs = XPathFunctionEvaluator.resolveInScopeNamespaces(namedRef.inScopeNamespaces(), ctx);
-        return FunctionLookupRuntimeHelper.resolveNamedRef(focus, namedRef.functionName(), namedRef.arity(), resolvedNs);
+    private static Sequence evalRegexGroup(FunctionCallExpr fn, DynamicContext ctx) {
+        if (ctx.isStaticContext()) {
+            throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
+        }
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:regex-group()");
+        }
+        if (fn.arguments().size() != 1) {
+            throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
+        }
+        return ContextFunctionRuntimeHelper.fnRegexGroup(ctx.controller(), evalArg(fn, 0, ctx));
+    }
+
+    private static Sequence evalLang(FunctionCallExpr fn, DynamicContext ctx) {
+        if (fn.arguments().size() == 1) {
+            NodeItem ni = requireFocusNode(ctx, "fn:lang()", "XPDY0002");
+            return ContextFunctionRuntimeHelper.fnLang1(ctx.controller(), ni.nodeStore(), ni.nodeId(), evalArg(fn, 0, ctx));
+        }
+        return ContextFunctionRuntimeHelper.fnLang2(evalArg(fn, 0, ctx), evalArg(fn, 1, ctx));
+    }
+
+    private static Sequence evalResolveUri1(FunctionCallExpr fn, DynamicContext ctx) {
+        Sequence relSeq = evalArg(fn, 0, ctx);
+        if (ctx.baseUri() != null) {
+            return BuiltInFunctions.resolveUri(relSeq, StringValue.of(ctx.baseUri()));
+        }
+        return ContextFunctionRuntimeHelper.fnResolveUri1(ctx.controller(), relSeq);
+    }
+
+    private static Sequence evalTextDoc(FunctionCallExpr fn, DynamicContext ctx, int kind) {
+        int arity = fn.arguments().size();
+        if (arity == 0 || arity > 2) {
+            throw new XsltStaticError("XPST0017", "fn:" + fn.localName() + "() takes 1 or 2 arguments");
+        }
+        Sequence hrefSeq = evalArg(fn, 0, ctx);
+        Sequence arg1 = arity == 2 ? evalArg(fn, 1, ctx) : null;
+        return switch (kind) {
+            case 0 -> ContextFunctionRuntimeHelper.fnUnparsedText2(ctx.controller(), hrefSeq, arg1);
+            case 1 -> ContextFunctionRuntimeHelper.fnUnparsedTextLines2(ctx.controller(), hrefSeq, arg1);
+            case 2 -> ContextFunctionRuntimeHelper.fnUnparsedTextAvailable2(ctx.controller(), hrefSeq, arg1);
+            default -> ContextFunctionRuntimeHelper.fnJsonDoc2(ctx.controller(), hrefSeq, arg1);
+        };
+    }
+
+    private static Sequence evalStreamAvailable(FunctionCallExpr fn, DynamicContext ctx) {
+        if (fn.arguments().size() != 1) {
+            throw new XsltStaticError("XPST0017", "fn:stream-available() takes 1 argument");
+        }
+        return ContextFunctionRuntimeHelper.fnStreamAvailable(ctx.controller(), evalArg(fn, 0, ctx));
+    }
+
+    private static Sequence evalKey(FunctionCallExpr fn, DynamicContext ctx) {
+        int arity = fn.arguments().size();
+        if (arity < 2 || arity > 3) {
+            throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
+        }
+        if (arity == 2 && ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("2-argument key()");
+        }
+        Sequence keyName = evalArg(fn, 0, ctx);
+        Sequence keyValue = evalArg(fn, 1, ctx);
+        Map<String, String> nsMap = XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx);
+        if (arity == 3) {
+            return ContextFunctionRuntimeHelper.fnKey3(ctx.controller(), ctx.store(), ctx.contextNode(),
+                    keyName, keyValue, evalArg(fn, 2, ctx), nsMap);
+        }
+        NodeItem ni = requireFocusNode(ctx, "key()", "XTDE1270");
+        return ContextFunctionRuntimeHelper.fnKey2(ctx.controller(), ni.nodeStore(), ni.nodeId(), keyName, keyValue, nsMap);
+    }
+
+    private static Sequence evalIdLookup(FunctionCallExpr fn, DynamicContext ctx, int kind) {
+        String label = fn.localName() + "()";
+        int arity = fn.arguments().size();
+        if (arity < 1 || arity > 2) {
+            throw new XsltStaticError("XPST0017", label + " expects 1 or 2 arguments");
+        }
+        Sequence refs = evalArg(fn, 0, ctx);
+        if (arity == 2) {
+            Sequence top = evalArg(fn, 1, ctx);
+            return switch (kind) {
+                case 0 -> ContextFunctionRuntimeHelper.fnId2(ctx.controller(), ctx.store(), ctx.contextNode(), refs, top);
+                case 1 -> ContextFunctionRuntimeHelper.fnIdref2(ctx.controller(), ctx.store(), ctx.contextNode(), refs, top);
+                default -> ContextFunctionRuntimeHelper.fnElementWithId2(ctx.controller(), ctx.store(), ctx.contextNode(), refs, top);
+            };
+        }
+        NodeItem ni = requireFocusNode(ctx, label, "XPDY0002");
+        return switch (kind) {
+            case 0 -> ContextFunctionRuntimeHelper.fnId1(ctx.controller(), ni.nodeStore(), ni.nodeId(), refs);
+            case 1 -> ContextFunctionRuntimeHelper.fnIdref1(ctx.controller(), ni.nodeStore(), ni.nodeId(), refs);
+            default -> ContextFunctionRuntimeHelper.fnElementWithId1(ctx.controller(), ni.nodeStore(), ni.nodeId(), refs);
+        };
+    }
+
+    private static Sequence evalCurrentGroup(DynamicContext ctx, boolean groupingKey) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden(groupingKey ? "fn:current-grouping-key()" : "fn:current-group()");
+        }
+        return groupingKey
+                ? ContextFunctionRuntimeHelper.fnCurrentGroupingKey(ctx.controller())
+                : ContextFunctionRuntimeHelper.fnCurrentGroup(ctx.controller(), ctx.store());
+    }
+
+    private static Sequence evalCurrentMergeGroup(FunctionCallExpr fn, DynamicContext ctx) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:current-merge-group()");
+        }
+        return fn.arguments().isEmpty()
+                ? ContextFunctionRuntimeHelper.fnCurrentMergeGroup0(ctx.controller())
+                : ContextFunctionRuntimeHelper.fnCurrentMergeGroup1(ctx.controller(), evalArg(fn, 0, ctx));
+    }
+
+    private static Sequence evalCurrentMergeKey(DynamicContext ctx) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:current-merge-key()");
+        }
+        return ContextFunctionRuntimeHelper.fnCurrentMergeKey(ctx.controller());
+    }
+
+    private static Sequence evalFunctionAvailable(FunctionCallExpr fn, DynamicContext ctx) {
+        if (ctx.isDynamicEvaluation()) {
+            throwDynamicForbidden("fn:function-available()");
+        }
+        Sequence nameArg = evalArg(fn, 0, ctx);
+        Sequence arityArg = fn.arguments().size() == 2 ? evalArg(fn, 1, ctx) : null;
+        return ContextFunctionRuntimeHelper.fnFunctionAvailable2(ctx.controller(), nameArg, arityArg,
+                XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
     }
 
     static Sequence evalFunctionLookup(Sequence qnameArg, Sequence arityArg, DynamicContext ctx) {
