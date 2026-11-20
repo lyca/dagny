@@ -73,7 +73,7 @@ public final class XPathBytecodeCompiler {
             case LiteralExpr lit -> XPathCoreBytecodeHelper.isSupportedLiteral(lit.value());
             case VariableRefExpr vr -> vr.slotIndex() >= 0;
             case ContextItemExpr _, EmptySequenceExpr _ -> true;
-            case SequenceConstructorExpr seq -> XPathCoreBytecodeHelper.allArgsSupported(seq.items());
+            case SequenceConstructorExpr seq -> XPathFlworBytecodeCompiler.isSupportedSequenceConstructor(seq, true);
             case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, true);
             case ArrowExpr arrow -> XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, true);
             case DynamicFunctionCallExpr dfc -> XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, true);
@@ -194,7 +194,8 @@ public final class XPathBytecodeCompiler {
         boolean requireDirect = pool == null;
         return switch (node) {
             case BinaryExpr b -> isSupportedBinaryOp(b.op());
-            case UnaryExpr _, IfExpr _, SequenceConstructorExpr _ -> true;
+            case UnaryExpr _, IfExpr _ -> true;
+            case SequenceConstructorExpr seq -> XPathFlworBytecodeCompiler.isSupportedSequenceConstructor(seq, requireDirect);
             case FunctionCallExpr fn -> XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, requireDirect);
             case ArrowExpr arrow -> XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, pool, requireDirect);
             case DynamicFunctionCallExpr dfc -> XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, requireDirect);
@@ -224,7 +225,8 @@ public final class XPathBytecodeCompiler {
             cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
             return;
         }
-        if (node instanceof SequenceConstructorExpr seq && (pool != null || canEmitDirect(seq))) {
+        if (node instanceof SequenceConstructorExpr seq
+                && XPathFlworBytecodeCompiler.isSupportedSequenceConstructor(seq, pool == null)) {
             XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }

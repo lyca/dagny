@@ -39,7 +39,8 @@ final class XPathMapArrayBytecodeCompiler {
     private XPathMapArrayBytecodeCompiler() {}
 
     static boolean isSupportedMapConstructor(MapConstructorExpr mce, boolean requireDirect) {
-        if (mce == null || mce.entries() == null) {
+        if (mce == null || mce.entries() == null
+                || mce.entries().size() > XPathCoreBytecodeHelper.MAX_INLINE_CONSTRUCTOR_ELEMENTS) {
             return false;
         }
         if (!requireDirect) {
@@ -55,7 +56,8 @@ final class XPathMapArrayBytecodeCompiler {
     }
 
     static boolean isSupportedArrayConstructor(ArrayConstructorExpr ace, boolean requireDirect) {
-        if (ace == null || ace.items() == null) {
+        if (ace == null || ace.items() == null
+                || ace.items().size() > XPathCoreBytecodeHelper.MAX_INLINE_CONSTRUCTOR_ELEMENTS) {
             return false;
         }
         if (ace.isCurly() && ace.items().size() > 1) {
@@ -137,20 +139,20 @@ final class XPathMapArrayBytecodeCompiler {
             return;
         }
         int count = items.size();
-        int[] memberSlots = new int[count];
-        for (int i = 0; i < count; i++) {
-            memberSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
-            XPathBytecodeCompiler.emitSubExpr(cob, items.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
-            cob.astore(memberSlots[i]);
-        }
+        int arrSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        int elemSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.loadConstant(count);
         cob.anewarray(XPathBytecodeCompiler.CD_SEQUENCE);
+        cob.astore(arrSlot);
         for (int i = 0; i < count; i++) {
-            cob.dup();
+            XPathBytecodeCompiler.emitSubExpr(cob, items.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(elemSlot);
+            cob.aload(arrSlot);
             cob.loadConstant(i);
-            cob.aload(memberSlots[i]);
+            cob.aload(elemSlot);
             cob.aastore();
         }
+        cob.aload(arrSlot);
         cob.invokestatic(CD_MAP_ARRAY_HELPER, "createSquareArray",
                 MethodTypeDesc.of(CD_ARRAY_ITEM, MethodDescriptors.CD_SEQUENCE_ARRAY));
     }

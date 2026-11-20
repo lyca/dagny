@@ -308,6 +308,14 @@ final class XPathFlworBytecodeCompiler {
         cob.iload(resultSlot);
     }
 
+    static boolean isSupportedSequenceConstructor(SequenceConstructorExpr seq, boolean requireDirect) {
+        if (seq == null || seq.items() == null
+                || seq.items().size() > XPathCoreBytecodeHelper.MAX_INLINE_CONSTRUCTOR_ELEMENTS) {
+            return false;
+        }
+        return !requireDirect || XPathCoreBytecodeHelper.allArgsSupported(seq.items());
+    }
+
     static void emitSequenceConstructor(CodeBuilder cob, SequenceConstructorExpr seq, StylesheetConstantPool pool,
                                         int controllerSlot, int storeSlot, int contextNodeSlot) {
         List<XPathNode> items = seq.items();
@@ -334,10 +342,10 @@ final class XPathFlworBytecodeCompiler {
             return;
         }
         int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        int itemSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "builder", MethodTypeDesc.of(CD_SEQ_BUILDER), true);
         cob.astore(builderSlot);
         for (XPathNode item : items) {
-            int itemSlot = cob.allocateLocal(TypeKind.REFERENCE);
             XPathBytecodeCompiler.emitSubExpr(cob, item, pool, controllerSlot, storeSlot, contextNodeSlot);
             cob.astore(itemSlot);
             cob.aload(builderSlot);

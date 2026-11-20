@@ -40,6 +40,8 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -488,5 +490,61 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<hofSort>abc</hofSort>");
         assertThat(out).contains("<fnLookup>xy</fnLookup>");
         assertThat(out).contains("<ctxItemInClosure>a=one</ctxItemInClosure>");
+    }
+
+    @Test
+    @DisplayName("canEmitDirect guards oversized sequence, array, and map constructors beyond 250 elements")
+    void testCanEmitDirectGuardsOversizedConstructors() {
+        String seq250 = "(" + IntStream.rangeClosed(1, 250).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + ")";
+        String seq251 = "(" + IntStream.rangeClosed(1, 251).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + ")";
+        String arr250 = "[" + IntStream.rangeClosed(1, 250).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + "]";
+        String arr251 = "[" + IntStream.rangeClosed(1, 251).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + "]";
+        String map250 = "map { " + IntStream.rangeClosed(1, 250).mapToObj(i -> "'k" + i + "': " + i).collect(Collectors.joining(", ")) + " }";
+        String map251 = "map { " + IntStream.rangeClosed(1, 251).mapToObj(i -> "'k" + i + "': " + i).collect(Collectors.joining(", ")) + " }";
+
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(seq250))).isTrue();
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(seq251))).isFalse();
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(arr250))).isTrue();
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(arr251))).isFalse();
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(map250))).isTrue();
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(map251))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Compiled stylesheet evaluates oversized (500+ element) sequence, array, and map constructors without bytecode overflow")
+    void testOversizedConstructorsCompileAndExecute() throws Exception {
+        String seq500 = "(" + IntStream.rangeClosed(1, 500).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + ")";
+        String arr500 = "[" + IntStream.rangeClosed(1, 500).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + "]";
+        String map500 = "map { " + IntStream.rangeClosed(1, 500).mapToObj(i -> "'k" + i + "': " + i).collect(Collectors.joining(", ")) + " }";
+        String seqWithCurrent = "(" + IntStream.rangeClosed(1, 300).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + ", string(current()/@id))";
+
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:array="http://www.w3.org/2005/xpath-functions/array"
+                                xmlns:map="http://www.w3.org/2005/xpath-functions/map"
+                                exclude-result-prefixes="array map">
+                    <xsl:template match="/doc">
+                        <out>
+                            <seqSum><xsl:value-of select="sum(%s)"/></seqSum>
+                            <seqCount><xsl:value-of select="count(%s)"/></seqCount>
+                            <arrSize><xsl:value-of select="array:size(%s)"/></arrSize>
+                            <arrLast><xsl:value-of select="(%s)(500)"/></arrLast>
+                            <mapSize><xsl:value-of select="map:size(%s)"/></mapSize>
+                            <mapLast><xsl:value-of select="(%s)?k500"/></mapLast>
+                            <currLast><xsl:value-of select="(%s)[last()]"/></currLast>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(seq500, seq500, arr500, arr500, map500, map500, seqWithCurrent);
+
+        String out = runTransform(xslt, "<doc id=\"ok\"/>");
+        assertThat(out).contains("<seqSum>125250</seqSum>");
+        assertThat(out).contains("<seqCount>500</seqCount>");
+        assertThat(out).contains("<arrSize>500</arrSize>");
+        assertThat(out).contains("<arrLast>500</arrLast>");
+        assertThat(out).contains("<mapSize>500</mapSize>");
+        assertThat(out).contains("<mapLast>500</mapLast>");
+        assertThat(out).contains("<currLast>ok</currLast>");
     }
 }

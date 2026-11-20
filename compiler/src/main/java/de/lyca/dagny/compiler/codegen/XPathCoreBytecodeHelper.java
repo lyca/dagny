@@ -24,6 +24,8 @@ import java.lang.constant.MethodTypeDesc;
  */
 final class XPathCoreBytecodeHelper {
 
+    static final int MAX_INLINE_CONSTRUCTOR_ELEMENTS = 250;
+
     private XPathCoreBytecodeHelper() {}
 
     static boolean isSupportedLiteral(AtomicItem val) {
