@@ -40,9 +40,9 @@ class StreamingLargeFileMemoryIntegrationTest {
         // 2. Spawn child JVM with -Xmx64m executing streaming transformation
         List<String> jvmArgs = List.of(
                 "-Xmx64m",
-                "-XX:+CrashOnOutOfMemoryError"
+                "-XX:+ExitOnOutOfMemoryError"
         );
-        ProcessResult streamingResult = runChildJvm(jvmArgs, inputXml, outputXml, "streaming");
+        ProcessResult streamingResult = runChildJvm(jvmArgs, tempDir, inputXml, outputXml, "streaming");
 
         System.out.println("Streaming process output:\n" + streamingResult.output());
         assertThat(streamingResult.exitCode())
@@ -61,7 +61,7 @@ class StreamingLargeFileMemoryIntegrationTest {
 
         // 4. Negative control: Full-tree in-memory loading of the same >100MB file must fail under -Xmx64m
         Path dummyOutput = tempDir.resolve("dummy-output.xml");
-        ProcessResult fullTreeResult = runChildJvm(jvmArgs, inputXml, dummyOutput, "fulltree");
+        ProcessResult fullTreeResult = runChildJvm(jvmArgs, tempDir, inputXml, dummyOutput, "fulltree");
         System.out.println("Full-tree negative control process exit code: " + fullTreeResult.exitCode());
         assertThat(fullTreeResult.exitCode())
                 .as("Full-tree loading of >100MB XML must fail with OutOfMemoryError under -Xmx64m")
@@ -86,7 +86,7 @@ class StreamingLargeFileMemoryIntegrationTest {
         }
     }
 
-    private static ProcessResult runChildJvm(List<String> jvmArgs, Path inputXml, Path outputXml, String mode) throws Exception {
+    private static ProcessResult runChildJvm(List<String> jvmArgs, Path workingDir, Path inputXml, Path outputXml, String mode) throws Exception {
         String javaHome = System.getProperty("java.home");
         String javaBin = Path.of(javaHome, "bin", "java").toString();
         String classpath = System.getProperty("java.class.path");
@@ -102,6 +102,7 @@ class StreamingLargeFileMemoryIntegrationTest {
         command.add(mode);
 
         Process process = new ProcessBuilder(command)
+                .directory(workingDir.toFile())
                 .redirectErrorStream(true)
                 .start();
 

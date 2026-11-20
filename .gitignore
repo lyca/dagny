@@ -17,3 +17,6 @@ build
 # Local agent & environment data
 .gemini/
 .devcontainer/
+
+# JVM crash logs
+hs_err_pid*.log
