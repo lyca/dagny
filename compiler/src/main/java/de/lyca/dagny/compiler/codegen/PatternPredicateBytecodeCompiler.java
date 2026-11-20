@@ -270,7 +270,7 @@ final class PatternPredicateBytecodeCompiler {
         }
     }
 
-    private static void emitBooleanPredicateCheck(
+    static void emitBooleanPredicateCheck(
             CodeBuilder cob,
             int nodeSlot,
             XPathNode pred,

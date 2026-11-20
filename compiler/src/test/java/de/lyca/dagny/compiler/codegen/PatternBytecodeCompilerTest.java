@@ -488,4 +488,112 @@ class PatternBytecodeCompilerTest {
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
+
+    @Test
+    void testCompositeUnionIntersectExceptDotAndFilterPatternsCompileDirectly() throws Exception {
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("a | b"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("a/b | c/d"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("* except (a | b)"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("* intersect *[@flag]"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse(".[@active = 'true']"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("(a | b)[@flag = 'y']"), true)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(parse("(a | b)[1]"), true)).isFalse();
+
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    exclude-result-prefixes="xs">
+                    <xsl:template match="/">
+                        <out>
+                            <a><xsl:apply-templates select="root/g1/*"/></a>
+                            <b><xsl:apply-templates select="root/g2/*" mode="m2"/></b>
+                            <c><xsl:apply-templates select="root/g3/*, 42, 'hi'" mode="m3"/></c>
+                            <d><xsl:apply-templates select="root/g4/*" mode="m4"/></d>
+                        </out>
+                    </xsl:template>
+                    <!-- Unions & path unions inside parenthesized filter and except -->
+                    <xsl:template match="p/a | q/b">[PQ:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match="a | b" priority="-1">[AB:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match="(x | y)[@flag = 'y']" priority="1">[XY-Y:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <!-- Except & intersect -->
+                    <xsl:template match="* except (header | footer)" mode="m2">[KEEP:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match="header | footer" mode="m2" priority="-1">[DROP:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match="* intersect *[@flag]" priority="2" mode="m2">[BOTH:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <!-- Dot patterns on nodes and atomic items -->
+                    <xsl:template match=".[@active = 'true']" mode="m3">[DOT-ACT:<xsl:value-of select="local-name()"/>]</xsl:template>
+                    <xsl:template match=".[. instance of xs:integer]" mode="m3" priority="1">[INT:<xsl:value-of select="."/>]</xsl:template>
+                    <xsl:template match="." mode="m3" priority="-2">[DOT:<xsl:value-of select="."/>]</xsl:template>
+                    <!-- Parenthesized union with attributes -->
+                    <xsl:template match="(a | b)[@flag]" mode="m4">[F:<xsl:value-of select="local-name()"/>]</xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestCompositePatterns");
+        ClassModel model = ClassFile.of().parse(bytes);
+
+        for (MethodModel method : model.methods()) {
+            String name = method.methodName().stringValue();
+            if (name.startsWith("applyTemplates_")) {
+                method.findAttribute(java.lang.classfile.Attributes.code()).ifPresent((CodeModel code) -> {
+                    for (var element : code) {
+                        if (element instanceof InvokeInstruction inv
+                                && "matchesPattern".equals(inv.name().stringValue())) {
+                            throw new AssertionError("Unexpected call to matchesPattern in composite-compiled method " + name);
+                        }
+                    }
+                });
+            }
+        }
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        String xml = """
+                <root>
+                    <g1><a/><b/><p><a/></p><q><b/></q><x flag='y'/><y flag='n'/></g1>
+                    <g2><header/><body/><flaggy flag='1'/><footer flag='1'/></g2>
+                    <g3><item active='true'>A</item><item>B</item></g3>
+                    <g4><a flag='1'/><b/><c flag='1'/></g4>
+                </root>
+                """;
+        StringWriter writer = new StringWriter();
+        compiled.transform(new XmlTreeLoader().load(new StringReader(xml)), new XmlSerializer(writer));
+        assertThat(writer.toString()).endsWith(
+                "<out>"
+                + "<a>[AB:a][AB:b][PQ:a][PQ:b][XY-Y:x]</a>"
+                + "<b>[DROP:header][KEEP:body][BOTH:flaggy][BOTH:footer]</b>"
+                + "<c>[DOT-ACT:item][DOT:B][INT:42][DOT:hi]</c>"
+                + "<d>[F:a]</d>"
+                + "</out>");
+    }
+
+    @Test
+    void testPositionalUnionPatternFallsBackSafely() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:apply-templates select="root/*"/></out></xsl:template>
+                    <xsl:template match="(a | b)[1]" priority="2">[FIRST:<xsl:value-of select="local-name()"/>:<xsl:value-of select="@n"/>]</xsl:template>
+                    <xsl:template match="a | b">[OTHER:<xsl:value-of select="local-name()"/>:<xsl:value-of select="@n"/>]</xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        byte[] bytes = new BytecodeCompiler().generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestPosUnionFallback");
+        ClassModel model = ClassFile.of().parse(bytes);
+        boolean sawFallback = false;
+        for (MethodModel method : model.methods()) {
+            if (method.methodName().stringValue().startsWith("applyTemplates_")) {
+                var codeOpt = method.findAttribute(java.lang.classfile.Attributes.code());
+                if (codeOpt.isPresent()) {
+                    for (var element : codeOpt.get()) {
+                        if (element instanceof InvokeInstruction inv
+                                && "matchesPattern".equals(inv.name().stringValue())) {
+                            sawFallback = true;
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(sawFallback).isTrue();
+    }
 }

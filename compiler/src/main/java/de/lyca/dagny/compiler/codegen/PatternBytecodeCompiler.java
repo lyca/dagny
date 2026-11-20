@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
 import de.lyca.dagny.compiler.xpath.ast.KindTest;
 import de.lyca.dagny.compiler.xpath.ast.NameTest;
@@ -101,6 +102,9 @@ final class PatternBytecodeCompiler {
         if (unwrapped == null) {
             return false;
         }
+        if (unwrapped instanceof ContextItemExpr) {
+            return true;
+        }
         if (unwrapped instanceof WildcardExpr) {
             return expectedKind == NodeKind.ELEMENT;
         }
@@ -137,6 +141,18 @@ final class PatternBytecodeCompiler {
             case NodeKind.NAMESPACE -> (axis == Axis.NAMESPACE || axis == Axis.SELF)
                     && (kt.kind() == NodeKind.NAMESPACE || kt.kind() == NodeKind.ANY) && kt.name() == null;
             default -> false;
+        };
+    }
+
+    static boolean canEmitDirectPatternMatch(XPathNode patternAst, boolean hasConstantPool) {
+        XPathNode unwrapped = unwrapEmptyFilters(patternAst);
+        return switch (unwrapped) {
+            case null -> false;
+            case WildcardExpr _ -> true;
+            case StepExpr step -> isSupportedStepChain(List.of(step), hasConstantPool);
+            case PathExpr path when path.initialExpr() == null ->
+                    path.steps().isEmpty() ? path.isAbsolute() : isSupportedStepChain(path.steps(), hasConstantPool);
+            default -> PatternCompositeBytecodeCompiler.canEmitCompositePatternMatch(unwrapped, hasConstantPool);
         };
     }
 
@@ -211,7 +227,8 @@ final class PatternBytecodeCompiler {
                 return true;
             }
         } else {
-            return false;
+            return PatternCompositeBytecodeCompiler.tryEmitCompositePatternMatch(
+                    cob, unwrapped, dispatchKind, inFingerprintBucket, nextRuleLabel, cdNodeStore, constantPool);
         }
 
         if (!isSupportedStepChain(steps, constantPool != null)) {
@@ -236,7 +253,7 @@ final class PatternBytecodeCompiler {
         return true;
     }
 
-    private static void guardStoreAndNode(CodeBuilder cob, byte dispatchKind, Label nextRuleLabel) {
+    static void guardStoreAndNode(CodeBuilder cob, byte dispatchKind, Label nextRuleLabel) {
         if (dispatchKind == NodeKind.ANY) {
             cob.aload(2);
             cob.iload(3);
