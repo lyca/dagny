@@ -29,6 +29,8 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -38,6 +40,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -67,6 +70,37 @@ class XPathPrimitiveBytecodeCompilerTest {
         MethodHandle mh = lookup.findStatic(lookup.lookupClass(), "eval",
                 MethodType.methodType(Sequence.class, Controller.class, NodeStore.class, int.class));
         return new CompiledExpr(bytes, mh);
+    }
+
+    private record CompiledTest(byte[] bytecode, MethodHandle testHandle) {
+        boolean eval(Controller ctrl, NodeStore store, int contextNode) throws Throwable {
+            return (boolean) testHandle.invokeExact(ctrl, store, contextNode);
+        }
+    }
+
+    private CompiledTest compileTestExpr(XPathNode expr) throws Throwable {
+        MethodTypeDesc mtd = MethodTypeDesc.of(
+                ConstantDescs.CD_boolean,
+                XPathBytecodeCompiler.CD_CONTROLLER,
+                XPathBytecodeCompiler.CD_NODE_STORE,
+                ConstantDescs.CD_int);
+        byte[] bytes = ClassFile.of().build(
+                ClassDesc.of("de.lyca.dagny.compiler.codegen.GeneratedPrimitiveTestExpr"),
+                clb -> clb.withMethod("test", mtd, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, mb ->
+                        mb.withCode(cob -> {
+                            XPathBytecodeCompiler.emitTest(cob, expr, null, 0, 1, 2);
+                            cob.ireturn();
+                        })));
+        MethodHandles.Lookup lookup = MethodHandles.lookup().defineHiddenClass(bytes, true);
+        MethodHandle mh = lookup.findStatic(lookup.lookupClass(), "test",
+                MethodType.methodType(boolean.class, Controller.class, NodeStore.class, int.class));
+        return new CompiledTest(bytes, mh);
+    }
+
+    private boolean containsOpcode(byte[] bytes, Opcode opcode) {
+        ClassModel cm = ClassFile.of().parse(bytes);
+        return cm.methods().stream().anyMatch(m -> m.code().map(c -> c.elementStream().anyMatch(
+                ce -> ce instanceof OperatorInstruction oi && oi.opcode() == opcode)).orElse(false));
     }
 
     private List<String> invokedMethods(byte[] bytes) {
@@ -228,5 +262,99 @@ class XPathPrimitiveBytecodeCompilerTest {
         assertThat(out).contains("<n pos=\"2\" rem=\"2\"></n>");
         assertThat(out).contains("<n pos=\"3\" rem=\"1\"></n>");
         assertThat(out).contains("<n pos=\"4\" rem=\"0\"></n>");
+    }
+
+    @Test
+    @DisplayName("canEmitLongComparison matches all 12 integer comparison operators")
+    void testCanEmitLongComparisonClassification() {
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("position() = 1"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("position() < last()"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("count(item) > 0"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("(1 + 2 * 3) eq 7"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("count(current()) = 1"), null)).isFalse();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLongComparison(
+                (BinaryExpr) XPathParser.parse("'a' = 'b'"), null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("emitTest emits direct lcmp bytecode with zero BooleanValue/IntegerValue boxing")
+    void testDirectLcmpEmitTestAndValueComparison() throws Throwable {
+        List<BinaryOp> ops = List.of(
+                BinaryOp.EQ, BinaryOp.NE, BinaryOp.LT, BinaryOp.LE, BinaryOp.GT, BinaryOp.GE,
+                BinaryOp.EQ_V, BinaryOp.NE_V, BinaryOp.LT_V, BinaryOp.LE_V, BinaryOp.GT_V, BinaryOp.GE_V);
+        Controller ctrl = new Controller();
+        for (BinaryOp op : ops) {
+            BinaryExpr eqExpr = new BinaryExpr(op, new LiteralExpr(IntegerValue.of(5L)), new LiteralExpr(IntegerValue.of(5L)));
+            BinaryExpr ltExpr = new BinaryExpr(op, new LiteralExpr(IntegerValue.of(3L)), new LiteralExpr(IntegerValue.of(5L)));
+            BinaryExpr gtExpr = new BinaryExpr(op, new LiteralExpr(IntegerValue.of(7L)), new LiteralExpr(IntegerValue.of(5L)));
+            CompiledTest ceq = compileTestExpr(eqExpr);
+            CompiledTest clt = compileTestExpr(ltExpr);
+            CompiledTest cgt = compileTestExpr(gtExpr);
+
+            assertThat(containsOpcode(ceq.bytecode(), Opcode.LCMP)).isTrue();
+            assertThat(invokedMethods(ceq.bytecode())).isEmpty();
+
+            boolean expEq = op == BinaryOp.EQ || op == BinaryOp.EQ_V || op == BinaryOp.LE || op == BinaryOp.LE_V || op == BinaryOp.GE || op == BinaryOp.GE_V;
+            boolean expLt = op == BinaryOp.NE || op == BinaryOp.NE_V || op == BinaryOp.LT || op == BinaryOp.LT_V || op == BinaryOp.LE || op == BinaryOp.LE_V;
+            boolean expGt = op == BinaryOp.NE || op == BinaryOp.NE_V || op == BinaryOp.GT || op == BinaryOp.GT_V || op == BinaryOp.GE || op == BinaryOp.GE_V;
+            assertThat(ceq.eval(ctrl, null, -1)).isEqualTo(expEq);
+            assertThat(clt.eval(ctrl, null, -1)).isEqualTo(expLt);
+            assertThat(cgt.eval(ctrl, null, -1)).isEqualTo(expGt);
+        }
+
+        // Verify position() < last() in emitTest and (1 + 2 * 3) eq 7 as boxed BooleanValue
+        CompiledTest posLtLast = compileTestExpr(XPathParser.parse("position() < last()"));
+        assertThat(containsOpcode(posLtLast.bytecode(), Opcode.LCMP)).isTrue();
+        assertThat(invokedMethods(posLtLast.bytecode())).noneMatch(c -> c.contains("TransformRuntime") || c.contains("BooleanValue") || c.contains("IntegerValue"));
+        ctrl.pushIteration(1, 3, IntegerValue.ONE);
+        try {
+            assertThat(posLtLast.eval(ctrl, null, -1)).isTrue();
+        } finally {
+            ctrl.popIteration();
+        }
+
+        CompiledExpr boxedCmp = compileDirectExpr(XPathParser.parse("(1 + 2 * 3) eq 7"));
+        assertThat(boxedCmp.eval(ctrl, null, -1)).isEqualTo(BooleanValue.TRUE);
+        assertThat(containsOpcode(boxedCmp.bytecode(), Opcode.LCMP)).isTrue();
+        assertThat(invokedMethods(boxedCmp.bytecode())).noneMatch(c -> c.contains("IntegerValue") || c.contains("TransformRuntime"));
+        assertThat(invokedMethods(boxedCmp.bytecode()).stream().filter(c -> c.equals("de/lyca/dagny/runtime/xdm/BooleanValue#of")).count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Full XSLT stylesheet evaluates integer comparisons in xsl:if, predicates, and xsl:sequence")
+    void testStylesheetExecutionWithLcmpComparisons() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/root">
+                        <out>
+                            <xsl:if test="count(item) > 0">
+                                <hasItems/>
+                            </xsl:if>
+                            <xsl:if test="(1 + 2 * 3) eq 7">
+                                <mathOk/>
+                            </xsl:if>
+                            <seq><xsl:sequence select="1 + 1 = 2"/></seq>
+                            <xsl:for-each select="item">
+                                <item first="{position() = 1}" notLast="{position() &lt; last()}"/>
+                            </xsl:for-each>
+                            <filtered><xsl:value-of select="count(item[position() &lt; last()])"/></filtered>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<root><item/><item/><item/></root>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<hasItems></hasItems>");
+        assertThat(out).contains("<mathOk></mathOk>");
+        assertThat(out).contains("<seq>true</seq>");
+        assertThat(out).contains("<item first=\"true\" notLast=\"true\"></item>");
+        assertThat(out).contains("<item first=\"false\" notLast=\"true\"></item>");
+        assertThat(out).contains("<item first=\"false\" notLast=\"false\"></item>");
+        assertThat(out).contains("<filtered>2</filtered>");
     }
 }

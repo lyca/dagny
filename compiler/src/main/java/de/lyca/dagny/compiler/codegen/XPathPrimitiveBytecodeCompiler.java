@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -34,6 +35,8 @@ final class XPathPrimitiveBytecodeCompiler {
             MethodTypeDesc.of(ConstantDescs.CD_long, XPathBytecodeCompiler.CD_SEQUENCE);
     private static final MethodTypeDesc MTD_BOX_LONG =
             MethodTypeDesc.of(XPathBytecodeCompiler.CD_INTEGER_VALUE, ConstantDescs.CD_long);
+    private static final MethodTypeDesc MTD_BOX_BOOLEAN =
+            MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean);
 
     private XPathPrimitiveBytecodeCompiler() {}
 
@@ -50,6 +53,20 @@ final class XPathPrimitiveBytecodeCompiler {
                 && canEmitLong(unary, pool)) {
             emitLong(cob, unary, pool, controllerSlot, storeSlot, contextNodeSlot);
             cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of", MTD_BOX_LONG);
+            return true;
+        }
+        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool)) {
+            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of", MTD_BOX_BOOLEAN);
+            return true;
+        }
+        return false;
+    }
+
+    static boolean tryEmitTest(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                               int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool)) {
+            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
             return true;
         }
         return false;
@@ -69,6 +86,14 @@ final class XPathPrimitiveBytecodeCompiler {
                     && canEmitLong(bin.right(), pool);
             default -> false;
         };
+    }
+
+    static boolean canEmitLongComparison(BinaryExpr bin, StylesheetConstantPool pool) {
+        return bin != null
+                && isComparisonOp(bin.op())
+                && !XPathAstAnalysis.containsCurrentCall(bin)
+                && canEmitLong(bin.left(), pool)
+                && canEmitLong(bin.right(), pool);
     }
 
     static void emitLong(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
@@ -103,6 +128,35 @@ final class XPathPrimitiveBytecodeCompiler {
             }
             default -> throw new IllegalArgumentException("Cannot emit unboxed long for AST node: " + node);
         }
+    }
+
+    static void emitLongComparisonTest(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
+                                       int controllerSlot, int storeSlot, int contextNodeSlot) {
+        int leftSlot = cob.allocateLocal(TypeKind.LONG);
+        emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.lstore(leftSlot);
+        int rightSlot = cob.allocateLocal(TypeKind.LONG);
+        emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        cob.lstore(rightSlot);
+        cob.lload(leftSlot);
+        cob.lload(rightSlot);
+        cob.lcmp();
+        Label trueLabel = cob.newLabel();
+        Label endLabel = cob.newLabel();
+        switch (bin.op()) {
+            case EQ, EQ_V -> cob.ifeq(trueLabel);
+            case NE, NE_V -> cob.ifne(trueLabel);
+            case LT, LT_V -> cob.iflt(trueLabel);
+            case LE, LE_V -> cob.ifle(trueLabel);
+            case GT, GT_V -> cob.ifgt(trueLabel);
+            case GE, GE_V -> cob.ifge(trueLabel);
+            default -> throw new IllegalArgumentException("Unsupported comparison op: " + bin.op());
+        }
+        cob.iconst_0();
+        cob.goto_(endLabel);
+        cob.labelBinding(trueLabel);
+        cob.iconst_1();
+        cob.labelBinding(endLabel);
     }
 
     private static boolean canEmitLongFunction(FunctionCallExpr fn, StylesheetConstantPool pool) {
@@ -148,6 +202,14 @@ final class XPathPrimitiveBytecodeCompiler {
     private static boolean isLongArithmeticOp(BinaryOp op) {
         return switch (op) {
             case PLUS, MINUS, MULTIPLY, IDIV, MOD -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean isComparisonOp(BinaryOp op) {
+        return switch (op) {
+            case EQ, NE, LT, LE, GT, GE,
+                 EQ_V, NE_V, LT_V, LE_V, GT_V, GE_V -> true;
             default -> false;
         };
     }

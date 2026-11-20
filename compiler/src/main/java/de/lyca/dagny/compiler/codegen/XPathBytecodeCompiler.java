@@ -427,6 +427,9 @@ public final class XPathBytecodeCompiler {
             XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
+        if (XPathPrimitiveBytecodeCompiler.tryEmitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
+        }
         if (node instanceof IfExpr ifExpr && (pool != null || canEmitDirect(ifExpr))
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
             Label elseLabel = cob.newLabel();
