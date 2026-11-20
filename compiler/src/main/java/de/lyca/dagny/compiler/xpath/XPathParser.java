@@ -95,12 +95,78 @@ public final class XPathParser {
         return sb.toString();
     }
 
+    static String normalizeUnfoldedFunctionRefs(String xpathExpr) {
+        if (xpathExpr == null || !xpathExpr.contains("unfolded:literal")) {
+            return xpathExpr;
+        }
+        final String prefix = "unfolded:literal(";
+        int len = xpathExpr.length();
+        StringBuilder sb = null;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        for (int i = 0; i < len; i++) {
+            char ch = xpathExpr.charAt(i);
+            char next = (i + 1 < len) ? xpathExpr.charAt(i + 1) : '\0';
+            if (inSingleQuote) {
+                if (sb != null) sb.append(ch);
+                if (ch == '\'') {
+                    if (next == '\'') {
+                        if (sb != null) sb.append(next);
+                        i++;
+                    } else {
+                        inSingleQuote = false;
+                    }
+                }
+            } else if (inDoubleQuote) {
+                if (sb != null) sb.append(ch);
+                if (ch == '"') {
+                    if (next == '"') {
+                        if (sb != null) sb.append(next);
+                        i++;
+                    } else {
+                        inDoubleQuote = false;
+                    }
+                }
+            } else if (ch == '\'') {
+                inSingleQuote = true;
+                if (sb != null) sb.append(ch);
+            } else if (ch == '"') {
+                inDoubleQuote = true;
+                if (sb != null) sb.append(ch);
+            } else if (ch == '#') {
+                int j = i + 1;
+                while (j < len && Character.isWhitespace(xpathExpr.charAt(j))) j++;
+                if (xpathExpr.startsWith(prefix, j)) {
+                    j += prefix.length();
+                    while (j < len && Character.isWhitespace(xpathExpr.charAt(j))) j++;
+                    int digitsStart = j;
+                    while (j < len && xpathExpr.charAt(j) >= '0' && xpathExpr.charAt(j) <= '9') j++;
+                    int digitsEnd = j;
+                    while (j < len && Character.isWhitespace(xpathExpr.charAt(j))) j++;
+                    if (digitsEnd > digitsStart && j < len && xpathExpr.charAt(j) == ')') {
+                        if (sb == null) {
+                            sb = new StringBuilder(len);
+                            sb.append(xpathExpr, 0, i);
+                        }
+                        sb.append('#').append(xpathExpr, digitsStart, digitsEnd);
+                        i = j;
+                        continue;
+                    }
+                }
+                if (sb != null) sb.append(ch);
+            } else {
+                if (sb != null) sb.append(ch);
+            }
+        }
+        return sb != null ? sb.toString() : xpathExpr;
+    }
+
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
         return parse(xpathExpr, defaultElementNamespace, null);
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
-        final String exprStr = stripComments(xpathExpr);
+        final String exprStr = normalizeUnfoldedFunctionRefs(stripComments(xpathExpr));
         CharStream input = CharStreams.fromString(exprStr);
         XPath31Lexer lexer = new XPath31Lexer(input);
         lexer.removeErrorListeners();
