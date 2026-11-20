@@ -313,6 +313,9 @@ public final class XPathBytecodeCompiler {
             XPathTypeBytecodeCompiler.emitCastable(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
+        if (XPathPrimitiveBytecodeCompiler.tryEmitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
+        }
         if (node instanceof UnaryExpr unary && (pool != null || canEmitDirect(unary))) {
             int opSlot = cob.allocateLocal(TypeKind.REFERENCE);
             emitSubExpr(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot);

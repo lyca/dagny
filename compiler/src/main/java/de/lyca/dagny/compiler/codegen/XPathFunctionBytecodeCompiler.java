@@ -281,7 +281,7 @@ final class XPathFunctionBytecodeCompiler {
                 && tryEmitFunctionTest(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot);
     }
 
-    private static String effectiveUri(FunctionCallExpr fn) {
+    static String effectiveUri(FunctionCallExpr fn) {
         String ns = fn.namespaceUri();
         if (ns != null && !ns.isEmpty()) {
             String norm = FunctionRegistry.normalizeUri(ns);
