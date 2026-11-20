@@ -1,0 +1,395 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xslt.model.*;
+
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.SwitchCase;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Emits template body methods ({@code template_N}), {@code applyTemplatesWithSelect},
+ * and indexed body dispatchers ({@code invokeTemplate}, {@code invokeForEachBody},
+ * {@code invokeIterateBody}, {@code invokeIterateOnCompletion}).
+ */
+final class TemplateBodyBytecodeCompiler {
+
+    private TemplateBodyBytecodeCompiler() {}
+
+    static void emitTemplateMethods(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            String className,
+            MethodTypeDesc templateType,
+            ClassDesc cdController,
+            ClassDesc cdNodeStore,
+            ClassDesc cdXmlSerializer,
+            ClassDesc cdCharSequence,
+            ClassDesc cdHelper,
+            ClassDesc cdXPathNode,
+            ClassDesc cdAvt,
+            StylesheetConstantPool constantPool,
+            Stylesheet stylesheet,
+            Map<Integer, Integer> originalIndexToRank,
+            Map<ForEachInstruction, Integer> forEachIndexMap,
+            Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+            Map<IterateInstruction, Integer> iterateIndexMap,
+            Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+            MethodTypeDesc analyzeStringType,
+            Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+            Map<String, String> namedTemplateMethodMap,
+            CompilationContext ctx,
+            ChunkManager chunkManager
+    ) {
+        for (int i = 0; i < stylesheet.templates().size(); i++) {
+            final int tmplIdx = i;
+            TemplateRule rule = stylesheet.templates().get(i);
+            int ruleRank = originalIndexToRank.getOrDefault(i, -1);
+            clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
+                    cob.loadConstant(rule.name() != null ? rule.name() : "");
+                    cob.invokestatic(cdHelper, "throwAbstractTemplateError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    cob.return_();
+                    return;
+                }
+                cob.aload(1);
+                cob.iload(3);
+                cob.loadConstant(rule.importPrecedence());
+                cob.loadConstant(rule.minImportPrecedence());
+                cob.loadConstant(ruleRank);
+                cob.loadConstant(rule.declarationId());
+                cob.loadConstant(rule.priority());
+                if (rule.asType() != null) {
+                    cob.loadConstant(rule.asType().toString());
+                } else {
+                    cob.aconst_null();
+                }
+                cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, ConstantDescs.CD_String));
+                if (rule.backwardsCompatible()) {
+                    cob.iconst_1();
+                    cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                }
+                if (rule.contextItemAbsent()) {
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (rule.defaultCollation() != null) {
+                    cob.loadConstant(rule.defaultCollation());
+                    cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                if (rule.declaringStylesheet() != null) {
+                    cob.loadConstant(className);
+                    cob.loadConstant(tmplIdx);
+                    cob.aload(1);
+                    cob.invokestatic(cdHelper, "pushTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
+                }
+                if (rule.baseUri() != null) {
+                    cob.loadConstant(rule.baseUri());
+                    cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                int oldTmplSer = -1;
+                if (rule.asType() != null) {
+                    oldTmplSer = cob.allocateLocal(TypeKind.REFERENCE);
+                    cob.aload(4);
+                    cob.astore(oldTmplSer);
+                    cob.loadConstant(1);
+                    cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
+                    cob.astore(4);
+                }
+                boolean needsContextValidation = rule.contextItemAs() != null || "required".equals(rule.contextItemUse());
+                boolean hasBody = rule.body() != null && !rule.body().isEmpty();
+                if (needsContextValidation || rule.asType() != null || hasBody) {
+                    final int finalOldTmplSer = oldTmplSer;
+                    cob.trying(tryBlock -> {
+                        if (needsContextValidation) {
+                            tryBlock.aload(1); // controller
+                            tryBlock.aload(2); // store
+                            tryBlock.iload(3); // contextNode
+                            if (rule.contextItemAs() != null) {
+                                tryBlock.loadConstant(rule.contextItemAs());
+                            } else {
+                                tryBlock.aconst_null();
+                            }
+                            tryBlock.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
+                            tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
+                            tryBlock.nop();
+                        }
+                        InstructionBytecodeCompiler.emitInstructions(
+                                tryBlock, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer,
+                                cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
+                                forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
+                                analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                                stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                        );
+                        if (rule.asType() != null) {
+                            tryBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            tryBlock.aload(1);
+                            tryBlock.aload(4);
+                            tryBlock.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                            tryBlock.aload(finalOldTmplSer);
+                            tryBlock.astore(4);
+                        }
+                    }, catches -> catches.catchingAll(catchBlock -> {
+                        int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
+                        catchBlock.astore(exSlot);
+                        if (rule.asType() != null) {
+                            catchBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
+                        if (rule.baseUri() != null) {
+                            catchBlock.loadConstant(rule.baseUri());
+                            catchBlock.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        }
+                        if (rule.defaultCollation() != null) {
+                            catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
+                        if (rule.contextItemAbsent()) {
+                            catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
+                        if (rule.backwardsCompatible()) {
+                            catchBlock.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        }
+                        if (rule.declaringStylesheet() != null) {
+                            catchBlock.aload(1);
+                            catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                        }
+                        catchBlock.aload(1);
+                        catchBlock.invokestatic(cdHelper, "abortTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                        catchBlock.aload(exSlot);
+                        catchBlock.athrow();
+                    }));
+                }
+                if (rule.baseUri() != null) {
+                    cob.loadConstant(rule.baseUri());
+                    cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                }
+                if (rule.defaultCollation() != null) {
+                    cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (rule.contextItemAbsent()) {
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (rule.backwardsCompatible()) {
+                    cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                }
+                if (rule.declaringStylesheet() != null) {
+                    cob.aload(1);
+                    cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                }
+                cob.aload(1);
+                cob.aload(4);
+                cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                cob.return_();
+            });
+        }
+    }
+
+    static void emitApplyTemplatesWithSelect(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            MethodTypeDesc applyTemplatesSelectType,
+            MethodTypeDesc applyTemplatesSelectWithoutCtrlType,
+            MethodTypeDesc applyTemplatesType,
+            ClassDesc cdStreamingDispatcher,
+            ClassDesc cdCompiledStylesheet,
+            ClassDesc cdController,
+            ClassDesc cdNodeStore,
+            ClassDesc cdXPathNode,
+            ClassDesc cdHelper
+    ) {
+        // Synthesize applyTemplatesWithSelect(Controller, NodeStore, int, Object, String, XmlSerializer)V
+        clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
+            Label lNonStreamingAts = cob.newLabel();
+            cob.aload(1); // controller
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.invokestatic(cdStreamingDispatcher, "isStreaming", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController, cdNodeStore, ConstantDescs.CD_int));
+            cob.ifeq(lNonStreamingAts);
+
+            cob.aload(0); // this
+            cob.aload(1); // controller
+            cob.aload(4); // select
+            cob.aload(5); // mode
+            cob.aload(6); // serializer
+            cob.invokestatic(cdStreamingDispatcher, "dispatchApplyTemplates", MethodTypeDesc.of(
+                    ConstantDescs.CD_void,
+                    cdCompiledStylesheet, cdController, ConstantDescs.CD_Object, ConstantDescs.CD_String, MethodDescriptors.CD_XML_SERIALIZER
+            ));
+            cob.return_();
+
+            cob.labelBinding(lNonStreamingAts);
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+            cob.astore(2); // resolved store
+            cob.iload(3); // contextNode
+            cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+            cob.istore(3); // resolved contextNode
+
+            cob.aload(2); // store
+            cob.iload(3); // contextNode
+            cob.aload(4); // select
+            cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+            cob.astore(7); // nodes array in slot 7
+
+            cob.iconst_0();
+            cob.istore(8);
+
+            Label loopCheck = cob.newLabel();
+            Label loopBody = cob.newLabel();
+
+            cob.goto_(loopCheck);
+
+            cob.labelBinding(loopBody);
+            cob.iload(8);
+            cob.iconst_1();
+            cob.iadd();
+            cob.aload(7);
+            cob.arraylength();
+            cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+
+            cob.aload(0); // this
+            cob.aload(1); // controller
+            cob.aload(2); // store
+            cob.aload(7); // nodes
+            cob.iload(8); // i
+            cob.iaload(); // nodes[i]
+            cob.aload(5); // mode
+            cob.aload(6); // serializer
+            cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
+
+            cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+
+            cob.iinc(8, 1);
+
+            cob.labelBinding(loopCheck);
+            cob.iload(8); // i
+            cob.aload(7); // nodes
+            cob.arraylength();
+            cob.if_icmplt(loopBody);
+
+            cob.return_();
+        });
+
+        // Delegating overload: applyTemplatesWithSelect(NodeStore, int, Object, String, XmlSerializer)
+        clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectWithoutCtrlType, ClassFile.ACC_PUBLIC, cob -> {
+            cob.aload(0);
+            cob.aconst_null();
+            cob.aload(1);
+            cob.iload(2);
+            cob.aload(3);
+            cob.aload(4);
+            cob.aload(5);
+            cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+            cob.return_();
+        });
+    }
+
+    static void emitBodyDispatchers(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            MethodTypeDesc templateType,
+            ClassDesc cdController,
+            ClassDesc cdNodeStore,
+            ClassDesc cdXmlSerializer,
+            List<ForEachInstruction> forEachList,
+            List<IterateInstruction> iterateList,
+            Stylesheet stylesheet
+    ) {
+        MethodTypeDesc dispatchType = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeForEachBody", "forEachBody_", forEachList.size());
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeIterateBody", "iterateBody_", iterateList.size());
+
+        // Synthesize invokeIterateOnCompletion
+        clb.withMethodBody("invokeIterateOnCompletion", dispatchType, ClassFile.ACC_PUBLIC, cob -> {
+            List<Integer> onCompIndices = new ArrayList<>();
+            for (int i = 0; i < iterateList.size(); i++) {
+                if (iterateList.get(i).onCompletion() != null) {
+                    onCompIndices.add(i);
+                }
+            }
+            if (onCompIndices.isEmpty()) {
+                cob.return_();
+                return;
+            }
+            for (int idx : onCompIndices) {
+                Label next = cob.newLabel();
+                cob.iload(1);
+                cob.loadConstant(idx);
+                cob.if_icmpne(next);
+                cob.aload(0); // this
+                cob.aload(2); // controller
+                cob.aload(3); // store
+                cob.iload(4); // contextNode
+                cob.aload(5); // serializer
+                cob.invokevirtual(thisClass, "iterateOnCompletion_" + idx, templateType);
+                cob.return_();
+                cob.labelBinding(next);
+            }
+            cob.return_();
+        });
+
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeTemplate", "template_", stylesheet.templates().size());
+    }
+
+    private static void emitIndexedSwitchDispatcher(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            MethodTypeDesc dispatchType,
+            MethodTypeDesc templateType,
+            String methodName,
+            String targetPrefix,
+            int count
+    ) {
+        clb.withMethodBody(methodName, dispatchType, ClassFile.ACC_PUBLIC, cob -> {
+            if (count == 0) {
+                cob.return_();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1); // index
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0); // this
+                cob.aload(2); // controller
+                cob.aload(3); // store
+                cob.iload(4); // contextNode
+                cob.aload(5); // serializer
+                cob.invokevirtual(thisClass, targetPrefix + i, templateType);
+                cob.return_();
+            }
+            cob.labelBinding(defLabel);
+            cob.return_();
+        });
+    }
+
+    private static boolean definitelyEmitsBytecode(List<XsltInstruction> instructions) {
+        if (instructions == null || instructions.isEmpty()) {
+            return false;
+        }
+        for (XsltInstruction inst : instructions) {
+            if (!(inst instanceof IfInstruction
+                    || inst instanceof FallbackInstruction
+                    || inst instanceof SourceDocumentInstruction
+                    || inst instanceof ForkInstruction)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

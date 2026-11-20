@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
 import de.lyca.dagny.compiler.xslt.model.EvaluateInstruction;
@@ -20,15 +21,19 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Compiles {@code <xsl:function>} declarations into direct {@code Sequence}-returning JVM bytecode methods
- * ({@code public Sequence function_N(Controller, Sequence[])}) without {@code StringWriter} capture.
+ * Compiles {@code <xsl:function>} declarations and inline XPath function expressions
+ * into direct {@code Sequence}-returning JVM bytecode methods
+ * ({@code public Sequence function_N(Controller, Sequence[])} and {@code invokeFunction}/{@code invokeInlineFunction}).
  */
 final class FunctionBytecodeCompiler {
 
@@ -78,6 +83,87 @@ final class FunctionBytecodeCompiler {
             clb.withMethodBody("function_" + fnIdx, MethodDescriptors.MTD_FUNCTION, ClassFile.ACC_PUBLIC, cob ->
                     emitFunctionMethodBody(cob, thisClass, cdHelper, constantPool, stylesheet, fn, fnIdx, isSingleSelectSequence));
         }
+    }
+
+    static void emitInvokeFunctionMethod(ClassBuilder clb, ClassDesc thisClass, Stylesheet stylesheet) {
+        clb.withMethodBody("invokeFunction", MethodDescriptors.MTD_INVOKE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
+            int count = stylesheet.functions().size();
+            if (count == 0) {
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1); // index
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0); // this
+                cob.aload(2); // controller
+                cob.aload(3); // args (Sequence[])
+                cob.invokevirtual(thisClass, "function_" + i, MethodDescriptors.MTD_FUNCTION);
+                cob.areturn();
+            }
+            cob.labelBinding(defLabel);
+            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+            cob.areturn();
+        });
+    }
+
+    static int emitPendingInlineFunctions(ClassBuilder clb, StylesheetConstantPool constantPool, int processedInline) {
+        while (processedInline < constantPool.inlineFunctionCount()) {
+            int fnIdx = processedInline++;
+            InlineFunctionExpr ife = constantPool.inlineFunctionAt(fnIdx);
+            clb.withMethodBody("inlineFn_" + fnIdx, MethodDescriptors.MTD_INLINE_FUNCTION, ClassFile.ACC_PRIVATE, cob -> {
+                int storeSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                cob.aconst_null();
+                cob.astore(storeSlot);
+                int contextNodeSlot = cob.allocateLocal(TypeKind.INT);
+                cob.iconst_m1();
+                cob.istore(contextNodeSlot);
+                XPathBytecodeCompiler.emitXPathEvaluation(cob, ife.body(), constantPool, 1, storeSlot, contextNodeSlot);
+                cob.areturn();
+            });
+        }
+        return processedInline;
+    }
+
+    static void emitInvokeInlineFunctionMethod(ClassBuilder clb, ClassDesc thisClass, StylesheetConstantPool constantPool) {
+        clb.withMethodBody("invokeInlineFunction", MethodDescriptors.MTD_INVOKE_INLINE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
+            int count = constantPool.inlineFunctionCount();
+            if (count == 0) {
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1); // index
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0); // this
+                cob.aload(2); // controller
+                cob.invokevirtual(thisClass, "inlineFn_" + i, MethodDescriptors.MTD_INLINE_FUNCTION);
+                cob.areturn();
+            }
+            cob.labelBinding(defLabel);
+            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+            cob.areturn();
+        });
     }
 
     private static void emitFunctionMethodBody(

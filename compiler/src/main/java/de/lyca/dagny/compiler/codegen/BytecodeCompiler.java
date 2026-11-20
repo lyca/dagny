@@ -1,59 +1,26 @@
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.runtime.transform.Executable;
-import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
-import de.lyca.dagny.runtime.transform.StaticContext;
-import de.lyca.dagny.runtime.transform.Controller;
-import de.lyca.dagny.runtime.error.StructuredQName;
-import de.lyca.dagny.runtime.loader.WhitespaceFilter;
-import java.util.Set;
-import java.util.HashSet;
-
-import de.lyca.dagny.runtime.transform.TransformRuntime;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.Sequence;
-
-
-import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
-
-import de.lyca.dagny.compiler.xslt.model.*;
-import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder;
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
-import de.lyca.dagny.runtime.transform.CompiledBodyRef;
-import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import de.lyca.dagny.runtime.transform.ExecutableKeyDefinition;
-import de.lyca.dagny.runtime.transform.ExecutableFunction;
-
-import java.lang.classfile.instruction.SwitchCase;
-import de.lyca.dagny.compiler.xslt.dispatch.Int2ObjectMap;
-import de.lyca.dagny.compiler.xslt.dispatch.ModeRuleSet;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleBook;
-import de.lyca.dagny.compiler.xslt.dispatch.RuleChain;
-import de.lyca.dagny.compiler.xslt.dispatch.RuleEntry;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Executable;
+
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.TypeKind;
 import java.lang.classfile.CodeBuilder;
-import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
-import java.lang.constant.DynamicConstantDesc;
-import java.lang.invoke.MethodHandles;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 
 /**
  * Bytecode compiler synthesizing native JVM classes for XSLT stylesheets using the Java 25 Class-File API (JEP 484).
@@ -104,30 +71,8 @@ public final class BytecodeCompiler {
         }
     }
 
-    
-        static boolean isStreamableExpr(XPathNode ast) {
-        if (ast == null) return true;
-        if (ast instanceof WildcardExpr || ast instanceof StepExpr) return true;
-        if (ast instanceof ContextItemExpr) return true;
-        if (ast instanceof FilterExpr filter) {
-            return isStreamableExpr(filter.expr());
-        }
-        if (ast instanceof PathExpr path) {
-            return path.initialExpr() == null || path.initialExpr() instanceof ContextItemExpr;
-        }
-        if (ast instanceof FunctionCallExpr fn) {
-            if ("outermost".equals(fn.localName()) || "snapshot".equals(fn.localName()) || "copy-of".equals(fn.localName())) {
-                return fn.arguments().size() == 1 && isStreamableExpr(fn.arguments().get(0));
-            }
-            return false;
-        }
-        if (ast instanceof SimpleMapExpr map) {
-            return isStreamableExpr(map.left());
-        }
-        if (ast instanceof SequenceConstructorExpr seq) {
-            return seq.items().stream().anyMatch(BytecodeCompiler::isStreamableExpr);
-        }
-        return false;
+    static boolean isStreamableExpr(XPathNode ast) {
+        return AstConstantBytecodeHelper.isStreamableExpr(ast);
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className) {
@@ -190,9 +135,29 @@ public final class BytecodeCompiler {
         MethodTypeDesc forEachType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXmlSerializer
         );
-
         MethodTypeDesc analyzeStringType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
+        );
+        MethodTypeDesc applyTemplatesSelectWithoutCtrlType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer
+        );
+        MethodTypeDesc applyTemplatesSelectAndSortWithoutCtrlType = MethodTypeDesc.of(
+                ConstantDescs.CD_void,
+                cdNodeStore,
+                ConstantDescs.CD_int,
+                cdXPathNode,
+                cdXPathNode.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String.arrayType(),
+                ConstantDescs.CD_String,
+                ConstantDescs.CD_String,
+                cdXmlSerializer
+        );
+        MethodTypeDesc applyTemplatesWithoutCtrlType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
         );
         ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
         ClassDesc cdStreamingSourceRuntime = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
@@ -202,122 +167,28 @@ public final class BytecodeCompiler {
         AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
         constantPool.setSortBodyIndices(auxBodies.sortIndices());
 
-        // Collect all instruction bodies
-        List<List<XsltInstruction>> allInstructionBodies = new ArrayList<>();
-        for (TemplateRule rule : stylesheet.templates()) {
-            if (rule.body() != null) allInstructionBodies.add(rule.body());
-        }
-        for (VariableInstruction gv : stylesheet.globalVariables()) {
-            if (gv.body() != null) allInstructionBodies.add(gv.body());
-        }
-        for (FunctionDefinition fn : stylesheet.functions()) {
-            if (fn.body() != null) allInstructionBodies.add(fn.body());
-        }
-        allInstructionBodies.addAll(auxBodies.bodies());
-
-        // Collect all for-each instructions
-        List<ForEachInstruction> forEachList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectForEach(body, forEachList);
-        }
-        Map<ForEachInstruction, Integer> forEachIndexMap = new IdentityHashMap<>();
-        for (int i = 0; i < forEachList.size(); i++) {
-            forEachIndexMap.put(forEachList.get(i), i);
-        }
-
-        // Collect all for-each-group instructions
-        List<ForEachGroupInstruction> forEachGroupList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectForEachGroup(body, forEachGroupList);
-        }
-        Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = new IdentityHashMap<>();
-        for (int i = 0; i < forEachGroupList.size(); i++) {
-            forEachGroupIndexMap.put(forEachGroupList.get(i), i);
-        }
-
-        // Collect all iterate instructions
-        List<IterateInstruction> iterateList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectIterate(body, iterateList);
-        }
-        Map<IterateInstruction, Integer> iterateIndexMap = new IdentityHashMap<>();
-        for (int i = 0; i < iterateList.size(); i++) {
-            iterateIndexMap.put(iterateList.get(i), i);
-        }
-        // Collect all analyze-string instructions
-        List<AnalyzeStringInstruction> analyzeStringList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectAnalyzeString(body, analyzeStringList);
-        }
-        Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap = new IdentityHashMap<>();
-        for (int i = 0; i < analyzeStringList.size(); i++) {
-            analyzeStringIndexMap.put(analyzeStringList.get(i), i);
-        }
-
-        // Collect all source-document instructions
-        List<SourceDocumentInstruction> sourceDocumentList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectSourceDocument(body, sourceDocumentList);
-        }
-        Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = new IdentityHashMap<>();
-        for (int i = 0; i < sourceDocumentList.size(); i++) {
-            sourceDocumentIndexMap.put(sourceDocumentList.get(i), i);
-        }
-
-        // Collect all merge instructions
-        List<MergeInstruction> mergeList = new ArrayList<>();
-        for (List<XsltInstruction> body : allInstructionBodies) {
-            collectMerge(body, mergeList);
-        }
+        List<List<XsltInstruction>> allInstructionBodies = collectAllInstructionBodies(stylesheet, auxBodies);
+        List<ForEachInstruction> forEachList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachInstruction.class);
+        Map<ForEachInstruction, Integer> forEachIndexMap = AstConstantBytecodeHelper.indexMap(forEachList);
+        List<ForEachGroupInstruction> forEachGroupList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachGroupInstruction.class);
+        Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = AstConstantBytecodeHelper.indexMap(forEachGroupList);
+        List<IterateInstruction> iterateList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, IterateInstruction.class);
+        Map<IterateInstruction, Integer> iterateIndexMap = AstConstantBytecodeHelper.indexMap(iterateList);
+        List<AnalyzeStringInstruction> analyzeStringList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, AnalyzeStringInstruction.class);
+        Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap = AstConstantBytecodeHelper.indexMap(analyzeStringList);
+        List<SourceDocumentInstruction> sourceDocumentList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, SourceDocumentInstruction.class);
+        Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = AstConstantBytecodeHelper.indexMap(sourceDocumentList);
+        List<MergeInstruction> mergeList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, MergeInstruction.class);
         CompilationContext ctx = new CompilationContext();
         for (int i = 0; i < mergeList.size(); i++) {
             ctx.mergeIndexMap().put(mergeList.get(i), i);
         }
 
-        // Map named templates to their generated method names
         Map<String, String> namedTemplateMethodMap = new HashMap<>();
-        Map<String, Integer> namedTemplatePrecedenceMap = new HashMap<>();
         Map<String, String> namedTemplateVisibilityMap = new HashMap<>();
-        for (int i = 0; i < stylesheet.templates().size(); i++) {
-            TemplateRule rule = stylesheet.templates().get(i);
-            if (rule.name() != null && !rule.name().isEmpty()) {
-                int prec = rule.importPrecedence();
-                Integer prevPrec = namedTemplatePrecedenceMap.get(rule.name());
-                if (prevPrec == null || prec > prevPrec || (prec == prevPrec && !"private".equals(rule.visibility()))) {
-                    namedTemplateMethodMap.put(rule.name(), "template_" + i);
-                    namedTemplatePrecedenceMap.put(rule.name(), prec);
-                    String vis = rule.visibility();
-                    if (vis == null && stylesheet.isPackage()) {
-                        vis = "private";
-                    }
-                    namedTemplateVisibilityMap.put(rule.name(), vis);
-                    if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
-                        namedTemplateMethodMap.put("xsl:initial-template", "template_" + i);
-                        namedTemplateVisibilityMap.put("xsl:initial-template", vis);
-                    }
-                    if (rule.name().startsWith("Q{") && rule.name().contains("}")) {
-                        String local = rule.name().substring(rule.name().indexOf('}') + 1);
-                        namedTemplateMethodMap.put(local, "template_" + i);
-                        namedTemplateVisibilityMap.put(local, vis);
-                    }
-                }
-            }
-        }
+        collectNamedTemplates(stylesheet, namedTemplateMethodMap, namedTemplateVisibilityMap);
 
-        // Sort rules according to W3C conflict resolution: highest priority first, then declaration order descending
-        List<PrioritizedRule> sortedRules = new ArrayList<>();
-        for (int i = 0; i < stylesheet.templates().size(); i++) {
-            TemplateRule r = stylesheet.templates().get(i);
-            if (r.matchPattern() != null) {
-                sortedRules.add(new PrioritizedRule(r, i, i));
-            }
-        }
-        sortedRules.sort(Comparator
-                .<PrioritizedRule>comparingInt(r -> r.rule().importPrecedence())
-                .thenComparingDouble(r -> r.rule().priority())
-                .thenComparingInt(PrioritizedRule::declarationOrder)
-                .reversed());
-
+        List<PrioritizedRule> sortedRules = sortMatchRules(stylesheet);
         Map<Integer, Integer> originalIndexToRank = new HashMap<>();
         for (int rank = 0; rank < sortedRules.size(); rank++) {
             originalIndexToRank.put(sortedRules.get(rank).originalIndex(), rank);
@@ -339,152 +210,19 @@ public final class BytecodeCompiler {
                 }
             }
 
-            // Default constructor <init>()V
             clb.withMethodBody(ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void), ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
                 cob.invokespecial(superClass, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.return_();
             });
 
+            TemplateBodyBytecodeCompiler.emitTemplateMethods(
+                    clb, thisClass, className, templateType, cdController, cdNodeStore, cdXmlSerializer,
+                    cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, originalIndexToRank,
+                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
+                    analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
+            );
 
-
-            // Synthesize dedicated bytecode methods for each template rule: template_0, template_1, ...
-            for (int i = 0; i < stylesheet.templates().size(); i++) {
-                final int tmplIdx = i;
-                TemplateRule rule = stylesheet.templates().get(i);
-                int ruleRank = originalIndexToRank.getOrDefault(i, -1);
-                clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
-                        cob.loadConstant(rule.name() != null ? rule.name() : "");
-                        cob.invokestatic(cdHelper, "throwAbstractTemplateError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                        cob.return_();
-                        return;
-                    }
-                    cob.aload(1);
-                    cob.iload(3);
-                    cob.loadConstant(rule.importPrecedence());
-                    cob.loadConstant(rule.minImportPrecedence());
-                    cob.loadConstant(ruleRank);
-                    cob.loadConstant(rule.declarationId());
-                    cob.loadConstant(rule.priority());
-                    if (rule.asType() != null) {
-                        cob.loadConstant(rule.asType().toString());
-                    } else {
-                        cob.aconst_null();
-                    }
-                    cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, ConstantDescs.CD_String));
-                    if (rule.backwardsCompatible()) {
-                        cob.iconst_1();
-                        cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
-                    }
-                    if (rule.contextItemAbsent()) {
-                        cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    if (rule.defaultCollation() != null) {
-                        cob.loadConstant(rule.defaultCollation());
-                        cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    if (rule.declaringStylesheet() != null) {
-                        cob.loadConstant(className);
-                        cob.loadConstant(tmplIdx);
-                        cob.aload(1);
-                        cob.invokestatic(cdHelper, "pushTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
-                    }
-                    if (rule.baseUri() != null) {
-                        cob.loadConstant(rule.baseUri());
-                        cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    int oldTmplSer = -1;
-                    if (rule.asType() != null) {
-                        oldTmplSer = cob.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
-                        cob.aload(4);
-                        cob.astore(oldTmplSer);
-                        cob.loadConstant(1);
-                        cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
-                        cob.astore(4);
-                    }
-                    boolean needsContextValidation = rule.contextItemAs() != null || "required".equals(rule.contextItemUse());
-                    boolean hasBody = rule.body() != null && !rule.body().isEmpty();
-                    if (needsContextValidation || rule.asType() != null || hasBody) {
-                        final int finalOldTmplSer = oldTmplSer;
-                        cob.trying(tryBlock -> {
-                            if (needsContextValidation) {
-                                tryBlock.aload(1); // controller
-                                tryBlock.aload(2); // store
-                                tryBlock.iload(3); // contextNode
-                                if (rule.contextItemAs() != null) {
-                                    tryBlock.loadConstant(rule.contextItemAs());
-                                } else {
-                                    tryBlock.aconst_null();
-                                }
-                                tryBlock.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
-                                tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
-                            } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
-                                tryBlock.nop();
-                            }
-                            emitInstructions(tryBlock, thisClass, rule.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
-                            if (rule.asType() != null) {
-                                tryBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                                tryBlock.aload(1);
-                                tryBlock.aload(4);
-                                tryBlock.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
-                                tryBlock.aload(finalOldTmplSer);
-                                tryBlock.astore(4);
-                            }
-                        }, catches -> catches.catchingAll(catchBlock -> {
-                            int exSlot = catchBlock.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
-                            catchBlock.astore(exSlot);
-                            if (rule.asType() != null) {
-                                catchBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            }
-                            if (rule.baseUri() != null) {
-                                catchBlock.loadConstant(rule.baseUri());
-                                catchBlock.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                            }
-                            if (rule.defaultCollation() != null) {
-                                catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            }
-                            if (rule.contextItemAbsent()) {
-                                catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            }
-                            if (rule.backwardsCompatible()) {
-                                catchBlock.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            }
-                            if (rule.declaringStylesheet() != null) {
-                                catchBlock.aload(1);
-                                catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
-                            }
-                            catchBlock.aload(1);
-                            catchBlock.invokestatic(cdHelper, "abortTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
-                            catchBlock.aload(exSlot);
-                            catchBlock.athrow();
-                        }));
-                    }
-                    if (rule.baseUri() != null) {
-                        cob.loadConstant(rule.baseUri());
-                        cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                    }
-                    if (rule.defaultCollation() != null) {
-                        cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    if (rule.contextItemAbsent()) {
-                        cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    if (rule.backwardsCompatible()) {
-                        cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    }
-                    if (rule.declaringStylesheet() != null) {
-                        cob.aload(1);
-                        cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
-                    }
-                    cob.aload(1);
-                    cob.aload(4);
-                    cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
-                    cob.return_();
-                });
-            }
-
-            // Synthesize dedicated Sequence-returning bytecode methods for each stylesheet function: function_0, function_1, ...
             FunctionBytecodeCompiler.emitFunctionMethods(
                     clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                     constantPool, stylesheet,
@@ -492,7 +230,6 @@ public final class BytecodeCompiler {
                     sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
 
-            // Synthesize Sequence-returning bytecode methods for xsl:sort, xsl:key, and xsl:accumulator-rule bodies
             AuxBodyBytecodeCompiler.emitAuxBodyMethods(
                     clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                     constantPool, stylesheet, auxBodies,
@@ -518,152 +255,17 @@ public final class BytecodeCompiler {
                     sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
 
-            // Synthesize methods for dynamic global variables
-            for (int i = 0; i < stylesheet.globalVariables().size(); i++) {
-                VariableInstruction gv = stylesheet.globalVariables().get(i);
-                if (gv.select() == null) {
-                    boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
-                    if (!allText) {
-                        final int gvIdx = i;
-                        clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {
-                            cobVar.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            if (gv.baseUri() != null) {
-                                cobVar.loadConstant(gv.baseUri());
-                                cobVar.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                            }
-                            emitInstructions(cobVar, thisClass, gv.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
-                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager);
-                            cobVar.loadConstant(gv.name());
-                            cobVar.aload(4); // serializer in slot 4
-                            if (gv.asType() != null) {
-                                cobVar.loadConstant(gv.asType().toString());
-                            } else {
-                                cobVar.aconst_null();
-                            }
-                            cobVar.invokestatic(cdHelper, "bindCapturedVariable",
-                                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
-                            if (gv.baseUri() != null) {
-                                cobVar.loadConstant(gv.baseUri());
-                                cobVar.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
-                            }
-                            cobVar.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            cobVar.return_();
-                        });
-                    }
-                }
-            }
-
-            MethodTypeDesc applyTemplatesSelectWithoutCtrlType = MethodTypeDesc.of(
-                    ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer
-            );
-            MethodTypeDesc applyTemplatesSelectAndSortWithoutCtrlType = MethodTypeDesc.of(
-                    ConstantDescs.CD_void,
-                    cdNodeStore,
-                    ConstantDescs.CD_int,
-                    cdXPathNode,
-                    cdXPathNode.arrayType(),
-                    ConstantDescs.CD_String.arrayType(),
-                    ConstantDescs.CD_String.arrayType(),
-                    ConstantDescs.CD_String.arrayType(),
-                    ConstantDescs.CD_String.arrayType(),
-                    ConstantDescs.CD_String.arrayType(),
-                    ConstantDescs.CD_String,
-                    ConstantDescs.CD_String,
-                    cdXmlSerializer
-            );
-            MethodTypeDesc applyTemplatesWithoutCtrlType = MethodTypeDesc.of(
-                    ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
+            StylesheetMetadataBytecodeCompiler.emitGlobalVariableInitMethods(
+                    clb, thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer,
+                    cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
+                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
+                    analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
             );
 
-            // Synthesize applyTemplatesWithSelect(Controller, NodeStore, int, String, String, XmlSerializer)V
-            clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectType, ClassFile.ACC_PUBLIC, cob -> {
-                Label lNonStreamingAts = cob.newLabel();
-                cob.aload(1); // controller
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                cob.invokestatic(cdStreamingDispatcher, "isStreaming", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController, cdNodeStore, ConstantDescs.CD_int));
-                cob.ifeq(lNonStreamingAts);
-
-                cob.aload(0); // this
-                cob.aload(1); // controller
-                cob.aload(4); // select
-                cob.aload(5); // mode
-                cob.aload(6); // serializer
-                cob.invokestatic(cdStreamingDispatcher, "dispatchApplyTemplates", MethodTypeDesc.of(
-                        ConstantDescs.CD_void,
-                        cdCompiledStylesheet, cdController, ConstantDescs.CD_Object, ConstantDescs.CD_String, cdXmlSerializer
-                ));
-                cob.return_();
-
-                cob.labelBinding(lNonStreamingAts);
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
-                cob.astore(2); // resolved store
-                cob.iload(3); // contextNode
-                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
-                cob.istore(3); // resolved contextNode
-
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                cob.aload(4); // select
-                cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                cob.astore(7); // nodes array in slot 7
-
-                // int i = 0 (slot 8)
-                cob.iconst_0();
-                cob.istore(8);
-
-                Label loopCheck = cob.newLabel();
-                Label loopBody = cob.newLabel();
-
-                cob.goto_(loopCheck);
-
-                cob.labelBinding(loopBody);
-                cob.iload(8);
-                cob.iconst_1();
-                cob.iadd();
-                cob.aload(7);
-                cob.arraylength();
-                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
-
-                // this.applyTemplates(controller, store, nodes[i], mode, serializer)
-                cob.aload(0); // this
-                cob.aload(1); // controller
-                cob.aload(2); // store
-                cob.aload(7); // nodes
-                cob.iload(8); // i
-                cob.iaload(); // nodes[i]
-                cob.aload(5); // mode
-                cob.aload(6); // serializer
-                cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
-
-                cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-
-                // i++
-                cob.iinc(8, 1);
-
-                cob.labelBinding(loopCheck);
-                cob.iload(8); // i
-                cob.aload(7); // nodes
-                cob.arraylength();
-                cob.if_icmplt(loopBody);
-
-                cob.return_();
-            });
-
-            // Delegating overload: applyTemplatesWithSelect(NodeStore, int, String, String, XmlSerializer)
-            clb.withMethodBody("applyTemplatesWithSelect", applyTemplatesSelectWithoutCtrlType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.aload(0);
-                cob.aconst_null();
-                cob.aload(1);
-                cob.iload(2);
-                cob.aload(3);
-                cob.aload(4);
-                cob.aload(5);
-                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
-                cob.return_();
-            });
+            TemplateBodyBytecodeCompiler.emitApplyTemplatesWithSelect(
+                    clb, thisClass, applyTemplatesSelectType, applyTemplatesSelectWithoutCtrlType, applyTemplatesType,
+                    cdStreamingDispatcher, cdCompiledStylesheet, cdController, cdNodeStore, cdXPathNode, cdHelper
+            );
 
             TemplateDispatchCompiler.emitTemplateDispatchMethods(
                     clb, thisClass,
@@ -674,226 +276,22 @@ public final class BytecodeCompiler {
                     ruleBook, stylesheet, className, hasFailMode, constantPool, sortedRules, wildcardChildrenAst, attributeAst
             );
             TransformMethodCompiler.compileTransformMethods(
-                    clb,
-                    thisClass,
-                    stylesheet,
-                    className,
-                    cdController,
-                    cdNodeStore,
-                    cdXmlSerializer,
-                    cdHelper,
-                    cdXPathNode,
-                    compiledStylesheetInterface,
-                    constantPool,
-                    execIdx,
-                    namedTemplateMethodMap,
-                    namedTemplateVisibilityMap,
-                    templateType,
-                    applyTemplatesType,
-                    transformControllerWithModeAndTemplateType,
-                    transformControllerWithModeType,
-                    transformControllerType,
-                    transformWithModeAndTemplateType,
-                    transformWithModeType,
-                    transformType
+                    clb, thisClass, stylesheet, className, cdController, cdNodeStore, cdXmlSerializer,
+                    cdHelper, cdXPathNode, compiledStylesheetInterface, constantPool, execIdx,
+                    namedTemplateMethodMap, namedTemplateVisibilityMap, templateType, applyTemplatesType,
+                    transformControllerWithModeAndTemplateType, transformControllerWithModeType,
+                    transformControllerType, transformWithModeAndTemplateType, transformWithModeType, transformType
             );
-            // Synthesize boolean isModeStreamable(String mode)
-            clb.withMethodBody("isModeStreamable", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_String), ClassFile.ACC_PUBLIC, cob -> {
-                List<String> streamableModes = new ArrayList<>();
-                if (stylesheet.modes() != null) {
-                    for (de.lyca.dagny.compiler.xslt.model.ModeDeclaration md : stylesheet.modes()) {
-                        if (md.streamable()) {
-                            String mName = md.name();
-                            if (mName == null || "#unnamed".equals(mName)) {
-                                streamableModes.add("#default");
-                            } else {
-                                streamableModes.add(mName);
-                            }
-                        }
-                    }
-                }
-                if (streamableModes.isEmpty()) {
-                    cob.iconst_0();
-                    cob.ireturn();
-                    return;
-                }
-                for (String sm : streamableModes) {
-                    Label next = cob.newLabel();
-                    cob.loadConstant(sm);
-                    cob.aload(1); // mode
-                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-                    cob.ifeq(next);
-                    cob.iconst_1();
-                    cob.ireturn();
-                    cob.labelBinding(next);
-                }
-                cob.iconst_0();
-                cob.ireturn();
-            });
 
-            // Synthesize invokeForEachBody
-            clb.withMethodBody("invokeForEachBody", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer), ClassFile.ACC_PUBLIC, cob -> {
-                if (forEachList.isEmpty()) {
-                    cob.return_();
-                    return;
-                }
-                Label defLabel = cob.newLabel();
-                List<SwitchCase> cases = new ArrayList<>(forEachList.size());
-                Map<Integer, Label> caseLabels = new HashMap<>();
-                for (int i = 0; i < forEachList.size(); i++) {
-                    Label l = cob.newLabel();
-                    caseLabels.put(i, l);
-                    cases.add(SwitchCase.of(i, l));
-                }
-                cob.iload(1); // index
-                cob.tableswitch(0, forEachList.size() - 1, defLabel, cases);
-                for (int i = 0; i < forEachList.size(); i++) {
-                    cob.labelBinding(caseLabels.get(i));
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.aload(3); // store
-                    cob.iload(4); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "forEachBody_" + i, templateType);
-                    cob.return_();
-                }
-                cob.labelBinding(defLabel);
-                cob.return_();
-            });
+            StylesheetMetadataBytecodeCompiler.emitMetadataAccessors(clb, stylesheet, execIdx);
 
-            // Synthesize invokeIterateBody
-            clb.withMethodBody("invokeIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer), ClassFile.ACC_PUBLIC, cob -> {
-                if (iterateList.isEmpty()) {
-                    cob.return_();
-                    return;
-                }
-                Label defLabel = cob.newLabel();
-                List<SwitchCase> cases = new ArrayList<>(iterateList.size());
-                Map<Integer, Label> caseLabels = new HashMap<>();
-                for (int i = 0; i < iterateList.size(); i++) {
-                    Label l = cob.newLabel();
-                    caseLabels.put(i, l);
-                    cases.add(SwitchCase.of(i, l));
-                }
-                cob.iload(1); // index
-                cob.tableswitch(0, iterateList.size() - 1, defLabel, cases);
-                for (int i = 0; i < iterateList.size(); i++) {
-                    cob.labelBinding(caseLabels.get(i));
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.aload(3); // store
-                    cob.iload(4); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "iterateBody_" + i, templateType);
-                    cob.return_();
-                }
-                cob.labelBinding(defLabel);
-                cob.return_();
-            });
+            TemplateBodyBytecodeCompiler.emitBodyDispatchers(
+                    clb, thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer,
+                    forEachList, iterateList, stylesheet
+            );
 
-            // Synthesize invokeIterateOnCompletion
-            clb.withMethodBody("invokeIterateOnCompletion", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer), ClassFile.ACC_PUBLIC, cob -> {
-                List<Integer> onCompIndices = new ArrayList<>();
-                for (int i = 0; i < iterateList.size(); i++) {
-                    if (iterateList.get(i).onCompletion() != null) {
-                        onCompIndices.add(i);
-                    }
-                }
-                if (onCompIndices.isEmpty()) {
-                    cob.return_();
-                    return;
-                }
-                for (int idx : onCompIndices) {
-                    Label next = cob.newLabel();
-                    cob.iload(1);
-                    cob.loadConstant(idx);
-                    cob.if_icmpne(next);
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.aload(3); // store
-                    cob.iload(4); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "iterateOnCompletion_" + idx, templateType);
-                    cob.return_();
-                    cob.labelBinding(next);
-                }
-                cob.return_();
-            });
+            FunctionBytecodeCompiler.emitInvokeFunctionMethod(clb, thisClass, stylesheet);
 
-            // Synthesize invokeTemplate
-            clb.withMethodBody("invokeTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer), ClassFile.ACC_PUBLIC, cob -> {
-                int count = stylesheet.templates().size();
-                if (count == 0) {
-                    cob.return_();
-                    return;
-                }
-                Label defLabel = cob.newLabel();
-                List<SwitchCase> cases = new ArrayList<>(count);
-                Map<Integer, Label> caseLabels = new HashMap<>();
-                for (int i = 0; i < count; i++) {
-                    Label l = cob.newLabel();
-                    caseLabels.put(i, l);
-                    cases.add(SwitchCase.of(i, l));
-                }
-                cob.iload(1); // index
-                cob.tableswitch(0, count - 1, defLabel, cases);
-                for (int i = 0; i < count; i++) {
-                    cob.labelBinding(caseLabels.get(i));
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.aload(3); // store
-                    cob.iload(4); // contextNode
-                    cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, "template_" + i, templateType);
-                    cob.return_();
-                }
-                cob.labelBinding(defLabel);
-                cob.return_();
-            });
-
-            // Synthesize invokeFunction
-            clb.withMethodBody("invokeFunction", MethodDescriptors.MTD_INVOKE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
-                int count = stylesheet.functions().size();
-                if (count == 0) {
-                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                    cob.areturn();
-                    return;
-                }
-                Label defLabel = cob.newLabel();
-                List<SwitchCase> cases = new ArrayList<>(count);
-                Map<Integer, Label> caseLabels = new HashMap<>();
-                for (int i = 0; i < count; i++) {
-                    Label l = cob.newLabel();
-                    caseLabels.put(i, l);
-                    cases.add(SwitchCase.of(i, l));
-                }
-                cob.iload(1); // index
-                cob.tableswitch(0, count - 1, defLabel, cases);
-                for (int i = 0; i < count; i++) {
-                    cob.labelBinding(caseLabels.get(i));
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.aload(3); // args (Sequence[])
-                    cob.invokevirtual(thisClass, "function_" + i, MethodDescriptors.MTD_FUNCTION);
-                    cob.areturn();
-                }
-                cob.labelBinding(defLabel);
-                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                cob.areturn();
-            });
-
-            // Entry point: getWhitespaceFilter()Lde/lyca/dagny/runtime/loader/WhitespaceFilter;
-            ClassDesc cdWhitespaceFilter = ClassDesc.of("de.lyca.dagny.runtime.loader.WhitespaceFilter");
-            ClassDesc cdExecutable = ClassDesc.of("de.lyca.dagny.runtime.transform.Executable");
-            clb.withMethodBody("getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter), ClassFile.ACC_PUBLIC, cob -> {
-                emitLoadConstant(cob, execIdx, cdExecutable);
-                cob.invokevirtual(cdExecutable, "getWhitespaceFilter", MethodTypeDesc.of(cdWhitespaceFilter));
-                cob.areturn();
-            });
-            clb.withMethodBody("getExecutable", MethodTypeDesc.of(cdExecutable), ClassFile.ACC_PUBLIC, cob -> {
-                emitLoadConstant(cob, execIdx, cdExecutable);
-                cob.areturn();
-            });
             int processedInline = 0;
             while (chunkManager.hasPendingChunks() || processedInline < constantPool.inlineFunctionCount()) {
                 while (chunkManager.hasPendingChunks()) {
@@ -902,306 +300,126 @@ public final class BytecodeCompiler {
                         if (chunk.emitter() != null) {
                             chunk.emitter().emit(cob);
                         } else {
-                            InstructionBytecodeCompiler.emitInstructions(cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
+                            InstructionBytecodeCompiler.emitInstructions(
+                                    cob, thisClass, chunk.instructions(), cdController, cdNodeStore, cdXmlSerializer,
+                                    cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
+                                    forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
+                                    analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                                    stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                            );
                         }
                         cob.return_();
                     });
                 }
-                while (processedInline < constantPool.inlineFunctionCount()) {
-                    int fnIdx = processedInline++;
-                    InlineFunctionExpr ife = constantPool.inlineFunctionAt(fnIdx);
-                    clb.withMethodBody("inlineFn_" + fnIdx, MethodDescriptors.MTD_INLINE_FUNCTION, ClassFile.ACC_PRIVATE, cob -> {
-                        int storeSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                        cob.aconst_null();
-                        cob.astore(storeSlot);
-                        int contextNodeSlot = cob.allocateLocal(TypeKind.INT);
-                        cob.iconst_m1();
-                        cob.istore(contextNodeSlot);
-                        XPathBytecodeCompiler.emitXPathEvaluation(cob, ife.body(), constantPool, 1, storeSlot, contextNodeSlot);
-                        cob.areturn();
-                    });
-                }
+                processedInline = FunctionBytecodeCompiler.emitPendingInlineFunctions(clb, constantPool, processedInline);
             }
 
-            // Synthesize invokeInlineFunction(int, Controller)Sequence
-            clb.withMethodBody("invokeInlineFunction", MethodDescriptors.MTD_INVOKE_INLINE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
-                int count = constantPool.inlineFunctionCount();
-                if (count == 0) {
-                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                    cob.areturn();
-                    return;
-                }
-                Label defLabel = cob.newLabel();
-                List<SwitchCase> cases = new ArrayList<>(count);
-                Map<Integer, Label> caseLabels = new HashMap<>();
-                for (int i = 0; i < count; i++) {
-                    Label l = cob.newLabel();
-                    caseLabels.put(i, l);
-                    cases.add(SwitchCase.of(i, l));
-                }
-                cob.iload(1); // index
-                cob.tableswitch(0, count - 1, defLabel, cases);
-                for (int i = 0; i < count; i++) {
-                    cob.labelBinding(caseLabels.get(i));
-                    cob.aload(0); // this
-                    cob.aload(2); // controller
-                    cob.invokevirtual(thisClass, "inlineFn_" + i, MethodDescriptors.MTD_INLINE_FUNCTION);
-                    cob.areturn();
-                }
-                cob.labelBinding(defLabel);
-                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                cob.areturn();
-            });
+            FunctionBytecodeCompiler.emitInvokeInlineFunctionMethod(clb, thisClass, constantPool);
         });
     }
 
-    private void collectSourceDocument(List<XsltInstruction> instructions, List<SourceDocumentInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof SourceDocumentInstruction sdi) {
-                result.add(sdi);
+    private static List<List<XsltInstruction>> collectAllInstructionBodies(Stylesheet stylesheet, AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies) {
+        List<List<XsltInstruction>> allInstructionBodies = new ArrayList<>();
+        for (TemplateRule rule : stylesheet.templates()) {
+            if (rule.body() != null) allInstructionBodies.add(rule.body());
+        }
+        for (VariableInstruction gv : stylesheet.globalVariables()) {
+            if (gv.body() != null) allInstructionBodies.add(gv.body());
+        }
+        for (FunctionDefinition fn : stylesheet.functions()) {
+            if (fn.body() != null) allInstructionBodies.add(fn.body());
+        }
+        allInstructionBodies.addAll(auxBodies.bodies());
+        return allInstructionBodies;
+    }
+
+    private static void collectNamedTemplates(Stylesheet stylesheet, Map<String, String> namedTemplateMethodMap, Map<String, String> namedTemplateVisibilityMap) {
+        Map<String, Integer> namedTemplatePrecedenceMap = new HashMap<>();
+        for (int i = 0; i < stylesheet.templates().size(); i++) {
+            TemplateRule rule = stylesheet.templates().get(i);
+            if (rule.name() != null && !rule.name().isEmpty()) {
+                int prec = rule.importPrecedence();
+                Integer prevPrec = namedTemplatePrecedenceMap.get(rule.name());
+                if (prevPrec == null || prec > prevPrec || (prec == prevPrec && !"private".equals(rule.visibility()))) {
+                    namedTemplateMethodMap.put(rule.name(), "template_" + i);
+                    namedTemplatePrecedenceMap.put(rule.name(), prec);
+                    String vis = rule.visibility();
+                    if (vis == null && stylesheet.isPackage()) {
+                        vis = "private";
+                    }
+                    namedTemplateVisibilityMap.put(rule.name(), vis);
+                    if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
+                        namedTemplateMethodMap.put("xsl:initial-template", "template_" + i);
+                        namedTemplateVisibilityMap.put("xsl:initial-template", vis);
+                    }
+                    if (rule.name().startsWith("Q{") && rule.name().contains("}")) {
+                        String local = rule.name().substring(rule.name().indexOf('}') + 1);
+                        namedTemplateMethodMap.put(local, "template_" + i);
+                        namedTemplateVisibilityMap.put(local, vis);
+                    }
+                }
             }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectSourceDocument(children, result));
         }
     }
 
-    private void collectMerge(List<XsltInstruction> instructions, List<MergeInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof MergeInstruction mi) {
-                result.add(mi);
+    private static List<PrioritizedRule> sortMatchRules(Stylesheet stylesheet) {
+        List<PrioritizedRule> sortedRules = new ArrayList<>();
+        for (int i = 0; i < stylesheet.templates().size(); i++) {
+            TemplateRule r = stylesheet.templates().get(i);
+            if (r.matchPattern() != null) {
+                sortedRules.add(new PrioritizedRule(r, i, i));
             }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectMerge(children, result));
         }
-    }
-
-    private void collectForEach(List<XsltInstruction> instructions, List<ForEachInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof ForEachInstruction fe) {
-                result.add(fe);
-            }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectForEach(children, result));
-        }
-    }
-
-    private void collectForEachGroup(List<XsltInstruction> instructions, List<ForEachGroupInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof ForEachGroupInstruction feg) {
-                result.add(feg);
-            }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectForEachGroup(children, result));
-        }
-    }
-
-    private void collectIterate(List<XsltInstruction> instructions, List<IterateInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof IterateInstruction iter) {
-                result.add(iter);
-            }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectIterate(children, result));
-        }
-    }
-
-    private void collectAnalyzeString(List<XsltInstruction> instructions, List<AnalyzeStringInstruction> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (inst instanceof AnalyzeStringInstruction asi) {
-                result.add(asi);
-            }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectAnalyzeString(children, result));
-        }
+        sortedRules.sort(Comparator
+                .<PrioritizedRule>comparingInt(r -> r.rule().importPrecedence())
+                .thenComparingDouble(r -> r.rule().priority())
+                .thenComparingInt(PrioritizedRule::declarationOrder)
+                .reversed());
+        return sortedRules;
     }
 
     static void emitStringArray(CodeBuilder cob, List<String> list) {
-        cob.loadConstant(list.size());
-        cob.anewarray(ConstantDescs.CD_String);
-        for (int i = 0; i < list.size(); i++) {
-            cob.dup();
-            cob.loadConstant(i);
-            cob.loadConstant(list.get(i) != null ? list.get(i) : "");
-            cob.aastore();
-        }
+        AstConstantBytecodeHelper.emitStringArray(cob, list);
     }
 
     static void emitNullableStringArray(CodeBuilder cob, List<String> list) {
-        cob.loadConstant(list.size());
-        cob.anewarray(ConstantDescs.CD_String);
-        for (int i = 0; i < list.size(); i++) {
-            cob.dup();
-            cob.loadConstant(i);
-            String val = list.get(i);
-            if (val != null) {
-                cob.loadConstant(val);
-            } else {
-                cob.aconst_null();
-            }
-            cob.aastore();
-        }
+        AstConstantBytecodeHelper.emitNullableStringArray(cob, list);
     }
 
     public static void emitLoadConstant(CodeBuilder cob, int index, ClassDesc targetType) {
-        DynamicConstantDesc<Object> condy = DynamicConstantDesc.ofNamed(
-                ConstantDescs.BSM_CLASS_DATA_AT,
-                "_",
-                ConstantDescs.CD_Object,
-                index
-        );
-        cob.ldc(condy);
-        if (!ConstantDescs.CD_Object.equals(targetType)) {
-            cob.checkcast(targetType);
-        }
+        AstConstantBytecodeHelper.emitLoadConstant(cob, index, targetType);
     }
 
     static XPathNode resolveAst(XPathNode ast, String expr, Stylesheet stylesheet) {
-        return resolveAst(ast, expr, null, Map.of(), stylesheet);
+        return AstConstantBytecodeHelper.resolveAst(ast, expr, null, Map.of(), stylesheet);
     }
 
     static XPathNode resolveAst(XPathNode ast, String expr, String defaultNamespace, Map<String, String> localNamespaces, Stylesheet stylesheet) {
-        XPathNode node = ast;
-        if (node == null && expr != null && !expr.isEmpty()) {
-            Map<String, String> ns = GlobalVariableDependencySorter.mergeNamespaces(
-                    stylesheet != null ? stylesheet.namespaces() : Map.of(), localNamespaces);
-            node = !ns.isEmpty() ? XPathParser.parse(expr, defaultNamespace, ns) : XPathParser.parse(expr, defaultNamespace);
-        }
-        if (node != null) {
-            return ConstantFolder.foldExpression(node);
-        }
-        return null;
+        return AstConstantBytecodeHelper.resolveAst(ast, expr, defaultNamespace, localNamespaces, stylesheet);
     }
 
     static XPathNode resolvePatternAst(XPathNode ast, String pattern, String defaultNamespace, Stylesheet stylesheet) {
-        return resolvePatternAst(ast, pattern, defaultNamespace, Map.of(), stylesheet);
+        return AstConstantBytecodeHelper.resolvePatternAst(ast, pattern, defaultNamespace, Map.of(), stylesheet);
     }
 
     static XPathNode resolvePatternAst(XPathNode ast, String pattern, String defaultNamespace, Map<String, String> localNamespaces, Stylesheet stylesheet) {
-        XPathNode node = ast;
-        if (node == null && pattern != null && !pattern.isEmpty()) {
-            Map<String, String> ns = GlobalVariableDependencySorter.mergeNamespaces(
-                    stylesheet != null ? stylesheet.namespaces() : Map.of(), localNamespaces);
-            node = !ns.isEmpty() ? XPathParser.parse(pattern, defaultNamespace, ns) : XPathParser.parse(pattern, defaultNamespace);
-        }
-        if (node != null) {
-            return ConstantFolder.foldExpression(node);
-        }
-        return null;
+        return AstConstantBytecodeHelper.resolvePatternAst(ast, pattern, defaultNamespace, localNamespaces, stylesheet);
     }
 
     static void emitPatternNode(CodeBuilder cob, StylesheetConstantPool pool, XPathNode pattern, ClassDesc cdXPathNode) {
-        if (pattern == null) {
-            cob.aconst_null();
-            return;
-        }
-        switch (pattern) {
-            case ArgumentPlaceholder aph -> emitLoadConstant(cob, pool.registerPattern(aph), cdXPathNode);
-            case ArrayConstructorExpr ace -> emitLoadConstant(cob, pool.registerPattern(ace), cdXPathNode);
-            case ArrowExpr ae -> emitLoadConstant(cob, pool.registerPattern(ae), cdXPathNode);
-            case BinaryExpr bin -> emitLoadConstant(cob, pool.registerPattern(bin), cdXPathNode);
-            case CastExpr ce -> emitLoadConstant(cob, pool.registerPattern(ce), cdXPathNode);
-            case CastableExpr ce -> emitLoadConstant(cob, pool.registerPattern(ce), cdXPathNode);
-            case ContextItemExpr ci -> emitLoadConstant(cob, pool.registerPattern(ci), cdXPathNode);
-            case DynamicFunctionCallExpr dfc -> emitLoadConstant(cob, pool.registerPattern(dfc), cdXPathNode);
-            case EmptySequenceExpr es -> emitLoadConstant(cob, pool.registerPattern(es), cdXPathNode);
-            case FilterExpr fe -> emitLoadConstant(cob, pool.registerPattern(fe), cdXPathNode);
-            case ForExpr fe -> emitLoadConstant(cob, pool.registerPattern(fe), cdXPathNode);
-            case FunctionCallExpr fn -> emitLoadConstant(cob, pool.registerPattern(fn), cdXPathNode);
-            case IfExpr ife -> emitLoadConstant(cob, pool.registerPattern(ife), cdXPathNode);
-            case InlineFunctionExpr ife -> emitLoadConstant(cob, pool.registerPattern(ife), cdXPathNode);
-            case InstanceOfExpr ioe -> emitLoadConstant(cob, pool.registerPattern(ioe), cdXPathNode);
-            case LetExpr le -> emitLoadConstant(cob, pool.registerPattern(le), cdXPathNode);
-            case LiteralExpr lit -> emitLoadConstant(cob, pool.registerPattern(lit), cdXPathNode);
-            case LookupExpr lke -> emitLoadConstant(cob, pool.registerPattern(lke), cdXPathNode);
-            case MapConstructorExpr mce -> emitLoadConstant(cob, pool.registerPattern(mce), cdXPathNode);
-            case NamedFunctionRefExpr nfr -> emitLoadConstant(cob, pool.registerPattern(nfr), cdXPathNode);
-            case PathExpr pe -> emitLoadConstant(cob, pool.registerPattern(pe), cdXPathNode);
-            case QuantifiedExpr qe -> emitLoadConstant(cob, pool.registerPattern(qe), cdXPathNode);
-            case SequenceConstructorExpr sce -> emitLoadConstant(cob, pool.registerPattern(sce), cdXPathNode);
-            case SimpleMapExpr sme -> emitLoadConstant(cob, pool.registerPattern(sme), cdXPathNode);
-            case StepExpr se -> emitLoadConstant(cob, pool.registerPattern(se), cdXPathNode);
-            case TreatExpr te -> emitLoadConstant(cob, pool.registerPattern(te), cdXPathNode);
-            case UnaryExpr un -> emitLoadConstant(cob, pool.registerPattern(un), cdXPathNode);
-            case VariableRefExpr vr -> emitLoadConstant(cob, pool.registerPattern(vr), cdXPathNode);
-            case WildcardExpr wc -> emitLoadConstant(cob, pool.registerPattern(wc), cdXPathNode);
-        }
+        AstConstantBytecodeHelper.emitPatternNode(cob, pool, pattern, cdXPathNode);
     }
 
     static void emitXPathNode(CodeBuilder cob, StylesheetConstantPool pool, XPathNode ast, ClassDesc cdXPathNode) {
-        if (ast == null) {
-            cob.aconst_null();
-            return;
-        }
-        switch (ast) {
-            case ArgumentPlaceholder aph -> emitLoadConstant(cob, pool.registerXPath(aph), cdXPathNode);
-            case ArrayConstructorExpr ace -> emitLoadConstant(cob, pool.registerXPath(ace), cdXPathNode);
-            case ArrowExpr ae -> emitLoadConstant(cob, pool.registerXPath(ae), cdXPathNode);
-            case BinaryExpr bin -> emitLoadConstant(cob, pool.registerXPath(bin), cdXPathNode);
-            case CastExpr ce -> emitLoadConstant(cob, pool.registerXPath(ce), cdXPathNode);
-            case CastableExpr ce -> emitLoadConstant(cob, pool.registerXPath(ce), cdXPathNode);
-            case ContextItemExpr ci -> emitLoadConstant(cob, pool.registerXPath(ci), cdXPathNode);
-            case DynamicFunctionCallExpr dfc -> emitLoadConstant(cob, pool.registerXPath(dfc), cdXPathNode);
-            case EmptySequenceExpr es -> emitLoadConstant(cob, pool.registerXPath(es), cdXPathNode);
-            case FilterExpr fe -> emitLoadConstant(cob, pool.registerXPath(fe), cdXPathNode);
-            case ForExpr fe -> emitLoadConstant(cob, pool.registerXPath(fe), cdXPathNode);
-            case FunctionCallExpr fn -> emitLoadConstant(cob, pool.registerXPath(fn), cdXPathNode);
-            case IfExpr ife -> emitLoadConstant(cob, pool.registerXPath(ife), cdXPathNode);
-            case InlineFunctionExpr ife -> emitLoadConstant(cob, pool.registerXPath(ife), cdXPathNode);
-            case InstanceOfExpr ioe -> emitLoadConstant(cob, pool.registerXPath(ioe), cdXPathNode);
-            case LetExpr le -> emitLoadConstant(cob, pool.registerXPath(le), cdXPathNode);
-            case LiteralExpr lit -> emitLoadConstant(cob, pool.registerXPath(lit), cdXPathNode);
-            case LookupExpr lke -> emitLoadConstant(cob, pool.registerXPath(lke), cdXPathNode);
-            case MapConstructorExpr mce -> emitLoadConstant(cob, pool.registerXPath(mce), cdXPathNode);
-            case NamedFunctionRefExpr nfr -> emitLoadConstant(cob, pool.registerXPath(nfr), cdXPathNode);
-            case PathExpr pe -> emitLoadConstant(cob, pool.registerXPath(pe), cdXPathNode);
-            case QuantifiedExpr qe -> emitLoadConstant(cob, pool.registerXPath(qe), cdXPathNode);
-            case SequenceConstructorExpr sce -> emitLoadConstant(cob, pool.registerXPath(sce), cdXPathNode);
-            case SimpleMapExpr sme -> emitLoadConstant(cob, pool.registerXPath(sme), cdXPathNode);
-            case StepExpr se -> emitLoadConstant(cob, pool.registerXPath(se), cdXPathNode);
-            case TreatExpr te -> emitLoadConstant(cob, pool.registerXPath(te), cdXPathNode);
-            case UnaryExpr un -> emitLoadConstant(cob, pool.registerXPath(un), cdXPathNode);
-            case VariableRefExpr vr -> emitLoadConstant(cob, pool.registerXPath(vr), cdXPathNode);
-            case WildcardExpr wc -> emitLoadConstant(cob, pool.registerXPath(wc), cdXPathNode);
-        }
+        AstConstantBytecodeHelper.emitXPathNode(cob, pool, ast, cdXPathNode);
     }
 
     static void emitXPathNodeArray(CodeBuilder cob, StylesheetConstantPool pool, XPathNode[] asts, ClassDesc cdXPathNode) {
-        if (asts == null) {
-            cob.aconst_null();
-            return;
-        }
-        cob.loadConstant(asts.length);
-        cob.anewarray(cdXPathNode);
-        for (int i = 0; i < asts.length; i++) {
-            cob.dup();
-            cob.loadConstant(i);
-            emitXPathNode(cob, pool, asts[i], cdXPathNode);
-            cob.aastore();
-        }
+        AstConstantBytecodeHelper.emitXPathNodeArray(cob, pool, asts, cdXPathNode);
     }
 
     static void emitSortSelectArray(CodeBuilder cob, StylesheetConstantPool pool, List<SortInstruction> sorts, Stylesheet stylesheet, ClassDesc cdXPathNode) {
-        if (sorts == null) {
-            cob.aconst_null();
-            return;
-        }
-        cob.loadConstant(sorts.size());
-        cob.anewarray(ConstantDescs.CD_Object);
-        for (int i = 0; i < sorts.size(); i++) {
-            SortInstruction s = sorts.get(i);
-            cob.dup();
-            cob.loadConstant(i);
-            if (s.body() != null && !s.body().isEmpty()) {
-                int bodyIdx = pool.sortBodyIndex(s);
-                if (bodyIdx < 0) {
-                    throw new IllegalStateException("Missing compiled sort body index for xsl:sort");
-                }
-                emitLoadConstant(cob, pool.registerObject(new CompiledBodyRef(bodyIdx)), ConstantDescs.CD_Object);
-            } else {
-                emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet), cdXPathNode);
-            }
-            cob.aastore();
-        }
+        AstConstantBytecodeHelper.emitSortSelectArray(cob, pool, sorts, stylesheet, cdXPathNode);
     }
 
     void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
@@ -1226,28 +444,7 @@ public final class BytecodeCompiler {
     }
 
     static boolean isTrulyStatic(XsltInstruction inst) {
-        if (inst instanceof LiteralText) {
-            return true;
-        }
-        if (inst instanceof TextInstruction ti) {
-            return ti.avt() == null || !ti.avt().hasExpressions();
-        }
-        return false;
-    }
-
-    private static boolean definitelyEmitsBytecode(List<XsltInstruction> instructions) {
-        if (instructions == null || instructions.isEmpty()) {
-            return false;
-        }
-        for (XsltInstruction inst : instructions) {
-            if (!(inst instanceof IfInstruction
-                    || inst instanceof FallbackInstruction
-                    || inst instanceof SourceDocumentInstruction
-                    || inst instanceof ForkInstruction)) {
-                return true;
-            }
-        }
-        return false;
+        return AstConstantBytecodeHelper.isTrulyStatic(inst);
     }
 
     static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars) {
@@ -1258,158 +455,11 @@ public final class BytecodeCompiler {
         return GlobalVariableDependencySorter.sort(vars, stylesheetNamespaces);
     }
 
-
-
-
     public static Executable buildExecutable(Stylesheet stylesheet) {
-        return buildExecutable(stylesheet, null);
+        return StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, null);
     }
 
     public static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
-        StaticContext staticContext = new StaticContext(
-                stylesheet.baseUri(),
-                stylesheet.defaultCollation(),
-                null,
-                null,
-                stylesheet.namespaces(),
-                stylesheet.isBackwardsCompatible()
-        );
-        List<de.lyca.dagny.runtime.transform.FunctionDefinition> functions;
-        if (stylesheet.functions() != null && !stylesheet.functions().isEmpty()) {
-            functions = new ArrayList<>(stylesheet.functions().size());
-            for (int i = 0; i < stylesheet.functions().size(); i++) {
-                FunctionDefinition fn = stylesheet.functions().get(i);
-                functions.add(new ExecutableFunction(
-                        i, fn.name(), fn.namespaceUri(), fn.arity(), fn.visibility(),
-                        fn.declaredVisibility(), fn.cached(), fn.streamability(),
-                        fn.parameterTypes(), fn.returnType()));
-            }
-        } else {
-            functions = List.of();
-        }
-        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
-        Map<StructuredQName, de.lyca.dagny.runtime.transform.KeyDefinition> keys = new LinkedHashMap<>();
-        if (stylesheet.keys() != null) {
-            int keyIdx = 0;
-            for (var k : stylesheet.keys()) {
-                int bodyIdx = auxBodies.keyBodyIndex(k);
-                de.lyca.dagny.runtime.transform.KeyDefinition runtimeKey =
-                        bodyIdx >= 0 ? new ExecutableKeyDefinition(bodyIdx, k) : k;
-                keys.put(new StructuredQName("", String.valueOf(keyIdx++), k.name()), runtimeKey);
-            }
-        }
-        Map<StructuredQName, de.lyca.dagny.runtime.transform.AccumulatorDefinition> accumulators = new LinkedHashMap<>();
-        if (stylesheet.accumulators() != null) {
-            int accIdx = 0;
-            for (var a : stylesheet.accumulators()) {
-                accumulators.put(new StructuredQName(a.qnameKey() != null ? a.qnameKey() : "", String.valueOf(accIdx++), a.name()), a);
-            }
-        }
-        de.lyca.dagny.runtime.transform.RuleBook rules = mode -> {
-            if (stylesheet.templates() == null) return List.of();
-            List<de.lyca.dagny.runtime.transform.TemplateRule> list = new ArrayList<>();
-            for (var t : stylesheet.templates()) {
-                if (java.util.Objects.equals(t.mode(), mode) || ("#default".equals(mode) && t.mode() == null)) {
-                    list.add(t);
-                }
-            }
-            return list;
-        };
-        WhitespaceFilter whitespaceFilter = stylesheet.createWhitespaceFilter();
-        List<de.lyca.dagny.runtime.transform.AttributeSetDefinition> attributeSets =
-                stylesheet.attributeSets() != null ? new ArrayList<>(stylesheet.attributeSets()) : List.of();
-        DynamicContextRegistrar.DynamicContexts dynamicContexts = DynamicContextRegistrar.collectDynamicContexts(stylesheet);
-        TransformRuntime.ModeConfig modeConfig = buildModeConfig(stylesheet);
-        Map<String, Integer> functionIndices = Executable.buildFunctionIndices(functions);
-
-        DecimalFormatResolver decimalFormatResolver = name -> {
-            Controller ctrl = Controller.current();
-            Stylesheet currentSs = (ctrl != null && ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs)
-                    ? pkgSs
-                    : stylesheet;
-            var df = currentSs.findDecimalFormat(name, currentSs.namespaces());
-            return df != null ? df.toSymbolsDefinition() : null;
-        };
-
-        Map<Integer, Object> templatePackages = new HashMap<>();
-        if (stylesheet.templates() != null) {
-            for (int i = 0; i < stylesheet.templates().size(); i++) {
-                TemplateRule tr = stylesheet.templates().get(i);
-                if (tr.declaringStylesheet() != null) {
-                    templatePackages.put(i, tr.declaringStylesheet());
-                }
-            }
-        }
-        Map<Integer, Object> functionPackages = new HashMap<>();
-        if (stylesheet.functions() != null) {
-            for (int i = 0; i < stylesheet.functions().size(); i++) {
-                FunctionDefinition fn = stylesheet.functions().get(i);
-                if (fn.declaringStylesheet() != null) {
-                    functionPackages.put(i, fn.declaringStylesheet());
-                }
-            }
-        }
-
-        return new Executable(
-                staticContext,
-                functions,
-                keys,
-                accumulators,
-                rules,
-                whitespaceFilter,
-                attributeSets,
-                dynamicContexts.elementContexts(),
-                dynamicContexts.attributeContexts(),
-                modeConfig,
-                stylesheet,
-                functionIndices,
-                decimalFormatResolver,
-                namePool,
-                templatePackages,
-                functionPackages,
-                stylesheet.stylesheetStore()
-        );
-    }
-
-    private static TransformRuntime.ModeConfig buildModeConfig(Stylesheet stylesheet) {
-        if (stylesheet.modes() == null) {
-            return new TransformRuntime.ModeConfig(new String[0], new String[0], new String[0], stylesheet.isBackwardsCompatible());
-        }
-        List<String> names = stylesheet.modes().stream().map(ModeDeclaration::name).toList();
-        List<String> onNoMatches = stylesheet.modes().stream().map(ModeDeclaration::onNoMatch).toList();
-        List<String> onMultipleMatches = stylesheet.modes().stream().map(ModeDeclaration::onMultipleMatch).toList();
-        List<String> typeds = stylesheet.modes().stream().map(m -> m.typed() != null ? m.typed() : "unspecified").toList();
-        List<String> useAccumulators = stylesheet.modes().stream().map(m -> m.useAccumulators() != null ? String.join(" ", m.useAccumulators()) : "").toList();
-
-        Map<String, Set<String>> modeAccs = new HashMap<>();
-        Set<String> typedModes = new HashSet<>();
-        for (int i = 0; i < names.size(); i++) {
-            String mName = names.get(i);
-            String norm = (mName == null || mName.isEmpty() || "#unnamed".equals(mName)) ? "#default" : mName;
-            if (i < typeds.size()) {
-                String t = typeds.get(i);
-                if ("yes".equals(t) || "true".equals(t) || "1".equals(t) || "strict".equals(t) || "lax".equals(t)) {
-                    typedModes.add(norm);
-                }
-            }
-            if (i < useAccumulators.size()) {
-                String raw = useAccumulators.get(i);
-                if (raw != null && !raw.trim().isEmpty()) {
-                    Set<String> accNames = new HashSet<>();
-                    for (String token : raw.trim().split("\\s+")) {
-                        if (!token.isEmpty()) accNames.add(token);
-                    }
-                    modeAccs.put(norm, accNames);
-                }
-            }
-        }
-        return new TransformRuntime.ModeConfig(
-                names.toArray(String[]::new),
-                onNoMatches.toArray(String[]::new),
-                onMultipleMatches.toArray(String[]::new),
-                stylesheet.isBackwardsCompatible(),
-                modeAccs,
-                typedModes
-        );
+        return StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, namePool);
     }
 }
