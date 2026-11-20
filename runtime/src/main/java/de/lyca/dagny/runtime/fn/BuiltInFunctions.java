@@ -25,7 +25,6 @@ import java.util.Objects;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -1084,27 +1083,7 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence formatInteger(Sequence valueSeq, Sequence pictureSeq) {
-        if (valueSeq == null || valueSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        Item item = valueSeq.head();
-        String picture = pictureSeq != null && !pictureSeq.isEmpty() ? pictureSeq.head().stringValue() : "0";
-        try {
-            DecimalFormat df = new DecimalFormat(picture, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US));
-            if (item instanceof IntegerValue iv) {
-                return StringValue.of(df.format(iv.asLong()));
-            } else if (item instanceof BigIntegerValue bv) {
-                return StringValue.of(df.format(bv.value()));
-            } else {
-                try {
-                    return StringValue.of(df.format(new java.math.BigInteger(item.stringValue().trim())));
-                } catch (Exception e) {
-                    return StringValue.of(df.format((long) toDouble(valueSeq)));
-                }
-            }
-        } catch (Exception e) {
-            return StringValue.of(item.stringValue());
-        }
+        return IntegerFormatter.formatInteger(valueSeq, pictureSeq, null);
     }
 
     // --- XPath 3.1 Standard & Node Functions ---

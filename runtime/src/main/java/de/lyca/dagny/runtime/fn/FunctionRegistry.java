@@ -553,8 +553,8 @@ public final class FunctionRegistry {
         register(FN_URI, "function-name", 1, args -> BuiltInFunctions.functionName(args[0]));
         register(FN_URI, "function-arity", 1, args -> BuiltInFunctions.functionArity(args[0]));
         register(FN_URI, "apply", 2, args -> BuiltInFunctions.apply(args[0], args[1]));
-        register(FN_URI, "format-integer", 2, args -> BuiltInFunctions.formatInteger(args[0], args[1]));
-        register(FN_URI, "format-integer", 3, args -> BuiltInFunctions.formatInteger(args[0], args[1]));
+        register(FN_URI, "format-integer", 2, args -> IntegerFormatter.formatInteger(args[0], args[1], null));
+        register(FN_URI, "format-integer", 3, args -> IntegerFormatter.formatInteger(args[0], args[1], args[2]));
         register(FN_URI, "deep-equal", 2, args -> BuiltInFunctions.deepEqual(args[0], args[1]));
         register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1], args[2]));
 

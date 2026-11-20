@@ -253,7 +253,7 @@ public final class NumberFormatter {
         return res;
     }
 
-    private static String formatWords(BigInteger val, String tok, String lang, String ordinal) {
+    public static String formatWords(BigInteger val, String tok, String lang, String ordinal) {
         if (lang != null && "it".equalsIgnoreCase(lang)) {
             if (ordinal != null && !ordinal.isEmpty()) {
                 int v = val.intValue();
