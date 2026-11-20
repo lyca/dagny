@@ -75,21 +75,25 @@ public final class PatternRuntimeHelper {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
-        if (requiredKind >= 0 && store.getNodeKind(nodeId) != requiredKind) {
+        return matchesValidName(store, nodeId, uri, localName, requiredKind);
+    }
+
+    private static boolean matchesValidName(
+            NodeStore store, int nodeId, String uri, String localName, byte requiredKind) {
+        if (requiredKind != -1 && store.getNodeKind(nodeId) != requiredKind) {
             return false;
         }
         if (!Objects.equals(localName, store.getLocalName(nodeId))) {
             return false;
         }
-        String nodeUri = store.getUri(nodeId);
-        return (uri != null && !uri.isEmpty()) ? uri.equals(nodeUri) : (nodeUri == null || nodeUri.isEmpty());
+        return matchesValidUri(store, nodeId, uri);
     }
 
     public static boolean matchesWildcard(NodeStore store, int nodeId, byte requiredKind, int mode, String matchStr) {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
-        if (requiredKind >= 0 && store.getNodeKind(nodeId) != requiredKind) {
+        if (requiredKind != -1 && store.getNodeKind(nodeId) != requiredKind) {
             return false;
         }
         return switch (mode) {
@@ -163,20 +167,32 @@ public final class PatternRuntimeHelper {
         return store.getNodeKind(p) == NodeKind.DOCUMENT;
     }
 
-    public static boolean matchAncestorStep(NodeStore store, int nodeId, String uri, String localName, boolean requireDocumentParent) {
+    public static boolean matchAncestorStep(
+            NodeStore store, int nodeId, String uri, String localName, boolean requireDocumentParent) {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
         int anc = store.getParent(nodeId);
         while (anc != NodeStore.NULL_NODE) {
-            if (matchesName(store, anc, uri, localName, NodeKind.ELEMENT)) {
-                if (!requireDocumentParent || isDocumentChild(store, anc)) {
+            if (store.getNodeKind(anc) == NodeKind.ELEMENT
+                    && Objects.equals(localName, store.getLocalName(anc))
+                    && matchesValidUri(store, anc, uri)) {
+                if (!requireDocumentParent) {
+                    return true;
+                }
+                int parent = store.getParent(anc);
+                if (parent != NodeStore.NULL_NODE && store.getNodeKind(parent) == NodeKind.DOCUMENT) {
                     return true;
                 }
             }
             anc = store.getParent(anc);
         }
         return false;
+    }
+
+    private static boolean matchesValidUri(NodeStore store, int nodeId, String uri) {
+        String nodeUri = store.getUri(nodeId);
+        return (uri != null && !uri.isEmpty()) ? uri.equals(nodeUri) : (nodeUri == null || nodeUri.isEmpty());
     }
 
     public static void rethrowIfFatalPatternError(Throwable t) {
@@ -191,14 +207,15 @@ public final class PatternRuntimeHelper {
         }
     }
 
-    public static boolean isChildPositionMatchingName(NodeStore store, int nodeId, String uri, String localName, long targetPos) {
+    public static boolean isChildPositionMatchingName(
+            NodeStore store, int nodeId, String uri, String localName, long targetPos) {
         if (targetPos <= 0 || !isValidNode(store, nodeId)) {
             return false;
         }
         long pos = 1;
         int prev = store.getPrevSibling(nodeId);
         while (prev != NodeStore.NULL_NODE) {
-            if (matchesName(store, prev, uri, localName, NodeKind.ELEMENT)) {
+            if (matchesValidName(store, prev, uri, localName, NodeKind.ELEMENT)) {
                 if (++pos > targetPos) {
                     return false;
                 }
@@ -214,7 +231,7 @@ public final class PatternRuntimeHelper {
         }
         int next = store.getNextSibling(nodeId);
         while (next != NodeStore.NULL_NODE) {
-            if (matchesName(store, next, uri, localName, NodeKind.ELEMENT)) {
+            if (matchesValidName(store, next, uri, localName, NodeKind.ELEMENT)) {
                 return false;
             }
             next = store.getNextSibling(next);
@@ -222,7 +239,8 @@ public final class PatternRuntimeHelper {
         return true;
     }
 
-    public static boolean isChildPositionMatchingWildcard(NodeStore store, int nodeId, int mode, String matchStr, long targetPos) {
+    public static boolean isChildPositionMatchingWildcard(
+            NodeStore store, int nodeId, int mode, String matchStr, long targetPos) {
         if (targetPos <= 0 || !isValidNode(store, nodeId)) {
             return false;
         }
@@ -253,7 +271,8 @@ public final class PatternRuntimeHelper {
         return true;
     }
 
-    public static boolean isChildPositionMatchingKind(NodeStore store, int nodeId, byte kind, String cleanName, long targetPos) {
+    public static boolean isChildPositionMatchingKind(
+            NodeStore store, int nodeId, byte kind, String cleanName, long targetPos) {
         if (targetPos <= 0 || !isValidNode(store, nodeId)) {
             return false;
         }
