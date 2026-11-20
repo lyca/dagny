@@ -168,9 +168,10 @@ public final class FunctionRegistry {
                 case "namespace-uri", "document-uri", "base-uri", "static-base-uri", "resolve-uri",
                      "encode-for-uri", "iri-to-uri", "escape-html-uri", "namespace-uri-from-QName",
                      "namespace-uri-for-prefix" -> SequenceType.ANY_URI_OPTIONAL;
-                case "root", "parse-xml" -> SequenceType.NODE_OPTIONAL;
+                case "root", "parse-xml", "parse-xml-fragment" -> SequenceType.NODE_OPTIONAL;
                 case "outermost", "innermost" -> SequenceType.NODE_STAR;
                 case "json-to-xml" -> SequenceType.ELEMENT_STAR;
+                case "analyze-string" -> new SequenceType(de.lyca.dagny.runtime.type.ElementTest.ANY, Occurrence.EXACTLY_ONE);
                 case "collection" -> SequenceType.NODE_STAR;
                 case "uri-collection" -> new SequenceType(AtomicItemType.ANY_URI, Occurrence.ZERO_OR_MORE);
                 case "transform" -> SequenceType.MAP;
@@ -491,6 +492,8 @@ public final class FunctionRegistry {
         register(FN_URI, "tokenize", 1, args -> BuiltInFunctions.tokenize(args[0]));
         register(FN_URI, "tokenize", 2, args -> BuiltInFunctions.tokenize(args[0], args[1]));
         register(FN_URI, "tokenize", 3, args -> BuiltInFunctions.tokenize(args[0], args[1], args[2]));
+        register(FN_URI, "analyze-string", 2, args -> AnalyzeStringFunction.analyzeString(args[0], args[1], null));
+        register(FN_URI, "analyze-string", 3, args -> AnalyzeStringFunction.analyzeString(args[0], args[1], args[2]));
         register(FN_URI, "upper-case", 1, args -> BuiltInFunctions.upperCase(args[0]));
         register(FN_URI, "lower-case", 1, args -> BuiltInFunctions.lowerCase(args[0]));
 
@@ -771,6 +774,7 @@ public final class FunctionRegistry {
         register(FN_URI, "seconds-from-duration", 1, args -> BuiltInFunctions.secondsFromDuration(args[0]));
 
         register(FN_URI, "parse-xml", 1, args -> BuiltInFunctions.parseXml(args[0]));
+        register(FN_URI, "parse-xml-fragment", 1, args -> ParseXmlFragmentFunction.parseXmlFragment(args[0]));
         register(FN_URI, "trace", 1, args -> BuiltInFunctions.trace(args[0], Sequence.empty()));
         register(FN_URI, "trace", 2, args -> BuiltInFunctions.trace(args[0], args[1]));
         register(FN_URI, "dateTime", 2, args -> BuiltInFunctions.dateTime(args[0], args[1]));
