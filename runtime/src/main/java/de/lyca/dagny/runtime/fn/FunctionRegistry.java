@@ -159,7 +159,7 @@ public final class FunctionRegistry {
                 case "current-date" -> SequenceType.DATE;
                 case "current-time" -> SequenceType.TIME;
                 case "implicit-timezone" -> SequenceType.DAY_TIME_DURATION;
-                case "dateTime", "adjust-dateTime-to-timezone" -> SequenceType.DATE_TIME_OPTIONAL;
+                case "dateTime", "adjust-dateTime-to-timezone", "parse-ietf-date" -> SequenceType.DATE_TIME_OPTIONAL;
                 case "adjust-date-to-timezone" -> SequenceType.DATE_OPTIONAL;
                 case "adjust-time-to-timezone" -> SequenceType.TIME_OPTIONAL;
                 case "timezone-from-dateTime", "timezone-from-date", "timezone-from-time" -> SequenceType.DAY_TIME_DURATION_OPTIONAL;
@@ -778,6 +778,7 @@ public final class FunctionRegistry {
         register(FN_URI, "trace", 1, args -> BuiltInFunctions.trace(args[0], Sequence.empty()));
         register(FN_URI, "trace", 2, args -> BuiltInFunctions.trace(args[0], args[1]));
         register(FN_URI, "dateTime", 2, args -> BuiltInFunctions.dateTime(args[0], args[1]));
+        register(FN_URI, "parse-ietf-date", 1, args -> IetfDateParser.parseIetfDate(args[0]));
         register(FN_URI, "current-dateTime", 0, args -> BuiltInFunctions.currentDateTime());
         register(FN_URI, "current-date", 0, args -> BuiltInFunctions.currentDate());
         register(FN_URI, "current-time", 0, args -> BuiltInFunctions.currentTime());
