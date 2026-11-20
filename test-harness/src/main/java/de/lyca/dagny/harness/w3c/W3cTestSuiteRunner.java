@@ -175,6 +175,34 @@ public final class W3cTestSuiteRunner {
                     transformer.setParameter(entry.getKey(), val);
                 }
             }
+            if (tc.sourceParams() != null && !tc.sourceParams().isEmpty()) {
+                XmlTreeLoader paramLoader = (transformer instanceof DagnyTransformer dt)
+                        ? new XmlTreeLoader(dt.namePool())
+                        : new XmlTreeLoader();
+                de.lyca.dagny.runtime.loader.WhitespaceFilter filter =
+                        (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null)
+                                ? dt.compiledStylesheet().getWhitespaceFilter()
+                                : null;
+                for (var entry : tc.sourceParams().entrySet()) {
+                    W3cEnvironmentResolver.SourceRef sref = entry.getValue();
+                    FlatNodeStore docStore = null;
+                    if (sref.file() != null && sref.file().exists()) {
+                        docStore = paramLoader.load(sref.file().toPath(), filter);
+                    } else if (sref.content() != null) {
+                        docStore = paramLoader.load(new StringReader(sref.content()), filter, sref.systemId());
+                    }
+                    if (docStore != null) {
+                        Sequence paramVal;
+                        if (sref.select() != null && !sref.select().isEmpty()) {
+                            var selAst = XPathParser.parse(sref.select());
+                            paramVal = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
+                        } else {
+                            paramVal = new NodeItem(docStore, docStore.getDocumentNode());
+                        }
+                        transformer.setParameter(entry.getKey(), paramVal);
+                    }
+                }
+            }
 
             BoundedStringWriter writer = new BoundedStringWriter(5 * 1024 * 1024);
             StreamSource src = null;

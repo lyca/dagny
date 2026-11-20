@@ -284,7 +284,10 @@ public final class StringFunctions {
     }
 
     public static Sequence stringLength(Sequence seq) {
-        String str = BuiltInFunctions.toString(seq);
+        if (seq != null && seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:string-length called with sequence of more than one item in non-backwards-compatible mode");
+        }
+        String str = BuiltInFunctions.requireStringOrUntyped(seq);
         return IntegerValue.of(str.codePointCount(0, str.length()));
     }
 

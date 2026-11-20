@@ -18,8 +18,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.HashSet;
 
 /**
  * Loads test cases from an XML-based test catalog or official W3C test-set files.
@@ -50,97 +48,12 @@ public final class W3cCatalogLoader {
         return builder.parse(is);
     }
 
-    private Map<String, List<String>> extractCollections(Element parent, File baseDir, Map<String, Map<String, List<String>>> envCollections) {
-        Map<String, List<String>> result = new HashMap<>();
-        NodeList envRefs = parent.getElementsByTagName("environment");
-        for (int i = 0; i < envRefs.getLength(); i++) {
-            Element refEl = (Element) envRefs.item(i);
-            String ref = refEl.getAttribute("ref");
-            if (envCollections != null && envCollections.containsKey(ref)) {
-                result.putAll(envCollections.get(ref));
-            }
-        }
-        NodeList collNodes = parent.getElementsByTagName("collection");
-        for (int i = 0; i < collNodes.getLength(); i++) {
-            Element cEl = (Element) collNodes.item(i);
-            String uri = cEl.getAttribute("uri");
-            List<String> docUris = new ArrayList<>();
-            NodeList srcNodes = cEl.getElementsByTagName("source");
-            if (srcNodes.getLength() > 0) {
-                for (int s = 0; s < srcNodes.getLength(); s++) {
-                    Element sEl = (Element) srcNodes.item(s);
-                    String file = sEl.getAttribute("file");
-                    if (!file.isEmpty()) {
-                        docUris.add(new File(baseDir, file).toURI().toString());
-                    }
-                }
-            } else {
-                NodeList parentSrcNodes = parent.getElementsByTagName("source");
-                for (int s = 0; s < parentSrcNodes.getLength(); s++) {
-                    Element sEl = (Element) parentSrcNodes.item(s);
-                    if (sEl.getParentNode() == parent) {
-                        String file = sEl.getAttribute("file");
-                        if (!file.isEmpty()) {
-                            docUris.add(new File(baseDir, file).toURI().toString());
-                        }
-                    }
-                }
-            }
-            result.put(uri, docUris);
-            if (!uri.isEmpty() && !uri.startsWith("file:") && !uri.startsWith("http:") && !uri.startsWith("https:")) {
-                result.put(new File(baseDir, uri).toURI().toString(), docUris);
-            }
-        }
-        return result;
-    }
-
-    private record SourceRef(File file, String content, String systemId, String select) {}
-    private record StylesheetRef(File file, String content, String systemId) {}
-
     private List<W3cTestCase> parseDocument(Document doc, File baseDir, File testSetFile) throws Exception {
         List<W3cTestCase> cases = new ArrayList<>();
         Map<File, String> fileStringCache = new HashMap<>();
 
-        // Map environments
-        Map<String, SourceRef> envSources = new HashMap<>();
-        Map<String, StylesheetRef> envStylesheets = new HashMap<>();
-        Map<String, List<SecondaryPackageRef>> envPackages = new HashMap<>();
-        Map<String, Map<String, List<String>>> envCollections = new HashMap<>();
-        Set<String> schemaEnvironments = new HashSet<>();
-        NodeList envNodes = doc.getElementsByTagName("environment");
-        for (int i = 0; i < envNodes.getLength(); i++) {
-            Element envElem = (Element) envNodes.item(i);
-            String name = envElem.getAttribute("name");
-            if (!name.isEmpty()) {
-                if (envElem.getElementsByTagName("schema").getLength() > 0) {
-                    schemaEnvironments.add(name);
-                }
-                NodeList envFeats = envElem.getElementsByTagName("feature");
-                for (int f = 0; f < envFeats.getLength(); f++) {
-                    Element fe = (Element) envFeats.item(f);
-                    if ("schema_aware".equals(fe.getAttribute("value").trim()) && !"false".equals(fe.getAttribute("satisfied"))) {
-                        schemaEnvironments.add(name);
-                        break;
-                    }
-                }
-                SourceRef srcRef = extractSourceRef(envElem, baseDir, testSetFile);
-                if (srcRef != null) {
-                    envSources.put(name, srcRef);
-                }
-                StylesheetRef sheetRef = extractStylesheetRef(envElem, Map.of(), baseDir, testSetFile);
-                if (sheetRef != null) {
-                    envStylesheets.put(name, sheetRef);
-                }
-                List<SecondaryPackageRef> pList = extractSecondaryPackages(envElem, baseDir);
-                if (!pList.isEmpty()) {
-                    envPackages.put(name, pList);
-                }
-                Map<String, List<String>> cols = extractCollections(envElem, baseDir, null);
-                if (!cols.isEmpty()) {
-                    envCollections.put(name, cols);
-                }
-            }
-        }
+        Map<String, W3cEnvironmentResolver.EnvironmentDef> environments =
+                W3cEnvironmentResolver.resolveAllEnvironments(doc, baseDir, testSetFile);
 
         boolean testSetSpecSupported = true;
         Element rootEl = doc.getDocumentElement();
@@ -206,17 +119,8 @@ public final class W3cCatalogLoader {
             }
             if (!featSupported) continue;
 
-            boolean hasSchema = tcElem.getElementsByTagName("schema").getLength() > 0;
-            if (!hasSchema) {
-                NodeList envRefs = tcElem.getElementsByTagName("environment");
-                for (int e = 0; e < envRefs.getLength(); e++) {
-                    String ref = ((Element) envRefs.item(e)).getAttribute("ref");
-                    if (schemaEnvironments.contains(ref)) {
-                        hasSchema = true;
-                        break;
-                    }
-                }
-            }
+            boolean hasSchema = tcElem.getElementsByTagName("schema").getLength() > 0
+                    || W3cEnvironmentResolver.isAnyReferencedEnvSchemaAware(tcElem, environments);
             if (hasSchema) {
                 boolean targetsNonSchemaAware = false;
                 for (int f = 0; f < featNodes.getLength(); f++) {
@@ -302,9 +206,13 @@ public final class W3cCatalogLoader {
 
             String desc = getChildText(tcElem, "description");
 
-            // Extract stylesheet and input references
-            StylesheetRef sheetRef = extractStylesheetRef(tcElem, envStylesheets, baseDir, testSetFile);
-            SourceRef srcRef = extractSourceRef(tcElem, envSources, baseDir, testSetFile);
+            W3cEnvironmentResolver.StylesheetRef sheetRef =
+                    W3cEnvironmentResolver.extractStylesheetRef(tcElem, environments, baseDir, testSetFile);
+            String directInput = getChildText(tcElem, "input");
+            W3cEnvironmentResolver.SourceRef srcRef =
+                    W3cEnvironmentResolver.extractPrincipalSource(tcElem, environments, baseDir, testSetFile, directInput);
+            Map<String, W3cEnvironmentResolver.SourceRef> sourceParams =
+                    W3cEnvironmentResolver.extractNamedSources(tcElem, environments, baseDir, testSetFile);
 
             File stylesheetFile = sheetRef != null ? sheetRef.file() : null;
             String stylesheetXml = sheetRef != null ? sheetRef.content() : null;
@@ -314,52 +222,9 @@ public final class W3cCatalogLoader {
             String inputXml = srcRef != null ? srcRef.content() : null;
             String inputSystemId = srcRef != null ? srcRef.systemId() : null;
 
-            // Extract expected result assertion
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir, fileStringCache);
 
-            W3cTestCase.InitialFunctionCall initialFunctionCall = null;
-            NodeList initFuncs = tcElem.getElementsByTagName("initial-function");
-            if (initFuncs.getLength() == 0) {
-                initFuncs = tcElem.getElementsByTagNameNS("*", "initial-function");
-            }
-            if (initFuncs.getLength() > 0) {
-                Element initFuncElem = (Element) initFuncs.item(0);
-                String rawName = initFuncElem.getAttribute("name").trim();
-                String funcName = null;
-                if (!rawName.isEmpty()) {
-                    int colon = rawName.indexOf(":");
-                    if (colon > 0 && !rawName.startsWith("Q{")) {
-                        String prefix = rawName.substring(0, colon);
-                        String uri = initFuncElem.lookupNamespaceURI(prefix);
-                        if (uri != null) {
-                            funcName = "Q{" + uri + "}" + rawName.substring(colon + 1);
-                        } else {
-                            funcName = rawName;
-                        }
-                    } else if (!rawName.startsWith("Q{")) {
-                        funcName = "Q{}" + rawName;
-                    } else {
-                        funcName = rawName;
-                    }
-                } else {
-                    funcName = "";
-                }
-                List<W3cTestCase.InitialFunctionParam> funcParams = new ArrayList<>();
-                NodeList childNodes = initFuncElem.getChildNodes();
-                for (int ci = 0; ci < childNodes.getLength(); ci++) {
-                    if (childNodes.item(ci).getNodeType() == Node.ELEMENT_NODE) {
-                        Element ce = (Element) childNodes.item(ci);
-                        String cTag = ce.getLocalName() != null ? ce.getLocalName() : ce.getNodeName();
-                        if (cTag.contains(":")) cTag = cTag.substring(cTag.indexOf(":") + 1);
-                        if ("param".equals(cTag)) {
-                            String pSelect = ce.getAttribute("select");
-                            String pAs = ce.getAttribute("as");
-                            funcParams.add(new W3cTestCase.InitialFunctionParam(pSelect, pAs.isEmpty() ? null : pAs));
-                        }
-                    }
-                }
-                initialFunctionCall = new W3cTestCase.InitialFunctionCall(funcName, funcParams);
-            }
+            W3cTestCase.InitialFunctionCall initialFunctionCall = extractInitialFunctionCall(tcElem);
 
             String initialTemplate = null;
             NodeList inits = tcElem.getElementsByTagName("initial-template");
@@ -383,7 +248,7 @@ public final class W3cCatalogLoader {
                 try {
                     String sContent = sheetRef.content();
                     if (sContent == null && sheetRef.file() != null && sheetRef.file().exists()) {
-                        sContent = java.nio.file.Files.readString(sheetRef.file().toPath());
+                        sContent = Files.readString(sheetRef.file().toPath());
                     }
                     if (sContent != null && sContent.contains("xsl:initial-template")) {
                         initialTemplate = "xsl:initial-template";
@@ -400,15 +265,8 @@ public final class W3cCatalogLoader {
                 }
             }
 
-            List<SecondaryPackageRef> secondaryPkgs = new ArrayList<>();
-            NodeList envRefs = tcElem.getElementsByTagName("environment");
-            for (int e = 0; e < envRefs.getLength(); e++) {
-                String ref = ((Element) envRefs.item(e)).getAttribute("ref");
-                if (!ref.isEmpty() && envPackages.containsKey(ref)) {
-                    secondaryPkgs.addAll(envPackages.get(ref));
-                }
-            }
-            secondaryPkgs.addAll(extractSecondaryPackages(tcElem, baseDir));
+            List<SecondaryPackageRef> secondaryPkgs =
+                    W3cEnvironmentResolver.collectSecondaryPackages(tcElem, environments, baseDir);
 
             String initialMode = null;
             String initialModeSelect = null;
@@ -440,8 +298,10 @@ public final class W3cCatalogLoader {
                     inputXml = "<dummy>" + raw + "</dummy>";
                 }
             }
+
             Map<String, String> staticParams = new HashMap<>();
             Map<String, String> dynamicParams = new HashMap<>();
+            W3cEnvironmentResolver.mergeReferencedEnvParams(tcElem, environments, staticParams, dynamicParams);
             List<W3cTestCase.InitialCallParam> initialTemplateParams = new ArrayList<>();
             List<W3cTestCase.InitialCallParam> initialModeParams = new ArrayList<>();
             NodeList paramNodes = tcElem.getElementsByTagName("param");
@@ -452,18 +312,9 @@ public final class W3cCatalogLoader {
                 if (parentTag != null && parentTag.endsWith("initial-function")) {
                     continue;
                 }
-                String pName = pElem.getAttribute("name");
-                if (pName == null || pName.isEmpty()) {
+                String pName = W3cEnvironmentResolver.resolveParamQName(pElem);
+                if (pName == null) {
                     continue;
-                }
-                if (pName.contains(":")) {
-                    int colon = pName.indexOf(':');
-                    String prefix = pName.substring(0, colon);
-                    String local = pName.substring(colon + 1);
-                    String uri = pElem.lookupNamespaceURI(prefix);
-                    if (uri != null && !uri.isEmpty()) {
-                        pName = "Q{" + uri + "}" + local;
-                    }
                 }
                 String pSelect = pElem.getAttribute("select");
                 boolean tunnel = "yes".equals(pElem.getAttribute("tunnel")) || "true".equals(pElem.getAttribute("tunnel")) || "1".equals(pElem.getAttribute("tunnel"));
@@ -496,176 +347,56 @@ public final class W3cCatalogLoader {
 
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
-                Map<String, List<String>> tcCollections = extractCollections(tcElem, baseDir, envCollections);
+                Map<String, List<String>> tcCollections = W3cEnvironmentResolver.extractCollections(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams));
             }
         }
 
         return cases;
     }
 
-    private List<SecondaryPackageRef> extractSecondaryPackages(Element parent, File baseDir) {
-        List<SecondaryPackageRef> list = new ArrayList<>();
-        NodeList pkgNodes = parent.getElementsByTagName("package");
-        for (int i = 0; i < pkgNodes.getLength(); i++) {
-            Element pElem = (Element) pkgNodes.item(i);
-            String role = pElem.getAttribute("role");
-            if ("secondary".equals(role)) {
-                String uri = pElem.getAttribute("uri");
-                String pVer = pElem.getAttribute("package-version");
-                String fileAttr = pElem.getAttribute("file");
-                File f = !fileAttr.isEmpty() && baseDir != null ? new File(baseDir, fileAttr) : null;
-                String content = pElem.getTextContent().trim();
-                String sysId = f != null ? f.toURI().toASCIIString() : null;
-                list.add(new SecondaryPackageRef(uri, pVer, f, content.isEmpty() ? null : content, sysId));
+    private W3cTestCase.InitialFunctionCall extractInitialFunctionCall(Element tcElem) {
+        NodeList initFuncs = tcElem.getElementsByTagName("initial-function");
+        if (initFuncs.getLength() == 0) {
+            initFuncs = tcElem.getElementsByTagNameNS("*", "initial-function");
+        }
+        if (initFuncs.getLength() == 0) {
+            return null;
+        }
+        Element initFuncElem = (Element) initFuncs.item(0);
+        String rawName = initFuncElem.getAttribute("name").trim();
+        String funcName;
+        if (!rawName.isEmpty()) {
+            int colon = rawName.indexOf(':');
+            if (colon > 0 && !rawName.startsWith("Q{")) {
+                String prefix = rawName.substring(0, colon);
+                String uri = initFuncElem.lookupNamespaceURI(prefix);
+                funcName = uri != null ? "Q{" + uri + "}" + rawName.substring(colon + 1) : rawName;
+            } else if (!rawName.startsWith("Q{")) {
+                funcName = "Q{}" + rawName;
+            } else {
+                funcName = rawName;
             }
+        } else {
+            funcName = "";
         }
-        return list;
-    }
-
-    private SourceRef extractSourceRef(Element parent, File baseDir, File testSetFile) {
-        NodeList sources = parent.getElementsByTagName("source");
-        if (sources.getLength() == 0) return null;
-        Element src = null;
-        for (int i = 0; i < sources.getLength(); i++) {
-            Element s = (Element) sources.item(i);
-            if (".".equals(s.getAttribute("role"))) {
-                src = s;
-                break;
-            }
-        }
-        if (src == null) {
-            src = (Element) sources.item(0);
-        }
-
-        String selectAttr = src.hasAttribute("select") ? src.getAttribute("select").trim() : null;
-        if (selectAttr != null && selectAttr.isEmpty()) selectAttr = null;
-
-        String fileAttr = src.getAttribute("file");
-        if (!fileAttr.isEmpty() && baseDir != null) {
-            File f = new File(baseDir, fileAttr);
-            if (f.exists()) {
-                return new SourceRef(f, null, f.toURI().toASCIIString(), selectAttr);
-            }
-        }
-
-        NodeList contents = src.getElementsByTagName("content");
-        if (contents.getLength() > 0) {
-            String systemId = testSetFile != null ? testSetFile.toURI().toASCIIString() : null;
-            return new SourceRef(null, contents.item(0).getTextContent().trim(), systemId, selectAttr);
-        }
-
-        if (selectAttr != null) {
-            if (selectAttr.contains("parse-xml(") && selectAttr.contains("'")) {
-                int start = selectAttr.indexOf('\'');
-                int end = selectAttr.lastIndexOf('\'');
-                if (start >= 0 && end > start) {
-                    return new SourceRef(null, selectAttr.substring(start + 1, end), null, null);
-                }
-            }
-            return new SourceRef(null, null, null, selectAttr);
-        }
-        return null;
-    }
-
-    private SourceRef extractSourceRef(Element tcElem, Map<String, SourceRef> envSources, File baseDir, File testSetFile) {
-        // Direct child input (legacy)
-        String directInput = getChildText(tcElem, "input");
-        if (!directInput.isEmpty()) return new SourceRef(null, directInput, null, null);
-
-        // Inline environment or source
-        SourceRef inline = extractSourceRef(tcElem, baseDir, testSetFile);
-        if (inline != null) return inline;
-
-        // Referenced environment
-        NodeList envRefs = tcElem.getElementsByTagName("environment");
-        if (envRefs.getLength() > 0) {
-            Element envRef = (Element) envRefs.item(0);
-            String ref = envRef.getAttribute("ref");
-            if (!ref.isEmpty() && envSources.containsKey(ref)) {
-                return envSources.get(ref);
-            }
-        }
-        return null;
-    }
-
-    private StylesheetRef extractStylesheetRef(Element elem, Map<String, StylesheetRef> envSheets, File baseDir, File testSetFile) {
-        Element targetElem = null;
-
-        // 1. Look for package or stylesheet with role="principal"
-        NodeList packages = elem.getElementsByTagName("package");
-        for (int i = 0; i < packages.getLength(); i++) {
-            Element el = (Element) packages.item(i);
-            if ("principal".equals(el.getAttribute("role"))) {
-                targetElem = el;
-                break;
-            }
-        }
-        if (targetElem == null) {
-            NodeList stylesheets = elem.getElementsByTagName("stylesheet");
-            for (int i = 0; i < stylesheets.getLength(); i++) {
-                Element el = (Element) stylesheets.item(i);
-                if ("principal".equals(el.getAttribute("role"))) {
-                    targetElem = el;
-                    break;
+        List<W3cTestCase.InitialFunctionParam> funcParams = new ArrayList<>();
+        NodeList childNodes = initFuncElem.getChildNodes();
+        for (int ci = 0; ci < childNodes.getLength(); ci++) {
+            if (childNodes.item(ci).getNodeType() == Node.ELEMENT_NODE) {
+                Element ce = (Element) childNodes.item(ci);
+                String cTag = ce.getLocalName() != null ? ce.getLocalName() : ce.getNodeName();
+                if (cTag.contains(":")) cTag = cTag.substring(cTag.indexOf(':') + 1);
+                if ("param".equals(cTag)) {
+                    String pSelect = ce.getAttribute("select");
+                    String pAs = ce.getAttribute("as");
+                    funcParams.add(new W3cTestCase.InitialFunctionParam(pSelect, pAs.isEmpty() ? null : pAs));
                 }
             }
         }
-
-        // 2. If no role="principal", look for stylesheet or package that is NOT role="secondary"
-        if (targetElem == null) {
-            NodeList stylesheets = elem.getElementsByTagName("stylesheet");
-            for (int i = 0; i < stylesheets.getLength(); i++) {
-                Element el = (Element) stylesheets.item(i);
-                if (!"secondary".equals(el.getAttribute("role"))) {
-                    targetElem = el;
-                    break;
-                }
-            }
-        }
-        if (targetElem == null) {
-            for (int i = 0; i < packages.getLength(); i++) {
-                Element el = (Element) packages.item(i);
-                if (!"secondary".equals(el.getAttribute("role"))) {
-                    targetElem = el;
-                    break;
-                }
-            }
-        }
-
-        if (targetElem != null) {
-            String fileAttr = targetElem.getAttribute("file");
-            if (!fileAttr.isEmpty() && baseDir != null) {
-                File f = new File(baseDir, fileAttr);
-                if (f.exists()) {
-                    return new StylesheetRef(f, null, f.toURI().toASCIIString());
-                }
-            }
-            String content = targetElem.getTextContent().trim();
-            if (!content.isEmpty()) {
-                String sysId = testSetFile != null ? testSetFile.toURI().toASCIIString() : null;
-                return new StylesheetRef(null, content, sysId);
-            }
-        }
-
-        NodeList envRefs = elem.getElementsByTagName("environment");
-        if (envRefs.getLength() > 0) {
-            Element envRef = (Element) envRefs.item(0);
-            String ref = envRef.getAttribute("ref");
-            if (!ref.isEmpty() && envSheets.containsKey(ref)) {
-                return envSheets.get(ref);
-            }
-        }
-        return null;
-    }
-
-    private NodeList createSingleNodeList(Element el) {
-        return new NodeList() {
-            @Override public Node item(int index) { return index == 0 ? el : null; }
-            @Override public int getLength() { return 1; }
-        };
+        return new W3cTestCase.InitialFunctionCall(funcName, funcParams);
     }
 
     private ResultAssertion extractResultAssertion(Element tcElem, File baseDir, Map<File, String> fileStringCache) {
@@ -759,9 +490,7 @@ public final class W3cCatalogLoader {
                         if (sub instanceof AllOfAssertion ao) children.addAll(ao.all());
                         else if (sub != null) children.add(sub);
                     }
-                    case "assert" -> {
-                        children.add(new XPathAssertAssertion(elem.getTextContent().trim(), collectInScopeNamespaces(elem)));
-                    }
+                    case "assert" -> children.add(new XPathAssertAssertion(elem.getTextContent().trim(), collectInScopeNamespaces(elem)));
                     case "assert-result-document" -> {
                         String uri = elem.getAttribute("uri");
                         ResultAssertion sub = parseAssertionNode(elem, baseDir, fileStringCache);
@@ -773,20 +502,14 @@ public final class W3cCatalogLoader {
                             children.add(new AssertMessageAssertion(sub));
                         }
                     }
-                    case "assert-eq" -> {
-                        children.add(new StringValueAssertion(elem.getTextContent().trim()));
-                    }
-                    case "assert-type" -> {
-                        children.add(new AssertTypeAssertion(elem.getTextContent().trim()));
-                    }
+                    case "assert-eq" -> children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                    case "assert-type" -> children.add(new AssertTypeAssertion(elem.getTextContent().trim()));
                     case "assert-count" -> {
                         try {
                             children.add(new AssertCountAssertion(Integer.parseInt(elem.getTextContent().trim())));
                         } catch (NumberFormatException ignored) {}
                     }
-                    case "assert-deep-eq" -> {
-                        children.add(new AssertDeepEqAssertion(elem.getTextContent().trim()));
-                    }
+                    case "assert-deep-eq" -> children.add(new AssertDeepEqAssertion(elem.getTextContent().trim()));
                     default -> {}
                 }
             }

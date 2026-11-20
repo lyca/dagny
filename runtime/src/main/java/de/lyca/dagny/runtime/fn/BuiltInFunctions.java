@@ -142,11 +142,17 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
         }
+        if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:generate-id called with sequence of more than one item");
+        }
         Item item = seq.head();
         if (item instanceof NodeItem ni) {
             return StringValue.of("d" + ni.nodeId());
         }
-        return StringValue.of("id" + System.identityHashCode(item));
+        if (item instanceof XdmNode) {
+            return StringValue.of("id" + System.identityHashCode(item));
+        }
+        throw new XsltTypeError("XPTY0004", "fn:generate-id argument must be a node, got " + item.getClass().getSimpleName());
     }
 
     // --- String Functions ---

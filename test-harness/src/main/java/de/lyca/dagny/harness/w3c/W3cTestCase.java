@@ -1,7 +1,6 @@
 package de.lyca.dagny.harness.w3c;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 
@@ -31,18 +30,23 @@ public record W3cTestCase(
         boolean dynamicEvaluationEnabled,
         List<InitialCallParam> initialTemplateParams,
         List<InitialCallParam> initialModeParams,
-        Map<String, List<String>> collections
+        Map<String, List<String>> collections,
+        Map<String, W3cEnvironmentResolver.SourceRef> sourceParams
 ) {
     public record InitialCallParam(String name, String select, boolean tunnel) {}
     public record InitialFunctionParam(String select, String as) {}
     public record InitialFunctionCall(String name, List<InitialFunctionParam> params) {}
 
+    public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect, boolean dynamicEvaluationEnabled, List<InitialCallParam> initialTemplateParams, List<InitialCallParam> initialModeParams, Map<String, List<String>> collections) {
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, collections, Map.of());
+    }
+
     public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect, boolean dynamicEvaluationEnabled, List<InitialCallParam> initialTemplateParams, List<InitialCallParam> initialModeParams) {
-        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, Map.of());
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, Map.of(), Map.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect, boolean dynamicEvaluationEnabled) {
-        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, List.of(), List.of(), Map.of());
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, List.of(), List.of(), Map.of(), Map.of());
     }
 
     public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect) {
