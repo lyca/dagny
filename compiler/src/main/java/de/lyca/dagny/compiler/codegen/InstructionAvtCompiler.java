@@ -106,7 +106,7 @@ final class InstructionAvtCompiler {
                 int sepSlot = emitAvtToSlot(cob, attr.separatorTemplate(), attr.separator() != null ? attr.separator() : " ", ctx);
                 cob.aload(seqSlot);
                 cob.aload(sepSlot);
-                cob.invokestatic(ctx.cdHelper(), "formatSequence",
+                cob.invokestatic(ctx.cdHelper(), "constructSimpleContent",
                         MethodTypeDesc.of(ConstantDescs.CD_String, XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_String));
                 cob.astore(valSlot);
             } else {

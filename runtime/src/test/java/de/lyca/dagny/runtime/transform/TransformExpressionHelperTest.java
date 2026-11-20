@@ -120,4 +120,51 @@ class TransformExpressionHelperTest {
                 .isInstanceOf(XsltTypeError.class)
                 .hasMessageContaining("FOTY0013");
     }
+
+    @Test
+    void testBooleanOrderingComparisons() {
+        assertThat(TransformComparisonHelper.compare(
+                de.lyca.dagny.runtime.xdm.BooleanValue.FALSE,
+                de.lyca.dagny.runtime.xdm.BooleanValue.TRUE,
+                TransformExpressionHelper.CompareOp.LT, true, false, null))
+                .isEqualTo(de.lyca.dagny.runtime.xdm.BooleanValue.TRUE);
+        assertThat(TransformComparisonHelper.compare(
+                de.lyca.dagny.runtime.xdm.BooleanValue.TRUE,
+                de.lyca.dagny.runtime.xdm.BooleanValue.FALSE,
+                TransformExpressionHelper.CompareOp.GT, false, false, null))
+                .isEqualTo(de.lyca.dagny.runtime.xdm.BooleanValue.TRUE);
+        assertThat(TransformComparisonHelper.compare(
+                de.lyca.dagny.runtime.xdm.BooleanValue.TRUE,
+                de.lyca.dagny.runtime.xdm.BooleanValue.FALSE,
+                TransformExpressionHelper.CompareOp.LE, true, false, null))
+                .isEqualTo(de.lyca.dagny.runtime.xdm.BooleanValue.FALSE);
+    }
+
+    @Test
+    void testConstructSimpleContent() {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
+        builder.startDocument();
+        int t1 = builder.addRootText("ab");
+        int tEmpty = builder.addRootText("");
+        int t2 = builder.addRootText("cd");
+        builder.endDocument();
+        FlatNodeStore store = builder.build();
+
+        Sequence mixed = Sequence.of(
+                NodeItem.of(store, t1),
+                NodeItem.of(store, tEmpty),
+                NodeItem.of(store, t2),
+                IntegerValue.of(42),
+                ArrayItem.of(StringValue.of("x"), StringValue.of("y")));
+        assertThat(RuntimeCopyAndAttributeHelper.constructSimpleContent(mixed, ",")).isEqualTo("abcd,42,x,y");
+        assertThat(RuntimeCopyAndAttributeHelper.constructSimpleContent(ArrayItem.EMPTY, " ")).isEmpty();
+
+        FunctionItem fn = args -> Sequence.empty();
+        assertThatThrownBy(() -> RuntimeCopyAndAttributeHelper.constructSimpleContent(fn, " "))
+                .isInstanceOf(XsltTypeError.class)
+                .hasMessageContaining("FOTY0013");
+        assertThatThrownBy(() -> RuntimeCopyAndAttributeHelper.constructSimpleContent(MapItem.EMPTY, " "))
+                .isInstanceOf(XsltTypeError.class)
+                .hasMessageContaining("FOTY0013");
+    }
 }

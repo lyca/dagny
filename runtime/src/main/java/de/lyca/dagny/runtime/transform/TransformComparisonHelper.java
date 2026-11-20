@@ -270,12 +270,7 @@ public final class TransformComparisonHelper {
         }
 
         if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
-            if (op == CompareOp.EQ) {
-                return b1.asBoolean() == b2.asBoolean();
-            } else if (op == CompareOp.NE) {
-                return b1.asBoolean() != b2.asBoolean();
-            }
-            throw new XsltTypeError("XPTY0004", "xs:boolean values cannot be compared using ordering operators");
+            return testInt(op, Boolean.compare(b1.asBoolean(), b2.asBoolean()), 0);
         }
 
         if (l instanceof UntypedAtomic ua && (r instanceof DateTimeValue || r instanceof DateValue || r instanceof TimeValue || r instanceof DurationValue)) {

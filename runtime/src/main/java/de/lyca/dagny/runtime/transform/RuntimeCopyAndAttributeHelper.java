@@ -166,8 +166,8 @@ public final class RuntimeCopyAndAttributeHelper {
         valueOfInternal(store, contextNode, seq, doe, separator, false, serializer);
     }
 
-    private static void valueOfInternal(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, boolean evaluateSeparatorAvt, XmlSerializer serializer) {
-        if (seq == null || seq.isEmpty()) return;
+    private static Sequence mergeTextAndAtomize(Sequence seq) {
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
         List<Item> merged = new ArrayList<>();
         StringBuilder pendingText = null;
         SequenceIterator it = seq.iterate();
@@ -188,10 +188,33 @@ public final class RuntimeCopyAndAttributeHelper {
             }
         }
         if (pendingText != null) merged.add(StringValue.of(pendingText.toString()));
-        if (merged.isEmpty()) return;
+        if (merged.isEmpty()) return Sequence.empty();
         Sequence.Builder mb = Sequence.builder();
         for (Item item : merged) mb.add(item);
-        Sequence result = XdmCoercion.atomize(mb.build());
+        return XdmCoercion.atomize(mb.build());
+    }
+
+    public static String constructSimpleContent(Sequence seq, String separator) {
+        Sequence result = mergeTextAndAtomize(seq);
+        if (result.isEmpty()) return "";
+        if (result.size() == 1) {
+            return result.head().stringValue();
+        }
+        String sep = separator != null ? separator : " ";
+        StringBuilder sb = new StringBuilder();
+        SequenceIterator iter = result.iterate();
+        boolean first = true;
+        while (iter.hasNext()) {
+            if (!first) sb.append(sep);
+            sb.append(iter.next().stringValue());
+            first = false;
+        }
+        return sb.toString();
+    }
+
+    private static void valueOfInternal(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, boolean evaluateSeparatorAvt, XmlSerializer serializer) {
+        Sequence result = mergeTextAndAtomize(seq);
+        if (result.isEmpty()) return;
         if (result.size() == 1) {
             emitText(serializer, result.head().stringValue(), doe);
         } else {

@@ -1,9 +1,12 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.xdm.*;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class BuiltInFunctionsTest {
 
@@ -145,5 +148,69 @@ class BuiltInFunctionsTest {
         Sequence val = IntegerValue.of(123);
         Sequence res = BuiltInFunctions.trace(val, StringValue.of("myLabel"));
         assertThat(res).isEqualTo(val);
+    }
+
+    @Test
+    void testFormatNumberConformance() {
+        // Non-zero decimal digits in picture and negative zero
+        assertThat(BuiltInFunctions.formatNumber(DoubleValue.of(12.34), StringValue.of("99.999"), null).head().stringValue())
+                .isEqualTo("12.340");
+        assertThat(BuiltInFunctions.formatNumber(DoubleValue.of(-0.0), StringValue.of("0"), null).head().stringValue())
+                .isEqualTo("-0");
+
+        // Bug #29164 & exponential formatting
+        assertThat(BuiltInFunctions.formatNumber(DecimalValue.of("0"), StringValue.of("#.#"), null).head().stringValue())
+                .isEqualTo(".0");
+        assertThat(BuiltInFunctions.formatNumber(DecimalValue.of("0.2"), StringValue.of(".#e0"), null).head().stringValue())
+                .isEqualTo(".2e0");
+        assertThat(BuiltInFunctions.formatNumber(DecimalValue.of("0.2"), StringValue.of("#e0"), null).head().stringValue())
+                .isEqualTo("0.2e0");
+        assertThat(BuiltInFunctions.formatNumber(DecimalValue.of("0.99999999"), StringValue.of("#.#e0"), null).head().stringValue())
+                .isEqualTo("1e0");
+
+        // Fractional grouping
+        assertThat(BuiltInFunctions.formatNumber(DecimalValue.of("12345.6789012345"), StringValue.of("#.#,##,#"), null).head().stringValue())
+                .isEqualTo("12345.6,78,9");
+
+        // IEEE overflow with percent
+        assertThat(BuiltInFunctions.formatNumber(DoubleValue.of(1e308), StringValue.of("0%"), null).head().stringValue())
+                .isEqualTo("Infinity%");
+
+        // Picture validation even for empty sequence & NaN; invalid input types
+        assertThatThrownBy(() -> BuiltInFunctions.formatNumber(Sequence.empty(), StringValue.of("#,"), null))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODF1310");
+        assertThatThrownBy(() -> BuiltInFunctions.formatNumber(DoubleValue.NaN, StringValue.of("#.#e0%"), null))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODF1310");
+        assertThatThrownBy(() -> BuiltInFunctions.formatNumber(StringValue.of("abc"), StringValue.of("000"), null))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.formatNumber(DecimalValue.of("1.5"), DecimalValue.of("1.5"), null))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void testMinMaxConformance() {
+        // Numeric and anyURI promotion
+        Sequence mixedNum = BuiltInFunctions.max(Sequence.of(IntegerValue.of(5), DecimalValue.of("2.5"), DoubleValue.of(1.0)));
+        assertThat(mixedNum.head()).isInstanceOf(DoubleValue.class);
+        assertThat(((DoubleValue) mixedNum.head()).value()).isEqualTo(5.0);
+
+        Sequence mixedUri = BuiltInFunctions.min(Sequence.of(AnyUriValue.of("b"), StringValue.of("a")));
+        assertThat(mixedUri.head()).isInstanceOf(StringValue.class);
+        assertThat(mixedUri.head().stringValue()).isEqualTo("a");
+
+        // Float NaN vs Double NaN and UntypedAtomic cast
+        assertThat(BuiltInFunctions.max(Sequence.of(FloatValue.NaN, IntegerValue.of(1))).head()).isEqualTo(FloatValue.NaN);
+        assertThat(BuiltInFunctions.min(Sequence.of(UntypedAtomic.of("2.5"), IntegerValue.of(10))).head())
+                .isEqualTo(DoubleValue.of(2.5));
+
+        // FORG0006 for mixed families, NaN + non-numeric, and unordered singletons
+        assertThatThrownBy(() -> BuiltInFunctions.max(Sequence.of(StringValue.of("100"), IntegerValue.of(2))))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(DoubleValue.NaN, StringValue.of("a"))))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> BuiltInFunctions.max(Sequence.of(DurationValue.parse("P1D", AtomicType.DURATION))))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(QNameValue.of("foo"))))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
     }
 }

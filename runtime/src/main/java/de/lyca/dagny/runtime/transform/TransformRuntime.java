@@ -353,9 +353,10 @@ public final class TransformRuntime {
     public static String evaluateAvt(NodeStore store, int contextNode, Object avtOrPattern) { return avtOrPattern == null ? "" : getController().evaluateAvt(store, contextNode, avtOrPattern); }
     public static String evaluateAvt(NodeStore store, int contextNode, String avtPattern) { return avtPattern == null ? "" : getController().evaluateAvt(store, contextNode, (Object) avtPattern); }
     public static void evaluateDynamic(NodeStore store, int contextNode, DynamicEvaluator eval, XmlSerializer serializer) { if (eval != null) eval.evaluate(store, contextNode, serializer); }
-    public static String evaluateMessage(NodeStore store, int contextNode, Object ast) { return evaluateString(store, contextNode, ast); }
+    public static String evaluateMessage(NodeStore store, int contextNode, Object ast) { return ast == null ? "" : MessageRuntime.formatSequence(getController().evalSequence(store, contextNode, ast), " "); }
     public static String evaluateString(NodeStore store, int contextNode, Object ast) { return evaluateString(store, contextNode, ast, " "); }
-    public static String evaluateString(NodeStore store, int contextNode, Object ast, String separator) { return ast == null ? "" : MessageRuntime.formatSequence(getController().evalSequence(store, contextNode, ast), separator); }
+    public static String evaluateString(NodeStore store, int contextNode, Object ast, String separator) { return ast == null ? "" : RuntimeCopyAndAttributeHelper.constructSimpleContent(getController().evalSequence(store, contextNode, ast), separator); }
+    public static String constructSimpleContent(Sequence seq, String separator) { return RuntimeCopyAndAttributeHelper.constructSimpleContent(seq, separator); }
     public static String formatSequence(Sequence seq) { return MessageRuntime.formatSequence(seq, " "); }
     public static String formatSequence(Sequence seq, String separator) { return MessageRuntime.formatSequence(seq, separator); }
     public static String combineMessage(String selectMsg, String bodyMsg) { return MessageRuntime.combineMessage(selectMsg, bodyMsg); }

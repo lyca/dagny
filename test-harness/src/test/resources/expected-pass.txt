@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-19T22:42:33.225363734Z
-# Total passing test cases: 10485
+# Generated: 2026-11-20T20:28:08.098880620Z
+# Total passing test cases: 10505
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -2202,6 +2202,7 @@ error-1300b
 error-1300c
 error-1310a-30
 error-1310b-30
+error-1310c-30
 error-1310d-30
 error-1310e-30
 error-1310f-30
@@ -2330,6 +2331,7 @@ error-FOAR0001b
 error-FODC0002a
 error-FOER0001a
 error-FORG0001a
+error-FORG0006a
 error-FORG0006b
 error-FORX0002a
 error-XPDY0002a
@@ -2511,6 +2513,8 @@ expression-1101
 expression-1102
 expression-1103
 expression-1104
+expression-1201
+expression-1301
 expression-1401
 expression-1501
 expression-1601
@@ -6978,6 +6982,7 @@ sf-avg-011
 sf-avg-012
 sf-avg-013
 sf-avg-014
+sf-avg-015
 sf-avg-016
 sf-avg-017
 sf-avg-018
@@ -7207,6 +7212,7 @@ sf-fold-left-010
 sf-fold-left-011
 sf-fold-left-012
 sf-fold-left-013
+sf-fold-left-015
 sf-fold-left-016
 sf-fold-left-017
 sf-fold-left-018
@@ -7312,6 +7318,7 @@ sf-max-010
 sf-max-011
 sf-max-012
 sf-max-013
+sf-max-015
 sf-max-016
 sf-max-017
 sf-max-018
@@ -7324,6 +7331,8 @@ sf-max-030
 sf-max-031
 sf-max-032
 sf-max-033
+sf-max-034
+sf-max-035
 sf-max-040
 sf-max-041
 sf-max-042
@@ -7345,6 +7354,7 @@ sf-min-010
 sf-min-011
 sf-min-012
 sf-min-013
+sf-min-015
 sf-min-016
 sf-min-017
 sf-min-018
@@ -7357,6 +7367,8 @@ sf-min-030
 sf-min-031
 sf-min-032
 sf-min-033
+sf-min-034
+sf-min-035
 sf-min-040
 sf-min-041
 sf-min-042
@@ -7558,6 +7570,7 @@ sf-sum-010
 sf-sum-011
 sf-sum-012
 sf-sum-013
+sf-sum-015
 sf-sum-016
 sf-sum-017
 sf-sum-018
@@ -7707,6 +7720,7 @@ si-attribute-005
 si-attribute-006
 si-attribute-007
 si-attribute-008
+si-attribute-009
 si-attribute-010
 si-attribute-011
 si-attribute-012
@@ -7728,6 +7742,8 @@ si-attribute-045
 si-attribute-046
 si-attribute-047
 si-attribute-048
+si-attribute-057
+si-attribute-058
 si-attribute-059
 si-attribute-060
 si-attribute-061
@@ -7739,6 +7755,9 @@ si-attribute-066
 si-attribute-070
 si-attribute-071
 si-attribute-072
+si-attribute-073
+si-attribute-074
+si-attribute-075
 si-call-template-001
 si-call-template-002
 si-choose-001
@@ -8351,6 +8370,7 @@ si-try-110
 si-try-111
 si-try-112
 si-try-113
+si-try-115
 si-try-116
 si-try-117
 si-try-118

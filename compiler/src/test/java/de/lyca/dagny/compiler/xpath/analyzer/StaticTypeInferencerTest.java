@@ -148,14 +148,16 @@ class StaticTypeInferencerTest {
         assertThat(parseAndInfer("1 < 2").staticType()).isEqualTo(SequenceType.BOOLEAN);
         assertThat(parseAndInfer("1 eq 2").staticType()).isEqualTo(SequenceType.BOOLEAN);
         assertThat(parseAndInfer("1 lt 2").staticType()).isEqualTo(SequenceType.BOOLEAN);
+        assertThat(parseAndInfer("true() < false()").staticType()).isEqualTo(SequenceType.BOOLEAN);
+        assertThat(parseAndInfer("true() lt false()").staticType()).isEqualTo(SequenceType.BOOLEAN);
     }
 
     @Test
     void testUnorderedTypesInRelationalComparisonThrowXPTY0004() {
-        TypeError err1 = assertThrows(TypeError.class, () -> parseAndInfer("true() < false()"));
+        TypeError err1 = assertThrows(TypeError.class, () -> parseAndInfer("xs:QName('a') < xs:QName('b')"));
         assertEquals("XPTY0004", err1.errorCode());
 
-        TypeError err2 = assertThrows(TypeError.class, () -> parseAndInfer("true() lt false()"));
+        TypeError err2 = assertThrows(TypeError.class, () -> parseAndInfer("xs:QName('a') lt xs:QName('b')"));
         assertEquals("XPTY0004", err2.errorCode());
     }
 

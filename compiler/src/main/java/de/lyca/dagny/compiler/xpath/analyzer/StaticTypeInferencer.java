@@ -254,8 +254,7 @@ public final class StaticTypeInferencer {
 
     private boolean isOrderingDisallowed(SequenceType st) {
         if (st.itemType() instanceof AtomicItemType atomic) {
-            return atomic == AtomicItemType.BOOLEAN
-                    || atomic == AtomicItemType.QNAME
+            return atomic == AtomicItemType.QNAME
                     || atomic == AtomicItemType.DURATION;
         }
         return false;

@@ -191,6 +191,13 @@ class ConstantFolderTest {
         assertThat(((LiteralExpr) fold("(0 div 0e0) >= 0")).value()).isEqualTo(BooleanValue.FALSE);
         // Boolean logic with non-boolean operands
         assertThat(((LiteralExpr) fold("'11' and '00'")).value()).isEqualTo(BooleanValue.TRUE);
+        // Boolean ordering comparisons (false < true)
+        assertThat(((LiteralExpr) fold("false() < true()")).value()).isEqualTo(BooleanValue.TRUE);
+        assertThat(((LiteralExpr) fold("false() lt true()")).value()).isEqualTo(BooleanValue.TRUE);
+        assertThat(((LiteralExpr) fold("true() > false()")).value()).isEqualTo(BooleanValue.TRUE);
+        assertThat(((LiteralExpr) fold("true() gt false()")).value()).isEqualTo(BooleanValue.TRUE);
+        assertThat(((LiteralExpr) fold("true() <= false()")).value()).isEqualTo(BooleanValue.FALSE);
+        assertThat(((LiteralExpr) fold("false() >= false()")).value()).isEqualTo(BooleanValue.TRUE);
     }
 
     // --- Dead-Branch Elimination ---

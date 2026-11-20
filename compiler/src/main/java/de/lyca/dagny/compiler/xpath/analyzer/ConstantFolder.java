@@ -253,12 +253,8 @@ public final class ConstantFolder {
         }
         // Boolean comparison
         if (litL.value() instanceof BooleanValue bvL && litR.value() instanceof BooleanValue bvR) {
-            if (op == BinaryOp.EQ || op == BinaryOp.EQ_V) {
-                return new LiteralExpr(BooleanValue.of(bvL.asBoolean() == bvR.asBoolean()), loc, SequenceType.BOOLEAN);
-            }
-            if (op == BinaryOp.NE || op == BinaryOp.NE_V) {
-                return new LiteralExpr(BooleanValue.of(bvL.asBoolean() != bvR.asBoolean()), loc, SequenceType.BOOLEAN);
-            }
+            int cmp = Boolean.compare(bvL.asBoolean(), bvR.asBoolean());
+            return new LiteralExpr(BooleanValue.of(evaluateComparison(op, cmp)), loc, SequenceType.BOOLEAN);
         }
         return null;
     }

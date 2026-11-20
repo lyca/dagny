@@ -262,31 +262,7 @@ public final class MathFunctions {
     }
 
     public static Sequence min(Sequence seq, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) return Sequence.empty();
-        Item minItem = atom.head();
-        Collation collation = resolveCollation(collationSeq);
-        for (int i = 1; i < atom.size(); i++) {
-            Item item = atom.itemAt(i);
-            if (isNumeric(minItem) && isNumeric(item)) {
-                if (minItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                        return DoubleValue.NaN;
-                    }
-                    if (NumericOperations.compare(a2, a1) < 0) {
-                        minItem = item;
-                    }
-                }
-            } else {
-                if (compareAtomicItems(item, minItem, collation) < 0) {
-                    minItem = item;
-                }
-            }
-        }
-        return Sequence.of(minItem);
+        return minMax(seq, collationSeq, false);
     }
 
     public static Sequence max(Sequence seq) {
@@ -294,31 +270,151 @@ public final class MathFunctions {
     }
 
     public static Sequence max(Sequence seq, Sequence collationSeq) {
+        return minMax(seq, collationSeq, true);
+    }
+
+    private enum MinMaxFamily {
+        NUMERIC, STRING, BOOLEAN, DATE_TIME, DATE, TIME, YM_DURATION, DT_DURATION
+    }
+
+    private static MinMaxFamily minMaxFamily(Item item, boolean findMax) {
+        if (item instanceof NumericItem) return MinMaxFamily.NUMERIC;
+        if (item instanceof StringValue || item instanceof AnyUriValue || item instanceof DoeStringValue) return MinMaxFamily.STRING;
+        if (item instanceof BooleanValue) return MinMaxFamily.BOOLEAN;
+        if (item instanceof DateTimeValue) return MinMaxFamily.DATE_TIME;
+        if (item instanceof DateValue) return MinMaxFamily.DATE;
+        if (item instanceof TimeValue) return MinMaxFamily.TIME;
+        if (item instanceof DurationValue dv) {
+            if (dv.durationType() == AtomicType.YEAR_MONTH_DURATION) return MinMaxFamily.YM_DURATION;
+            if (dv.durationType() == AtomicType.DAY_TIME_DURATION) return MinMaxFamily.DT_DURATION;
+        }
+        throw new XsltDynamicError("FORG0006", "Item type is not ordered in fn:" + (findMax ? "max" : "min") + ": " + item);
+    }
+
+    private static int numericRank(NumericItem ni) {
+        return switch (ni) {
+            case IntegerItem _ -> 0;
+            case DecimalValue _ -> 1;
+            case FloatValue _ -> 2;
+            case DoubleValue _ -> 3;
+        };
+    }
+
+    private static Sequence promoteNumeric(NumericItem item, int rank) {
+        return switch (rank) {
+            case 0 -> item;
+            case 1 -> item instanceof DecimalValue ? item : DecimalValue.of(item.asBigDecimal());
+            case 2 -> item instanceof FloatValue ? item : FloatValue.of(item.asFloat());
+            default -> item instanceof DoubleValue ? item : DoubleValue.of(item.asDouble());
+        };
+    }
+
+    private static int compareSameMinMaxFamily(Item i1, Item i2, MinMaxFamily family) {
+        return switch (family) {
+            case BOOLEAN -> Boolean.compare(((BooleanValue) i1).asBoolean(), ((BooleanValue) i2).asBoolean());
+            case DATE_TIME -> {
+                DateTimeValue dt1 = (DateTimeValue) i1;
+                DateTimeValue dt2 = (DateTimeValue) i2;
+                ZoneOffset def = currentImplicitTimezone();
+                Instant inst1 = dt1.asLocalDateTime().atOffset(dt1.offset() != null ? dt1.offset() : def).toInstant();
+                Instant inst2 = dt2.asLocalDateTime().atOffset(dt2.offset() != null ? dt2.offset() : def).toInstant();
+                yield inst1.compareTo(inst2);
+            }
+            case DATE -> {
+                DateValue dv1 = (DateValue) i1;
+                DateValue dv2 = (DateValue) i2;
+                ZoneOffset def = currentImplicitTimezone();
+                Instant inst1 = dv1.asLocalDate().atStartOfDay().atOffset(dv1.offset() != null ? dv1.offset() : def).toInstant();
+                Instant inst2 = dv2.asLocalDate().atStartOfDay().atOffset(dv2.offset() != null ? dv2.offset() : def).toInstant();
+                yield inst1.compareTo(inst2);
+            }
+            case TIME -> {
+                TimeValue tv1 = (TimeValue) i1;
+                TimeValue tv2 = (TimeValue) i2;
+                ZoneOffset def = currentImplicitTimezone();
+                LocalDate epoch = LocalDate.of(1972, 1, 1);
+                Instant inst1 = epoch.atTime(tv1.asLocalTime()).atOffset(tv1.offset() != null ? tv1.offset() : def).toInstant();
+                Instant inst2 = epoch.atTime(tv2.asLocalTime()).atOffset(tv2.offset() != null ? tv2.offset() : def).toInstant();
+                yield inst1.compareTo(inst2);
+            }
+            case YM_DURATION -> Integer.compare(((DurationValue) i1).totalMonths(), ((DurationValue) i2).totalMonths());
+            case DT_DURATION -> Double.compare(((DurationValue) i1).totalSeconds(), ((DurationValue) i2).totalSeconds());
+            default -> throw new IllegalStateException("Unexpected family: " + family);
+        };
+    }
+
+    private static Sequence minMax(Sequence seq, Sequence collationSeq, boolean findMax) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) return Sequence.empty();
-        Item maxItem = atom.head();
         Collation collation = resolveCollation(collationSeq);
-        for (int i = 1; i < atom.size(); i++) {
+        Item best = null;
+        MinMaxFamily family = null;
+        int highestNumericRank = 0;
+        boolean seenNaN = false;
+        boolean hasString = false;
+
+        int count = atom.size();
+        for (int i = 0; i < count; i++) {
             Item item = atom.itemAt(i);
-            if (isNumeric(maxItem) && isNumeric(item)) {
-                if (maxItem instanceof AtomicItem a1 && item instanceof AtomicItem a2) {
-                    double d1 = NumericOperations.toPrecisionDouble(a1);
-                    double d2 = NumericOperations.toPrecisionDouble(a2);
-                    if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                        return DoubleValue.NaN;
+            if (item instanceof UntypedAtomic ua) {
+                item = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+            }
+            MinMaxFamily itemFamily = minMaxFamily(item, findMax);
+            if (i == 0) {
+                family = itemFamily;
+                best = item;
+                if (family == MinMaxFamily.NUMERIC) {
+                    NumericItem ni = (NumericItem) item;
+                    highestNumericRank = numericRank(ni);
+                    if (NumericOperations.isNaN(ni)) {
+                        seenNaN = true;
                     }
-                    if (NumericOperations.compare(a2, a1) > 0) {
-                        maxItem = item;
-                    }
+                } else if (family == MinMaxFamily.STRING && !(item instanceof AnyUriValue)) {
+                    hasString = true;
                 }
             } else {
-                if (compareAtomicItems(item, maxItem, collation) > 0) {
-                    maxItem = item;
+                if (itemFamily != family) {
+                    throw new XsltDynamicError("FORG0006", "Incompatible types in fn:" + (findMax ? "max" : "min") + ": " + family + " and " + itemFamily);
+                }
+                if (family == MinMaxFamily.NUMERIC) {
+                    NumericItem ni = (NumericItem) item;
+                    highestNumericRank = Math.max(highestNumericRank, numericRank(ni));
+                    if (NumericOperations.isNaN(ni)) {
+                        seenNaN = true;
+                    } else if (!seenNaN) {
+                        int cmp = NumericOperations.compare(ni, (NumericItem) best);
+                        if ((findMax && cmp > 0) || (!findMax && cmp < 0)) {
+                            best = item;
+                        }
+                    }
+                } else if (family == MinMaxFamily.STRING) {
+                    if (!(item instanceof AnyUriValue)) {
+                        hasString = true;
+                    }
+                    int cmp = collation.compare(item.stringValue(), best.stringValue());
+                    if ((findMax && cmp > 0) || (!findMax && cmp < 0)) {
+                        best = item;
+                    }
+                } else {
+                    int cmp = compareSameMinMaxFamily(item, best, family);
+                    if ((findMax && cmp > 0) || (!findMax && cmp < 0)) {
+                        best = item;
+                    }
                 }
             }
         }
-        return Sequence.of(maxItem);
+
+        if (family == MinMaxFamily.NUMERIC) {
+            if (seenNaN) {
+                return highestNumericRank == 2 ? FloatValue.NaN : DoubleValue.NaN;
+            }
+            return promoteNumeric((NumericItem) best, highestNumericRank);
+        }
+        if (family == MinMaxFamily.STRING && hasString && best instanceof AnyUriValue) {
+            return StringValue.of(best.stringValue());
+        }
+        return Sequence.of(best);
     }
 
     static boolean isNumeric(Item item) {
@@ -409,38 +505,55 @@ public final class MathFunctions {
             }
         }
 
-        if (picture == null || picture.isEmpty()) {
+        Sequence picAtom = picture != null ? XdmCoercion.atomize(picture) : Sequence.empty();
+        if (picAtom.isEmpty()) {
             throw new XsltDynamicError("FODF1310", "Empty decimal format picture");
         }
-        String pic = picture.head().stringValue();
+        if (picAtom.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Picture argument of fn:format-number must be a single xs:string");
+        }
+        Item picItem = picAtom.head();
+        if (!NumericOperations.isBackwardsCompatible()
+                && !(picItem instanceof StringValue || picItem instanceof UntypedAtomic || picItem instanceof DoeStringValue)) {
+            throw new XsltTypeError("XPTY0004", "Picture argument of fn:format-number must be xs:string, got: " + picItem.getClass().getSimpleName());
+        }
+        String pic = picItem.stringValue();
 
-        if (value == null || value.isEmpty()) {
+        Sequence atom = value != null ? XdmCoercion.atomize(value) : Sequence.empty();
+        if (atom.isEmpty()) {
+            XsltDecimalFormatter.validatePicture(pic, symbols);
             return StringValue.of(symbols.nan());
         }
+        if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "First argument of fn:format-number cannot contain more than one item");
+        }
 
-        Item item = value.head();
+        Item item = atom.head();
         if (item instanceof DoubleValue dv) {
-            double d = dv.value();
-            if (Double.isNaN(d)) return StringValue.of(symbols.nan());
-            if (Double.isInfinite(d)) return StringValue.of(XsltDecimalFormatter.formatInfinite(d, pic, symbols));
-            return StringValue.of(XsltDecimalFormatter.format(d, pic, symbols));
+            return StringValue.of(XsltDecimalFormatter.formatDouble(dv.value(), pic, symbols));
         } else if (item instanceof FloatValue fv) {
-            float f = fv.value();
-            if (Float.isNaN(f)) return StringValue.of(symbols.nan());
-            if (Float.isInfinite(f)) return StringValue.of(XsltDecimalFormatter.formatInfinite(f, pic, symbols));
-            return StringValue.of(XsltDecimalFormatter.format(f, pic, symbols));
+            return StringValue.of(XsltDecimalFormatter.formatFloat(fv.value(), pic, symbols));
         } else if (item instanceof DecimalValue dec) {
             return StringValue.of(XsltDecimalFormatter.format(dec.value(), pic, symbols));
         } else if (item instanceof IntegerItem iv) {
-            return StringValue.of(XsltDecimalFormatter.format(new java.math.BigDecimal(iv.asBigInteger()), pic, symbols));
-        } else {
+            return StringValue.of(XsltDecimalFormatter.format(new BigDecimal(iv.asBigInteger()), pic, symbols));
+        } else if (item instanceof UntypedAtomic ua) {
+            XsltDecimalFormatter.validatePicture(pic, symbols);
+            double d;
             try {
-                String str = item.stringValue().trim();
-                java.math.BigDecimal bd = new java.math.BigDecimal(str);
-                return StringValue.of(XsltDecimalFormatter.format(bd, pic, symbols));
-            } catch (Exception e) {
-                return StringValue.of(symbols.nan());
+                d = XdmCoercion.castAs(ua, AtomicType.DOUBLE).asDouble();
+            } catch (XsltDynamicError e) {
+                if (NumericOperations.isBackwardsCompatible()) {
+                    return StringValue.of(symbols.nan());
+                }
+                throw e;
             }
+            return StringValue.of(XsltDecimalFormatter.formatDouble(d, pic, symbols));
+        } else if (NumericOperations.isBackwardsCompatible()) {
+            double d = BuiltInFunctions.toDouble(Sequence.of(item));
+            return StringValue.of(XsltDecimalFormatter.formatDouble(d, pic, symbols));
+        } else {
+            throw new XsltTypeError("XPTY0004", "First argument of fn:format-number must be xs:numeric, got: " + item.getClass().getSimpleName());
         }
     }
 
