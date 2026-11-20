@@ -29,6 +29,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -99,8 +100,15 @@ class XPathPrimitiveBytecodeCompilerTest {
 
     private boolean containsOpcode(byte[] bytes, Opcode opcode) {
         ClassModel cm = ClassFile.of().parse(bytes);
-        return cm.methods().stream().anyMatch(m -> m.code().map(c -> c.elementStream().anyMatch(
-                ce -> ce instanceof OperatorInstruction oi && oi.opcode() == opcode)).orElse(false));
+        return cm.methods().stream().anyMatch(m -> m.code().map(c -> c.elementStream().anyMatch(ce -> {
+            if (ce instanceof OperatorInstruction oi && oi.opcode() == opcode) {
+                return true;
+            }
+            if (ce instanceof java.lang.classfile.instruction.TypeCheckInstruction) {
+                return false;
+            }
+            return ce instanceof java.lang.classfile.instruction.ConvertInstruction ci && ci.opcode() == opcode;
+        })).orElse(false));
     }
 
     private List<String> invokedMethods(byte[] bytes) {
@@ -356,5 +364,136 @@ class XPathPrimitiveBytecodeCompilerTest {
         assertThat(out).contains("<item first=\"false\" notLast=\"true\"></item>");
         assertThat(out).contains("<item first=\"false\" notLast=\"false\"></item>");
         assertThat(out).contains("<filtered>2</filtered>");
+    }
+
+    @Test
+    @DisplayName("canEmitDouble and canEmitDoubleComparison support double arithmetic, promotion, and number()")
+    void testCanEmitDoubleClassification() {
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("1.5e0 + 2.5e0"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("1.5e0 + 2"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("2 * 1.5e0"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("number('3.5') + 1"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("-(1.5e0 div 2)"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(XPathParser.parse("1.5e0 idiv 2"), null)).isFalse();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDoubleComparison(
+                (BinaryExpr) XPathParser.parse("number('3.5') > 3"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDoubleComparison(
+                (BinaryExpr) XPathParser.parse("1 + 2 = 3"), null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Double arithmetic emits dadd/dsub/dmul/ddiv/drem/dneg/l2d with single DoubleValue.of boxing")
+    void testUnboxedDoubleArithmeticAndSpecialValues() throws Throwable {
+        XPathNode expr = XPathParser.parse("((1.5e0 + 2) * 4.0e0 div 2.0e0) - (5.5e0 mod 2.0e0)");
+        CompiledExpr compiled = compileDirectExpr(expr);
+        Controller ctrl = new Controller();
+        assertThat(compiled.eval(ctrl, null, -1)).isEqualTo(DoubleValue.of(5.5));
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.L2D)).isTrue();
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.DADD)).isTrue();
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.DMUL)).isTrue();
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.DDIV)).isTrue();
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.DREM)).isTrue();
+        assertThat(containsOpcode(compiled.bytecode(), Opcode.DSUB)).isTrue();
+        assertThat(invokedMethods(compiled.bytecode())).containsExactly("de/lyca/dagny/runtime/xdm/DoubleValue#of");
+
+        // number(arg) + negative zero + division by zero IEEE-754
+        CompiledExpr numAdd = compileDirectExpr(XPathParser.parse("number('4.5') + 1.5e0"));
+        assertThat(numAdd.eval(ctrl, null, -1)).isEqualTo(DoubleValue.of(6.0));
+
+        CompiledExpr posInf = compileDirectExpr(new BinaryExpr(
+                BinaryOp.DIV, new LiteralExpr(DoubleValue.of(1.0)), new LiteralExpr(DoubleValue.of(0.0))));
+        assertThat(posInf.eval(ctrl, null, -1)).isEqualTo(DoubleValue.of(Double.POSITIVE_INFINITY));
+
+        CompiledExpr negZero = compileDirectExpr(new UnaryExpr(UnaryOp.MINUS, new LiteralExpr(DoubleValue.of(0.0))));
+        DoubleValue negZeroRes = (DoubleValue) negZero.eval(ctrl, null, -1);
+        assertThat(Double.doubleToRawLongBits(negZeroRes.asDouble()))
+                .isEqualTo(Double.doubleToRawLongBits(-0.0));
+
+        CompiledExpr nanDiv = compileDirectExpr(new BinaryExpr(
+                BinaryOp.DIV, new LiteralExpr(DoubleValue.of(0.0)), new LiteralExpr(DoubleValue.of(0.0))));
+        assertThat(((DoubleValue) nanDiv.eval(ctrl, null, -1)).asDouble()).isNaN();
+    }
+
+    @Test
+    @DisplayName("Double comparisons preserve IEEE-754 NaN, INF, and -0.0 semantics via dcmpg/dcmpl")
+    void testDoubleComparisonsNaNInfAndNegativeZero() throws Throwable {
+        Controller ctrl = new Controller();
+        List<BinaryOp> ops = List.of(
+                BinaryOp.EQ, BinaryOp.NE, BinaryOp.LT, BinaryOp.LE, BinaryOp.GT, BinaryOp.GE,
+                BinaryOp.EQ_V, BinaryOp.NE_V, BinaryOp.LT_V, BinaryOp.LE_V, BinaryOp.GT_V, BinaryOp.GE_V);
+        LiteralExpr nanLit = new LiteralExpr(DoubleValue.NaN);
+        LiteralExpr oneLit = new LiteralExpr(DoubleValue.of(1.0));
+        LiteralExpr negZeroLit = new LiteralExpr(DoubleValue.of(-0.0));
+        LiteralExpr posZeroLit = new LiteralExpr(DoubleValue.of(0.0));
+        LiteralExpr negInfLit = new LiteralExpr(DoubleValue.of(Double.NEGATIVE_INFINITY));
+        LiteralExpr posInfLit = new LiteralExpr(DoubleValue.of(Double.POSITIVE_INFINITY));
+
+        for (BinaryOp op : ops) {
+            boolean expectedOnNaN = (op == BinaryOp.NE || op == BinaryOp.NE_V);
+            assertThat(compileTestExpr(new BinaryExpr(op, nanLit, nanLit)).eval(ctrl, null, -1)).isEqualTo(expectedOnNaN);
+            assertThat(compileTestExpr(new BinaryExpr(op, nanLit, oneLit)).eval(ctrl, null, -1)).isEqualTo(expectedOnNaN);
+            assertThat(compileTestExpr(new BinaryExpr(op, oneLit, nanLit)).eval(ctrl, null, -1)).isEqualTo(expectedOnNaN);
+
+            boolean expectedOnEqualZero = (op == BinaryOp.EQ || op == BinaryOp.EQ_V
+                    || op == BinaryOp.LE || op == BinaryOp.LE_V
+                    || op == BinaryOp.GE || op == BinaryOp.GE_V);
+            assertThat(compileTestExpr(new BinaryExpr(op, negZeroLit, posZeroLit)).eval(ctrl, null, -1))
+                    .isEqualTo(expectedOnEqualZero);
+
+            boolean expectedNegInfVsPosInf = (op == BinaryOp.NE || op == BinaryOp.NE_V
+                    || op == BinaryOp.LT || op == BinaryOp.LT_V
+                    || op == BinaryOp.LE || op == BinaryOp.LE_V);
+            assertThat(compileTestExpr(new BinaryExpr(op, negInfLit, posInfLit)).eval(ctrl, null, -1))
+                    .isEqualTo(expectedNegInfVsPosInf);
+        }
+
+        CompiledTest mixedTest = compileTestExpr(XPathParser.parse("number('2.5') > 2"));
+        assertThat(mixedTest.eval(ctrl, null, -1)).isTrue();
+        assertThat(containsOpcode(mixedTest.bytecode(), Opcode.DCMPL)).isTrue();
+        assertThat(containsOpcode(mixedTest.bytecode(), Opcode.L2D)).isTrue();
+
+        CompiledTest ltTest = compileTestExpr(new BinaryExpr(BinaryOp.LT, nanLit, oneLit));
+        assertThat(containsOpcode(ltTest.bytecode(), Opcode.DCMPG)).isTrue();
+        assertThat(invokedMethods(ltTest.bytecode())).isEmpty();
+
+        CompiledExpr boxedDoubleCmp = compileDirectExpr(XPathParser.parse("(1.5e0 + 2.5e0) eq 4"));
+        assertThat(boxedDoubleCmp.eval(ctrl, null, -1)).isEqualTo(BooleanValue.TRUE);
+        assertThat(invokedMethods(boxedDoubleCmp.bytecode())).containsExactly("de/lyca/dagny/runtime/xdm/BooleanValue#of");
+    }
+
+    @Test
+    @DisplayName("Full XSLT stylesheet evaluates unboxed double arithmetic and NaN/INF/-0.0 comparisons")
+    void testStylesheetExecutionWithDoubleFastPath() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/root">
+                        <out sum="{number(a) + number(b) * 2.0e0}"
+                             nanEq="{number('NaN') = number('NaN')}"
+                             nanNe="{number('NaN') != 1.0e0}"
+                             nanLt="{number('NaN') &lt; 1.0e0}"
+                             nanGt="{number('NaN') &gt; 1.0e0}"
+                             zeroEq="{number('-0') = 0.0e0}"
+                             infOrd="{number('-INF') &lt; number('INF')}">
+                            <xsl:if test="number(a) + 0.5e0 eq 4">
+                                <ok/>
+                            </xsl:if>
+                            <xsl:if test="number('NaN') &lt;= 1.0e0">
+                                <bad/>
+                            </xsl:if>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<root><a>3.5</a><b>2.25</b></root>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("sum=\"8\"");
+        assertThat(out).contains("nanEq=\"false\"");
+        assertThat(out).contains("nanNe=\"true\"");
+        assertThat(out).contains("nanLt=\"false\"");
+        assertThat(out).contains("nanGt=\"false\"");
+        assertThat(out).contains("zeroEq=\"true\"");
+        assertThat(out).contains("infOrd=\"true\"");
+        assertThat(out).contains("<ok></ok>");
+        assertThat(out).doesNotContain("<bad>");
     }
 }
