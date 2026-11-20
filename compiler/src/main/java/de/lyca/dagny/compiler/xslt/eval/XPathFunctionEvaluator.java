@@ -6,6 +6,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
 import de.lyca.dagny.runtime.transform.FunctionDefinition;
@@ -31,13 +32,7 @@ final class XPathFunctionEvaluator {
         return sheet != null ? sheet.namespaces() : null;
     }
 
-    static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
-        for (XPathNode argNode : fn.arguments()) {
-            if (argNode instanceof ArgumentPlaceholder) {
-                return XPathHofEvaluator.evalPartialStaticFunction(fn, ctx);
-            }
-        }
-
+    private static String resolveNamespaceUri(FunctionCallExpr fn) {
         String prefix = fn.prefix();
         String uri = fn.namespaceUri();
         if (uri == null && prefix != null && !prefix.isEmpty()) {
@@ -46,6 +41,18 @@ final class XPathFunctionEvaluator {
                 uri = sheet.namespaces().get(prefix);
             }
         }
+        return uri;
+    }
+
+    static Sequence evalFunction(FunctionCallExpr fn, DynamicContext ctx) {
+        for (XPathNode argNode : fn.arguments()) {
+            if (argNode instanceof ArgumentPlaceholder) {
+                return XPathHofEvaluator.evalPartialStaticFunction(fn, ctx);
+            }
+        }
+
+        String prefix = fn.prefix();
+        String uri = resolveNamespaceUri(fn);
         boolean noOrFnUri = uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri);
         boolean isFn = noOrFnUri && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri));
         boolean isFnOrXpath = isFn || (noOrFnUri && "xpath".equals(prefix));
@@ -61,36 +68,69 @@ final class XPathFunctionEvaluator {
             argValues.add(XPathEvaluator.eval(arg, ctx));
         }
 
+        return dispatchFunction(prefix, uri, fn.localName(), argValues, ctx, true);
+    }
+
+    static Sequence evalArrow(XPathNode target, FunctionCallExpr fn, DynamicContext ctx) {
+        Sequence targetSeq = XPathEvaluator.eval(target, ctx);
+        List<Sequence> allArgs = new ArrayList<>(fn.arguments().size() + 1);
+        allArgs.add(targetSeq);
+        for (XPathNode argNode : fn.arguments()) {
+            allArgs.add(XPathEvaluator.eval(argNode, ctx));
+        }
+        String prefix = fn.prefix();
+        String uri = resolveNamespaceUri(fn);
+        boolean isFnNs = (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri))
+                && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri));
+        if (isFnNs && "system-property".equals(fn.localName()) && allArgs.size() == 1) {
+            return BuiltInFunctions.systemProperty(allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+        }
+        if (isFnNs && "function-available".equals(fn.localName()) && (allArgs.size() == 1 || allArgs.size() == 2)) {
+            if (ctx.isDynamicEvaluation()) {
+                throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+            }
+            return BuiltInFunctions.functionAvailable(allArgs.get(0), allArgs.size() == 2 ? allArgs.get(1) : null,
+                    resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+        }
+        return dispatchFunction(prefix, uri, fn.localName(), allArgs, ctx, false);
+    }
+
+    private static Sequence dispatchFunction(String prefix, String uri, String localName,
+                                             List<Sequence> argValues, DynamicContext ctx, boolean throwOnUnknown) {
         XPathFunction func = null;
         if (uri != null) {
-            func = XPathEvaluator.FUNCTIONS.lookup(uri, fn.localName(), argValues.size());
+            func = XPathEvaluator.FUNCTIONS.lookup(uri, localName, argValues.size());
         }
         if (func == null && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri))
-                && (prefix == null || prefix.isEmpty() || "fn".equals(prefix))) {
-            func = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, fn.localName(), argValues.size());
+                && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri))) {
+            func = XPathEvaluator.FUNCTIONS.lookup(FunctionRegistry.FN_URI, localName, argValues.size());
         }
         if (func == null && prefix != null && !prefix.isEmpty()) {
-            func = XPathEvaluator.FUNCTIONS.lookup(prefix, fn.localName(), argValues.size());
+            func = XPathEvaluator.FUNCTIONS.lookup(prefix, localName, argValues.size());
         }
         if (func != null) {
             return func.call(argValues.toArray(new Sequence[0]));
         }
 
         if (uri != null) {
-            FunctionDefinition fDef = XPathFunctionHelper.getFunctionByQName(uri, fn.localName(), argValues.size());
+            FunctionDefinition fDef = XPathFunctionHelper.getFunctionByQName(uri, localName, argValues.size());
             if (fDef != null) {
                 return XPathFunctionHelper.invokeFunction(fDef, ctx.store(), ctx.contextNode(), argValues, ctx.controller());
             }
         }
 
         String fullFuncName = (prefix != null && !prefix.isEmpty())
-                ? prefix + ":" + fn.localName()
-                : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + fn.localName() : fn.localName());
+                ? prefix + ":" + localName
+                : (uri != null && !uri.isEmpty() ? "Q{" + uri + "}" + localName : localName);
         if (XPathFunctionHelper.hasFunction(fullFuncName, argValues.size())) {
             return XPathFunctionHelper.executeFunction(ctx.store(), ctx.contextNode(), fullFuncName, argValues);
         }
-        if (XPathFunctionHelper.hasFunction(fn.localName(), argValues.size())) {
-            return XPathFunctionHelper.executeFunction(ctx.store(), ctx.contextNode(), fn.localName(), argValues);
+        if (XPathFunctionHelper.hasFunction(localName, argValues.size())) {
+            return XPathFunctionHelper.executeFunction(ctx.store(), ctx.contextNode(), localName, argValues);
+        }
+
+        if (!throwOnUnknown) {
+            return Sequence.empty();
         }
 
         boolean bc = (ctx.controller() != null && !ctx.controller().backwardsCompatibleStack().isEmpty())
