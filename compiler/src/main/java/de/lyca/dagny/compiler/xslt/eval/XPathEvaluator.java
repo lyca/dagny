@@ -436,20 +436,20 @@ public final class XPathEvaluator {
             case CastExpr(var expr, var singleType, _, _) -> XPathOperatorEvaluator.evalCast(expr, singleType, ctx);
             case CastableExpr(var expr, var singleType, _, _) -> XPathOperatorEvaluator.evalCastable(expr, singleType, ctx);
             case ContextItemExpr _ -> evalContextItem(ctx);
-            case DynamicFunctionCallExpr dynCall -> XPathFunctionEvaluator.evalDynamicFunctionCall(dynCall, ctx);
+            case DynamicFunctionCallExpr dynCall -> XPathHofEvaluator.evalDynamicFunctionCall(dynCall, ctx);
             case EmptySequenceExpr _ -> Sequence.empty();
             case FilterExpr(var expr, var predicates, _, _) -> evalFilter(expr, predicates, ctx);
             case ForExpr forExpr -> XPathFlworEvaluator.evalForExpr(forExpr, 0, ctx);
             case FunctionCallExpr fn -> XPathFunctionEvaluator.evalFunction(fn, ctx);
             case IfExpr(var condition, var thenExpr, var elseExpr, _, _) ->
                     XdmCoercion.effectiveBooleanValue(eval(condition, ctx)) ? eval(thenExpr, ctx) : eval(elseExpr, ctx);
-            case InlineFunctionExpr inlineFn -> XPathFunctionEvaluator.evalInlineFunction(inlineFn, ctx);
+            case InlineFunctionExpr inlineFn -> XPathHofEvaluator.evalInlineFunction(inlineFn, ctx);
             case InstanceOfExpr(var expr, var sequenceType, _, _) -> XPathOperatorEvaluator.evalInstanceOf(expr, sequenceType, ctx);
             case LetExpr letExpr -> XPathFlworEvaluator.evalLetExpr(letExpr, 0, ctx);
             case LiteralExpr(var value, _, _) -> value;
             case LookupExpr(var target, var keySpecifier, _, _) -> evaluateLookup(eval(target, ctx), keySpecifier, ctx);
             case MapConstructorExpr(var entries, _, _) -> evalMapConstructor(entries, ctx);
-            case NamedFunctionRefExpr namedRef -> XPathFunctionEvaluator.evalNamedFunctionRef(namedRef, ctx);
+            case NamedFunctionRefExpr namedRef -> XPathHofEvaluator.evalNamedFunctionRef(namedRef, ctx);
             case PathExpr(var isAbsolute, var initExpr, var steps, _, _) -> evalPath(isAbsolute, initExpr, steps, ctx);
             case QuantifiedExpr quantExpr -> XPathFlworEvaluator.evalQuantifiedExpr(quantExpr, 0, ctx);
             case SequenceConstructorExpr(var items, _, _) -> evalSequenceConstructor(items, ctx);

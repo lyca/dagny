@@ -31,41 +31,55 @@ public final class HofRuntimeHelper {
 
     private HofRuntimeHelper() {}
 
-    public static Sequence invokeDynamic(Controller ctrl, NodeStore store, int contextNode,
-                                         Sequence targetSeq, Sequence[] args) {
+    public static FunctionItem requireCallable(Sequence targetSeq, int argCount, boolean isPartial) {
         if (targetSeq == null || targetSeq.size() != 1 || !(targetSeq.head() instanceof FunctionItem fn)) {
             throw new XsltTypeError("XPTY0004",
-                    "Expression in dynamic function call does not evaluate to a single function item: " + targetSeq);
+                    (isPartial ? "Expression in partial function application" : "Expression in dynamic function call")
+                            + " does not evaluate to a single function item: " + targetSeq);
         }
-        int argc = args != null ? args.length : 0;
-        if (fn.arity() >= 0 && fn.arity() != argc) {
+        if (fn.arity() >= 0 && fn.arity() != argCount) {
             throw new XsltTypeError("XPTY0004",
-                    "Dynamic function call argument count " + argc + " does not match function arity " + fn.arity());
+                    (isPartial ? "Partial function application" : "Dynamic function call")
+                            + " argument count " + argCount + " does not match function arity " + fn.arity());
         }
-        List<Sequence> argList = argc == 0 ? List.of() : Arrays.asList(args);
+        return fn;
+    }
+
+    public static Sequence invokeDynamic(Controller ctrl, NodeStore store, int contextNode,
+                                         Sequence targetSeq, Sequence[] args) {
         FunctionLookupRuntimeHelper.FocusSnapshot focus =
                 FunctionLookupRuntimeHelper.FocusSnapshot.capture(ctrl, store, contextNode);
-        return fn.invoke(argList, focus);
+        return invokeDynamic(focus, targetSeq, args);
+    }
+
+    public static Sequence invokeDynamic(DynamicCallContext callContext, Sequence targetSeq, Sequence[] args) {
+        int argc = args != null ? args.length : 0;
+        FunctionItem fn = requireCallable(targetSeq, argc, false);
+        return invokeCallable(callContext, fn, args);
+    }
+
+    public static Sequence invokeCallable(DynamicCallContext callContext, FunctionItem fn, Sequence[] args) {
+        int argc = args != null ? args.length : 0;
+        List<Sequence> argList = argc == 0 ? List.of() : Arrays.asList(args);
+        return fn.invoke(argList, callContext);
     }
 
     public static Sequence partialDynamic(Sequence targetSeq, Sequence[] stagedArgs) {
-        if (targetSeq == null || targetSeq.size() != 1 || !(targetSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004",
-                    "Expression in partial function application does not evaluate to a single function item: " + targetSeq);
-        }
         int totalArity = stagedArgs != null ? stagedArgs.length : 0;
-        if (fn.arity() >= 0 && fn.arity() != totalArity) {
-            throw new XsltTypeError("XPTY0004",
-                    "Partial function application argument count " + totalArity + " does not match function arity " + fn.arity());
-        }
+        FunctionItem fn = requireCallable(targetSeq, totalArity, true);
         return partialApply(fn, stagedArgs);
     }
 
     public static Sequence partialNamedRef(Controller ctrl, NodeStore store, int contextNode,
                                            String functionName, Sequence[] stagedArgs, Map<String, String> inScopeNs) {
+        return partialNamedRef(FunctionLookupRuntimeHelper.FocusSnapshot.capture(ctrl, store, contextNode),
+                functionName, stagedArgs, inScopeNs);
+    }
+
+    public static Sequence partialNamedRef(FunctionLookupRuntimeHelper.FocusSnapshot focus,
+                                           String functionName, Sequence[] stagedArgs, Map<String, String> inScopeNs) {
         int totalArity = stagedArgs != null ? stagedArgs.length : 0;
-        FunctionItem base = FunctionLookupRuntimeHelper.resolveNamedRef(
-                ctrl, store, contextNode, functionName, totalArity, inScopeNs);
+        FunctionItem base = FunctionLookupRuntimeHelper.resolveNamedRef(focus, functionName, totalArity, inScopeNs);
         return partialApply(base, stagedArgs);
     }
 
@@ -85,7 +99,7 @@ public final class HofRuntimeHelper {
         return new ClosureFunctionItem(stylesheet, effCtrl, meta, capturedSlots, capturedVars);
     }
 
-    private static FunctionItem partialApply(FunctionItem fn, Sequence[] stagedArgs) {
+    public static FunctionItem partialApply(FunctionItem fn, Sequence[] stagedArgs) {
         Sequence[] staged = stagedArgs != null ? stagedArgs.clone() : new Sequence[0];
         int placeholders = 0;
         for (Sequence s : staged) {
