@@ -45,6 +45,17 @@ public final class TypeValidator {
         return val;
     }
 
+    public static boolean isNumericUnionType(String typeStr) {
+        if (typeStr == null) return false;
+        String s = typeStr.trim();
+        if (s.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+            s = s.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+        } else if (s.startsWith("xs:") || s.startsWith("xsd:")) {
+            s = s.substring(s.indexOf(':') + 1);
+        }
+        return "numeric".equals(s);
+    }
+
     public static AtomicType resolveCastAtomicType(String typeStr) {
         String s = typeStr != null ? typeStr.trim() : "";
         if (s.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
@@ -86,6 +97,9 @@ public final class TypeValidator {
             throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
+        if (isNumericUnionType(targetType)) {
+            return XdmCoercion.castToNumeric(item);
+        }
         AtomicType targetAtomicType = resolveCastAtomicType(targetType);
         if (targetAtomicType == AtomicType.QNAME && item.atomicType() != AtomicType.QNAME
                 && ctrl != null && ctrl.stylesheetNamespaces() != null) {
@@ -117,6 +131,10 @@ public final class TypeValidator {
             return false;
         }
         try {
+            if (isNumericUnionType(targetType)) {
+                XdmCoercion.castToNumeric(item);
+                return true;
+            }
             AtomicType targetAtomicType = resolveCastAtomicType(targetType);
             XdmCoercion.castAs(item, targetAtomicType);
             return true;
@@ -465,7 +483,9 @@ public final class TypeValidator {
         }
         if (seq.size() == 1 && seq.head() instanceof StringValue sv) {
             String cleanType = baseType;
-            if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
+            if (cleanType.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+                cleanType = cleanType.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+            } else if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
                 cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
             }
             return switch (cleanType) {
@@ -530,7 +550,9 @@ public final class TypeValidator {
         }
         if (item instanceof StringValue sv) {
             String cleanType = baseType;
-            if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
+            if (cleanType.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+                cleanType = cleanType.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+            } else if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
                 cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
             }
             return switch (cleanType) {

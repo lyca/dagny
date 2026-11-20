@@ -997,7 +997,7 @@ public final class BuiltInFunctions {
             "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
             "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
             "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-            "positiveInteger", "yearMonthDuration", "dayTimeDuration", "dateTimeStamp", "error"
+            "positiveInteger", "yearMonthDuration", "dayTimeDuration", "dateTimeStamp", "numeric", "error"
     );
 
     public static Sequence typeAvailable(Sequence nameSeq) {

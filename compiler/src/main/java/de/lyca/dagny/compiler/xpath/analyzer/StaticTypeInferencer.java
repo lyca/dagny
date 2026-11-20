@@ -936,8 +936,7 @@ public final class StaticTypeInferencer {
 
     private SequenceType resolveSingleType(SingleType st, boolean allowsEmpty) {
         String target = st.targetType();
-        int colon = target.indexOf(':');
-        String local = colon >= 0 ? target.substring(colon + 1) : target;
+        String local = extractLocalTypeName(target);
         Occurrence occ = (st.allowsEmpty() && allowsEmpty) ? Occurrence.ZERO_OR_ONE : Occurrence.EXACTLY_ONE;
 
         ItemType itemType = switch (local) {
@@ -947,6 +946,7 @@ public final class StaticTypeInferencer {
             case "decimal" -> AtomicItemType.DECIMAL;
             case "double" -> AtomicItemType.DOUBLE;
             case "float" -> AtomicItemType.FLOAT;
+            case "numeric" -> AtomicItemType.NUMERIC;
             case "string", "token", "normalizedString" -> AtomicItemType.STRING;
             case "boolean" -> AtomicItemType.BOOLEAN;
             case "date" -> AtomicItemType.DATE;
@@ -961,5 +961,14 @@ public final class StaticTypeInferencer {
             default -> AtomicItemType.ANY_ATOMIC_TYPE;
         };
         return new SequenceType(itemType, occ);
+    }
+
+    private static String extractLocalTypeName(String target) {
+        if (target == null) return "";
+        if (target.startsWith("Q{") && target.contains("}")) {
+            return target.substring(target.indexOf('}') + 1);
+        }
+        int colon = target.indexOf(':');
+        return colon >= 0 ? target.substring(colon + 1) : target;
     }
 }

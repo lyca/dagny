@@ -96,6 +96,7 @@ public final class FunctionRegistry {
                 case "double" -> SequenceType.DOUBLE_OPTIONAL;
                 case "float" -> SequenceType.FLOAT_OPTIONAL;
                 case "decimal" -> SequenceType.DECIMAL_OPTIONAL;
+                case "numeric" -> SequenceType.NUMERIC_OPTIONAL;
                 case "string", "token", "normalizedString", "NMTOKEN", "Name", "NCName" -> SequenceType.STRING_OPTIONAL;
                 case "boolean" -> SequenceType.BOOLEAN_OPTIONAL;
                 case "date" -> SequenceType.DATE_OPTIONAL;
@@ -202,6 +203,16 @@ public final class FunctionRegistry {
         }
         if (fn == null && (XS_URI.equals(u) || "xs".equals(uri) || "xsd".equals(uri)) && arity == 1) {
             return args -> {
+                if ("numeric".equals(localName)) {
+                    Sequence atomized = XdmCoercion.atomize(args[0]);
+                    if (atomized.isEmpty()) {
+                        return Sequence.empty();
+                    }
+                    if (atomized.size() > 1) {
+                        throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:numeric");
+                    }
+                    return XdmCoercion.castToNumeric((AtomicItem) atomized.head());
+                }
                 if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
                 if (args[0].size() > 1) {
                     throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);

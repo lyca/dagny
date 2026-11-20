@@ -1,9 +1,12 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.*;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class FunctionRegistryTest {
 
@@ -48,5 +51,19 @@ class FunctionRegistryTest {
         assertThat(custom).isNotNull();
         Sequence res = custom.call(new Sequence[]{IntegerValue.of(21)});
         assertThat(res).isEqualTo(IntegerValue.of(42));
+    }
+
+    @Test
+    void testXsNumericConstructor() {
+        FunctionRegistry registry = FunctionRegistry.standard();
+        assertThat(registry.lookupReturnType(FunctionRegistry.XS_URI, "numeric", 1))
+                .isEqualTo(SequenceType.NUMERIC_OPTIONAL);
+        XPathFunction numericFn = registry.lookup(FunctionRegistry.XS_URI, "numeric", 1);
+        assertThat(numericFn.call(new Sequence[]{StringValue.of("12.5e2")})).isEqualTo(DoubleValue.of(1250.0));
+        assertThat(numericFn.call(new Sequence[]{IntegerValue.of(42)})).isEqualTo(IntegerValue.of(42));
+        assertThat(numericFn.call(new Sequence[]{Sequence.empty()})).isEqualTo(Sequence.empty());
+        assertThatThrownBy(() -> numericFn.call(new Sequence[]{StringValue.of("12.5f2")}))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("FORG0001");
     }
 }

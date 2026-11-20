@@ -26,7 +26,7 @@ final class XPathFunctionBytecodeCompiler {
     private static final Set<String> KNOWN_XS_CONSTRUCTORS = Set.of(
             "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
-            "unsignedShort", "unsignedByte", "double", "float", "decimal", "string", "boolean",
+            "unsignedShort", "unsignedByte", "double", "float", "decimal", "numeric", "string", "boolean",
             "date", "time", "dateTime", "duration", "yearMonthDuration", "dayTimeDuration",
             "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary",
             "token", "normalizedString", "QName", "NMTOKENS", "IDREFS", "ENTITIES",

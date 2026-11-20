@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -106,5 +107,33 @@ class XdmCoercionTest {
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("abc"), AtomicType.INTEGER))
                 .isInstanceOf(XdmException.class)
                 .hasMessageContaining("FORG0001");
+    }
+
+    @Test
+    void testCastToNumeric() {
+        IntegerValue iv = IntegerValue.of(17);
+        assertThat(XdmCoercion.castToNumeric(iv)).isSameAs(iv);
+        DecimalValue dv = DecimalValue.of(new BigDecimal("17.2"));
+        assertThat(XdmCoercion.castToNumeric(dv)).isSameAs(dv);
+        FloatValue fv = FloatValue.of(1000.0f);
+        assertThat(XdmCoercion.castToNumeric(fv)).isSameAs(fv);
+        DoubleValue dbl = DoubleValue.of(1e3);
+        assertThat(XdmCoercion.castToNumeric(dbl)).isSameAs(dbl);
+
+        assertThat(XdmCoercion.castToNumeric(StringValue.of("12"))).isEqualTo(DoubleValue.of(12.0));
+        assertThat(XdmCoercion.castToNumeric(StringValue.of("12.5"))).isEqualTo(DoubleValue.of(12.5));
+        assertThat(XdmCoercion.castToNumeric(UntypedAtomic.of("12.5e2"))).isEqualTo(DoubleValue.of(1250.0));
+        assertThat(XdmCoercion.castToNumeric(BooleanValue.TRUE)).isEqualTo(DoubleValue.of(1.0));
+        assertThat(XdmCoercion.castToNumeric(BooleanValue.FALSE)).isEqualTo(DoubleValue.ZERO);
+
+        assertThatThrownBy(() -> XdmCoercion.castToNumeric(StringValue.of("12.5f2")))
+                .isInstanceOf(XdmException.class)
+                .hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> XdmCoercion.castToNumeric(StringValue.of("12.5f")))
+                .isInstanceOf(XdmException.class)
+                .hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> XdmCoercion.castToNumeric(DateValue.of("2020-01-01")))
+                .isInstanceOf(XdmException.class)
+                .hasMessageContaining("XPTY0004");
     }
 }

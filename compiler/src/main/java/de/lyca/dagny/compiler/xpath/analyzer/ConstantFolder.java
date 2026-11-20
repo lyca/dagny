@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.xpath.analyzer;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.*;
@@ -287,8 +288,13 @@ public final class ConstantFolder {
         if (targetTypeName == null) {
             return null;
         }
-        int colon = targetTypeName.indexOf(':');
-        String local = colon >= 0 ? targetTypeName.substring(colon + 1) : targetTypeName;
+        String local;
+        if (targetTypeName.startsWith("Q{") && targetTypeName.contains("}")) {
+            local = targetTypeName.substring(targetTypeName.indexOf('}') + 1);
+        } else {
+            int colon = targetTypeName.indexOf(':');
+            local = colon >= 0 ? targetTypeName.substring(colon + 1) : targetTypeName;
+        }
         return switch (local) {
             case "integer", "int", "short", "byte", "long", "nonNegativeInteger", "positiveInteger",
                  "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
@@ -402,6 +408,12 @@ public final class ConstantFolder {
                 return new EmptySequenceExpr(fn.location(), SequenceType.EMPTY);
             }
             if (arg0 instanceof LiteralExpr lit) {
+                if ("numeric".equals(local)) {
+                    try {
+                        AtomicItem casted = XdmCoercion.castToNumeric(lit.value());
+                        return new LiteralExpr(casted, fn.location(), fn.staticType());
+                    } catch (Exception ignored) {}
+                }
                 AtomicType targetType = parseAtomicType(local);
                 if (targetType != null) {
                     try {
@@ -417,6 +429,12 @@ public final class ConstantFolder {
 
     private XPathNode foldCast(CastExpr ce) {
         XPathNode expr = fold(ce.expr());
+        if (TypeValidator.isNumericUnionType(ce.singleType().targetType()) && expr instanceof LiteralExpr lit) {
+            try {
+                AtomicItem casted = XdmCoercion.castToNumeric(lit.value());
+                return new LiteralExpr(casted, ce.location(), ce.staticType());
+            } catch (Exception ignored) {}
+        }
         AtomicType targetType = parseAtomicType(ce.singleType().targetType());
         if (targetType != null && expr instanceof LiteralExpr lit) {
             try {
@@ -432,6 +450,14 @@ public final class ConstantFolder {
 
     private XPathNode foldCastable(CastableExpr ce) {
         XPathNode expr = fold(ce.expr());
+        if (TypeValidator.isNumericUnionType(ce.singleType().targetType()) && expr instanceof LiteralExpr lit) {
+            try {
+                XdmCoercion.castToNumeric(lit.value());
+                return new LiteralExpr(BooleanValue.TRUE, ce.location(), SequenceType.BOOLEAN);
+            } catch (Exception e) {
+                return new LiteralExpr(BooleanValue.FALSE, ce.location(), SequenceType.BOOLEAN);
+            }
+        }
         AtomicType targetType = parseAtomicType(ce.singleType().targetType());
         if (targetType != null && expr instanceof LiteralExpr lit) {
             try {

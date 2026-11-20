@@ -480,7 +480,9 @@ public final class NodeSequence implements Sequence {
         if (raw == null) return UntypedAtomic.of("");
         String str = raw.trim();
         String type = targetType != null ? targetType.trim() : "xs:untypedAtomic";
-        if (type.startsWith("xs:") || type.startsWith("xsd:")) {
+        if (type.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+            type = type.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+        } else if (type.startsWith("xs:") || type.startsWith("xsd:")) {
             type = type.substring(type.indexOf(':') + 1);
         }
         try {
@@ -501,12 +503,13 @@ public final class NodeSequence implements Sequence {
                     if ("NaN".equals(str)) yield FloatValue.NaN;
                     yield FloatValue.of(Float.parseFloat(str));
                 }
-                case "double", "numeric" -> {
+                case "double" -> {
                     if ("INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
                     if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield DoubleValue.NaN;
                     yield DoubleValue.of(Double.parseDouble(str));
                 }
+                case "numeric" -> XdmCoercion.castToNumeric(UntypedAtomic.of(raw));
                 case "boolean" -> BooleanValue.of("true".equals(str) || "1".equals(str));
                 case "anyURI" -> AnyUriValue.of(str);
                 case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> StringValue.of(raw);

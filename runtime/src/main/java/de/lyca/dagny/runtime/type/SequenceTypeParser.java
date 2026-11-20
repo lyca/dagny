@@ -314,7 +314,9 @@ public final class SequenceTypeParser {
 
         // Atomic / schema types
         String typeName = s;
-        if (typeName.startsWith("xs:") || typeName.startsWith("xsd:")) {
+        if (typeName.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+            typeName = typeName.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+        } else if (typeName.startsWith("xs:") || typeName.startsWith("xsd:")) {
             typeName = typeName.substring(typeName.indexOf(':') + 1);
         }
 

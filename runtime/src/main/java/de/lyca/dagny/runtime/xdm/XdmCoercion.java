@@ -7,11 +7,15 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
 
 /**
  * Implements W3C XPath 3.1 coercion rules: Effective Boolean Value (EBV), Atomization, and Type Casting.
  */
 public final class XdmCoercion {
+
+    private static final Pattern DOUBLE_LEXICAL_PATTERN =
+            Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$");
 
     private XdmCoercion() {}
 
@@ -126,6 +130,38 @@ public final class XdmCoercion {
             }
         }
         return builder.build();
+    }
+
+    /**
+     * Casts an atomic item to the built-in union type {@code xs:numeric}.
+     * Per W3C XPath 3.1 F&O Section 19.2: values already belonging to a member type
+     * ({@code xs:decimal}/{@code xs:integer}, {@code xs:float}, {@code xs:double}) are
+     * returned unchanged preserving their dynamic type; other castable values are converted
+     * to the first member type ({@code xs:double}).
+     */
+    public static AtomicItem castToNumeric(AtomicItem item) {
+        if (item instanceof NumericItem) {
+            return item;
+        }
+        AtomicType sourceType = item.atomicType();
+        if (sourceType == AtomicType.BOOLEAN) {
+            return item.asBoolean() ? DoubleValue.of(1.0) : DoubleValue.ZERO;
+        }
+        if (sourceType == AtomicType.STRING || sourceType == AtomicType.UNTYPED_ATOMIC) {
+            String str = item.stringValue().trim();
+            if ("INF".equals(str)) return DoubleValue.of(Double.POSITIVE_INFINITY);
+            if ("-INF".equals(str)) return DoubleValue.of(Double.NEGATIVE_INFINITY);
+            if ("NaN".equals(str)) return DoubleValue.NaN;
+            if (!DOUBLE_LEXICAL_PATTERN.matcher(str).matches()) {
+                throw new XdmException("FORG0001", "Cannot cast '" + str + "' to xs:numeric");
+            }
+            try {
+                return DoubleValue.of(Double.parseDouble(str));
+            } catch (NumberFormatException e) {
+                throw new XdmException("FORG0001", "Cannot cast '" + str + "' to xs:numeric", e);
+            }
+        }
+        throw new XdmException("XPTY0004", "Cannot cast " + sourceType + " to xs:numeric");
     }
 
     /**

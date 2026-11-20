@@ -127,4 +127,35 @@ class CastExprTest {
         assertThat(compiledOut).contains("<b>false</b>");
         assertThat(compiledOut).contains("<c>valid</c>");
     }
+
+    @Test
+    void testXsNumericUnionCastingAndConstructor() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:function name="local:inc" as="xs:numeric" xmlns:local="urn:test">
+                        <xsl:param name="n" as="xs:numeric"/>
+                        <xsl:sequence select="$n + 1"/>
+                    </xsl:function>
+                    <xsl:template match="/" xmlns:local="urn:test">
+                        <out
+                            c1="{xs:numeric('12.5e2') instance of xs:double}"
+                            c2="{('12.5' castable as xs:numeric)}"
+                            c3="{('12.5.7' castable as xs:numeric)}"
+                            c4="{(17 cast as xs:numeric) instance of xs:integer}"
+                            c5="{(17.2 cast as xs:numeric) instance of xs:decimal}"
+                            c6="{(xs:float(1e3) cast as xs:numeric) instance of xs:float}"
+                            c7="{(true() cast as xs:numeric) instance of xs:double and (true() cast as xs:numeric) eq 1e0}"
+                            c8="{local:inc(255) instance of xs:integer}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<dummy/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw));
+        String out = sw.toString();
+        assertThat(out).contains("c1=\"true\"", "c2=\"true\"", "c3=\"false\"", "c4=\"true\"", "c5=\"true\"", "c6=\"true\"", "c7=\"true\"", "c8=\"true\"");
+    }
 }
