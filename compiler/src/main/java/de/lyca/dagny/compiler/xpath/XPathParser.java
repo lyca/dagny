@@ -154,11 +154,69 @@ public final class XPathParser {
                     }
                 }
                 if (sb != null) sb.append(ch);
+            } else if (ch == '?') {
+                int j = i + 1;
+                while (j < len && Character.isWhitespace(xpathExpr.charAt(j))) j++;
+                if (xpathExpr.startsWith(prefix, j)) {
+                    int close = findBalancedParenClose(xpathExpr, j + prefix.length() - 1);
+                    if (close > j) {
+                        if (sb == null) {
+                            sb = new StringBuilder(len + 8);
+                            sb.append(xpathExpr, 0, i);
+                        }
+                        sb.append("?(").append(xpathExpr, j, close + 1).append(')');
+                        i = close;
+                        continue;
+                    }
+                } else if (j < len && xpathExpr.charAt(j) == '$') {
+                    int varEnd = findLookupVarEnd(xpathExpr, j + 1);
+                    if (varEnd > j + 1) {
+                        if (sb == null) {
+                            sb = new StringBuilder(len + 8);
+                            sb.append(xpathExpr, 0, i);
+                        }
+                        sb.append("?(").append(xpathExpr, j, varEnd).append(')');
+                        i = varEnd - 1;
+                        continue;
+                    }
+                }
+                if (sb != null) sb.append(ch);
             } else {
                 if (sb != null) sb.append(ch);
             }
         }
         return sb != null ? sb.toString() : xpathExpr;
+    }
+
+    private static int findBalancedParenClose(String s, int openPos) {
+        int depth = 0;
+        boolean inS = false, inD = false;
+        for (int i = openPos; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inS) { if (c == '\'') inS = false; }
+            else if (inD) { if (c == '"') inD = false; }
+            else if (c == '\'') inS = true;
+            else if (c == '"') inD = true;
+            else if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static int findLookupVarEnd(String s, int start) {
+        if (start >= s.length()) return start;
+        if (s.startsWith("Q{", start)) {
+            int brace = s.indexOf('}', start + 2);
+            if (brace < 0) return start;
+            start = brace + 1;
+        }
+        int j = start;
+        while (j < s.length()) {
+            char c = s.charAt(j);
+            if (Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':') j++;
+            else break;
+        }
+        return j;
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
@@ -341,7 +399,7 @@ public final class XPathParser {
                     }
                     return namespaces != null ? namespaces.get(prefix) : null;
                 };
-                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
+                SequenceType seqType = SequenceTypeParser.parse(sequenceTypeText(ctx.sequenceType()), resolver);
                 return new InstanceOfExpr(node, seqType, loc(ctx));
             }
             return node;
@@ -357,7 +415,7 @@ public final class XPathParser {
                     }
                     return namespaces != null ? namespaces.get(prefix) : null;
                 };
-                SequenceType seqType = SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver);
+                SequenceType seqType = SequenceTypeParser.parse(sequenceTypeText(ctx.sequenceType()), resolver);
                 return new TreatExpr(node, seqType, loc(ctx));
             }
             return node;
@@ -925,14 +983,14 @@ public final class XPathParser {
                 for (var p : ctx.param()) {
                     paramNames.add(p.eqName().getText());
                     if (p.sequenceType() != null) {
-                        paramTypes.add(SequenceTypeParser.parse(p.sequenceType().getText(), resolver));
+                        paramTypes.add(SequenceTypeParser.parse(sequenceTypeText(p.sequenceType()), resolver));
                     } else {
                         paramTypes.add(SequenceType.ANY);
                     }
                 }
             }
             SequenceType returnType = ctx.sequenceType() != null
-                    ? SequenceTypeParser.parse(ctx.sequenceType().getText(), resolver)
+                    ? SequenceTypeParser.parse(sequenceTypeText(ctx.sequenceType()), resolver)
                     : null;
             XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : null;
             return new InlineFunctionExpr(paramNames, paramTypes, returnType, body, loc(ctx));
@@ -1065,6 +1123,13 @@ public final class XPathParser {
             java.util.Map<String, String> copy = namespaces != null ? new java.util.HashMap<>(namespaces) : new java.util.HashMap<>();
             copy.put("", defaultElementNamespace != null ? defaultElementNamespace : "");
             return java.util.Collections.unmodifiableMap(copy);
+        }
+
+        private static String sequenceTypeText(XPath31Parser.SequenceTypeContext ctx) {
+            Token start = ctx.getStart();
+            Token stop = ctx.getStop();
+            if (start == null || stop == null) return ctx.getText();
+            return start.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(start.getStartIndex(), stop.getStopIndex()));
         }
 
         private static String[] splitQName(String qName) {

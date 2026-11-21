@@ -10,6 +10,14 @@ public interface AtomicItem extends Item {
 
     AtomicType atomicType();
 
+    /**
+     * Returns the specific built-in schema subtype local name (e.g. "int", "NCName")
+     * if this item carries a derived atomic type annotation, or null otherwise.
+     */
+    default String schemaTypeName() {
+        return null;
+    }
+
     default boolean asBoolean() {
         throw new UnsupportedOperationException("Cannot treat " + atomicType() + " as boolean");
     }

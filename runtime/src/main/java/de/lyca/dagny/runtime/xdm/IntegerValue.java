@@ -4,9 +4,9 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 
 /**
- * An XDM xs:integer atomic value backed by a 64-bit long.
+ * An XDM xs:integer (or built-in integer subtype) atomic value backed by a 64-bit long.
  */
-public record IntegerValue(long value) implements IntegerItem {
+public final class IntegerValue implements IntegerItem {
 
     private static final int LOW = -128;
     private static final int HIGH = 127;
@@ -14,18 +14,46 @@ public record IntegerValue(long value) implements IntegerItem {
 
     static {
         for (int i = 0; i < CACHE.length; i++) {
-            CACHE[i] = new IntegerValue(i + LOW);
+            CACHE[i] = new IntegerValue(i + LOW, null);
         }
     }
 
     public static final IntegerValue ZERO = of(0);
     public static final IntegerValue ONE = of(1);
 
+    private final long value;
+    private final String schemaTypeName;
+
+    public IntegerValue(long value) {
+        this(value, null);
+    }
+
+    private IntegerValue(long value, String schemaTypeName) {
+        this.value = value;
+        this.schemaTypeName = schemaTypeName;
+    }
+
     public static IntegerValue of(long value) {
         if (value >= LOW && value <= HIGH) {
             return CACHE[(int) value - LOW];
         }
-        return new IntegerValue(value);
+        return new IntegerValue(value, null);
+    }
+
+    public static IntegerValue of(long value, String schemaTypeName) {
+        if (schemaTypeName == null || "integer".equals(schemaTypeName)) {
+            return of(value);
+        }
+        return new IntegerValue(value, schemaTypeName);
+    }
+
+    public long value() {
+        return value;
+    }
+
+    @Override
+    public String schemaTypeName() {
+        return schemaTypeName;
     }
 
     @Override
@@ -61,6 +89,18 @@ public record IntegerValue(long value) implements IntegerItem {
     @Override
     public String stringValue() {
         return Long.toString(value);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof IntegerValue other)) return false;
+        return value == other.value;
+    }
+
+    @Override
+    public int hashCode() {
+        return Long.hashCode(value);
     }
 
     @Override

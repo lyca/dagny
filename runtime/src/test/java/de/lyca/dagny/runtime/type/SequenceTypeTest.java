@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -156,5 +157,64 @@ class SequenceTypeTest {
                 QNameValue.of("xs", FunctionRegistry.XS_URI, "error"), IntegerValue.of(1), null);
         assertThat(lookedUp.head()).isInstanceOf(FunctionItem.class);
         assertThat(((FunctionItem) lookedUp.head()).invoke(java.util.List.of(Sequence.empty())).isEmpty()).isTrue();
+    }
+
+    @Test
+    void testDerivedAtomicSubtypesAndNotation() {
+        Item intVal = IntegerValue.of(42, "int");
+        Item longVal = IntegerValue.of(42, "long");
+        Item ncnameVal = StringValue.of("foo", "NCName");
+
+        assertThat(SequenceTypeParser.parse("xs:int").matches(intVal)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:long").matches(intVal)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:integer").matches(intVal)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:short").matches(intVal)).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:int").matches(IntegerValue.of(42))).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:int").matches(longVal)).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:token").matches(ncnameVal)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:NCName").matches(ncnameVal)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:NCName").matches(StringValue.of("foo"))).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:NOTATION").matches(StringValue.of("foo"))).isFalse();
+
+        assertThatThrownBy(() -> SequenceTypeParser.parse("undeclaredPrefix:integer", p -> null))
+                .isInstanceOf(XsltStaticError.class)
+                .satisfies(e -> assertThat(((XsltStaticError) e).errorCode()).isEqualTo("XPST0081"));
+    }
+
+    @Test
+    void testParameterizedMapArrayAndBuiltinFunctionSubtyping() {
+        MapItem map = MapItem.of(java.util.Map.of(StringValue.of("a"), Sequence.of(IntegerValue.of(1), IntegerValue.of(2))));
+        assertThat(SequenceTypeParser.parse("map(xs:string, xs:integer+)").matches(map)).isTrue();
+        assertThat(SequenceTypeParser.parse("map(xs:string, xs:integer)").matches(map)).isFalse();
+        assertThat(SequenceTypeParser.parse("map(xs:integer, xs:integer+)").matches(map)).isFalse();
+        assertThat(SequenceTypeParser.parse("map(xs:integer, xs:string)").matches(MapItem.EMPTY)).isTrue();
+
+        ArrayItem arr = ArrayItem.of(IntegerValue.of(1), DecimalValue.of("2.5"));
+        assertThat(SequenceTypeParser.parse("array(xs:decimal)").matches(arr)).isTrue();
+        assertThat(SequenceTypeParser.parse("array(xs:integer)").matches(arr)).isFalse();
+        assertThat(SequenceTypeParser.parse("array(xs:integer)").matches(ArrayItem.EMPTY)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(xs:integer) as item()*").matches(arr)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(xs:integer) as xs:decimal").matches(arr)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(xs:decimal) as item()*").matches(arr)).isFalse();
+
+        assertThat(SequenceTypeParser.parse("map(xs:integer, xs:string)").isSubtypeOf(
+                SequenceTypeParser.parse("function(xs:anyAtomicType) as item()*"))).isTrue();
+        assertThat(SequenceTypeParser.parse("map(xs:integer, xs:string)").isSubtypeOf(
+                SequenceTypeParser.parse("function(xs:anyAtomicType) as xs:string?"))).isTrue();
+        assertThat(SequenceTypeParser.parse("array(xs:string)").isSubtypeOf(
+                SequenceTypeParser.parse("function(xs:integer) as xs:string"))).isTrue();
+
+        FunctionItem name1 = FunctionLookupRuntimeHelper.resolveNamedRef(null, null, NodeStore.NULL_NODE, "fn:name", 1, null);
+        FunctionItem name0 = FunctionLookupRuntimeHelper.resolveNamedRef(null, null, NodeStore.NULL_NODE, "fn:name", 0, null);
+        FunctionItem filter2 = FunctionLookupRuntimeHelper.resolveNamedRef(null, null, NodeStore.NULL_NODE, "fn:filter", 2, null);
+
+        assertThat(SequenceTypeParser.parse("function(node()?) as xs:string").matches(name1)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(element(A)) as xs:anyAtomicType").matches(name1)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(element(A)) as xs:NCName").matches(name1)).isFalse();
+        assertThat(SequenceTypeParser.parse("function(item()) as xs:string").matches(name1)).isFalse();
+        assertThat(SequenceTypeParser.parse("function(item()) as xs:string").matches(name0)).isFalse();
+        assertThat(SequenceTypeParser.parse("function(item()*, function(item()) as xs:boolean) as item()*").matches(filter2)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(item()*, function(item()*) as xs:boolean) as item()*").matches(filter2)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(function(*), item()*) as item()*").matches(filter2)).isFalse();
     }
 }

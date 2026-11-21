@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -16,11 +17,12 @@ import java.util.Set;
 
 /**
  * Represents an XPath 3.1 Map Item (map(*)) backed by a persistent Hash Array Mapped Trie (HAMT).
- * A map is also a FunctionItem with arity 1.
+ * A map is also a FunctionItem with arity 1 and signature function(xs:anyAtomicType) as item()*.
  */
 public final class MapItem implements FunctionItem {
 
     public static final MapItem EMPTY = new MapItem(EmptyNode.INSTANCE, 0, Collections.emptyMap());
+    private static final List<SequenceType> MAP_PARAM_TYPES = List.of(SequenceType.ANY_ATOMIC_TYPE);
 
     private final HamtNode root;
     private final int size;
@@ -174,6 +176,16 @@ public final class MapItem implements FunctionItem {
     @Override
     public int arity() {
         return 1;
+    }
+
+    @Override
+    public List<SequenceType> parameterTypes() {
+        return MAP_PARAM_TYPES;
+    }
+
+    @Override
+    public SequenceType returnType() {
+        return SequenceType.ITEM_STAR;
     }
 
     @Override
@@ -374,8 +386,8 @@ public final class MapItem implements FunctionItem {
             if (negInf1 || negInf2) {
                 return negInf1 && negInf2;
             }
-            if (n1 instanceof IntegerValue(long x) && n2 instanceof IntegerValue(long y)) {
-                return x == y;
+            if (n1 instanceof IntegerValue ix && n2 instanceof IntegerValue iy) {
+                return ix.value() == iy.value();
             }
             return toExactBigDecimal(n1).compareTo(toExactBigDecimal(n2)) == 0;
         }
@@ -398,8 +410,8 @@ public final class MapItem implements FunctionItem {
 
         private static BigDecimal toExactBigDecimal(NumericItem n) {
             return switch (n) {
-                case IntegerValue(long v) -> BigDecimal.valueOf(v);
-                case BigIntegerValue(BigInteger bi) -> new BigDecimal(bi);
+                case IntegerValue iv -> BigDecimal.valueOf(iv.value());
+                case BigIntegerValue bv -> new BigDecimal(bv.value());
                 case DecimalValue(BigDecimal d) -> d;
                 case DoubleValue(double d) -> new BigDecimal(d);
                 case FloatValue(float f) -> new BigDecimal((double) f);

@@ -171,7 +171,14 @@ public final class XsCastHelper {
                     ? intItem
                     : IntegerValue.of(item.asLong());
             validateIntegerRange(ii.asBigInteger(), clean, item.stringValue());
-            return ii;
+            if ("integer".equals(clean)) {
+                return ii instanceof BigIntegerValue bv
+                        ? BigIntegerValue.of(bv.asBigInteger())
+                        : IntegerValue.of(ii.asLong());
+            }
+            return ii instanceof BigIntegerValue bv
+                    ? BigIntegerValue.of(bv.asBigInteger(), clean)
+                    : IntegerValue.of(ii.asLong(), clean);
         }
         if ("QName".equals(clean)) {
             return castToQName(item, namespaces);
@@ -200,6 +207,12 @@ public final class XsCastHelper {
             throw new XsltDynamicError("FORG0001", "Empty value is invalid for xs:" + localName + " (minLength=1)");
         }
         String[] parts = collapsed.split(" ");
+        String itemSubtype = switch (localName) {
+            case "NMTOKENS" -> "NMTOKEN";
+            case "IDREFS" -> "IDREF";
+            case "ENTITIES" -> "ENTITY";
+            default -> null;
+        };
         Sequence.Builder b = Sequence.builder();
         for (String part : parts) {
             if (part.isEmpty()) continue;
@@ -216,7 +229,7 @@ public final class XsCastHelper {
                 }
                 default -> {}
             }
-            b.add(StringValue.of(part));
+            b.add(StringValue.of(part, itemSubtype));
         }
         return b.build();
     }
@@ -270,7 +283,7 @@ public final class XsCastHelper {
             return StringValue.of(raw);
         }
         if ("normalizedString".equals(subtype)) {
-            return StringValue.of(normalizeXmlWhitespace(raw));
+            return StringValue.of(normalizeXmlWhitespace(raw), subtype);
         }
         String collapsed = collapseXmlWhitespace(raw);
         boolean valid = switch (subtype) {
@@ -284,7 +297,7 @@ public final class XsCastHelper {
         if (!valid) {
             throw new XsltDynamicError("FORG0001", "Invalid xs:" + subtype + " value: '" + raw + "'");
         }
-        return StringValue.of(collapsed);
+        return StringValue.of(collapsed, subtype);
     }
 
     public static QNameValue castToQName(AtomicItem item, Map<String, String> namespaces) {

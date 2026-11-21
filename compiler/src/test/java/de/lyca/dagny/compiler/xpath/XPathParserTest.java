@@ -201,6 +201,25 @@ class XPathParserTest {
         FunctionCallExpr call = (FunctionCallExpr) normalCall;
         assertThat(call.localName()).isEqualTo("literal");
         assertThat(call.arguments()).containsExactly(new LiteralExpr(IntegerValue.of(42)));
+
+        java.util.Map<String, String> ns = java.util.Map.of("unfolded", "http://www.w3.org/QT3/unfolded", "xs", "http://www.w3.org/2001/XMLSchema");
+        XPathNode lookupLit = XPathParser.parse("[unfolded:literal(1)]?unfolded:literal(1)", null, ns);
+        assertThat(lookupLit).isInstanceOf(LookupExpr.class);
+        assertThat(((LookupExpr) lookupLit).keySpecifier()).isInstanceOf(FunctionCallExpr.class);
+
+        XPathNode lookupVar = XPathParser.parse("let $k := unfolded:literal(1) return [1]?$k", null, ns);
+        assertThat(lookupVar).isInstanceOf(LetExpr.class);
+        LetExpr letExpr = (LetExpr) lookupVar;
+        assertThat(letExpr.returnExpr()).isInstanceOf(LookupExpr.class);
+        assertThat(((LookupExpr) letExpr.returnExpr()).keySpecifier()).isInstanceOf(VariableRefExpr.class);
+
+        XPathNode fnTypeCheck = XPathParser.parse(
+                "function($m as map(xs:integer, xs:string)) as xs:integer { 1 } instance of function(map(xs:decimal, xs:string+)) as xs:integer",
+                null, ns);
+        assertThat(fnTypeCheck).isInstanceOf(InstanceOfExpr.class);
+
+        XPathNode partialCall = XPathParser.parse("fn:concat(unfolded:literal('a'), ?)", null, ns);
+        assertThat(partialCall).isInstanceOf(FunctionCallExpr.class);
     }
 
     @Test

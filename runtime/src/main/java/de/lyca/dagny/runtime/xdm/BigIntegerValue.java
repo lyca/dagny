@@ -5,16 +5,40 @@ import java.math.BigInteger;
 import java.util.Objects;
 
 /**
- * An XDM xs:integer atomic value backed by an arbitrary-precision {@link BigInteger}.
+ * An XDM xs:integer (or built-in integer subtype) atomic value backed by an arbitrary-precision {@link BigInteger}.
  */
-public record BigIntegerValue(BigInteger value) implements IntegerItem {
+public final class BigIntegerValue implements IntegerItem {
 
-    public BigIntegerValue {
-        Objects.requireNonNull(value, "value must not be null");
+    private final BigInteger value;
+    private final String schemaTypeName;
+
+    public BigIntegerValue(BigInteger value) {
+        this(value, null);
+    }
+
+    public BigIntegerValue(BigInteger value, String schemaTypeName) {
+        this.value = Objects.requireNonNull(value, "value must not be null");
+        this.schemaTypeName = schemaTypeName;
     }
 
     public static BigIntegerValue of(BigInteger value) {
-        return new BigIntegerValue(value);
+        return new BigIntegerValue(value, null);
+    }
+
+    public static BigIntegerValue of(BigInteger value, String schemaTypeName) {
+        if (schemaTypeName == null || "integer".equals(schemaTypeName)) {
+            return of(value);
+        }
+        return new BigIntegerValue(value, schemaTypeName);
+    }
+
+    public BigInteger value() {
+        return value;
+    }
+
+    @Override
+    public String schemaTypeName() {
+        return schemaTypeName;
     }
 
     @Override
@@ -50,6 +74,18 @@ public record BigIntegerValue(BigInteger value) implements IntegerItem {
     @Override
     public String stringValue() {
         return value.toString();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof BigIntegerValue other)) return false;
+        return Objects.equals(value, other.value);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(value);
     }
 
     @Override

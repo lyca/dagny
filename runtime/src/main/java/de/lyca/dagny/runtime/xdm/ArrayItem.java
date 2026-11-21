@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.SequenceType;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,12 +11,13 @@ import java.util.Objects;
 
 /**
  * Represents an XPath 3.1 Array Item (array(*)).
- * An array is also a FunctionItem with arity 1.
+ * An array is also a FunctionItem with arity 1 and signature function(xs:integer) as item()*.
  * Each member of an array is a Sequence.
  */
 public final class ArrayItem implements FunctionItem {
 
     public static final ArrayItem EMPTY = new ArrayItem(Collections.emptyList());
+    private static final List<SequenceType> ARRAY_PARAM_TYPES = List.of(SequenceType.INTEGER);
 
     private final List<Sequence> members;
 
@@ -165,6 +167,16 @@ public final class ArrayItem implements FunctionItem {
     @Override
     public int arity() {
         return 1;
+    }
+
+    @Override
+    public List<SequenceType> parameterTypes() {
+        return ARRAY_PARAM_TYPES;
+    }
+
+    @Override
+    public SequenceType returnType() {
+        return SequenceType.ITEM_STAR;
     }
 
     @Override

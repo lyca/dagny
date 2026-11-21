@@ -796,7 +796,7 @@ public final class StaticTypeInferencer {
             return true;
         }
         if (it instanceof AtomicItemType atomic) {
-            return atomic == AtomicItemType.STRING
+            return atomic.isSubtypeOfAtomic(AtomicItemType.STRING)
                     || atomic == AtomicItemType.BOOLEAN
                     || atomic == AtomicItemType.QNAME
                     || atomic == AtomicItemType.ANY_URI;
@@ -812,11 +812,7 @@ public final class StaticTypeInferencer {
             return true;
         }
         if (it instanceof AtomicItemType atomic) {
-            return atomic != AtomicItemType.INTEGER
-                    && atomic != AtomicItemType.DECIMAL
-                    && atomic != AtomicItemType.FLOAT
-                    && atomic != AtomicItemType.DOUBLE
-                    && atomic != AtomicItemType.NUMERIC
+            return !atomic.isSubtypeOfAtomic(AtomicItemType.NUMERIC)
                     && atomic != AtomicItemType.UNTYPED_ATOMIC
                     && atomic != AtomicItemType.ANY_ATOMIC_TYPE;
         }
@@ -831,7 +827,7 @@ public final class StaticTypeInferencer {
             return true;
         }
         if (it instanceof AtomicItemType atomic) {
-            return atomic != AtomicItemType.INTEGER
+            return !atomic.isSubtypeOfAtomic(AtomicItemType.INTEGER)
                     && atomic != AtomicItemType.UNTYPED_ATOMIC
                     && atomic != AtomicItemType.ANY_ATOMIC_TYPE;
         }
@@ -845,9 +841,7 @@ public final class StaticTypeInferencer {
     }
 
     private static boolean isNumeric(ItemType it) {
-        return it == AtomicItemType.INTEGER || it == AtomicItemType.DECIMAL
-                || it == AtomicItemType.FLOAT || it == AtomicItemType.DOUBLE
-                || it == AtomicItemType.NUMERIC;
+        return it instanceof AtomicItemType atomic && atomic.isSubtypeOfAtomic(AtomicItemType.NUMERIC);
     }
 
     private static boolean isNumeric(SequenceType st) {
@@ -861,7 +855,7 @@ public final class StaticTypeInferencer {
     }
 
     private static boolean isInteger(SequenceType st) {
-        return st != null && st.itemType() == AtomicItemType.INTEGER;
+        return st != null && st.itemType() instanceof AtomicItemType atomic && atomic.isSubtypeOfAtomic(AtomicItemType.INTEGER);
     }
 
     private static boolean isDecimal(SequenceType st) {
@@ -889,11 +883,13 @@ public final class StaticTypeInferencer {
     private static boolean isStaticallyIncompatibleSubtype(SequenceType src, SequenceType target) {
         if (src == null || target == null) return false;
         if (src.itemType() instanceof AtomicItemType srcAt && target.itemType() instanceof AtomicItemType tgtAt) {
-            if (srcAt == AtomicItemType.ANY_ATOMIC_TYPE || tgtAt == AtomicItemType.ANY_ATOMIC_TYPE) return false;
-            if (tgtAt == AtomicItemType.NUMERIC && isNumeric(srcAt)) return false;
-            if (tgtAt == AtomicItemType.DECIMAL && srcAt == AtomicItemType.INTEGER) return false;
-            if (tgtAt == AtomicItemType.DURATION && (srcAt == AtomicItemType.DAY_TIME_DURATION || srcAt == AtomicItemType.YEAR_MONTH_DURATION)) return false;
-            return srcAt != tgtAt;
+            if (srcAt == AtomicItemType.ANY_ATOMIC_TYPE || tgtAt == AtomicItemType.ANY_ATOMIC_TYPE
+                    || srcAt == AtomicItemType.UNTYPED_ATOMIC) {
+                return false;
+            }
+            if (tgtAt == AtomicItemType.NUMERIC) return !isNumeric(srcAt);
+            if (srcAt == AtomicItemType.NUMERIC) return !isNumeric(tgtAt);
+            return !srcAt.isSubtypeOfAtomic(tgtAt) && !tgtAt.isSubtypeOfAtomic(srcAt);
         }
         if (isStaticallyNonNode(src) && target.itemType() instanceof AnyNodeType) {
             return true;
@@ -941,29 +937,8 @@ public final class StaticTypeInferencer {
         String target = st.targetType();
         String local = extractLocalTypeName(target);
         Occurrence occ = (st.allowsEmpty() && allowsEmpty) ? Occurrence.ZERO_OR_ONE : Occurrence.EXACTLY_ONE;
-
-        ItemType itemType = switch (local) {
-            case "integer", "int", "short", "byte", "long", "nonNegativeInteger", "positiveInteger",
-                 "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
-                 "unsignedShort", "unsignedByte" -> AtomicItemType.INTEGER;
-            case "decimal" -> AtomicItemType.DECIMAL;
-            case "double" -> AtomicItemType.DOUBLE;
-            case "float" -> AtomicItemType.FLOAT;
-            case "numeric" -> AtomicItemType.NUMERIC;
-            case "string", "token", "normalizedString" -> AtomicItemType.STRING;
-            case "boolean" -> AtomicItemType.BOOLEAN;
-            case "date" -> AtomicItemType.DATE;
-            case "time" -> AtomicItemType.TIME;
-            case "dateTime" -> AtomicItemType.DATE_TIME;
-            case "duration" -> AtomicItemType.DURATION;
-            case "yearMonthDuration" -> AtomicItemType.YEAR_MONTH_DURATION;
-            case "dayTimeDuration" -> AtomicItemType.DAY_TIME_DURATION;
-            case "anyURI" -> AtomicItemType.ANY_URI;
-            case "QName" -> AtomicItemType.QNAME;
-            case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
-            case "error" -> AtomicItemType.ERROR;
-            default -> AtomicItemType.ANY_ATOMIC_TYPE;
-        };
+        AtomicItemType resolved = AtomicItemType.fromSchemaTypeName(local);
+        ItemType itemType = resolved != null ? resolved : AtomicItemType.ANY_ATOMIC_TYPE;
         return new SequenceType(itemType, occ);
     }
 

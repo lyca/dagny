@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.fn.BuiltinFunctionSignatures;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
@@ -618,32 +619,18 @@ public final class FunctionLookupRuntimeHelper {
     }
 
     private static FunctionItem namedItem(String prefix, String uri, String local, int arity, ContextAwareFn body) {
+        BuiltinFunctionSignatures.Signature sig = BuiltinFunctionSignatures.lookup(uri, local, arity);
         return new FunctionItem() {
             @Override public Sequence invoke(List<Sequence> args) { return invoke(args, null); }
             @Override public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) { return body.call(args, callContext); }
             @Override public int arity() { return arity; }
             @Override public QNameValue functionName() { return QNameValue.of(prefix, uri, local); }
+            @Override public List<SequenceType> parameterTypes() { return sig != null ? sig.paramTypes() : null; }
+            @Override public SequenceType returnType() { return sig != null ? sig.returnType() : null; }
         };
     }
 
     private static FunctionItem wrapBuiltin(String prefix, String uri, String local, int arity, XPathFunction builtin, Controller ctrl) {
-        if (FunctionRegistry.XS_URI.equals(uri) && arity == 1) {
-            SequenceType returnType = STANDARD_FUNCTIONS.lookupReturnType(uri, local, arity);
-            List<SequenceType> paramTypes = List.of(SequenceType.ANY_ATOMIC_TYPE_OPTIONAL);
-            return new FunctionItem() {
-                @Override public Sequence invoke(List<Sequence> args) { return invoke(args, null); }
-                @Override public Sequence invoke(List<Sequence> args, DynamicCallContext callContext) {
-                    if (args != null && args.size() != arity) {
-                        throw new XsltDynamicError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());
-                    }
-                    return callWithCtrl(ctrl, builtin, args != null ? args.toArray(Sequence[]::new) : new Sequence[0]);
-                }
-                @Override public int arity() { return arity; }
-                @Override public QNameValue functionName() { return QNameValue.of(prefix, uri, local); }
-                @Override public List<SequenceType> parameterTypes() { return paramTypes; }
-                @Override public SequenceType returnType() { return returnType; }
-            };
-        }
         return namedItem(prefix, uri, local, arity, (args, cc) -> {
             if (args != null && args.size() != arity) {
                 throw new XsltDynamicError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());

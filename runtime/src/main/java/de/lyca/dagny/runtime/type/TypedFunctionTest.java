@@ -1,7 +1,10 @@
 package de.lyca.dagny.runtime.type;
 
+import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -20,6 +23,27 @@ public record TypedFunctionTest(List<SequenceType> paramTypes, SequenceType retu
     public boolean matches(Item item) {
         if (!(item instanceof FunctionItem fn)) {
             return false;
+        }
+        if (item instanceof MapItem map) {
+            if (paramTypes.size() != 1 || !paramTypes.get(0).isSubtypeOf(SequenceType.ANY_ATOMIC_TYPE)) {
+                return false;
+            }
+            if (!returnType.allowsEmpty()) {
+                return false;
+            }
+            ItemType keyParam = paramTypes.get(0).itemType();
+            for (var entry : map.getEntries().entrySet()) {
+                if (keyParam.matches(entry.getKey().item()) && !returnType.matches(entry.getValue())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (item instanceof ArrayItem array) {
+            if (paramTypes.size() != 1 || !paramTypes.get(0).isSubtypeOf(SequenceType.INTEGER)) {
+                return false;
+            }
+            return new ArrayTest(returnType).matches(array);
         }
         if (fn.arity() != -1 && fn.arity() != paramTypes.size()) {
             return false;

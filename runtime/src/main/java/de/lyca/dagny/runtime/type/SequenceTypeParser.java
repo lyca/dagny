@@ -1,8 +1,6 @@
 package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.xdm.AtomicItem;
-import de.lyca.dagny.runtime.xdm.Item;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +13,7 @@ import java.util.function.Function;
 public final class SequenceTypeParser {
 
     private static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
+    private static final String XML_URI = "http://www.w3.org/XML/1998/namespace";
 
     private static final Set<String> BUILTIN_SCHEMA_TYPES = Set.of(
             "anyType", "anySimpleType", "untyped", "anyAtomicType", "untypedAtomic",
@@ -97,7 +96,7 @@ public final class SequenceTypeParser {
                 throw new XsltStaticError("XPST0003", "Function test must specify return type: " + str);
             }
 
-            if (after.startsWith("as") && after.length() > 2) {
+            if (after.startsWith("as") && after.length() > 2 && (Character.isWhitespace(after.charAt(2)) || after.charAt(2) == '(')) {
                 String retStr = after.substring(2).trim();
                 List<String> paramStrs = splitCommaAtDepthZero(inside);
                 List<SequenceType> paramTypes = new ArrayList<>();
@@ -113,7 +112,7 @@ public final class SequenceTypeParser {
             throw new XsltStaticError("XPST0003", "Invalid function test syntax: " + str);
         }
 
-        // Other item types with parentheses: element(...), map(...), etc.
+        // Other item types with parentheses: element(...), map(...), array(...), etc.
         int parenIdx = str.indexOf('(');
         if (parenIdx > 0) {
             int closeIdx = findMatchingParen(str, parenIdx);
@@ -157,9 +156,19 @@ public final class SequenceTypeParser {
 
     public static int findMatchingParen(String s, int openPos) {
         int depth = 0;
+        boolean inSingle = false;
+        boolean inDouble = false;
         for (int i = openPos; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == '(') {
+            if (inSingle) {
+                if (c == '\'') inSingle = false;
+            } else if (inDouble) {
+                if (c == '"') inDouble = false;
+            } else if (c == '\'') {
+                inSingle = true;
+            } else if (c == '"') {
+                inDouble = true;
+            } else if (c == '(') {
                 depth++;
             } else if (c == ')') {
                 depth--;
@@ -175,9 +184,19 @@ public final class SequenceTypeParser {
         List<String> list = new ArrayList<>();
         int depth = 0;
         int start = 0;
+        boolean inSingle = false;
+        boolean inDouble = false;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == '(') {
+            if (inSingle) {
+                if (c == '\'') inSingle = false;
+            } else if (inDouble) {
+                if (c == '"') inDouble = false;
+            } else if (c == '\'') {
+                inSingle = true;
+            } else if (c == '"') {
+                inDouble = true;
+            } else if (c == '(') {
                 depth++;
             } else if (c == ')') {
                 depth--;
@@ -333,11 +352,35 @@ public final class SequenceTypeParser {
             ItemType childTest = parseItemType(docBody, namespaceResolver);
             return new DocumentTest(childTest);
         }
-        if (extractParenBody(s, "map") != null) {
-            return MapTest.ANY;
+        String mapBody = extractParenBody(s, "map");
+        if (mapBody != null) {
+            if ("*".equals(mapBody)) {
+                return MapTest.ANY;
+            }
+            if (mapBody.isEmpty()) {
+                throw new XsltStaticError("XPST0003", "Invalid map test syntax: " + s);
+            }
+            List<String> parts = splitCommaAtDepthZero(mapBody);
+            if (parts.size() != 2) {
+                throw new XsltStaticError("XPST0003", "Typed MapTest must have key and value type: " + s);
+            }
+            AtomicItemType keyType = parseAtomicItemType(parts.get(0), namespaceResolver);
+            SequenceType valType = parse(parts.get(1), namespaceResolver);
+            return new MapTest(keyType, valType);
         }
-        if (extractParenBody(s, "array") != null) {
-            return ArrayTest.ANY;
+        String arrayBody = extractParenBody(s, "array");
+        if (arrayBody != null) {
+            if ("*".equals(arrayBody)) {
+                return ArrayTest.ANY;
+            }
+            if (arrayBody.isEmpty()) {
+                throw new XsltStaticError("XPST0003", "Invalid array test syntax: " + s);
+            }
+            List<String> parts = splitCommaAtDepthZero(arrayBody);
+            if (parts.size() != 1) {
+                throw new XsltStaticError("XPST0003", "Typed ArrayTest must have exactly 1 SequenceType argument: " + s);
+            }
+            return new ArrayTest(parse(parts.get(0), namespaceResolver));
         }
         String fnBody = extractParenBody(s, "function");
         if (fnBody != null) {
@@ -350,44 +393,19 @@ public final class SequenceTypeParser {
             return parse(s, namespaceResolver).itemType();
         }
 
-        // Atomic / schema types
-        String typeName = resolveAtomicTypeLocalName(s, namespaceResolver);
+        return parseAtomicItemType(s, namespaceResolver);
+    }
 
-        return switch (typeName) {
-            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> AtomicItemType.STRING;
-            case "boolean" -> AtomicItemType.BOOLEAN;
-            case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
-                 "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-                 "positiveInteger" -> AtomicItemType.INTEGER;
-            case "decimal" -> AtomicItemType.DECIMAL;
-            case "double" -> AtomicItemType.DOUBLE;
-            case "float" -> AtomicItemType.FLOAT;
-            case "numeric" -> AtomicItemType.NUMERIC;
-            case "date" -> AtomicItemType.DATE;
-            case "dateTime" -> AtomicItemType.DATE_TIME;
-            case "time" -> AtomicItemType.TIME;
-            case "duration" -> AtomicItemType.DURATION;
-            case "dayTimeDuration" -> AtomicItemType.DAY_TIME_DURATION;
-            case "yearMonthDuration" -> AtomicItemType.YEAR_MONTH_DURATION;
-            case "gYearMonth" -> AtomicItemType.G_YEAR_MONTH;
-            case "gYear" -> AtomicItemType.G_YEAR;
-            case "gMonthDay" -> AtomicItemType.G_MONTH_DAY;
-            case "gDay" -> AtomicItemType.G_DAY;
-            case "gMonth" -> AtomicItemType.G_MONTH;
-            case "hexBinary" -> AtomicItemType.HEX_BINARY;
-            case "base64Binary" -> AtomicItemType.BASE64_BINARY;
-            case "anyURI" -> AtomicItemType.ANY_URI;
-            case "QName" -> AtomicItemType.QNAME;
-            case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
-            case "anyAtomicType" -> AtomicItemType.ANY_ATOMIC_TYPE;
-            case "error" -> AtomicItemType.ERROR;
-            default -> {
-                if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*") && !s.startsWith("Q{")) {
-                    throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);
-                }
-                throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
-            }
-        };
+    private static AtomicItemType parseAtomicItemType(String s, Function<String, String> namespaceResolver) {
+        String typeName = resolveAtomicTypeLocalName(s, namespaceResolver);
+        AtomicItemType atomic = AtomicItemType.fromSchemaTypeName(typeName);
+        if (atomic != null) {
+            return atomic;
+        }
+        if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*") && !s.startsWith("Q{")) {
+            throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);
+        }
+        throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
     }
 
     private static String resolveAtomicTypeLocalName(String s, Function<String, String> resolver) {
@@ -418,6 +436,9 @@ public final class SequenceTypeParser {
             }
             if (resolver != null) {
                 String uri = resolver.apply(prefix);
+                if (uri == null && !"xml".equals(prefix)) {
+                    throw new XsltStaticError("XPST0081", "Undeclared namespace prefix in SequenceType: " + prefix);
+                }
                 if (XS_URI.equals(uri)) {
                     return local;
                 }

@@ -29,7 +29,10 @@ public interface ItemType {
             return true;
         }
         if (other instanceof FunctionTest) {
-            return this instanceof FunctionTest || this instanceof TypedFunctionTest;
+            return this instanceof FunctionTest
+                    || this instanceof TypedFunctionTest
+                    || this instanceof MapTest
+                    || this instanceof ArrayTest;
         }
         if (other instanceof TypedFunctionTest targetFn && this instanceof TypedFunctionTest srcFn) {
             if (srcFn.paramTypes().size() != targetFn.paramTypes().size()) {
@@ -43,24 +46,7 @@ public interface ItemType {
             return srcFn.returnType().isSubtypeOf(targetFn.returnType());
         }
         if (other instanceof AtomicItemType targetAtomic && this instanceof AtomicItemType srcAtomic) {
-            if (targetAtomic == AtomicItemType.ANY_ATOMIC_TYPE) {
-                return true;
-            }
-            if (targetAtomic == AtomicItemType.NUMERIC) {
-                return srcAtomic == AtomicItemType.INTEGER
-                        || srcAtomic == AtomicItemType.DECIMAL
-                        || srcAtomic == AtomicItemType.DOUBLE
-                        || srcAtomic == AtomicItemType.FLOAT;
-            }
-            if (targetAtomic == AtomicItemType.DECIMAL) {
-                return srcAtomic == AtomicItemType.INTEGER || srcAtomic == AtomicItemType.DECIMAL;
-            }
-            if (targetAtomic == AtomicItemType.DURATION) {
-                return srcAtomic == AtomicItemType.DURATION
-                        || srcAtomic == AtomicItemType.DAY_TIME_DURATION
-                        || srcAtomic == AtomicItemType.YEAR_MONTH_DURATION;
-            }
-            return srcAtomic == targetAtomic;
+            return srcAtomic.isSubtypeOfAtomic(targetAtomic);
         }
         if (other instanceof AnyNodeType) {
             return this instanceof AnyNodeType

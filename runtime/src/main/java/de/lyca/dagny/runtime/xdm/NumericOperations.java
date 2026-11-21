@@ -167,7 +167,9 @@ public final class NumericOperations {
         if (a instanceof DecimalValue || b instanceof DecimalValue) {
             return DecimalValue.of(a.asBigDecimal().add(b.asBigDecimal()));
         }
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            long x = ix.value();
+            long y = iy.value();
             try {
                 return IntegerValue.of(Math.addExact(x, y));
             } catch (ArithmeticException e) {
@@ -199,7 +201,9 @@ public final class NumericOperations {
         if (a instanceof DecimalValue || b instanceof DecimalValue) {
             return DecimalValue.of(a.asBigDecimal().subtract(b.asBigDecimal()));
         }
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            long x = ix.value();
+            long y = iy.value();
             try {
                 return IntegerValue.of(Math.subtractExact(x, y));
             } catch (ArithmeticException e) {
@@ -231,7 +235,9 @@ public final class NumericOperations {
         if (a instanceof DecimalValue || b instanceof DecimalValue) {
             return DecimalValue.of(a.asBigDecimal().multiply(b.asBigDecimal()));
         }
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            long x = ix.value();
+            long y = iy.value();
             try {
                 return IntegerValue.of(Math.multiplyExact(x, y));
             } catch (ArithmeticException e) {
@@ -308,7 +314,9 @@ public final class NumericOperations {
             throw new XsltDynamicError("FOAR0001", "Division by zero");
         }
 
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            long x = ix.value();
+            long y = iy.value();
             if (x == Long.MIN_VALUE && y == -1) {
                 return BigIntegerValue.of(BigInteger.valueOf(x).negate());
             }
@@ -338,11 +346,12 @@ public final class NumericOperations {
         if (a instanceof FloatValue || b instanceof FloatValue) {
             return FloatValue.of(toPrecisionFloat(a) % toPrecisionFloat(b));
         }
-        if (a instanceof IntegerValue(long x) && b instanceof IntegerValue(long y)) {
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            long y = iy.value();
             if (y == 0) {
                 throw new XsltDynamicError("FOAR0001", "Division by zero");
             }
-            return IntegerValue.of(x % y);
+            return IntegerValue.of(ix.value() % y);
         }
         if (a instanceof IntegerItem && b instanceof IntegerItem) {
             BigInteger b2 = b.asBigInteger();
@@ -370,9 +379,12 @@ public final class NumericOperations {
         }
         if (a instanceof NumericItem ni) {
             return switch (ni) {
-                case IntegerValue(long x) -> x == Long.MIN_VALUE
-                        ? BigIntegerValue.of(BigInteger.valueOf(x).negate())
-                        : IntegerValue.of(-x);
+                case IntegerValue iv -> {
+                    long x = iv.value();
+                    yield x == Long.MIN_VALUE
+                            ? BigIntegerValue.of(BigInteger.valueOf(x).negate())
+                            : IntegerValue.of(-x);
+                }
                 case BigIntegerValue bv -> toIntegerItem(bv.value().negate());
                 case DecimalValue dv -> DecimalValue.of(dv.value().negate());
                 case FloatValue fv -> FloatValue.of(-fv.value());
@@ -426,10 +438,10 @@ public final class NumericOperations {
     }
 
     private static int compareIntegers(IntegerItem a, IntegerItem b) {
-        return switch (a) {
-            case IntegerValue(long x) when b instanceof IntegerValue(long y) -> Long.compare(x, y);
-            case IntegerValue _, BigIntegerValue _ -> a.asBigInteger().compareTo(b.asBigInteger());
-        };
+        if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
+            return Long.compare(ix.value(), iy.value());
+        }
+        return a.asBigInteger().compareTo(b.asBigInteger());
     }
 
     public static int compare(AtomicItem a, AtomicItem b) {
