@@ -334,7 +334,13 @@ public final class StringFunctions {
         if (flagsSeq == null || flagsSeq.isEmpty()) {
             return 0;
         }
-        String f = BuiltInFunctions.toString(flagsSeq);
+        return parseRegexFlagString(BuiltInFunctions.requireStringOrUntyped(flagsSeq));
+    }
+
+    public static int parseRegexFlagString(String f) {
+        if (f == null || f.isEmpty()) {
+            return 0;
+        }
         int flags = 0;
         boolean[] seen = new boolean[128];
         for (int i = 0; i < f.length(); i++) {
@@ -358,81 +364,76 @@ public final class StringFunctions {
         return flags;
     }
 
+    private static String requireNonEmptySingleString(Sequence seq, String paramName) {
+        if (seq == null || seq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Required string argument ($" + paramName + ") cannot be empty sequence");
+        }
+        return BuiltInFunctions.requireStringOrUntyped(seq);
+    }
+
     private static Pattern compileXPathRegex(String regex, int flags) {
+        int javaFlags = (flags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES;
         try {
+            if ((flags & Pattern.LITERAL) != 0) {
+                return Pattern.compile(regex, javaFlags);
+            }
             String translated = XPathRegexTranslator.translate(regex, flags);
-            return Pattern.compile(translated, flags | Pattern.UNIX_LINES);
+            return Pattern.compile(translated, javaFlags);
+        } catch (XsltDynamicError e) {
+            throw e;
         } catch (Exception e) {
             throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
         }
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
-        return matches(inputSeq, patternSeq, EmptySequence.INSTANCE);
+        return matchesWithFlags(inputSeq, patternSeq, "");
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
-        String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : BuiltInFunctions.toString(inputSeq);
-        String regex = BuiltInFunctions.toString(patternSeq);
-        int flags = parseRegexFlags(flagsSeq);
+        String flagsStr = requireNonEmptySingleString(flagsSeq, "flags");
+        return matchesWithFlags(inputSeq, patternSeq, flagsStr);
+    }
+
+    private static Sequence matchesWithFlags(Sequence inputSeq, Sequence patternSeq, String flagsStr) {
+        String regex = requireNonEmptySingleString(patternSeq, "pattern");
+        int flags = parseRegexFlagString(flagsStr);
+        String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : BuiltInFunctions.requireStringOrUntyped(inputSeq);
         Pattern pattern = compileXPathRegex(regex, flags);
         return BooleanValue.of(pattern.matcher(input).find());
     }
 
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq) {
-        return replace(inputSeq, patternSeq, replacementSeq, EmptySequence.INSTANCE);
+        return replaceWithFlags(inputSeq, patternSeq, replacementSeq, "");
     }
 
     public static Sequence replace(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, Sequence flagsSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return StringValue.of("");
-        }
-        String input = BuiltInFunctions.toString(inputSeq);
-        String regex = BuiltInFunctions.toString(patternSeq);
-        String replacement = BuiltInFunctions.toString(replacementSeq);
-        int flags = parseRegexFlags(flagsSeq);
+        String flagsStr = requireNonEmptySingleString(flagsSeq, "flags");
+        return replaceWithFlags(inputSeq, patternSeq, replacementSeq, flagsStr);
+    }
+
+    private static Sequence replaceWithFlags(Sequence inputSeq, Sequence patternSeq, Sequence replacementSeq, String flagsStr) {
+        String regex = requireNonEmptySingleString(patternSeq, "pattern");
+        String replacement = requireNonEmptySingleString(replacementSeq, "replacement");
+        int flags = parseRegexFlagString(flagsStr);
         boolean isQuote = (flags & Pattern.LITERAL) != 0;
 
-        Pattern pattern;
-        if (isQuote) {
-            pattern = Pattern.compile(regex, flags | Pattern.UNIX_LINES);
-        } else {
-            pattern = compileXPathRegex(regex, flags);
+        Pattern pattern = compileXPathRegex(regex, flags);
+        if (pattern.matcher("").matches()) {
+            throw new XsltDynamicError("FORX0003", "Pattern in fn:replace matches a zero-length string: " + regex);
         }
 
-        if (isQuote) {
-            StringBuilder repBuf = new StringBuilder(replacement.length());
-            for (int i = 0; i < replacement.length(); i++) {
-                char ch = replacement.charAt(i);
-                if (ch == '\\' && i + 1 < replacement.length()) {
-                    char next = replacement.charAt(i + 1);
-                    if (next == '$' || next == '\\') {
-                        repBuf.append(next);
-                        i++;
-                        continue;
-                    }
-                }
-                repBuf.append(ch);
-            }
-            String literalReplacement = repBuf.toString();
-            Matcher m = pattern.matcher(input);
-            return StringValue.of(m.replaceAll(Matcher.quoteReplacement(literalReplacement)));
+        if (!isQuote) {
+            validateReplacementString(replacement);
         }
 
-        for (int i = 0; i < replacement.length(); i++) {
-            char ch = replacement.charAt(i);
-            if (ch == '$') {
-                if (i == 0 || replacement.charAt(i - 1) != '\\') {
-                    if (i + 1 >= replacement.length() || !Character.isDigit(replacement.charAt(i + 1))) {
-                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
-                    }
-                }
-            } else if (ch == '\\') {
-                if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
-                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
-                }
-                i++;
-            }
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String input = BuiltInFunctions.requireStringOrUntyped(inputSeq);
+
+        if (isQuote) {
+            return StringValue.of(pattern.matcher(input).replaceAll(Matcher.quoteReplacement(replacement)));
         }
 
         Matcher m = pattern.matcher(input);
@@ -471,15 +472,34 @@ public final class StringFunctions {
         return StringValue.of(sb.toString());
     }
 
+    private static void validateReplacementString(String replacement) {
+        for (int i = 0; i < replacement.length(); i++) {
+            char ch = replacement.charAt(i);
+            if (ch == '$') {
+                if (i == 0 || replacement.charAt(i - 1) != '\\') {
+                    if (i + 1 >= replacement.length() || replacement.charAt(i + 1) < '0' || replacement.charAt(i + 1) > '9') {
+                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
+                    }
+                }
+            } else if (ch == '\\') {
+                if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
+                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
+                }
+                i++;
+            }
+        }
+    }
+
     public static Sequence tokenize(Sequence inputSeq) {
         if (inputSeq == null || inputSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        String input = BuiltInFunctions.toString(inputSeq).trim();
+        String raw = BuiltInFunctions.requireStringOrUntyped(inputSeq);
+        String input = trimXmlWhitespace(raw);
         if (input.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        String[] parts = input.split("\\s+");
+        String[] parts = input.split("[ \\t\\n\\r]+");
         Item[] items = new Item[parts.length];
         for (int i = 0; i < parts.length; i++) {
             items[i] = StringValue.of(parts[i]);
@@ -487,23 +507,44 @@ public final class StringFunctions {
         return Sequence.of(items);
     }
 
+    private static String trimXmlWhitespace(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && isXmlWs(s.charAt(start))) {
+            start++;
+        }
+        while (end > start && isXmlWs(s.charAt(end - 1))) {
+            end--;
+        }
+        return (start == 0 && end == s.length()) ? s : s.substring(start, end);
+    }
+
+    private static boolean isXmlWs(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    }
+
     public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq) {
-        return tokenize(inputSeq, patternSeq, EmptySequence.INSTANCE);
+        return tokenizeWithFlags(inputSeq, patternSeq, "");
     }
 
     public static Sequence tokenize(Sequence inputSeq, Sequence patternSeq, Sequence flagsSeq) {
-        if (inputSeq == null || inputSeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String input = BuiltInFunctions.toString(inputSeq);
-        if (input.isEmpty()) {
-            return EmptySequence.INSTANCE;
-        }
-        String pattern = BuiltInFunctions.toString(patternSeq);
-        int flags = parseRegexFlags(flagsSeq);
+        String flagsStr = requireNonEmptySingleString(flagsSeq, "flags");
+        return tokenizeWithFlags(inputSeq, patternSeq, flagsStr);
+    }
+
+    private static Sequence tokenizeWithFlags(Sequence inputSeq, Sequence patternSeq, String flagsStr) {
+        String pattern = requireNonEmptySingleString(patternSeq, "pattern");
+        int flags = parseRegexFlagString(flagsStr);
         Pattern p = compileXPathRegex(pattern, flags);
         if (p.matcher("").matches()) {
             throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
+        }
+        if (inputSeq == null || inputSeq.isEmpty()) {
+            return EmptySequence.INSTANCE;
+        }
+        String input = BuiltInFunctions.requireStringOrUntyped(inputSeq);
+        if (input.isEmpty()) {
+            return EmptySequence.INSTANCE;
         }
         String[] parts = p.split(input, -1);
         Item[] items = new Item[parts.length];
@@ -520,6 +561,4 @@ public final class StringFunctions {
     public static Sequence lowerCase(Sequence seq) {
         return StringValue.of(requireStringOrUntyped(seq).toLowerCase());
     }
-
-
 }

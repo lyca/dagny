@@ -479,7 +479,7 @@ public final class GroupingRuntime {
         if (seq.size() > 1) {
             throw new XsltTypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
         }
-        String inputStr = seq.head().stringValue();
+        String inputStr = BuiltInFunctions.requireStringOrUntyped(seq);
 
         String regexStr = evaluateAvts
                 ? ((controller != null && regexAvt != null) ? controller.evaluateAvt(store, contextNode, regexAvt) : (regexAvt != null ? regexAvt : ""))
@@ -487,10 +487,6 @@ public final class GroupingRuntime {
         String flagsStr = evaluateAvts
                 ? ((flagsAvt != null && !flagsAvt.isEmpty() && controller != null) ? controller.evaluateAvt(store, contextNode, flagsAvt) : (flagsAvt != null ? flagsAvt : ""))
                 : (flagsAvt != null ? flagsAvt : "");
-
-        if (regexStr.isEmpty()) {
-            throw new XsltDynamicError("XTDE1150", "xsl:analyze-string regex must not be zero-length");
-        }
 
         int patternFlags = 0;
         boolean quote = false;
@@ -511,11 +507,11 @@ public final class GroupingRuntime {
 
         Pattern pattern;
         try {
-            String translated = XPathRegexTranslator.translate(regexStr, patternFlags);
             if (quote) {
-                pattern = Pattern.compile(Pattern.quote(translated), patternFlags | Pattern.UNIX_LINES);
+                pattern = Pattern.compile(regexStr, Pattern.LITERAL | (patternFlags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES);
             } else {
-                pattern = Pattern.compile(translated, patternFlags | Pattern.UNIX_LINES);
+                String translated = XPathRegexTranslator.translate(regexStr, patternFlags);
+                pattern = Pattern.compile(translated, (patternFlags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES);
             }
         } catch (Exception e) {
             throw new XsltDynamicError("XTDE1140", "Invalid regular expression: " + regexStr, e);

@@ -1,26 +1,18 @@
 package de.lyca.dagny.runtime.fn.regex;
 
-import java.lang.Character.UnicodeBlock;
 import java.util.ArrayDeque;
+import java.util.BitSet;
 import java.util.Deque;
 import java.util.regex.Pattern;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 /**
  * Translates W3C XPath / XQuery / XSLT regular expressions to Java regular expressions.
- * Handles Unicode block translation (\p{Is...} -> \p{In...}), character class escapes (\c, \i, \w, \d, \s),
- * character class subtraction (-[...]), anchor semantics (^, $), non-capturing groups (?:...),
+ * Handles Unicode block/category validation, character class escapes (\c, \i, \w, \d, \s),
+ * character class subtraction (-[...]), anchor semantics (^, $), 'x' flag whitespace stripping,
  * back-reference validation, and enforces strict XPath regex syntax constraints (FORX0002).
  */
 public final class XPathRegexTranslator {
-
-    private static final String NAME_START_CHARS =
-        ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF" +
-        "\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD" +
-        "\\x{10000}-\\x{EFFFF}";
-
-    private static final String NAME_CHARS =
-        NAME_START_CHARS + "\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040";
 
     private static final class CharClassFrame {
         final int startIdxInSb;
@@ -28,280 +20,99 @@ public final class XPathRegexTranslator {
         int charCountBeforeSub;
         boolean lastAtomWasMultiChar;
         boolean sawHyphenForRange;
+        boolean lastAtomCompletedRange;
+        int rangeStartCp = -1;
 
         CharClassFrame(int startIdxInSb) {
             this.startIdxInSb = startIdxInSb;
-            this.hasSubtraction = false;
-            this.charCountBeforeSub = 0;
-            this.lastAtomWasMultiChar = false;
-            this.sawHyphenForRange = false;
         }
     }
 
     private XPathRegexTranslator() {}
 
-    /**
-     * Translates an XPath/XQuery/XSLT regular expression with default flags (0).
-     */
     public static String translate(String xpathRegex) {
         return translate(xpathRegex, 0);
     }
 
-    /**
-     * Translates an XPath/XQuery/XSLT regular expression with the specified flags.
-     */
     public static String translate(String xpathRegex, int flags) {
         if (xpathRegex == null || xpathRegex.isEmpty()) {
             return xpathRegex;
         }
+        String effective = (flags & Pattern.COMMENTS) != 0
+                ? XPathRegexProperties.stripCommentsWhitespace(xpathRegex)
+                : xpathRegex;
+        if (effective.isEmpty()) {
+            return effective;
+        }
 
         boolean multiline = (flags & Pattern.MULTILINE) != 0;
-        StringBuilder sb = new StringBuilder(xpathRegex.length() + 32);
-        int len = xpathRegex.length();
+        boolean dotAll = (flags & Pattern.DOTALL) != 0;
+        boolean caseInsensitive = (flags & Pattern.CASE_INSENSITIVE) != 0;
+        StringBuilder sb = new StringBuilder(effective.length() + 32);
+        int len = effective.length();
         int inCharClass = 0;
-        int parenDepth = 0;
-        int closedCapturingGroups = 0;
-        Deque<Boolean> groupStack = new ArrayDeque<>();
+        int nextGroupId = 1;
+        Deque<Integer> groupStack = new ArrayDeque<>();
+        BitSet closedGroups = new BitSet();
         Deque<CharClassFrame> classStack = new ArrayDeque<>();
         boolean canQuantify = false;
         boolean canMakeReluctant = false;
 
         for (int i = 0; i < len; i++) {
-            char c = xpathRegex.charAt(i);
+            char c = effective.charAt(i);
 
             if (c == '\\') {
                 if (i + 1 >= len) {
                     throw new XsltDynamicError("FORX0002", "Dangling escape '\\' at end of regex");
                 }
-                char next = xpathRegex.charAt(i + 1);
+                char next = effective.charAt(i + 1);
 
                 if (inCharClass > 0) {
-                    CharClassFrame curFrame = classStack.peek();
-                    // Escapes inside character class
-                    if (next >= '0' && next <= '9') {
-                        throw new XsltDynamicError("FORX0002", "Back-reference or octal escape '\\" + next + "' not allowed inside character class");
-                    }
-
-                    boolean isMultiChar = (next == 'p' || next == 'P' || next == 'd' || next == 'D' ||
-                                           next == 's' || next == 'S' || next == 'w' || next == 'W' ||
-                                           next == 'i' || next == 'I' || next == 'c' || next == 'C');
-                    if (isMultiChar) {
-                        if (curFrame.sawHyphenForRange) {
-                            throw new XsltDynamicError("FORX0002", "Character class cannot be used as a range endpoint");
-                        }
-                        curFrame.lastAtomWasMultiChar = true;
-                    } else {
-                        curFrame.sawHyphenForRange = false;
-                        curFrame.lastAtomWasMultiChar = false;
-                    }
-
-                    if (next == 'p' || next == 'P') {
-                        if (i + 2 < len && xpathRegex.charAt(i + 2) == '{') {
-                            int close = xpathRegex.indexOf('}', i + 3);
-                            if (close == -1) {
-                                throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
-                            }
-                            String propName = xpathRegex.substring(i + 3, close).trim();
-                            if (isPrivateUseProperty(propName)) {
-                                if (next == 'p') {
-                                    sb.append("\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}");
-                                } else {
-                                    sb.append("&&[^\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
-                                }
-                            } else {
-                                String translatedProp = translateProperty(propName);
-                                sb.append('\\').append(next).append('{').append(translatedProp).append('}');
-                            }
-                            i = close;
-                            if (!curFrame.hasSubtraction) curFrame.charCountBeforeSub++;
-                            continue;
-                        } else {
-                            throw new XsltDynamicError("FORX0002", "Invalid property escape '\\" + next + "'");
-                        }
-                    } else if (next == 'd') {
-                        sb.append("\\p{Nd}");
-                    } else if (next == 'D') {
-                        sb.append("\\P{Nd}");
-                    } else if (next == 's') {
-                        sb.append("\\s");
-                    } else if (next == 'S') {
-                        sb.append("\\S");
-                    } else if (next == 'w') {
-                        sb.append("[^\\p{P}\\p{Z}\\p{C}]");
-                    } else if (next == 'W') {
-                        sb.append("\\p{P}\\p{Z}\\p{C}");
-                    } else if (next == 'i') {
-                        sb.append(NAME_START_CHARS);
-                    } else if (next == 'I') {
-                        sb.append("&&[^[").append(NAME_START_CHARS).append("]]");
-                    } else if (next == 'c') {
-                        sb.append(NAME_CHARS);
-                    } else if (next == 'C') {
-                        sb.append("&&[^[").append(NAME_CHARS).append("]]");
-                    } else if (next == 'n' || next == 'r' || next == 't') {
-                        sb.append('\\').append(next);
-                    } else if (isMetacharacter(next)) {
-                        sb.append('\\').append(next);
-                    } else {
-                        throw new XsltDynamicError("FORX0002", "Invalid escape sequence '\\" + next + "' inside character class");
-                    }
-                    i++;
-                    if (!curFrame.hasSubtraction) curFrame.charCountBeforeSub++;
+                    i = handleInClassEscape(effective, i, next, len, classStack.peek(), sb, caseInsensitive);
                     continue;
                 }
 
-                // Outside character class
                 if (next >= '1' && next <= '9') {
-                    // Back-reference: read all consecutive digits
-                    int dEnd = i + 1;
-                    while (dEnd < len && Character.isDigit(xpathRegex.charAt(dEnd))) {
-                        dEnd++;
-                    }
-                    String digits = xpathRegex.substring(i + 1, dEnd);
-                    int fullNum = -1;
-                    try {
-                        fullNum = Integer.parseInt(digits);
-                    } catch (NumberFormatException ignored) {}
-
-                    if (fullNum > 0 && fullNum <= closedCapturingGroups) {
-                        sb.append('\\').append(digits);
-                        i = dEnd - 1;
-                        canQuantify = true;
-                        canMakeReluctant = false;
-                        continue;
-                    }
-
-                    int firstDigit = digits.charAt(0) - '0';
-                    if (firstDigit > 0 && firstDigit <= closedCapturingGroups) {
-                        sb.append('\\').append(firstDigit);
-                        i++; // consume first digit only
-                        canQuantify = true;
-                        canMakeReluctant = false;
-                        continue;
-                    }
-
-                    throw new XsltDynamicError("FORX0002", "Invalid back-reference '\\" + digits + "': group does not exist or not yet closed");
+                    i = handleBackReference(effective, i, len, nextGroupId - 1, closedGroups, sb);
+                    canQuantify = true;
+                    canMakeReluctant = false;
+                    continue;
                 }
 
-                // Property escapes \p{...} / \P{...}
                 if (next == 'p' || next == 'P') {
-                    if (i + 2 < len && xpathRegex.charAt(i + 2) == '{') {
-                        int close = xpathRegex.indexOf('}', i + 3);
-                        if (close == -1) {
-                            throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
-                        }
-                        String propName = xpathRegex.substring(i + 3, close).trim();
-                        if (isPrivateUseProperty(propName)) {
-                            if (next == 'p') {
-                                sb.append("[\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
-                            } else {
-                                sb.append("[^\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
-                            }
-                        } else {
-                            String translatedProp = translateProperty(propName);
-                            sb.append('\\').append(next).append('{').append(translatedProp).append('}');
-                        }
-                        i = close;
-                        canQuantify = true;
-                        canMakeReluctant = false;
-                        continue;
-                    } else {
-                        throw new XsltDynamicError("FORX0002", "Invalid property escape '\\" + next + "'");
-                    }
+                    i = handleOutsidePropertyEscape(effective, i, next, len, sb, caseInsensitive);
+                    canQuantify = true;
+                    canMakeReluctant = false;
+                    continue;
                 }
 
-                // Predefined character class escapes
-                if (next == 'd') {
-                    sb.append("\\p{Nd}");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'D') {
-                    sb.append("\\P{Nd}");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 's') {
-                    sb.append("\\s");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'S') {
-                    sb.append("\\S");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'w') {
-                    sb.append("[^\\p{P}\\p{Z}\\p{C}]");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'W') {
-                    sb.append("[\\p{P}\\p{Z}\\p{C}]");
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'i') {
-                    sb.append('[').append(NAME_START_CHARS).append(']');
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'I') {
-                    sb.append("[^").append(NAME_START_CHARS).append(']');
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'c') {
-                    sb.append('[').append(NAME_CHARS).append(']');
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'C') {
-                    sb.append("[^").append(NAME_CHARS).append(']');
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (next == 'n' || next == 'r' || next == 't') {
-                    sb.append('\\').append(next);
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else if (isMetacharacter(next)) {
-                    sb.append('\\').append(next);
-                    i++;
-                    canQuantify = true;
-                    canMakeReluctant = false;
-                    continue;
-                } else {
-                    throw new XsltDynamicError("FORX0002", "Invalid escape sequence '\\" + next + "' in XPath regex");
-                }
+                appendOutsideEscape(next, sb);
+                i++;
+                canQuantify = true;
+                canMakeReluctant = false;
+                continue;
             }
 
             if (inCharClass > 0) {
-                // Inside character class [...]
+                CharClassFrame curFrame = classStack.peek();
                 if (c == '[') {
                     throw new XsltDynamicError("FORX0002", "Unescaped '[' inside character class");
                 } else if (c == ']') {
+                    if (curFrame.sawHyphenForRange) {
+                        throw new XsltDynamicError("FORX0002", "Incomplete character range before ']'");
+                    }
+                    if (curFrame.charCountBeforeSub == 0 && !curFrame.hasSubtraction) {
+                        throw new XsltDynamicError("FORX0002", "Empty character class '[]' is not allowed");
+                    }
                     inCharClass--;
                     classStack.pop();
                     sb.append(']');
                     canQuantify = (inCharClass == 0);
                     canMakeReluctant = false;
-                    continue;
-                } else if (c == '-' && i + 1 < len && xpathRegex.charAt(i + 1) == '[') {
-                    // Character class subtraction: -[
-                    CharClassFrame curFrame = classStack.peek();
+                } else if (c == '-' && i + 1 < len && effective.charAt(i + 1) == '[') {
+                    if (curFrame.sawHyphenForRange) {
+                        throw new XsltDynamicError("FORX0002", "Incomplete character range before '-['");
+                    }
                     if (curFrame.charCountBeforeSub == 0) {
                         throw new XsltDynamicError("FORX0002", "Character class subtraction requires non-empty class before '-['");
                     }
@@ -310,53 +121,39 @@ public final class XPathRegexTranslator {
                         sb.append(']');
                         curFrame.hasSubtraction = true;
                     }
-                    if (i + 2 < len && xpathRegex.charAt(i + 2) == '^') {
-                        // -[^...]: subtracting a complement is intersection with the set: &&[
+                    if (i + 2 < len && effective.charAt(i + 2) == '^') {
                         sb.append("&&[");
                         int subStart = sb.length() - 1;
-                        i += 2; // skip '-', '[', '^'
+                        i += 2;
                         classStack.push(new CharClassFrame(subStart));
                     } else {
-                        // -[...]: subtracting a set: &&[^
                         sb.append("&&[^");
                         int subStart = sb.length() - 2;
-                        i += 1; // skip '-', '['
+                        i += 1;
                         classStack.push(new CharClassFrame(subStart));
                     }
                     inCharClass++;
-                    continue;
                 } else if (c == '-') {
-                    CharClassFrame curFrame = classStack.peek();
-                    boolean isLeading = (curFrame.charCountBeforeSub == 0);
-                    boolean isTrailing = (i + 1 < len && xpathRegex.charAt(i + 1) == ']');
-                    if (!isLeading && !isTrailing) {
-                        if (curFrame.lastAtomWasMultiChar || curFrame.sawHyphenForRange) {
-                            throw new XsltDynamicError("FORX0002", "Character class cannot be used as a range endpoint");
-                        }
-                        curFrame.sawHyphenForRange = true;
-                    }
-                    if (!curFrame.hasSubtraction) {
-                        curFrame.charCountBeforeSub++;
-                    }
-                    sb.append('-');
-                    continue;
+                    handleInClassHyphen(effective, i, len, curFrame, sb);
                 } else {
-                    sb.append(c);
-                    CharClassFrame curFrame = classStack.peek();
-                    curFrame.sawHyphenForRange = false;
-                    curFrame.lastAtomWasMultiChar = false;
-                    if (!curFrame.hasSubtraction) {
-                        curFrame.charCountBeforeSub++;
+                    int cp = c;
+                    if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(effective.charAt(i + 1))) {
+                        char low = effective.charAt(i + 1);
+                        cp = Character.toCodePoint(c, low);
+                        sb.append(c).append(low);
+                        i++;
+                    } else {
+                        sb.append(c);
                     }
-                    continue;
+                    recordSingleCharInClass(curFrame, cp, sb, caseInsensitive);
                 }
+                continue;
             }
 
-            // Outside character class
             if (c == '[') {
                 int startPos = sb.length();
                 sb.append('[');
-                if (i + 1 < len && xpathRegex.charAt(i + 1) == '^') {
+                if (i + 1 < len && effective.charAt(i + 1) == '^') {
                     sb.append('^');
                     i++;
                 }
@@ -364,65 +161,50 @@ public final class XPathRegexTranslator {
                 inCharClass++;
                 canQuantify = false;
                 canMakeReluctant = false;
-                continue;
             } else if (c == ']') {
                 throw new XsltDynamicError("FORX0002", "Unmatched ']' in regex");
             } else if (c == '(') {
-                if (i + 1 < len && xpathRegex.charAt(i + 1) == '?') {
-                    if (i + 2 < len && xpathRegex.charAt(i + 2) == ':') {
-                        // Non-capturing group in XPath 3.0: (?:...)
+                if (i + 1 < len && effective.charAt(i + 1) == '?') {
+                    if (i + 2 < len && effective.charAt(i + 2) == ':') {
                         sb.append("(?:");
                         i += 2;
-                        groupStack.push(false);
-                        parenDepth++;
-                        canQuantify = false;
-                        canMakeReluctant = false;
-                        continue;
+                        groupStack.push(-1);
                     } else {
                         throw new XsltDynamicError("FORX0002", "Invalid group syntax '(?' in XPath regex");
                     }
+                } else {
+                    groupStack.push(nextGroupId++);
+                    sb.append('(');
                 }
-                parenDepth++;
-                groupStack.push(true);
-                sb.append('(');
                 canQuantify = false;
                 canMakeReluctant = false;
-                continue;
             } else if (c == ')') {
-                if (parenDepth == 0) {
+                if (groupStack.isEmpty()) {
                     throw new XsltDynamicError("FORX0002", "Unmatched ')' in regex");
                 }
-                parenDepth--;
-                if (groupStack.pop()) {
-                    closedCapturingGroups++;
+                int gid = groupStack.pop();
+                if (gid > 0) {
+                    closedGroups.set(gid);
                 }
                 sb.append(')');
                 canQuantify = true;
                 canMakeReluctant = false;
-                continue;
             } else if (c == '|') {
                 sb.append('|');
                 canQuantify = false;
                 canMakeReluctant = false;
-                continue;
             } else if (c == '^') {
-                if (multiline) {
-                    sb.append('^');
-                } else {
-                    sb.append("\\A");
-                }
-                canQuantify = false;
+                sb.append(multiline ? "(?:\\A|^)" : "(?:\\A)");
+                canQuantify = true;
                 canMakeReluctant = false;
-                continue;
             } else if (c == '$') {
-                if (multiline) {
-                    sb.append('$');
-                } else {
-                    sb.append("\\z");
-                }
-                canQuantify = false;
+                sb.append(multiline ? "(?:$)" : "(?:\\z)");
+                canQuantify = true;
                 canMakeReluctant = false;
-                continue;
+            } else if (c == '.') {
+                sb.append(dotAll ? "." : "[^\\n\\r]");
+                canQuantify = true;
+                canMakeReluctant = false;
             } else if (c == '?') {
                 if (canMakeReluctant) {
                     sb.append('?');
@@ -435,7 +217,6 @@ public final class XPathRegexTranslator {
                 } else {
                     throw new XsltDynamicError("FORX0002", "Quantifier '?' without preceding atom");
                 }
-                continue;
             } else if (c == '*' || c == '+') {
                 if (!canQuantify) {
                     throw new XsltDynamicError("FORX0002", "Quantifier '" + c + "' without preceding atom");
@@ -443,19 +224,16 @@ public final class XPathRegexTranslator {
                 sb.append(c);
                 canMakeReluctant = true;
                 canQuantify = false;
-                continue;
             } else if (c == '{') {
-                // Check if valid quantifier {n} or {n,m} or {n,}
-                int close = xpathRegex.indexOf('}', i + 1);
-                if (close != -1 && isValidQuantifier(xpathRegex.substring(i + 1, close))) {
+                int close = effective.indexOf('}', i + 1);
+                if (close != -1 && XPathRegexProperties.isValidQuantifier(effective.substring(i + 1, close))) {
                     if (!canQuantify) {
                         throw new XsltDynamicError("FORX0002", "Quantifier '{...}' without preceding atom");
                     }
-                    sb.append(xpathRegex, i, close + 1);
+                    sb.append(effective, i, close + 1);
                     i = close;
                     canMakeReluctant = true;
                     canQuantify = false;
-                    continue;
                 } else {
                     throw new XsltDynamicError("FORX0002", "Lone or invalid '{' in XPath regex");
                 }
@@ -471,82 +249,190 @@ public final class XPathRegexTranslator {
         if (inCharClass != 0) {
             throw new XsltDynamicError("FORX0002", "Unclosed character class '['");
         }
-        if (parenDepth != 0) {
+        if (!groupStack.isEmpty()) {
             throw new XsltDynamicError("FORX0002", "Unclosed parenthesis");
         }
-
         return sb.toString();
     }
 
-    private static boolean isMetacharacter(char c) {
-        return c == '\\' || c == '|' || c == '.' || c == '-' || c == '^' ||
-               c == '?' || c == '*' || c == '+' || c == '{' || c == '}' ||
-               c == '(' || c == ')' || c == '[' || c == ']' || c == '$';
-    }
-
-    private static boolean isValidQuantifier(String content) {
-        if (content.isEmpty()) return false;
-        int comma = content.indexOf(',');
-        if (comma == -1) {
-            return isDigits(content);
+    private static int handleInClassEscape(
+            String regex, int i, char next, int len, CharClassFrame curFrame, StringBuilder sb, boolean caseInsensitive
+    ) {
+        if (next >= '0' && next <= '9') {
+            throw new XsltDynamicError("FORX0002", "Back-reference or octal escape '\\" + next + "' not allowed inside character class");
         }
-        String minStr = content.substring(0, comma).trim();
-        String maxStr = content.substring(comma + 1).trim();
-        if (!isDigits(minStr)) return false;
-        if (maxStr.isEmpty()) return true; // {n,}
-        if (!isDigits(maxStr)) return false;
-        try {
-            int min = Integer.parseInt(minStr);
-            int max = Integer.parseInt(maxStr);
-            return min <= max;
-        } catch (NumberFormatException e) {
-            return false;
-        }
-    }
-
-    private static boolean isDigits(String s) {
-        if (s == null || s.isEmpty()) return false;
-        for (int i = 0; i < s.length(); i++) {
-            if (!Character.isDigit(s.charAt(i))) return false;
-        }
-        return true;
-    }
-
-    private static String translateProperty(String prop) {
-        if (prop.startsWith("Is") || prop.startsWith("In")) {
-            String blockCandidate = prop.substring(2);
-            UnicodeBlock ub = resolveUnicodeBlock(blockCandidate);
-            if (ub != null) {
-                return "In" + ub.toString();
+        boolean isMultiChar = (next == 'p' || next == 'P' || next == 'd' || next == 'D'
+                || next == 's' || next == 'S' || next == 'w' || next == 'W'
+                || next == 'i' || next == 'I' || next == 'c' || next == 'C');
+        if (isMultiChar) {
+            if (curFrame.sawHyphenForRange) {
+                throw new XsltDynamicError("FORX0002", "Character class cannot be used as a range endpoint");
             }
-        }
-        return prop;
-    }
-
-    private static boolean isPrivateUseProperty(String prop) {
-        if (prop == null) return false;
-        String p = prop;
-        if (p.startsWith("Is") || p.startsWith("is") || p.startsWith("In") || p.startsWith("in")) {
-            p = p.substring(2);
-        }
-        return "PrivateUse".equalsIgnoreCase(p) || "PrivateUseArea".equalsIgnoreCase(p);
-    }
-
-    public static UnicodeBlock resolveUnicodeBlock(String name) {
-        if (name == null || name.isEmpty()) {
-            return null;
-        }
-        try {
-            return UnicodeBlock.forName(name);
-        } catch (IllegalArgumentException e) {
-            if ("PrivateUse".equalsIgnoreCase(name) || "PrivateUseArea".equalsIgnoreCase(name)) {
-                return UnicodeBlock.PRIVATE_USE_AREA;
+            curFrame.lastAtomWasMultiChar = true;
+            curFrame.lastAtomCompletedRange = false;
+            if (next == 'p' || next == 'P') {
+                if (i + 2 >= len || regex.charAt(i + 2) != '{') {
+                    throw new XsltDynamicError("FORX0002", "Invalid property escape '\\" + next + "'");
+                }
+                int close = regex.indexOf('}', i + 3);
+                if (close == -1) {
+                    throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
+                }
+                String propName = regex.substring(i + 3, close);
+                sb.append(XPathRegexProperties.translateProperty(propName, next == 'P', true, caseInsensitive));
+                if (!curFrame.hasSubtraction) {
+                    curFrame.charCountBeforeSub++;
+                }
+                return close;
             }
-            String cleaned = name.replace("-", "").replace("_", "");
+            switch (next) {
+                case 'd' -> sb.append("\\p{Nd}");
+                case 'D' -> sb.append("\\P{Nd}");
+                case 's' -> sb.append(" \\t\\n\\r");
+                case 'S' -> sb.append("[^ \\t\\n\\r]");
+                case 'w' -> sb.append("[^\\p{P}\\p{Z}\\p{C}]");
+                case 'W' -> sb.append("\\p{P}\\p{Z}\\p{C}");
+                case 'i' -> sb.append(XPathRegexProperties.NAME_START_CHARS);
+                case 'I' -> sb.append("[^").append(XPathRegexProperties.NAME_START_CHARS).append(']');
+                case 'c' -> sb.append(XPathRegexProperties.NAME_CHARS);
+                case 'C' -> sb.append("[^").append(XPathRegexProperties.NAME_CHARS).append(']');
+                default -> {}
+            }
+            if (!curFrame.hasSubtraction) {
+                curFrame.charCountBeforeSub++;
+            }
+            return i + 1;
+        }
+
+        int cp;
+        if (next == 'n') {
+            cp = '\n';
+            sb.append("\\n");
+        } else if (next == 'r') {
+            cp = '\r';
+            sb.append("\\r");
+        } else if (next == 't') {
+            cp = '\t';
+            sb.append("\\t");
+        } else if (XPathRegexProperties.isMetacharacter(next)) {
+            cp = next;
+            sb.append('\\').append(next);
+        } else {
+            throw new XsltDynamicError("FORX0002", "Invalid escape sequence '\\" + next + "' inside character class");
+        }
+        recordSingleCharInClass(curFrame, cp, sb, caseInsensitive);
+        return i + 1;
+    }
+
+    private static void handleInClassHyphen(String regex, int i, int len, CharClassFrame curFrame, StringBuilder sb) {
+        boolean isLeading = (curFrame.charCountBeforeSub == 0 && !curFrame.hasSubtraction);
+        boolean isTrailing = (i + 1 < len && regex.charAt(i + 1) == ']');
+        if (curFrame.sawHyphenForRange) {
+            throw new XsltDynamicError("FORX0002", "Double hyphen '--' not allowed in character class");
+        }
+        if (!isLeading && !isTrailing && !curFrame.lastAtomCompletedRange) {
+            if (curFrame.lastAtomWasMultiChar) {
+                throw new XsltDynamicError("FORX0002", "Character class cannot be used as a range endpoint");
+            }
+            curFrame.sawHyphenForRange = true;
+            curFrame.lastAtomCompletedRange = false;
+            sb.append('-');
+        } else {
+            // Leading, trailing, or immediately following a completed range (XSD 1.1 Bug 21425): literal hyphen.
+            curFrame.rangeStartCp = '-';
+            curFrame.lastAtomWasMultiChar = false;
+            curFrame.lastAtomCompletedRange = false;
+            sb.append("\\-");
+        }
+        if (!curFrame.hasSubtraction) {
+            curFrame.charCountBeforeSub++;
+        }
+    }
+
+    private static void recordSingleCharInClass(CharClassFrame curFrame, int cp, StringBuilder sb, boolean caseInsensitive) {
+        if (curFrame.sawHyphenForRange) {
+            if (curFrame.rangeStartCp > cp) {
+                throw new XsltDynamicError("FORX0002", "Invalid character range: start codepoint exceeds end codepoint");
+            }
+            if (caseInsensitive && ((curFrame.rangeStartCp <= 'K' && 'K' <= cp) || (curFrame.rangeStartCp <= 'k' && 'k' <= cp))) {
+                sb.append("\\u212A");
+            }
+            curFrame.sawHyphenForRange = false;
+            curFrame.lastAtomCompletedRange = true;
+        } else {
+            curFrame.rangeStartCp = cp;
+            curFrame.lastAtomCompletedRange = false;
+        }
+        curFrame.lastAtomWasMultiChar = false;
+        if (!curFrame.hasSubtraction) {
+            curFrame.charCountBeforeSub++;
+        }
+    }
+
+    private static int handleBackReference(
+            String regex, int i, int len, int totalOpenedGroups, BitSet closedGroups, StringBuilder sb
+    ) {
+        int dEnd = i + 1;
+        while (dEnd < len && regex.charAt(dEnd) >= '0' && regex.charAt(dEnd) <= '9') {
+            dEnd++;
+        }
+        String digits = regex.substring(i + 1, dEnd);
+        for (int pLen = digits.length(); pLen >= 1; pLen--) {
+            String prefix = digits.substring(0, pLen);
+            int num;
             try {
-                return UnicodeBlock.forName(cleaned);
-            } catch (IllegalArgumentException ex) {
-                return null;
+                num = Integer.parseInt(prefix);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (num > 0 && num <= totalOpenedGroups) {
+                if (!closedGroups.get(num)) {
+                    throw new XsltDynamicError("FORX0002", "Invalid back-reference '\\" + prefix + "': group not yet closed");
+                }
+                sb.append('\\').append(prefix);
+                if (pLen < digits.length()) {
+                    sb.append("(?:)");
+                }
+                return i + pLen;
+            }
+        }
+        throw new XsltDynamicError("FORX0002", "Invalid back-reference '\\" + digits + "': group does not exist");
+    }
+
+    private static int handleOutsidePropertyEscape(
+            String regex, int i, char next, int len, StringBuilder sb, boolean caseInsensitive
+    ) {
+        if (i + 2 >= len || regex.charAt(i + 2) != '{') {
+            throw new XsltDynamicError("FORX0002", "Invalid property escape '\\" + next + "'");
+        }
+        int close = regex.indexOf('}', i + 3);
+        if (close == -1) {
+            throw new XsltDynamicError("FORX0002", "Unclosed property escape '\\" + next + "{'");
+        }
+        String propName = regex.substring(i + 3, close);
+        sb.append(XPathRegexProperties.translateProperty(propName, next == 'P', false, caseInsensitive));
+        return close;
+    }
+
+    private static void appendOutsideEscape(char next, StringBuilder sb) {
+        switch (next) {
+            case 'd' -> sb.append("\\p{Nd}");
+            case 'D' -> sb.append("\\P{Nd}");
+            case 's' -> sb.append("[ \\t\\n\\r]");
+            case 'S' -> sb.append("[^ \\t\\n\\r]");
+            case 'w' -> sb.append("[^\\p{P}\\p{Z}\\p{C}]");
+            case 'W' -> sb.append("[\\p{P}\\p{Z}\\p{C}]");
+            case 'i' -> sb.append('[').append(XPathRegexProperties.NAME_START_CHARS).append(']');
+            case 'I' -> sb.append("[^").append(XPathRegexProperties.NAME_START_CHARS).append(']');
+            case 'c' -> sb.append('[').append(XPathRegexProperties.NAME_CHARS).append(']');
+            case 'C' -> sb.append("[^").append(XPathRegexProperties.NAME_CHARS).append(']');
+            case 'n', 'r', 't' -> sb.append('\\').append(next);
+            default -> {
+                if (XPathRegexProperties.isMetacharacter(next)) {
+                    sb.append('\\').append(next);
+                } else {
+                    throw new XsltDynamicError("FORX0002", "Invalid escape sequence '\\" + next + "' in XPath regex");
+                }
             }
         }
     }

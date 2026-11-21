@@ -30,7 +30,7 @@ class XPathRegexTranslatorTest {
     @Test
     void testPrivateUse() {
         String translated = XPathRegexTranslator.translate("\\p{IsPrivateUse}");
-        assertThat(translated).isEqualTo("[\\p{InPrivate_Use_Area}\\p{InSupplementary_Private_Use_Area_A}\\p{InSupplementary_Private_Use_Area_B}]");
+        assertThat(translated).isEqualTo("[\\uE000-\\uF8FF\\x{F0000}-\\x{FFFFD}\\x{100000}-\\x{10FFFD}]");
         Pattern p = Pattern.compile(translated);
         assertThat(p.matcher("\uE000").matches()).isTrue();
         assertThat(p.matcher(Character.toString(0xF0000)).matches()).isTrue();
@@ -67,7 +67,7 @@ class XPathRegexTranslatorTest {
     @Test
     void testCharacterClassSubtraction() {
         String translated = XPathRegexTranslator.translate("^[a-d-[b-c]]$");
-        assertThat(translated).isEqualTo("\\A[[a-d]&&[^b-c]]\\z");
+        assertThat(translated).isEqualTo("(?:\\A)[[a-d]&&[^b-c]](?:\\z)");
         Pattern p = Pattern.compile(translated);
         assertThat(p.matcher("a").matches()).isTrue();
         assertThat(p.matcher("b").matches()).isFalse();
@@ -78,10 +78,21 @@ class XPathRegexTranslatorTest {
     @Test
     void testNegatedCharacterClassSubtraction() {
         String translated = XPathRegexTranslator.translate("^[a-z-[^a]]$");
-        assertThat(translated).isEqualTo("\\A[[a-z]&&[a]]\\z");
+        assertThat(translated).isEqualTo("(?:\\A)[[a-z]&&[a]](?:\\z)");
         Pattern p = Pattern.compile(translated);
         assertThat(p.matcher("a").matches()).isTrue();
         assertThat(p.matcher("b").matches()).isFalse();
+    }
+
+    @Test
+    void testXsd11LiteralHyphenAfterRange() {
+        Pattern p1 = Pattern.compile(XPathRegexTranslator.translate("^[0-9-.]+$"));
+        assertThat(p1.matcher("1-2.3").matches()).isTrue();
+        assertThat(p1.matcher("a").matches()).isFalse();
+
+        Pattern p2 = Pattern.compile(XPathRegexTranslator.translate("^[a-a-x-x]+$"));
+        assertThat(p2.matcher("a-x").matches()).isTrue();
+        assertThat(p2.matcher("j").matches()).isFalse();
     }
 
     @Test
@@ -90,6 +101,58 @@ class XPathRegexTranslatorTest {
         Pattern p = Pattern.compile(translated);
         assertThat(p.matcher("a*a").matches()).isTrue();
         assertThat(p.matcher("aa").matches()).isFalse();
+
+        // \I and \C inside character classes act as union with negated class
+        Pattern pInClass = Pattern.compile(XPathRegexTranslator.translate("[\\I0]"));
+        assertThat(pInClass.matcher("0").matches()).isTrue();
+        assertThat(pInClass.matcher(" ").matches()).isTrue();
+        assertThat(pInClass.matcher("a").matches()).isFalse();
+    }
+
+    @Test
+    void testCommentsFlagPreservesClassWhitespaceAndHashes() {
+        String translated = XPathRegexTranslator.translate("a [ b ] # c", Pattern.COMMENTS);
+        assertThat(translated).isEqualTo("a[ b ]#c");
+        Pattern p = Pattern.compile(translated, Pattern.UNIX_LINES);
+        assertThat(p.matcher("a #c").matches()).isTrue();
+        assertThat(p.matcher("ab#c").matches()).isTrue();
+        assertThat(p.matcher("a # c").matches()).isFalse();
+    }
+
+    @Test
+    void testDotMultilineAnchorsAndQuantifiers() {
+        Pattern dotNoDotall = Pattern.compile(XPathRegexTranslator.translate("^.$", 0), Pattern.UNIX_LINES);
+        assertThat(dotNoDotall.matcher("\r").matches()).isFalse();
+        assertThat(dotNoDotall.matcher("\n").matches()).isFalse();
+
+        Pattern multiAnchor = Pattern.compile(
+                XPathRegexTranslator.translate("^+$?", Pattern.MULTILINE),
+                Pattern.MULTILINE | Pattern.UNIX_LINES);
+        assertThat(multiAnchor.matcher("").matches()).isTrue();
+    }
+
+    @Test
+    void testCaseInsensitiveCategoryAndKelvinSignRange() {
+        int flags = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+        Pattern upper = Pattern.compile(XPathRegexTranslator.translate("\\p{Lu}", flags), flags | Pattern.UNIX_LINES);
+        assertThat(upper.matcher("A").matches()).isTrue();
+        assertThat(upper.matcher("a").matches()).isFalse();
+
+        Pattern range = Pattern.compile(XPathRegexTranslator.translate("[A-Z]", flags), flags | Pattern.UNIX_LINES);
+        assertThat(range.matcher("\u212A").matches()).isTrue();
+    }
+
+    @Test
+    void testBackReferencePrefixResolution() {
+        String t10 = XPathRegexTranslator.translate("((((((((((a))))))))))\\101");
+        assertThat(t10).endsWith("\\10(?:)1");
+        Pattern p10 = Pattern.compile(t10);
+        assertThat(p10.matcher("aa1").matches()).isTrue();
+
+        String t11 = XPathRegexTranslator.translate("((((((((((a))))))))))\\11");
+        assertThat(t11).endsWith("\\1(?:)1");
+        Pattern p11 = Pattern.compile(t11);
+        assertThat(p11.matcher("aa1").matches()).isTrue();
     }
 
     @Test
@@ -119,6 +182,26 @@ class XPathRegexTranslatorTest {
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\1(abc)"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("[a--b]"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("[]"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("\\p{InBasicLatin}"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("\\p{ IsBasicLatin}"))
+            .isInstanceOf(XsltDynamicError.class)
+            .hasMessageContaining("FORX0002");
+
+        assertThatThrownBy(() -> XPathRegexTranslator.translate("((#)abc\\1)"))
             .isInstanceOf(XsltDynamicError.class)
             .hasMessageContaining("FORX0002");
     }

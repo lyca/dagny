@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexProperties;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -32,16 +33,17 @@ public final class AnalyzeStringFunction {
         String regexStr = extractRequiredString(patternSeq, "second");
         String flagsStr = extractFlagsString(flagsSeq);
 
-        int flags = StringFunctions.parseRegexFlags(flagsStr.isEmpty() ? Sequence.empty() : de.lyca.dagny.runtime.xdm.StringValue.of(flagsStr));
+        int flags = StringFunctions.parseRegexFlagString(flagsStr);
         boolean isQuote = (flags & Pattern.LITERAL) != 0;
+        int compileFlags = (flags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES;
 
         Pattern pattern;
         try {
             if (isQuote) {
-                pattern = Pattern.compile(regexStr, flags | Pattern.UNIX_LINES);
+                pattern = Pattern.compile(regexStr, compileFlags);
             } else {
                 String translated = XPathRegexTranslator.translate(regexStr, flags);
-                pattern = Pattern.compile(translated, flags | Pattern.UNIX_LINES);
+                pattern = Pattern.compile(translated, compileFlags);
             }
         } catch (XsltDynamicError e) {
             throw e;
@@ -53,7 +55,10 @@ public final class AnalyzeStringFunction {
             throw new XsltDynamicError("FORX0003", "Regular expression in fn:analyze-string() must not match a zero-length string: " + regexStr);
         }
 
-        int[] parentOf = isQuote ? new int[1] : computeGroupParents(regexStr);
+        String groupRegex = (!isQuote && (flags & Pattern.COMMENTS) != 0)
+                ? XPathRegexProperties.stripCommentsWhitespace(regexStr)
+                : regexStr;
+        int[] parentOf = isQuote ? new int[1] : computeGroupParents(groupRegex);
 
         Controller ctrl = Controller.current();
         NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
