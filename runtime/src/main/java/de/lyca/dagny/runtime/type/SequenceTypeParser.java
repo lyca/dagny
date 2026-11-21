@@ -336,6 +336,13 @@ public final class SequenceTypeParser {
             case "duration" -> AtomicItemType.DURATION;
             case "dayTimeDuration" -> AtomicItemType.DAY_TIME_DURATION;
             case "yearMonthDuration" -> AtomicItemType.YEAR_MONTH_DURATION;
+            case "gYearMonth" -> AtomicItemType.G_YEAR_MONTH;
+            case "gYear" -> AtomicItemType.G_YEAR;
+            case "gMonthDay" -> AtomicItemType.G_MONTH_DAY;
+            case "gDay" -> AtomicItemType.G_DAY;
+            case "gMonth" -> AtomicItemType.G_MONTH;
+            case "hexBinary" -> AtomicItemType.HEX_BINARY;
+            case "base64Binary" -> AtomicItemType.BASE64_BINARY;
             case "anyURI" -> AtomicItemType.ANY_URI;
             case "QName" -> AtomicItemType.QNAME;
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;

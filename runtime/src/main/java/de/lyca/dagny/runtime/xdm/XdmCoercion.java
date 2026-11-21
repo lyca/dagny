@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -172,13 +173,31 @@ public final class XdmCoercion {
             return item;
         }
 
-        String str = item.stringValue().trim();
+        AtomicType sourceType = item.atomicType();
+        String str = XsCastHelper.trimXmlWhitespace(item.stringValue());
 
         try {
             return switch (targetType) {
                 case STRING -> StringValue.of(item.stringValue());
                 case UNTYPED_ATOMIC -> UntypedAtomic.of(item.stringValue());
                 case BOOLEAN -> {
+                    if (item instanceof IntegerItem ii) {
+                        yield BooleanValue.of(ii.asBigInteger().signum() != 0);
+                    }
+                    if (item instanceof DecimalValue dv) {
+                        yield BooleanValue.of(dv.asBigDecimal().signum() != 0);
+                    }
+                    if (item instanceof FloatValue fv) {
+                        float f = fv.value();
+                        yield BooleanValue.of(!Float.isNaN(f) && f != 0.0f);
+                    }
+                    if (item instanceof DoubleValue dv) {
+                        double d = dv.value();
+                        yield BooleanValue.of(!Double.isNaN(d) && d != 0.0);
+                    }
+                    if (!XsCastHelper.isStringCompatible(sourceType)) {
+                        throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:boolean");
+                    }
                     if ("true".equals(str) || "1".equals(str)) {
                         yield BooleanValue.TRUE;
                     } else if ("false".equals(str) || "0".equals(str)) {
@@ -187,7 +206,7 @@ public final class XdmCoercion {
                     throw new XdmException("FORG0001", "Invalid boolean literal: " + str);
                 }
                 case INTEGER -> {
-                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                    if (sourceType == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? IntegerValue.ONE : IntegerValue.ZERO;
                     }
                     if (item instanceof DoubleValue || item instanceof FloatValue) {
@@ -195,13 +214,19 @@ public final class XdmCoercion {
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
                             throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to integer");
                         }
-                        if (d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                        if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
                             yield IntegerValue.of((long) d);
                         }
                         yield NumericOperations.toIntegerItem(new BigDecimal(d).toBigInteger());
                     }
                     if (item instanceof DecimalValue dv) {
                         yield NumericOperations.toIntegerItem(dv.asBigDecimal().toBigInteger());
+                    }
+                    if (!XsCastHelper.isStringCompatible(sourceType)) {
+                        throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:integer");
+                    }
+                    if (!XsCastHelper.isValidIntegerLexical(str)) {
+                        throw new XdmException("FORG0001", "Cannot cast to integer: " + str);
                     }
                     try {
                         yield IntegerItem.of(str);
@@ -210,12 +235,21 @@ public final class XdmCoercion {
                     }
                 }
                 case DOUBLE -> {
-                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                    if (sourceType == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? DoubleValue.of(1.0) : DoubleValue.ZERO;
                     }
-                    if ("INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
+                    if (item instanceof NumericItem ni) {
+                        yield DoubleValue.of(ni.asDouble());
+                    }
+                    if (!XsCastHelper.isStringCompatible(sourceType)) {
+                        throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:double");
+                    }
+                    if ("INF".equals(str) || "+INF".equals(str)) yield DoubleValue.of(Double.POSITIVE_INFINITY);
                     if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield DoubleValue.NaN;
+                    if (!XsCastHelper.isValidFloatDoubleLexical(str)) {
+                        throw new XdmException("FORG0001", "Cannot cast to double: " + str);
+                    }
                     try {
                         yield DoubleValue.of(Double.parseDouble(str));
                     } catch (NumberFormatException e) {
@@ -223,12 +257,21 @@ public final class XdmCoercion {
                     }
                 }
                 case FLOAT -> {
-                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                    if (sourceType == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? FloatValue.of(1.0f) : FloatValue.ZERO;
                     }
-                    if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
+                    if (item instanceof NumericItem ni) {
+                        yield FloatValue.of(ni.asFloat());
+                    }
+                    if (!XsCastHelper.isStringCompatible(sourceType)) {
+                        throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:float");
+                    }
+                    if ("INF".equals(str) || "+INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
                     if ("-INF".equals(str)) yield FloatValue.of(Float.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield FloatValue.NaN;
+                    if (!XsCastHelper.isValidFloatDoubleLexical(str)) {
+                        throw new XdmException("FORG0001", "Cannot cast to float: " + str);
+                    }
                     try {
                         yield FloatValue.of(Float.parseFloat(str));
                     } catch (NumberFormatException e) {
@@ -236,8 +279,31 @@ public final class XdmCoercion {
                     }
                 }
                 case DECIMAL -> {
-                    if (item.atomicType() == AtomicType.BOOLEAN) {
+                    if (sourceType == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? DecimalValue.ONE : DecimalValue.ZERO;
+                    }
+                    if (item instanceof IntegerItem ii) {
+                        yield DecimalValue.of(ii.asBigDecimal());
+                    }
+                    if (item instanceof FloatValue fv) {
+                        float f = fv.value();
+                        if (Float.isNaN(f) || Float.isInfinite(f)) {
+                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
+                        }
+                        yield f == 0.0f ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal(Float.toString(f)));
+                    }
+                    if (item instanceof DoubleValue dv) {
+                        double d = dv.value();
+                        if (Double.isNaN(d) || Double.isInfinite(d)) {
+                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
+                        }
+                        yield d == 0.0 ? DecimalValue.ZERO : DecimalValue.of(BigDecimal.valueOf(d));
+                    }
+                    if (!XsCastHelper.isStringCompatible(sourceType)) {
+                        throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:decimal");
+                    }
+                    if (!XsCastHelper.isValidDecimalLexical(str)) {
+                        throw new XdmException("FORG0001", "Cannot cast to decimal: " + str);
                     }
                     try {
                         yield DecimalValue.of(str);
@@ -252,7 +318,10 @@ public final class XdmCoercion {
                     if (item instanceof DateValue dv) {
                         yield dv;
                     }
-                    yield DateValue.of(str);
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield DateValue.of(str);
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:date");
                 }
                 case DATE_TIME -> {
                     if (item instanceof DateValue dv) {
@@ -261,7 +330,10 @@ public final class XdmCoercion {
                     if (item instanceof DateTimeValue dtv) {
                         yield dtv;
                     }
-                    yield DateTimeValue.of(str);
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield DateTimeValue.of(str);
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:dateTime");
                 }
                 case TIME -> {
                     if (item instanceof DateTimeValue dtv) {
@@ -270,9 +342,47 @@ public final class XdmCoercion {
                     if (item instanceof TimeValue tv) {
                         yield tv;
                     }
-                    yield TimeValue.of(str);
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield TimeValue.of(str);
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:time");
                 }
-                case ANY_URI -> AnyUriValue.of(str);
+                case G_YEAR, G_YEAR_MONTH, G_MONTH, G_MONTH_DAY, G_DAY -> {
+                    if (item instanceof DateValue dv) {
+                        yield GregorianValue.fromDate(dv, targetType);
+                    }
+                    if (item instanceof DateTimeValue dtv) {
+                        yield GregorianValue.fromDateTime(dtv, targetType);
+                    }
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield GregorianValue.parse(str, targetType);
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to " + targetType);
+                }
+                case HEX_BINARY -> {
+                    if (item instanceof BinaryValue bv) {
+                        yield bv.toHexBinary();
+                    }
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield BinaryValue.parseHex(item.stringValue());
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:hexBinary");
+                }
+                case BASE64_BINARY -> {
+                    if (item instanceof BinaryValue bv) {
+                        yield bv.toBase64Binary();
+                    }
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield BinaryValue.parseBase64(item.stringValue());
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:base64Binary");
+                }
+                case ANY_URI -> {
+                    if (XsCastHelper.isStringCompatible(sourceType)) {
+                        yield AnyUriValue.of(XsCastHelper.collapseXmlWhitespace(item.stringValue()));
+                    }
+                    throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:anyURI");
+                }
                 case DURATION -> {
                     if (item instanceof DurationValue dv) {
                         yield DurationValue.of(AtomicType.DURATION, dv.sign(), dv.years(), dv.months(), dv.days(), dv.hours(), dv.minutes(), dv.seconds());
@@ -300,7 +410,7 @@ public final class XdmCoercion {
                     }
                     throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:dayTimeDuration");
                 }
-                case QNAME -> QNameValue.of(str);
+                case QNAME -> XsCastHelper.castAtomicItem(item, "QName", Map.of());
                 default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (XsltDynamicError e) {

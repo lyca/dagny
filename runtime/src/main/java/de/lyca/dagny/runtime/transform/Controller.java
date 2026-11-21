@@ -201,7 +201,13 @@ public final class Controller {
         return resolver != null ? resolver.resolveOutputProperties(this, format, inScopeNs, useCharacterMaps) : OutputProperties.DEFAULT;
     }
 
-    public Map<String, String> stylesheetNamespaces() { return stylesheetNamespaces; }
+    public Map<String, String> stylesheetNamespaces() {
+        if (stylesheetNamespaces != null) return stylesheetNamespaces;
+        if (exec != null && exec.staticContext() != null && exec.staticContext().namespaces() != null) {
+            return exec.staticContext().namespaces();
+        }
+        return null;
+    }
     public void setStylesheetNamespaces(Map<String, String> namespaces) { this.stylesheetNamespaces = namespaces; }
 
     public NamePool namePool() {
@@ -285,6 +291,9 @@ public final class Controller {
         }
         if (executable.stylesheet() != null) setAttachment("stylesheet", executable.stylesheet());
         if (this.stylesheetStore == null && executable.stylesheetStore() != null) this.stylesheetStore = executable.stylesheetStore();
+        if (this.stylesheetNamespaces == null && executable.staticContext() != null && executable.staticContext().namespaces() != null) {
+            this.stylesheetNamespaces = executable.staticContext().namespaces();
+        }
         if (executable.staticContext() != null && executable.staticContext().baseUri() != null) {
             pushBaseUri(executable.staticContext().baseUri());
         }

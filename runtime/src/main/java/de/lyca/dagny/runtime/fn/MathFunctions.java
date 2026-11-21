@@ -83,44 +83,11 @@ public final class MathFunctions {
     }
 
     public static Sequence round(Sequence seq) {
-        return round(seq, null);
+        return RoundingFunctions.round(seq, null);
     }
 
     public static Sequence round(Sequence seq, Sequence precisionSeq) {
-        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
-        int prec = 0;
-        if (precisionSeq != null && !precisionSeq.isEmpty()) {
-            prec = (int) toDouble(precisionSeq);
-        }
-        Item head = seq.head();
-        if (head instanceof IntegerItem iv) {
-            if (prec >= 0) return iv;
-            BigDecimal bd = new BigDecimal(iv.asBigInteger());
-            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
-            bd = bd.setScale(prec, mode);
-            return NumericOperations.toIntegerItem(bd.toBigInteger());
-        }
-        if (head instanceof DecimalValue dv) {
-            BigDecimal bd = dv.asBigDecimal();
-            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
-            return DecimalValue.of(bd.setScale(prec, mode));
-        }
-        if (head instanceof FloatValue fv) {
-            float f = fv.value();
-            if (Float.isNaN(f) || Float.isInfinite(f) || f == 0.0f) {
-                return fv;
-            }
-            BigDecimal bd = BigDecimal.valueOf((double) f);
-            RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
-            return FloatValue.of(bd.setScale(prec, mode).floatValue());
-        }
-        double d = toDouble(seq);
-        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) {
-            return DoubleValue.of(d);
-        }
-        BigDecimal bd = BigDecimal.valueOf(d);
-        RoundingMode mode = bd.signum() >= 0 ? RoundingMode.HALF_UP : RoundingMode.HALF_DOWN;
-        return DoubleValue.of(bd.setScale(prec, mode).doubleValue());
+        return RoundingFunctions.round(seq, precisionSeq);
     }
 
     public static Sequence floor(Sequence seq) {

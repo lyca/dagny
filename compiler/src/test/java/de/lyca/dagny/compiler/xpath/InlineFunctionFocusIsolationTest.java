@@ -192,7 +192,7 @@ class InlineFunctionFocusIsolationTest {
     void test8_functionLookupFreezesContextAtLookupTime() throws Exception {
         String xml = "<root/>";
         String xsltLookupOutside = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:fn="http://www.w3.org/2005/xpath-functions" exclude-result-prefixes="xs fn">
                     <xsl:template match="/">
                         <xsl:for-each select="10 to 12">
                             <xsl:if test="position() = 2">
@@ -209,7 +209,7 @@ class InlineFunctionFocusIsolationTest {
         assertThat(result).contains("<out>2</out>");
 
         String xsltLookupInside = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:fn="http://www.w3.org/2005/xpath-functions" exclude-result-prefixes="xs fn">
                     <xsl:template match="/">
                         <xsl:for-each select="10 to 12">
                             <xsl:variable name="inlineCall" select="function() {

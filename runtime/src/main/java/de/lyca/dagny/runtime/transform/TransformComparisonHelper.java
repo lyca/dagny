@@ -10,12 +10,14 @@ import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.CompositeSequence;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.GregorianValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
@@ -343,6 +345,27 @@ public final class TransformComparisonHelper {
         if (l instanceof DurationValue dur1 && r instanceof DurationValue dur2) {
             return testInt(op, compareDuration(dur1, dur2, op), 0);
         }
+        if (l instanceof UntypedAtomic ua && r instanceof BinaryValue bv) {
+            l = XdmCoercion.castAs(ua, bv.atomicType());
+        }
+        if (r instanceof UntypedAtomic ua && l instanceof BinaryValue bv) {
+            r = XdmCoercion.castAs(ua, bv.atomicType());
+        }
+        if (l instanceof BinaryValue b1 && r instanceof BinaryValue b2 && b1.atomicType() == b2.atomicType()) {
+            return testInt(op, b1.compareBytesUnsigned(b2), 0);
+        }
+        if (l instanceof UntypedAtomic ua && r instanceof GregorianValue gv) {
+            l = XdmCoercion.castAs(ua, gv.type());
+        }
+        if (r instanceof UntypedAtomic ua && l instanceof GregorianValue gv) {
+            r = XdmCoercion.castAs(ua, gv.type());
+        }
+        if (l instanceof GregorianValue g1 && r instanceof GregorianValue g2 && g1.type() == g2.type()) {
+            if (op != CompareOp.EQ && op != CompareOp.NE) {
+                throw new XsltTypeError("XPTY0004", g1.type() + " values cannot be compared using ordering operators");
+            }
+            return testInt(op, compareGregorianEqual(g1, g2) ? 0 : 1, 0);
+        }
 
         if (l instanceof NumericItem ln && r instanceof NumericItem rn) {
             if (NumericOperations.isNaN(ln) || NumericOperations.isNaN(rn)) {
@@ -376,6 +399,25 @@ public final class TransformComparisonHelper {
 
         Collation col = resolvedCollation != null ? resolvedCollation : CollationRegistry.getCollation(defaultCollation);
         return testInt(op, col.compare(l.stringValue(), r.stringValue()), 0);
+    }
+
+    private static boolean compareGregorianEqual(GregorianValue g1, GregorianValue g2) {
+        if (g1.year() != g2.year() || g1.month() != g2.month() || g1.day() != g2.day()) {
+            if (g1.offset() == null && g2.offset() == null) {
+                return false;
+            }
+        }
+        ZoneOffset def = BuiltInFunctions.currentImplicitZoneOffset();
+        ZoneOffset o1 = g1.offset() != null ? g1.offset() : def;
+        ZoneOffset o2 = g2.offset() != null ? g2.offset() : def;
+        int y1 = g1.year() != 0 ? g1.year() : 1972;
+        int y2 = g2.year() != 0 ? g2.year() : 1972;
+        int m1 = g1.month() != 0 ? g1.month() : 1;
+        int m2 = g2.month() != 0 ? g2.month() : 1;
+        int d1 = g1.day() != 0 ? g1.day() : 1;
+        int d2 = g2.day() != 0 ? g2.day() : 1;
+        return LocalDate.of(y1, m1, d1).atStartOfDay().atOffset(o1).toInstant()
+                .equals(LocalDate.of(y2, m2, d2).atStartOfDay().atOffset(o2).toInstant());
     }
 
     private static boolean isStringCompatible(Item item) {

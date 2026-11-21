@@ -386,20 +386,24 @@ public final class XPathParser {
         private SingleType parseSingleType(XPath31Parser.SingleTypeContext ctx) {
             String typeName = ctx.eqName().getText().trim();
             String checkName = typeName;
-            if (!typeName.startsWith("Q{") && typeName.contains(":")) {
+            if (typeName.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
+                checkName = "xs:" + typeName.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
+            } else if (!typeName.startsWith("Q{") && typeName.contains(":")) {
                 int colon = typeName.indexOf(':');
                 String prefix = typeName.substring(0, colon);
                 String local = typeName.substring(colon + 1);
-                if (!"xs".equals(prefix) && !"xsd".equals(prefix) && namespaces != null) {
-                    String uri = namespaces.get(prefix);
-                    if ("http://www.w3.org/2001/XMLSchema".equals(uri)) {
+                String uri = resolvePrefix(prefix);
+                if ("http://www.w3.org/2001/XMLSchema".equals(uri)
+                        || (uri == null && ("xs".equals(prefix) || "xsd".equals(prefix)))) {
+                    if (uri != null) {
                         typeName = "Q{" + uri + "}" + local;
-                        checkName = "xs:" + local;
                     }
+                    checkName = "xs:" + local;
                 }
             }
             if ("xs:anyAtomicType".equals(checkName) || "anyAtomicType".equals(checkName)
-                    || "xs:anySimpleType".equals(checkName) || "anySimpleType".equals(checkName)) {
+                    || "xs:anySimpleType".equals(checkName) || "anySimpleType".equals(checkName)
+                    || "xs:NOTATION".equals(checkName) || "NOTATION".equals(checkName)) {
                 throw new XsltStaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
             }
             boolean allowsEmpty = ctx.QUESTION() != null;
@@ -1036,7 +1040,8 @@ public final class XPathParser {
                 if (close != -1) {
                     String uri = qName.substring(2, close);
                     String local = qName.substring(close + 1);
-                    return new FunctionCallExpr(null, local, args, uri, location, null, namespaces);
+                    return new FunctionCallExpr(null, local, args, uri, location, null,
+                            effectiveFnNamespaces(uri, null, local));
                 }
             }
             int colon = qName.indexOf(':');
@@ -1044,9 +1049,22 @@ public final class XPathParser {
                 String prefix = qName.substring(0, colon);
                 String local = qName.substring(colon + 1);
                 String uri = resolvePrefix(prefix);
-                return new FunctionCallExpr(prefix, local, args, uri, location, null, namespaces);
+                return new FunctionCallExpr(prefix, local, args, uri, location, null,
+                        effectiveFnNamespaces(uri, prefix, local));
             }
             return new FunctionCallExpr(null, qName, args, null, location, null, namespaces);
+        }
+
+        private java.util.Map<String, String> effectiveFnNamespaces(String uri, String prefix, String local) {
+            boolean isXsQName = "QName".equals(local)
+                    && ("http://www.w3.org/2001/XMLSchema".equals(uri)
+                        || (uri == null && ("xs".equals(prefix) || "xsd".equals(prefix))));
+            if (!isXsQName) {
+                return namespaces;
+            }
+            java.util.Map<String, String> copy = namespaces != null ? new java.util.HashMap<>(namespaces) : new java.util.HashMap<>();
+            copy.put("", defaultElementNamespace != null ? defaultElementNamespace : "");
+            return java.util.Collections.unmodifiableMap(copy);
         }
 
         private static String[] splitQName(String qName) {

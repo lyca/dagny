@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.xdm;
 
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
@@ -135,5 +137,75 @@ class XdmCoercionTest {
         assertThatThrownBy(() -> XdmCoercion.castToNumeric(DateValue.of("2020-01-01")))
                 .isInstanceOf(XdmException.class)
                 .hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void testBase64AndHexBinaryValidationAndCasts() {
+        BinaryValue b64 = BinaryValue.parseBase64("  Zm 9v\n");
+        assertThat(b64.atomicType()).isEqualTo(AtomicType.BASE64_BINARY);
+        assertThat(b64.stringValue()).isEqualTo("Zm9v");
+
+        BinaryValue hex = (BinaryValue) XdmCoercion.castAs(b64, AtomicType.HEX_BINARY);
+        assertThat(hex.atomicType()).isEqualTo(AtomicType.HEX_BINARY);
+        assertThat(hex.stringValue()).isEqualTo("666F6F");
+        assertThat(XdmCoercion.castAs(hex, AtomicType.BASE64_BINARY)).isEqualTo(b64);
+
+        // Non-zero padding bits in base64Binary -> FORG0001
+        assertThatThrownBy(() -> BinaryValue.parseBase64("AB=="))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> BinaryValue.parseBase64("AAB="))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+        // Length not multiple of 4 -> FORG0001
+        assertThatThrownBy(() -> BinaryValue.parseBase64("Zm9"))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+        // Disallowed binary casts -> XPTY0004
+        assertThatThrownBy(() -> XdmCoercion.castAs(b64, AtomicType.INTEGER))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> XdmCoercion.castAs(hex, AtomicType.ANY_URI))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+
+        // Odd length hex -> FORG0001
+        assertThatThrownBy(() -> BinaryValue.parseHex("0aF"))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+    }
+
+    @Test
+    void testGregorianAndStrictNumericCasts() {
+        GregorianValue gy = GregorianValue.parse("2026+00:00", AtomicType.G_YEAR);
+        assertThat(gy.stringValue()).isEqualTo("2026Z");
+        GregorianValue gmd = GregorianValue.parse("--02-29Z", AtomicType.G_MONTH_DAY);
+        assertThat(gmd.stringValue()).isEqualTo("--02-29Z");
+
+        assertThatThrownBy(() -> GregorianValue.parse("0000", AtomicType.G_YEAR))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> GregorianValue.parse("02026", AtomicType.G_YEAR))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> GregorianValue.parse("--02-30", AtomicType.G_MONTH_DAY))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+
+        // Strict numeric lexical checks & FOCA0002
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1.0d"), AtomicType.DOUBLE))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1.0f"), AtomicType.FLOAT))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+        assertThat(XdmCoercion.castAs(StringValue.of("+INF"), AtomicType.DOUBLE))
+                .isEqualTo(DoubleValue.of(Double.POSITIVE_INFINITY));
+        assertThat(XdmCoercion.castAs(StringValue.of("+INF"), AtomicType.FLOAT))
+                .isEqualTo(FloatValue.of(Float.POSITIVE_INFINITY));
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("+NaN"), AtomicType.DOUBLE))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1e2"), AtomicType.DECIMAL))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> XdmCoercion.castAs(DoubleValue.NaN, AtomicType.INTEGER))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FOCA0002");
+        assertThatThrownBy(() -> XdmCoercion.castAs(FloatValue.of(Float.POSITIVE_INFINITY), AtomicType.DECIMAL))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FOCA0002");
+
+        // Numeric -> Boolean and disallowed float -> anyURI
+        assertThat(XdmCoercion.castAs(DoubleValue.of(3.0), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.TRUE);
+        assertThat(XdmCoercion.castAs(DoubleValue.NaN, AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
+        assertThat(XdmCoercion.castAs(FloatValue.of(-0.0f), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
+        assertThatThrownBy(() -> XdmCoercion.castAs(FloatValue.of(1.0f), AtomicType.ANY_URI))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
     }
 }

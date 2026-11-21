@@ -28,9 +28,10 @@ final class XPathFunctionBytecodeCompiler {
             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
             "unsignedShort", "unsignedByte", "double", "float", "decimal", "numeric", "string", "boolean",
             "date", "time", "dateTime", "duration", "yearMonthDuration", "dayTimeDuration",
-            "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary",
+            "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary", "base64Binary",
             "token", "normalizedString", "QName", "NMTOKENS", "IDREFS", "ENTITIES",
-            "anyURI", "untypedAtomic", "NMTOKEN", "Name", "NCName"
+            "anyURI", "untypedAtomic", "language", "NMTOKEN", "Name", "NCName",
+            "ID", "IDREF", "ENTITY"
     );
 
     private XPathFunctionBytecodeCompiler() {}
@@ -162,6 +163,17 @@ final class XPathFunctionBytecodeCompiler {
                         MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
                 return;
             }
+        }
+
+        if (FunctionRegistry.XS_URI.equals(effUri) && "QName".equals(localName) && arity == 1) {
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.loadConstant("QName");
+            cob.iconst_1();
+            XPathSpecialFunctionBytecodeHelper.emitNamespacesMap(cob, fn, pool);
+            cob.invokestatic(ClassDesc.of("de.lyca.dagny.runtime.xdm.XsCastHelper"), "castSequence",
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE,
+                            ConstantDescs.CD_String, ConstantDescs.CD_boolean, ClassDesc.of("java.util.Map")));
+            return;
         }
 
         int[] argSlots = new int[arity];

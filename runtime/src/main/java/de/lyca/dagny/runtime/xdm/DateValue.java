@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawString) implements AtomicItem {
 
     private static final Pattern DATE_PATTERN = Pattern.compile(
-            "^(-?[0-9]{4,})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9])|(?:[+-]14:00))?$"
+            "^(-?(?:0[0-9]{3}|[1-9][0-9]{3,}))-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9])|(?:[+-]14:00))?$"
     );
 
     public DateValue(LocalDate asLocalDate, String rawString) {

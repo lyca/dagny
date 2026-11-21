@@ -23,6 +23,13 @@ public enum AtomicItemType implements ItemType {
     DURATION("xs:duration", AtomicType.DURATION),
     DAY_TIME_DURATION("xs:dayTimeDuration", AtomicType.DAY_TIME_DURATION),
     YEAR_MONTH_DURATION("xs:yearMonthDuration", AtomicType.YEAR_MONTH_DURATION),
+    G_YEAR_MONTH("xs:gYearMonth", AtomicType.G_YEAR_MONTH),
+    G_YEAR("xs:gYear", AtomicType.G_YEAR),
+    G_MONTH_DAY("xs:gMonthDay", AtomicType.G_MONTH_DAY),
+    G_DAY("xs:gDay", AtomicType.G_DAY),
+    G_MONTH("xs:gMonth", AtomicType.G_MONTH),
+    HEX_BINARY("xs:hexBinary", AtomicType.HEX_BINARY),
+    BASE64_BINARY("xs:base64Binary", AtomicType.BASE64_BINARY),
     ANY_URI("xs:anyURI", AtomicType.ANY_URI),
     QNAME("xs:QName", AtomicType.QNAME);
 

@@ -341,19 +341,23 @@ final class XPathSpecialFunctionBytecodeHelper {
         return true;
     }
 
-    private static void emitNamespacesMap(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool) {
+    static void emitNamespacesMap(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool) {
         if (pool == null) {
             cob.aconst_null();
             return;
         }
-        Map<String, String> ns = (fn.inScopeNamespaces() != null && !fn.inScopeNamespaces().isEmpty())
-                ? fn.inScopeNamespaces()
-                : pool.stylesheetNamespaces();
-        if (ns == null || ns.isEmpty()) {
+        Map<String, String> merged = new java.util.HashMap<>();
+        if (pool.stylesheetNamespaces() != null) {
+            merged.putAll(pool.stylesheetNamespaces());
+        }
+        if (fn.inScopeNamespaces() != null) {
+            merged.putAll(fn.inScopeNamespaces());
+        }
+        if (merged.isEmpty()) {
             cob.aconst_null();
             return;
         }
-        BytecodeCompiler.emitLoadConstant(cob, pool.registerObject(Map.copyOf(ns)), CD_MAP);
+        BytecodeCompiler.emitLoadConstant(cob, pool.registerObject(Map.copyOf(merged)), CD_MAP);
     }
 
     private static String zeroArgMethod(String localName) {

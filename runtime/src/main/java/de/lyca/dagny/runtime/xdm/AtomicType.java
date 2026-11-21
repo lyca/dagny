@@ -16,6 +16,13 @@ public enum AtomicType {
     DURATION,
     DAY_TIME_DURATION,
     YEAR_MONTH_DURATION,
+    G_YEAR_MONTH,
+    G_YEAR,
+    G_MONTH_DAY,
+    G_DAY,
+    G_MONTH,
+    HEX_BINARY,
+    BASE64_BINARY,
     ANY_URI,
     QNAME,
     UNTYPED_ATOMIC

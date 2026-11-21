@@ -55,6 +55,14 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
     public static final SequenceType YEAR_MONTH_DURATION = new SequenceType(AtomicItemType.YEAR_MONTH_DURATION, Occurrence.EXACTLY_ONE);
     public static final SequenceType YEAR_MONTH_DURATION_OPTIONAL = new SequenceType(AtomicItemType.YEAR_MONTH_DURATION, Occurrence.ZERO_OR_ONE);
 
+    public static final SequenceType G_YEAR_MONTH_OPTIONAL = new SequenceType(AtomicItemType.G_YEAR_MONTH, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType G_YEAR_OPTIONAL = new SequenceType(AtomicItemType.G_YEAR, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType G_MONTH_DAY_OPTIONAL = new SequenceType(AtomicItemType.G_MONTH_DAY, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType G_DAY_OPTIONAL = new SequenceType(AtomicItemType.G_DAY, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType G_MONTH_OPTIONAL = new SequenceType(AtomicItemType.G_MONTH, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType HEX_BINARY_OPTIONAL = new SequenceType(AtomicItemType.HEX_BINARY, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType BASE64_BINARY_OPTIONAL = new SequenceType(AtomicItemType.BASE64_BINARY, Occurrence.ZERO_OR_ONE);
+
     public static final SequenceType ANY_URI = new SequenceType(AtomicItemType.ANY_URI, Occurrence.EXACTLY_ONE);
     public static final SequenceType ANY_URI_OPTIONAL = new SequenceType(AtomicItemType.ANY_URI, Occurrence.ZERO_OR_ONE);
     public static final SequenceType QNAME = new SequenceType(AtomicItemType.QNAME, Occurrence.EXACTLY_ONE);

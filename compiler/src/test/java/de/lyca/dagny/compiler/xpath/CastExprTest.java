@@ -13,7 +13,9 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
@@ -157,5 +159,57 @@ class CastExprTest {
         compiled.transform(store, new XmlSerializer(sw));
         String out = sw.toString();
         assertThat(out).contains("c1=\"true\"", "c2=\"true\"", "c3=\"false\"", "c4=\"true\"", "c5=\"true\"", "c6=\"true\"", "c7=\"true\"", "c8=\"true\"");
+    }
+
+    @Test
+    void testDerivedTypesNotationAndQName() throws Exception {
+        // Integer & string subtypes
+        assertThat(eval("'127' castable as xs:byte")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'128' castable as xs:byte")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("'-1' castable as xs:unsignedByte")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("'0' castable as xs:positiveInteger")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("'a_b' castable as xs:NCName")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'a:b' castable as xs:NCName")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("'en-US' castable as xs:language")).isEqualTo(BooleanValue.TRUE);
+        assertThat(eval("'123' castable as xs:language")).isEqualTo(BooleanValue.FALSE);
+        assertThat(eval("xs:normalizedString('a\tb\nc')")).isEqualTo(StringValue.of("a b c"));
+        assertThat(eval("xs:token('  a   b  ')")).isEqualTo(StringValue.of("a b"));
+        assertThat(eval("xs:NMTOKENS(' a  b ')").size()).isEqualTo(2);
+        assertThatThrownBy(() -> eval("xs:IDREFS('   ')"))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+
+        // xs:NOTATION rejected as XPST0080 (cast) and XPST0017 (constructor)
+        assertThatThrownBy(() -> eval("'foo' cast as xs:NOTATION"))
+                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0080");
+        assertThatThrownBy(() -> eval("'foo' castable as xs:NOTATION"))
+                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0080");
+        assertThatThrownBy(() -> eval("xs:NOTATION('foo')"))
+                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0017");
+
+        // xs:QName casting
+        assertThat(eval("xs:QName('unprefixed')")).isEqualTo(QNameValue.of("", "", "unprefixed"));
+        assertThatThrownBy(() -> eval("xs:QName('missing:local')"))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FONS0004");
+        assertThatThrownBy(() -> eval("xs:QName('123bad')"))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+
+        // Compiled stylesheet QName namespace resolution & base64Binary
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:p="urn:example:ns">
+                    <xsl:template match="/">
+                        <out
+                            qn="{namespace-uri-from-QName('p:item' cast as xs:QName)}"
+                            b64="{xs:base64Binary(xs:hexBinary('4D616E'))}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<dummy/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw));
+        assertThat(sw.toString()).contains("qn=\"urn:example:ns\"", "b64=\"TWFu\"");
     }
 }

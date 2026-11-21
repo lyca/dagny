@@ -57,90 +57,33 @@ public final class TypeValidator {
     }
 
     public static AtomicType resolveCastAtomicType(String typeStr) {
-        String s = typeStr != null ? typeStr.trim() : "";
-        if (s.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
-            s = s.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
-        } else if (s.startsWith("xs:") || s.startsWith("xsd:")) {
-            s = s.substring(s.indexOf(':') + 1);
+        String s = XsCastHelper.stripXsPrefix(typeStr);
+        if (XsCastHelper.isAbstractTargetType(s)) {
+            throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + typeStr);
         }
-        return switch (s) {
-            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> AtomicType.STRING;
-            case "boolean" -> AtomicType.BOOLEAN;
-            case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
-                 "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-                 "positiveInteger" -> AtomicType.INTEGER;
-            case "decimal" -> AtomicType.DECIMAL;
-            case "double" -> AtomicType.DOUBLE;
-            case "float" -> AtomicType.FLOAT;
-            case "date" -> AtomicType.DATE;
-            case "dateTime" -> AtomicType.DATE_TIME;
-            case "time" -> AtomicType.TIME;
-            case "duration" -> AtomicType.DURATION;
-            case "dayTimeDuration" -> AtomicType.DAY_TIME_DURATION;
-            case "yearMonthDuration" -> AtomicType.YEAR_MONTH_DURATION;
-            case "anyURI" -> AtomicType.ANY_URI;
-            case "QName" -> AtomicType.QNAME;
-            case "untypedAtomic" -> AtomicType.UNTYPED_ATOMIC;
-            default -> throw new XsltStaticError("XPST0051", "Unknown atomic type: " + typeStr);
-        };
+        AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(s);
+        if (primitive != null) {
+            return primitive;
+        }
+        if (XsCastHelper.isKnownCastAtomicType(s)) {
+            return s.contains("Integer") || s.contains("Int") || s.contains("Byte") || s.contains("Short") || s.contains("Long")
+                    || "int".equals(s) || "short".equals(s) || "byte".equals(s) || "long".equals(s)
+                    ? AtomicType.INTEGER
+                    : AtomicType.STRING;
+        }
+        throw new XsltStaticError("XPST0051", "Unknown atomic type: " + typeStr);
     }
 
     public static Sequence castAs(Controller ctrl, Sequence seq, String targetType, boolean allowsEmpty) {
-        Sequence atomized = XdmCoercion.atomize(seq);
-        if (atomized.isEmpty()) {
-            if (allowsEmpty) {
-                return Sequence.empty();
-            }
-            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
-        }
-        if (atomized.size() > 1) {
-            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
-        }
-        AtomicItem item = (AtomicItem) atomized.head();
-        if (isNumericUnionType(targetType)) {
-            return XdmCoercion.castToNumeric(item);
-        }
-        AtomicType targetAtomicType = resolveCastAtomicType(targetType);
-        if (targetAtomicType == AtomicType.QNAME && item.atomicType() != AtomicType.QNAME
-                && ctrl != null && ctrl.stylesheetNamespaces() != null) {
-            String str = item.stringValue().trim();
-            int colon = str.indexOf(':');
-            if (colon > 0) {
-                String prefix = str.substring(0, colon);
-                String local = str.substring(colon + 1);
-                String uri = ctrl.stylesheetNamespaces().get(prefix);
-                if (uri != null) {
-                    return QNameValue.of(prefix, uri, local);
-                }
-            }
-        }
-        return XdmCoercion.castAs(item, targetAtomicType);
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castSequence(seq, targetType, allowsEmpty, ns);
     }
 
     public static boolean castableAs(Controller ctrl, Sequence seq, String targetType, boolean allowsEmpty) {
-        Sequence atomized;
-        try {
-            atomized = XdmCoercion.atomize(seq);
-        } catch (Exception e) {
-            return false;
-        }
-        if (atomized.isEmpty()) {
-            return allowsEmpty;
-        }
-        if (atomized.size() > 1 || !(atomized.head() instanceof AtomicItem item)) {
-            return false;
-        }
-        try {
-            if (isNumericUnionType(targetType)) {
-                XdmCoercion.castToNumeric(item);
-                return true;
-            }
-            AtomicType targetAtomicType = resolveCastAtomicType(targetType);
-            XdmCoercion.castAs(item, targetAtomicType);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castableSequence(seq, targetType, allowsEmpty, ns);
     }
 
     public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {

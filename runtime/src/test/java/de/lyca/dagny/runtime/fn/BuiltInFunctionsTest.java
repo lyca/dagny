@@ -240,4 +240,42 @@ class BuiltInFunctionsTest {
         assertThatThrownBy(() -> BuiltInFunctions.deepEqual(MapItem.of(StringValue.of("k"), fn), MapItem.EMPTY))
                 .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
     }
+
+    @Test
+    void testRoundAndRoundHalfToEvenConformance() {
+        // Negative zero preservation for float and double
+        Item rNegDouble = BuiltInFunctions.round(DoubleValue.of(-0.25)).head();
+        assertThat(rNegDouble).isInstanceOf(DoubleValue.class);
+        assertThat(Double.doubleToRawLongBits(((DoubleValue) rNegDouble).value()))
+                .isEqualTo(Double.doubleToRawLongBits(-0.0));
+
+        Item rNegFloat = BuiltInFunctions.round(FloatValue.of(-0.25f), IntegerValue.ZERO).head();
+        assertThat(rNegFloat).isInstanceOf(FloatValue.class);
+        assertThat(Float.floatToRawIntBits(((FloatValue) rNegFloat).value()))
+                .isEqualTo(Float.floatToRawIntBits(-0.0f));
+
+        Item rteNegFloat = BuiltInFunctions.roundHalfToEven(FloatValue.of(-0.25f), IntegerValue.ZERO).head();
+        assertThat(rteNegFloat).isInstanceOf(FloatValue.class);
+        assertThat(Float.floatToRawIntBits(((FloatValue) rteNegFloat).value()))
+                .isEqualTo(Float.floatToRawIntBits(-0.0f));
+
+        // Half towards positive infinity vs half-to-even
+        assertThat(BuiltInFunctions.round(DoubleValue.of(-1.5))).isEqualTo(DoubleValue.of(-1.0));
+        assertThat(BuiltInFunctions.roundHalfToEven(IntegerValue.of(1250), IntegerValue.of(-2)))
+                .isEqualTo(IntegerValue.of(1200));
+        assertThat(BuiltInFunctions.roundHalfToEven(IntegerValue.of(1350), IntegerValue.of(-2)))
+                .isEqualTo(IntegerValue.of(1400));
+
+        // Extreme precision beyond 32-bit int bounds
+        IntegerValue bigPrec = IntegerValue.of(4294967296L);
+        assertThat(BuiltInFunctions.roundHalfToEven(DoubleValue.of(1.5), bigPrec)).isEqualTo(DoubleValue.of(1.5));
+        assertThat(BuiltInFunctions.roundHalfToEven(IntegerValue.of(12345), IntegerValue.of(-4294967296L)))
+                .isEqualTo(IntegerValue.ZERO);
+
+        // Type errors for non-numeric arg or non-integer precision
+        assertThatThrownBy(() -> BuiltInFunctions.roundHalfToEven(StringValue.of("a string"), null))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.roundHalfToEven(DoubleValue.of(1.5), StringValue.of("two")))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+    }
 }

@@ -12,14 +12,8 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
-import java.util.regex.Matcher;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -97,7 +91,9 @@ public final class FunctionRegistry {
                 case "float" -> SequenceType.FLOAT_OPTIONAL;
                 case "decimal" -> SequenceType.DECIMAL_OPTIONAL;
                 case "numeric" -> SequenceType.NUMERIC_OPTIONAL;
-                case "string", "token", "normalizedString", "NMTOKEN", "Name", "NCName" -> SequenceType.STRING_OPTIONAL;
+                case "string", "token", "normalizedString", "language", "NMTOKEN", "Name", "NCName",
+                     "ID", "IDREF", "ENTITY" -> SequenceType.STRING_OPTIONAL;
+                case "NMTOKENS", "IDREFS", "ENTITIES" -> SequenceType.STRING_STAR;
                 case "boolean" -> SequenceType.BOOLEAN_OPTIONAL;
                 case "date" -> SequenceType.DATE_OPTIONAL;
                 case "time" -> SequenceType.TIME_OPTIONAL;
@@ -105,6 +101,13 @@ public final class FunctionRegistry {
                 case "duration" -> SequenceType.DURATION_OPTIONAL;
                 case "yearMonthDuration" -> SequenceType.YEAR_MONTH_DURATION_OPTIONAL;
                 case "dayTimeDuration" -> SequenceType.DAY_TIME_DURATION_OPTIONAL;
+                case "gYearMonth" -> SequenceType.G_YEAR_MONTH_OPTIONAL;
+                case "gYear" -> SequenceType.G_YEAR_OPTIONAL;
+                case "gMonthDay" -> SequenceType.G_MONTH_DAY_OPTIONAL;
+                case "gDay" -> SequenceType.G_DAY_OPTIONAL;
+                case "gMonth" -> SequenceType.G_MONTH_OPTIONAL;
+                case "hexBinary" -> SequenceType.HEX_BINARY_OPTIONAL;
+                case "base64Binary" -> SequenceType.BASE64_BINARY_OPTIONAL;
                 case "anyURI" -> SequenceType.ANY_URI_OPTIONAL;
                 case "QName" -> SequenceType.QNAME_OPTIONAL;
                 case "untypedAtomic" -> new SequenceType(AtomicItemType.UNTYPED_ATOMIC, Occurrence.ZERO_OR_ONE);
@@ -188,12 +191,6 @@ public final class FunctionRegistry {
         return lookup(uri, localName, arity) != null;
     }
 
-    private static String normalizeTz(String tz) {
-        if (tz == null) return "";
-        if ("+00:00".equals(tz) || "-00:00".equals(tz)) return "Z";
-        return tz;
-    }
-
     public XPathFunction lookup(String uri, String localName, int arity) {
         String u = normalizeUri(uri);
         if ("concat".equals(localName) && arity >= 2 && FN_URI.equals(u)) {
@@ -204,201 +201,16 @@ public final class FunctionRegistry {
             fn = functions.get(new FunctionKey(uri, localName, arity));
         }
         if (fn == null && (XS_URI.equals(u) || "xs".equals(uri) || "xsd".equals(uri)) && arity == 1) {
+            if (!XsCastHelper.isValidConstructorType(localName)) {
+                return null;
+            }
+            if ("NMTOKENS".equals(localName) || "IDREFS".equals(localName) || "ENTITIES".equals(localName)) {
+                return args -> XsCastHelper.constructListType(args[0], localName);
+            }
             return args -> {
-                if ("numeric".equals(localName)) {
-                    Sequence atomized = XdmCoercion.atomize(args[0]);
-                    if (atomized.isEmpty()) {
-                        return Sequence.empty();
-                    }
-                    if (atomized.size() > 1) {
-                        throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:numeric");
-                    }
-                    return XdmCoercion.castToNumeric((AtomicItem) atomized.head());
-                }
-                if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-                if (args[0].size() > 1) {
-                    throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);
-                }
-                String s = args[0].head().stringValue().trim();
-                try {
-                    return switch (localName) {
-                        case "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
-                             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
-                             "unsignedShort", "unsignedByte" -> IntegerValue.of(Long.parseLong(s));
-                        case "double" -> DoubleValue.of(BuiltInFunctions.toDouble(args[0]));
-                        case "float" -> FloatValue.of((float) BuiltInFunctions.toDouble(args[0]));
-                        case "decimal" -> DecimalValue.of(new BigDecimal(s));
-                        case "boolean" -> BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
-                        case "date" -> {
-                            Item item = args[0].head();
-                            if (item instanceof DateTimeValue dtv) {
-                                yield DateValue.of(dtv.asLocalDateTime().toLocalDate(), dtv.offset());
-                            }
-                            if (item instanceof DateValue dv) {
-                                yield dv;
-                            }
-                            yield DateValue.of(s);
-                        }
-                        case "time" -> {
-                            Item item = args[0].head();
-                            if (item instanceof DateTimeValue dtv) {
-                                yield TimeValue.of(dtv.asLocalDateTime().toLocalTime(), dtv.offset());
-                            }
-                            if (item instanceof TimeValue tv) {
-                                yield tv;
-                            }
-                            yield TimeValue.of(s);
-                        }
-                        case "dateTime" -> {
-                            Item item = args[0].head();
-                            if (item instanceof DateValue dv) {
-                                yield DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
-                            }
-                            if (item instanceof DateTimeValue dtv) {
-                                yield dtv;
-                            }
-                            yield DateTimeValue.of(s);
-                        }
-                        case "duration" -> DurationValue.parse(s, AtomicType.DURATION);
-                        case "yearMonthDuration" -> DurationValue.parse(s, AtomicType.YEAR_MONTH_DURATION);
-                        case "dayTimeDuration" -> DurationValue.parse(s, AtomicType.DAY_TIME_DURATION);
-                        case "gYear" -> {
-                            Item item = args[0].head();
-                            String tz = "";
-                            int yr;
-                            if (item instanceof DateTimeValue dtv) {
-                                yr = dtv.asLocalDateTime().getYear();
-                                tz = DateValue.formatOffset(dtv.offset());
-                            } else if (item instanceof DateValue dv) {
-                                yr = dv.asLocalDate().getYear();
-                                tz = DateValue.formatOffset(dv.offset());
-                            } else {
-                                Matcher m = Pattern.compile("^(-?[0-9]{4,})(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
-                                if (!m.matches()) {
-                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYear: " + s);
-                                }
-                                yr = Integer.parseInt(m.group(1));
-                                tz = normalizeTz(m.group(2));
-                            }
-                            String yrStr = yr < 0 ? String.format("-%04d", -yr) : String.format("%04d", yr);
-                            yield StringValue.of(yrStr + tz);
-                        }
-                        case "gYearMonth" -> {
-                            Item item = args[0].head();
-                            String tz = "";
-                            int yr;
-                            int mo;
-                            if (item instanceof DateTimeValue dtv) {
-                                yr = dtv.asLocalDateTime().getYear();
-                                mo = dtv.asLocalDateTime().getMonthValue();
-                                tz = DateValue.formatOffset(dtv.offset());
-                            } else if (item instanceof DateValue dv) {
-                                yr = dv.asLocalDate().getYear();
-                                mo = dv.asLocalDate().getMonthValue();
-                                tz = DateValue.formatOffset(dv.offset());
-                            } else {
-                                Matcher m = Pattern.compile("^(-?[0-9]{4,})-(0[1-9]|1[0-2])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
-                                if (!m.matches()) {
-                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYearMonth: " + s);
-                                }
-                                yr = Integer.parseInt(m.group(1));
-                                mo = Integer.parseInt(m.group(2));
-                                tz = normalizeTz(m.group(3));
-                            }
-                            String yrStr = yr < 0 ? String.format("-%04d", -yr) : String.format("%04d", yr);
-                            yield StringValue.of(yrStr + "-" + String.format("%02d", mo) + tz);
-                        }
-                        case "gMonth" -> {
-                            Item item = args[0].head();
-                            String tz = "";
-                            int mo;
-                            if (item instanceof DateTimeValue dtv) {
-                                mo = dtv.asLocalDateTime().getMonthValue();
-                                tz = DateValue.formatOffset(dtv.offset());
-                            } else if (item instanceof DateValue dv) {
-                                mo = dv.asLocalDate().getMonthValue();
-                                tz = DateValue.formatOffset(dv.offset());
-                            } else {
-                                Matcher m = Pattern.compile("^--(0[1-9]|1[0-2])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
-                                if (!m.matches()) {
-                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonth: " + s);
-                                }
-                                mo = Integer.parseInt(m.group(1));
-                                tz = normalizeTz(m.group(2));
-                            }
-                            yield StringValue.of("--" + String.format("%02d", mo) + tz);
-                        }
-                        case "gMonthDay" -> {
-                            Item item = args[0].head();
-                            String tz = "";
-                            int mo;
-                            int dy;
-                            if (item instanceof DateTimeValue dtv) {
-                                mo = dtv.asLocalDateTime().getMonthValue();
-                                dy = dtv.asLocalDateTime().getDayOfMonth();
-                                tz = DateValue.formatOffset(dtv.offset());
-                            } else if (item instanceof DateValue dv) {
-                                mo = dv.asLocalDate().getMonthValue();
-                                dy = dv.asLocalDate().getDayOfMonth();
-                                tz = DateValue.formatOffset(dv.offset());
-                            } else {
-                                Matcher m = Pattern.compile("^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
-                                if (!m.matches()) {
-                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonthDay: " + s);
-                                }
-                                mo = Integer.parseInt(m.group(1));
-                                dy = Integer.parseInt(m.group(2));
-                                tz = normalizeTz(m.group(3));
-                            }
-                            yield StringValue.of("--" + String.format("%02d", mo) + "-" + String.format("%02d", dy) + tz);
-                        }
-                        case "gDay" -> {
-                            Item item = args[0].head();
-                            String tz = "";
-                            int dy;
-                            if (item instanceof DateTimeValue dtv) {
-                                dy = dtv.asLocalDateTime().getDayOfMonth();
-                                tz = DateValue.formatOffset(dtv.offset());
-                            } else if (item instanceof DateValue dv) {
-                                dy = dv.asLocalDate().getDayOfMonth();
-                                tz = DateValue.formatOffset(dv.offset());
-                            } else {
-                                Matcher m = Pattern.compile("^---(0[1-9]|[12][0-9]|3[01])(Z|[+-]\\d{2}:\\d{2})?$").matcher(s);
-                                if (!m.matches()) {
-                                    throw new XsltDynamicError("FORG0001", "Invalid xs:gDay: " + s);
-                                }
-                                dy = Integer.parseInt(m.group(1));
-                                tz = normalizeTz(m.group(2));
-                            }
-                            yield StringValue.of("---" + String.format("%02d", dy) + tz);
-                        }
-
-                        case "hexBinary" -> {
-                            String hex = s.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
-                            if (!hex.matches("^[0-9A-F]*$") || hex.length() % 2 != 0) {
-                                throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary: " + s);
-                            }
-                            yield StringValue.of(hex);
-                        }
-                        case "token" -> StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
-                        case "normalizedString" -> StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
-                        case "QName" -> QNameValue.of(s);
-                        case "NMTOKENS", "IDREFS", "ENTITIES" -> {
-                            if (s.isEmpty()) yield Sequence.empty();
-                            String[] tokens = s.split("\\s+");
-                            Sequence.Builder b = Sequence.builder();
-                            for (String t : tokens) {
-                                if (!t.isEmpty()) b.add(StringValue.of(t));
-                            }
-                            yield b.build();
-                        }
-                        default -> StringValue.of(args[0].head().stringValue());
-                    };
-                } catch (XsltDynamicError e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw new XsltDynamicError("FORG0001", "Invalid value for xs:" + localName + ": " + s, e);
-                }
+                Controller ctrl = Controller.current();
+                Map<String, String> ns = ctrl != null ? ctrl.stylesheetNamespaces() : null;
+                return XsCastHelper.castSequence(args[0], localName, true, ns);
             };
         }
         return fn;
@@ -812,167 +624,6 @@ public final class FunctionRegistry {
         register(FN_URI, "format-time", 4, args -> BuiltInFunctions.formatTime(args[0], args[1], args[2], args[3], null));
         register(FN_URI, "format-time", 5, args -> BuiltInFunctions.formatTime(args[0], args[1], args[2], args[3], args[4]));
 
-        // XML Schema atomic constructor functions
-        register(XS_URI, "integer", 1, args -> {
-            IntegerValue iv = toIntegerValue(args[0]);
-            return iv != null ? iv : Sequence.empty();
-        });
-        register(XS_URI, "int", 1, args -> {
-            IntegerValue iv = toIntegerValue(args[0]);
-            return iv != null ? iv : Sequence.empty();
-        });
-        register(XS_URI, "long", 1, args -> {
-            IntegerValue iv = toIntegerValue(args[0]);
-            return iv != null ? iv : Sequence.empty();
-        });
-        register(XS_URI, "short", 1, args -> {
-            IntegerValue iv = toIntegerValue(args[0]);
-            return iv != null ? iv : Sequence.empty();
-        });
-        register(XS_URI, "byte", 1, args -> {
-            IntegerValue iv = toIntegerValue(args[0]);
-            return iv != null ? iv : Sequence.empty();
-        });
-        register(XS_URI, "string", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return BuiltInFunctions.string(args[0]);
-        });
-        register(XS_URI, "boolean", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            String s = args[0].head().stringValue().trim();
-            return BooleanValue.of(Boolean.parseBoolean(s) || "1".equals(s));
-        });
-        register(XS_URI, "double", 1, args -> {
-            DoubleValue dv = toDoubleValue(args[0]);
-            return dv != null ? dv : Sequence.empty();
-        });
-        register(XS_URI, "float", 1, args -> {
-            FloatValue fv = toFloatValue(args[0]);
-            return fv != null ? fv : Sequence.empty();
-        });
-        register(XS_URI, "decimal", 1, args -> {
-            DecimalValue dv = toDecimalValue(args[0]);
-            return dv != null ? dv : Sequence.empty();
-        });
-        register(XS_URI, "date", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:date");
-            }
-            Item item = args[0].head();
-            if (item instanceof DateTimeValue dtv) {
-                return DateValue.of(dtv.asLocalDateTime().toLocalDate(), dtv.offset());
-            }
-            if (item instanceof DateValue dv) {
-                return dv;
-            }
-            try {
-                return DateValue.of(item.stringValue().trim());
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:date: " + item.stringValue(), e);
-            }
-        });
-        register(XS_URI, "time", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:time");
-            }
-            Item item = args[0].head();
-            if (item instanceof DateTimeValue dtv) {
-                return TimeValue.of(dtv.asLocalDateTime().toLocalTime(), dtv.offset());
-            }
-            if (item instanceof TimeValue tv) {
-                return tv;
-            }
-            try {
-                return TimeValue.of(item.stringValue().trim());
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:time: " + item.stringValue(), e);
-            }
-        });
-        register(XS_URI, "dateTime", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:dateTime");
-            }
-            Item item = args[0].head();
-            if (item instanceof DateValue dv) {
-                return DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
-            }
-            if (item instanceof DateTimeValue dtv) {
-                return dtv;
-            }
-            try {
-                return DateTimeValue.of(item.stringValue().trim());
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:dateTime: " + item.stringValue(), e);
-            }
-        });
-        register(XS_URI, "duration", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:duration");
-            }
-            try {
-                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.DURATION);
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:duration: " + args[0].head().stringValue(), e);
-            }
-        });
-        register(XS_URI, "yearMonthDuration", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:yearMonthDuration");
-            }
-            try {
-                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.YEAR_MONTH_DURATION);
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:yearMonthDuration: " + args[0].head().stringValue(), e);
-            }
-        });
-        register(XS_URI, "dayTimeDuration", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            if (args[0].size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:dayTimeDuration");
-            }
-            try {
-                return DurationValue.parse(args[0].head().stringValue().trim(), AtomicType.DAY_TIME_DURATION);
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:dayTimeDuration: " + args[0].head().stringValue(), e);
-            }
-        });
-        register(XS_URI, "anyURI", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return AnyUriValue.of(args[0].head().stringValue());
-        });
-        register(XS_URI, "hexBinary", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            String s = args[0].head().stringValue().trim().replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
-            if (!s.matches("^[0-9A-F]*$") || s.length() % 2 != 0) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary: " + args[0].head().stringValue());
-            }
-            return StringValue.of(s);
-        });
-        register(XS_URI, "token", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return StringValue.of(args[0].head().stringValue().replaceAll("\\s+", " ").trim());
-        });
-        register(XS_URI, "normalizedString", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return StringValue.of(args[0].head().stringValue().replaceAll("[\\r\\n\\t]", " "));
-        });
         register(FN_URI, "error", 0, args -> {
             StructuredQName code = StructuredQName.of("err", StructuredQName.ERR_NAMESPACE, "FOER0000");
             throw new DynamicError(code, SourceLocation.UNKNOWN, "Evaluation of fn:error()");
@@ -992,14 +643,6 @@ public final class FunctionRegistry {
             Sequence errObj = (args[2] != null) ? args[2] : EmptySequence.INSTANCE;
             throw new DynamicError(code, SourceLocation.UNKNOWN, desc, errObj, null);
         });
-        register(XS_URI, "untypedAtomic", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return UntypedAtomic.of(args[0].head().stringValue());
-        });
-        register(XS_URI, "QName", 1, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            return QNameValue.of(args[0].head().stringValue().trim());
-        });
     }
 
     private static StructuredQName extractErrorCode(Sequence arg) {
@@ -1016,114 +659,6 @@ public final class FunctionRegistry {
     private record FunctionKey(String uri, String localName, int arity) {
         FunctionKey {
             uri = (uri == null || uri.isEmpty() || "fn".equals(uri)) ? FN_URI : uri;
-        }
-    }
-
-    private static IntegerValue toIntegerValue(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return null;
-        if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:integer");
-        }
-        Item item = seq.head();
-        if (item instanceof IntegerValue iv) {
-            return iv;
-        } else if (item instanceof DoubleValue dv) {
-            double d = dv.value();
-            if (Double.isNaN(d) || Double.isInfinite(d)) {
-                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:integer");
-            }
-            return IntegerValue.of((long) d);
-        } else if (item instanceof FloatValue fv) {
-            float f = fv.value();
-            if (Float.isNaN(f) || Float.isInfinite(f)) {
-                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:integer");
-            }
-            return IntegerValue.of((long) f);
-        } else if (item instanceof DecimalValue dec) {
-            return IntegerValue.of(dec.value().toBigInteger().longValue());
-        } else if (item instanceof BooleanValue bv) {
-            return IntegerValue.of(bv.asBoolean() ? 1 : 0);
-        }
-        String s = item.stringValue().trim();
-        try {
-            return IntegerValue.of(Long.parseLong(s));
-        } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:integer");
-        }
-    }
-
-    private static DoubleValue toDoubleValue(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return null;
-        if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:double");
-        }
-        Item item = seq.head();
-        if (item instanceof DoubleValue dv) return dv;
-        if (item instanceof FloatValue fv) return DoubleValue.of(fv.value());
-        if (item instanceof IntegerItem iv) return DoubleValue.of(iv.asDouble());
-        if (item instanceof DecimalValue dv) return DoubleValue.of(dv.asDouble());
-        if (item instanceof BooleanValue bv) return DoubleValue.of(bv.asBoolean() ? 1.0 : 0.0);
-        String s = item.stringValue().trim();
-        if ("INF".equals(s) || "+INF".equals(s)) return DoubleValue.of(Double.POSITIVE_INFINITY);
-        if ("-INF".equals(s)) return DoubleValue.of(Double.NEGATIVE_INFINITY);
-        if ("NaN".equals(s)) return DoubleValue.of(Double.NaN);
-        try {
-            return DoubleValue.of(Double.parseDouble(s));
-        } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:double");
-        }
-    }
-
-    private static FloatValue toFloatValue(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return null;
-        if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:float");
-        }
-        Item item = seq.head();
-        if (item instanceof FloatValue fv) return fv;
-        if (item instanceof DoubleValue dv) return FloatValue.of((float) dv.value());
-        if (item instanceof IntegerItem iv) return FloatValue.of((float) iv.asDouble());
-        if (item instanceof DecimalValue dv) return FloatValue.of((float) dv.asDouble());
-        if (item instanceof BooleanValue bv) return FloatValue.of(bv.asBoolean() ? 1.0f : 0.0f);
-        String s = item.stringValue().trim();
-        if ("INF".equals(s) || "+INF".equals(s)) return FloatValue.of(Float.POSITIVE_INFINITY);
-        if ("-INF".equals(s)) return FloatValue.of(Float.NEGATIVE_INFINITY);
-        if ("NaN".equals(s)) return FloatValue.of(Float.NaN);
-        try {
-            return FloatValue.of(Float.parseFloat(s));
-        } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:float");
-        }
-    }
-
-    private static DecimalValue toDecimalValue(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return null;
-        if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:decimal");
-        }
-        Item item = seq.head();
-        if (item instanceof DecimalValue dv) return dv;
-        if (item instanceof IntegerItem iv) return DecimalValue.of(iv.asBigDecimal());
-        if (item instanceof DoubleValue dv) {
-            double d = dv.value();
-            if (Double.isNaN(d) || Double.isInfinite(d)) {
-                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:decimal");
-            }
-            return DecimalValue.of(BigDecimal.valueOf(d));
-        }
-        if (item instanceof FloatValue fv) {
-            float f = fv.value();
-            if (Float.isNaN(f) || Float.isInfinite(f)) {
-                throw new XsltDynamicError("FOCA0005", "Cannot cast NaN or Infinity to xs:decimal");
-            }
-            return DecimalValue.of(BigDecimal.valueOf(f));
-        }
-        if (item instanceof BooleanValue bv) return DecimalValue.of(bv.asBoolean() ? BigDecimal.ONE : BigDecimal.ZERO);
-        String s = item.stringValue().trim();
-        try {
-            return DecimalValue.of(new BigDecimal(s));
-        } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FORG0001", "Cannot cast '" + s + "' to xs:decimal");
         }
     }
 }

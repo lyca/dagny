@@ -63,6 +63,9 @@ public record DurationValue(
             minutes = (int) (rem / 60);
             seconds = (rem % 60) + frac.doubleValue();
         }
+        if (years == 0 && months == 0 && days == 0 && hours == 0 && minutes == 0 && seconds == 0.0) {
+            sign = 1;
+        }
     }
 
     public DurationValue(int sign, int years, int months, int days, int hours, int minutes, double seconds) {

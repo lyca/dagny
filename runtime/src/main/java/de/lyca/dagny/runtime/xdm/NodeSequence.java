@@ -493,9 +493,16 @@ public final class NodeSequence implements Sequence {
                 case "date" -> DateValue.of(str);
                 case "dateTime" -> DateTimeValue.of(str);
                 case "time" -> TimeValue.of(str);
+                case "gYearMonth" -> GregorianValue.parse(str, AtomicType.G_YEAR_MONTH);
+                case "gYear" -> GregorianValue.parse(str, AtomicType.G_YEAR);
+                case "gMonthDay" -> GregorianValue.parse(str, AtomicType.G_MONTH_DAY);
+                case "gDay" -> GregorianValue.parse(str, AtomicType.G_DAY);
+                case "gMonth" -> GregorianValue.parse(str, AtomicType.G_MONTH);
+                case "hexBinary" -> BinaryValue.parseHex(raw);
+                case "base64Binary" -> BinaryValue.parseBase64(raw);
                 case "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
                      "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-                     "positiveInteger" -> parseIntegerSubtype(str, type, raw, targetType);
+                     "positiveInteger" -> XsCastHelper.castAtomicItem(UntypedAtomic.of(raw), type, java.util.Map.of());
                 case "decimal" -> DecimalValue.of(new BigDecimal(str));
                 case "float" -> {
                     if ("INF".equals(str)) yield FloatValue.of(Float.POSITIVE_INFINITY);
@@ -512,7 +519,8 @@ public final class NodeSequence implements Sequence {
                 case "numeric" -> XdmCoercion.castToNumeric(UntypedAtomic.of(raw));
                 case "boolean" -> BooleanValue.of("true".equals(str) || "1".equals(str));
                 case "anyURI" -> AnyUriValue.of(str);
-                case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> StringValue.of(raw);
+                case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" ->
+                        XsCastHelper.castToStringSubtype(raw, type);
                 case "untypedAtomic" -> UntypedAtomic.of(raw);
                 case "QName" -> {
                     int colon = str.indexOf(':');
@@ -529,64 +537,5 @@ public final class NodeSequence implements Sequence {
             }
             throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType, e);
         }
-    }
-
-    private static IntegerItem parseIntegerSubtype(String str, String type, String raw, String targetType) {
-        if (!isValidIntegerLexical(str)) {
-            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
-        }
-        try {
-            long val = Long.parseLong(str);
-            boolean valid = switch (type) {
-                case "integer", "long" -> true;
-                case "nonPositiveInteger" -> val <= 0;
-                case "negativeInteger" -> val < 0;
-                case "int" -> val >= Integer.MIN_VALUE && val <= Integer.MAX_VALUE;
-                case "short" -> val >= Short.MIN_VALUE && val <= Short.MAX_VALUE;
-                case "byte" -> val >= Byte.MIN_VALUE && val <= Byte.MAX_VALUE;
-                case "nonNegativeInteger", "unsignedLong" -> val >= 0;
-                case "unsignedInt" -> val >= 0 && val <= 0xFFFFFFFFL;
-                case "unsignedShort" -> val >= 0 && val <= 0xFFFFL;
-                case "unsignedByte" -> val >= 0 && val <= 0xFFL;
-                case "positiveInteger" -> val > 0;
-                default -> false;
-            };
-            if (!valid) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
-            }
-            return IntegerItem.of(val);
-        } catch (NumberFormatException _) {
-            BigInteger bi = new BigInteger(str);
-            boolean valid = switch (type) {
-                case "integer" -> true;
-                case "nonPositiveInteger" -> bi.signum() <= 0;
-                case "negativeInteger" -> bi.signum() < 0;
-                case "nonNegativeInteger" -> bi.signum() >= 0;
-                case "positiveInteger" -> bi.signum() > 0;
-                case "unsignedLong" -> bi.signum() >= 0 && bi.bitLength() <= 64;
-                default -> false;
-            };
-            if (!valid) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType);
-            }
-            return IntegerItem.of(bi);
-        }
-    }
-
-    private static boolean isValidIntegerLexical(String s) {
-        if (s.isEmpty()) {
-            return false;
-        }
-        int start = (s.charAt(0) == '+' || s.charAt(0) == '-') ? 1 : 0;
-        if (start >= s.length()) {
-            return false;
-        }
-        for (int i = start; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c < '0' || c > '9') {
-                return false;
-            }
-        }
-        return true;
     }
 }

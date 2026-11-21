@@ -1,0 +1,467 @@
+package de.lyca.dagny.runtime.xdm;
+
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Spec-compliant XPath 3.1 / F&O Section 19 type casting, lexical validation,
+ * and range checking for primitive and built-in derived XML Schema types.
+ */
+public final class XsCastHelper {
+
+    public static final String XS_NS = "http://www.w3.org/2001/XMLSchema";
+    private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
+
+    private static final Pattern INTEGER_LEXICAL = Pattern.compile("^[+-]?\\d+$");
+    private static final Pattern DECIMAL_LEXICAL = Pattern.compile("^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)$");
+    private static final Pattern FLOAT_DOUBLE_LEXICAL = Pattern.compile("^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$");
+    private static final Pattern LANGUAGE_LEXICAL = Pattern.compile("^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$");
+
+    private static final BigInteger MAX_UNSIGNED_LONG = new BigInteger("18446744073709551615");
+    private static final BigInteger MAX_UNSIGNED_INT = BigInteger.valueOf(0xFFFFFFFFL);
+    private static final BigInteger MAX_UNSIGNED_SHORT = BigInteger.valueOf(0xFFFFL);
+    private static final BigInteger MAX_UNSIGNED_BYTE = BigInteger.valueOf(0xFFL);
+    private static final BigInteger MIN_INT = BigInteger.valueOf(Integer.MIN_VALUE);
+    private static final BigInteger MAX_INT = BigInteger.valueOf(Integer.MAX_VALUE);
+    private static final BigInteger MIN_SHORT = BigInteger.valueOf(Short.MIN_VALUE);
+    private static final BigInteger MAX_SHORT = BigInteger.valueOf(Short.MAX_VALUE);
+    private static final BigInteger MIN_BYTE = BigInteger.valueOf(Byte.MIN_VALUE);
+    private static final BigInteger MAX_BYTE = BigInteger.valueOf(Byte.MAX_VALUE);
+    private static final BigInteger MIN_LONG = BigInteger.valueOf(Long.MIN_VALUE);
+    private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
+
+    private static final Set<String> INTEGER_SUBTYPES = Set.of(
+            "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+            "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger"
+    );
+
+    private static final Set<String> STRING_SUBTYPES = Set.of(
+            "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY"
+    );
+
+    private static final Set<String> KNOWN_CAST_ATOMIC_TYPES = Set.of(
+            "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY",
+            "boolean",
+            "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+            "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger",
+            "decimal", "double", "float",
+            "date", "dateTime", "time", "duration", "dayTimeDuration", "yearMonthDuration",
+            "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+            "hexBinary", "base64Binary", "anyURI", "QName", "untypedAtomic"
+    );
+
+    private XsCastHelper() {}
+
+    public static String stripXsPrefix(String typeName) {
+        if (typeName == null) return "";
+        String s = typeName.trim();
+        if (s.startsWith("Q{" + XS_NS + "}")) {
+            return s.substring(("Q{" + XS_NS + "}").length());
+        }
+        if (s.startsWith("xs:") || s.startsWith("xsd:")) {
+            return s.substring(s.indexOf(':') + 1);
+        }
+        return s;
+    }
+
+    public static boolean isAbstractTargetType(String typeName) {
+        String s = stripXsPrefix(typeName);
+        return "anyAtomicType".equals(s) || "anySimpleType".equals(s) || "NOTATION".equals(s);
+    }
+
+    public static boolean isValidConstructorType(String localName) {
+        return KNOWN_CAST_ATOMIC_TYPES.contains(localName)
+                || "numeric".equals(localName)
+                || "NMTOKENS".equals(localName)
+                || "IDREFS".equals(localName)
+                || "ENTITIES".equals(localName);
+    }
+
+    public static boolean isKnownCastAtomicType(String typeName) {
+        return KNOWN_CAST_ATOMIC_TYPES.contains(stripXsPrefix(typeName));
+    }
+
+    public static Sequence castSequence(Sequence seq, String targetType, boolean allowsEmpty, Map<String, String> namespaces) {
+        String clean = stripXsPrefix(targetType);
+        if (isAbstractTargetType(clean)) {
+            throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + targetType);
+        }
+        boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
+        if (!"numeric".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
+            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+        }
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.isEmpty()) {
+            if (allowsEmpty) {
+                return Sequence.empty();
+            }
+            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+        }
+        if (isList) {
+            return constructListType(atomized, clean);
+        }
+        if (atomized.size() > 1) {
+            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+        }
+        AtomicItem item = (AtomicItem) atomized.head();
+        return castAtomicItem(item, clean, namespaces);
+    }
+
+    public static boolean castableSequence(Sequence seq, String targetType, boolean allowsEmpty, Map<String, String> namespaces) {
+        String clean = stripXsPrefix(targetType);
+        if (isAbstractTargetType(clean)) {
+            throw new XsltStaticError("XPST0080", "Target type of castable cannot be " + targetType);
+        }
+        boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
+        if (!"numeric".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
+            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+        }
+        Sequence atomized;
+        try {
+            atomized = XdmCoercion.atomize(seq);
+        } catch (Exception e) {
+            return false;
+        }
+        if (atomized.isEmpty()) {
+            return allowsEmpty;
+        }
+        if (isList) {
+            try {
+                constructListType(atomized, clean);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        if (atomized.size() > 1 || !(atomized.head() instanceof AtomicItem item)) {
+            return false;
+        }
+        try {
+            castAtomicItem(item, clean, namespaces);
+            return true;
+        } catch (StaticError se) {
+            throw se;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static AtomicItem castAtomicItem(AtomicItem item, String targetType, Map<String, String> namespaces) {
+        String clean = stripXsPrefix(targetType);
+        if ("numeric".equals(clean)) {
+            return XdmCoercion.castToNumeric(item);
+        }
+        if (STRING_SUBTYPES.contains(clean)) {
+            return castToStringSubtype(item.stringValue(), clean);
+        }
+        if (INTEGER_SUBTYPES.contains(clean)) {
+            IntegerItem ii = XdmCoercion.castAs(item, AtomicType.INTEGER) instanceof IntegerItem intItem
+                    ? intItem
+                    : IntegerValue.of(item.asLong());
+            validateIntegerRange(ii.asBigInteger(), clean, item.stringValue());
+            return ii;
+        }
+        if ("QName".equals(clean)) {
+            return castToQName(item, namespaces);
+        }
+        AtomicType targetAtomicType = toPrimitiveAtomicType(clean);
+        if (targetAtomicType == null) {
+            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+        }
+        return XdmCoercion.castAs(item, targetAtomicType);
+    }
+
+    public static Sequence constructListType(Sequence seq, String localName) {
+        Sequence atomized = XdmCoercion.atomize(seq);
+        if (atomized.isEmpty()) {
+            return Sequence.empty();
+        }
+        if (atomized.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);
+        }
+        Item head = atomized.head();
+        if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof DoeStringValue)) {
+            throw new XsltTypeError("XPTY0004", "Cannot cast " + head.getClass().getSimpleName() + " to xs:" + localName);
+        }
+        String collapsed = collapseXmlWhitespace(head.stringValue());
+        if (collapsed.isEmpty()) {
+            throw new XsltDynamicError("FORG0001", "Empty value is invalid for xs:" + localName + " (minLength=1)");
+        }
+        String[] parts = collapsed.split(" ");
+        Sequence.Builder b = Sequence.builder();
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            switch (localName) {
+                case "NMTOKENS" -> {
+                    if (!isValidNmtoken(part)) {
+                        throw new XsltDynamicError("FORG0001", "Invalid NMTOKEN in xs:NMTOKENS: " + part);
+                    }
+                }
+                case "IDREFS", "ENTITIES" -> {
+                    if (!isValidNCName(part)) {
+                        throw new XsltDynamicError("FORG0001", "Invalid NCName in xs:" + localName + ": " + part);
+                    }
+                }
+                default -> {}
+            }
+            b.add(StringValue.of(part));
+        }
+        return b.build();
+    }
+
+    public static AtomicType toPrimitiveAtomicType(String cleanName) {
+        return switch (cleanName) {
+            case "string" -> AtomicType.STRING;
+            case "untypedAtomic" -> AtomicType.UNTYPED_ATOMIC;
+            case "boolean" -> AtomicType.BOOLEAN;
+            case "integer" -> AtomicType.INTEGER;
+            case "decimal" -> AtomicType.DECIMAL;
+            case "double" -> AtomicType.DOUBLE;
+            case "float" -> AtomicType.FLOAT;
+            case "date" -> AtomicType.DATE;
+            case "dateTime" -> AtomicType.DATE_TIME;
+            case "time" -> AtomicType.TIME;
+            case "duration" -> AtomicType.DURATION;
+            case "dayTimeDuration" -> AtomicType.DAY_TIME_DURATION;
+            case "yearMonthDuration" -> AtomicType.YEAR_MONTH_DURATION;
+            case "gYearMonth" -> AtomicType.G_YEAR_MONTH;
+            case "gYear" -> AtomicType.G_YEAR;
+            case "gMonthDay" -> AtomicType.G_MONTH_DAY;
+            case "gDay" -> AtomicType.G_DAY;
+            case "gMonth" -> AtomicType.G_MONTH;
+            case "hexBinary" -> AtomicType.HEX_BINARY;
+            case "base64Binary" -> AtomicType.BASE64_BINARY;
+            case "anyURI" -> AtomicType.ANY_URI;
+            case "QName" -> AtomicType.QNAME;
+            default -> null;
+        };
+    }
+
+    public static boolean isStringCompatible(AtomicType t) {
+        return t == AtomicType.STRING || t == AtomicType.UNTYPED_ATOMIC;
+    }
+
+    public static boolean isValidIntegerLexical(String s) {
+        return s != null && INTEGER_LEXICAL.matcher(s).matches();
+    }
+
+    public static boolean isValidDecimalLexical(String s) {
+        return s != null && DECIMAL_LEXICAL.matcher(s).matches();
+    }
+
+    public static boolean isValidFloatDoubleLexical(String s) {
+        return s != null && FLOAT_DOUBLE_LEXICAL.matcher(s).matches();
+    }
+
+    public static StringValue castToStringSubtype(String raw, String subtype) {
+        if ("string".equals(subtype)) {
+            return StringValue.of(raw);
+        }
+        if ("normalizedString".equals(subtype)) {
+            return StringValue.of(normalizeXmlWhitespace(raw));
+        }
+        String collapsed = collapseXmlWhitespace(raw);
+        boolean valid = switch (subtype) {
+            case "token" -> true;
+            case "language" -> isValidLanguage(collapsed);
+            case "NMTOKEN" -> isValidNmtoken(collapsed);
+            case "Name" -> isValidName(collapsed);
+            case "NCName", "ID", "IDREF", "ENTITY" -> isValidNCName(collapsed);
+            default -> false;
+        };
+        if (!valid) {
+            throw new XsltDynamicError("FORG0001", "Invalid xs:" + subtype + " value: '" + raw + "'");
+        }
+        return StringValue.of(collapsed);
+    }
+
+    private static QNameValue castToQName(AtomicItem item, Map<String, String> namespaces) {
+        if (item instanceof QNameValue qv) {
+            return qv;
+        }
+        if (!isStringCompatible(item.atomicType())) {
+            throw new XsltTypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:QName");
+        }
+        String str = trimXmlWhitespace(item.stringValue());
+        if (!isValidQName(str)) {
+            throw new XsltDynamicError("FORG0001", "Invalid lexical QName: '" + item.stringValue() + "'");
+        }
+        int colon = str.indexOf(':');
+        if (colon > 0) {
+            String prefix = str.substring(0, colon);
+            String local = str.substring(colon + 1);
+            String uri = XML_NS.equals(prefix) || "xml".equals(prefix)
+                    ? XML_NS
+                    : (namespaces != null ? namespaces.get(prefix) : null);
+            if (uri == null) {
+                throw new XsltDynamicError("FONS0004", "Namespace prefix '" + prefix + "' is not declared for QName cast");
+            }
+            return QNameValue.of(prefix, uri, local);
+        }
+        String defaultUri = namespaces != null ? namespaces.getOrDefault("", "") : "";
+        return QNameValue.of("", defaultUri, str);
+    }
+
+    private static void validateIntegerRange(BigInteger val, String type, String raw) {
+        boolean ok = switch (type) {
+            case "integer" -> true;
+            case "nonPositiveInteger" -> val.signum() <= 0;
+            case "negativeInteger" -> val.signum() < 0;
+            case "nonNegativeInteger" -> val.signum() >= 0;
+            case "positiveInteger" -> val.signum() > 0;
+            case "long" -> val.compareTo(MIN_LONG) >= 0 && val.compareTo(MAX_LONG) <= 0;
+            case "int" -> val.compareTo(MIN_INT) >= 0 && val.compareTo(MAX_INT) <= 0;
+            case "short" -> val.compareTo(MIN_SHORT) >= 0 && val.compareTo(MAX_SHORT) <= 0;
+            case "byte" -> val.compareTo(MIN_BYTE) >= 0 && val.compareTo(MAX_BYTE) <= 0;
+            case "unsignedLong" -> val.signum() >= 0 && val.compareTo(MAX_UNSIGNED_LONG) <= 0;
+            case "unsignedInt" -> val.signum() >= 0 && val.compareTo(MAX_UNSIGNED_INT) <= 0;
+            case "unsignedShort" -> val.signum() >= 0 && val.compareTo(MAX_UNSIGNED_SHORT) <= 0;
+            case "unsignedByte" -> val.signum() >= 0 && val.compareTo(MAX_UNSIGNED_BYTE) <= 0;
+            default -> false;
+        };
+        if (!ok) {
+            throw new XsltDynamicError("FORG0001", "Value '" + raw + "' is out of range for xs:" + type);
+        }
+    }
+
+    public static String trimXmlWhitespace(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int start = 0;
+        int end = s.length();
+        while (start < end && isXmlWhitespace(s.charAt(start))) start++;
+        while (end > start && isXmlWhitespace(s.charAt(end - 1))) end--;
+        return s.substring(start, end);
+    }
+
+    public static String normalizeXmlWhitespace(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\t') {
+                if (sb == null) {
+                    sb = new StringBuilder(s.length());
+                    sb.append(s, 0, i);
+                }
+                sb.append(' ');
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb != null ? sb.toString() : s;
+    }
+
+    public static String collapseXmlWhitespace(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        boolean pendingSpace = false;
+        boolean seenContent = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (isXmlWhitespace(c)) {
+                if (seenContent) {
+                    pendingSpace = true;
+                }
+            } else {
+                if (pendingSpace) {
+                    sb.append(' ');
+                    pendingSpace = false;
+                }
+                sb.append(c);
+                seenContent = true;
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isXmlWhitespace(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    public static boolean isValidLanguage(String s) {
+        return s != null && LANGUAGE_LEXICAL.matcher(s).matches();
+    }
+
+    public static boolean isValidQName(String s) {
+        if (s == null || s.isEmpty()) return false;
+        int colon = s.indexOf(':');
+        if (colon < 0) {
+            return isValidNCName(s);
+        }
+        if (s.indexOf(':', colon + 1) >= 0) {
+            return false;
+        }
+        return isValidNCName(s.substring(0, colon)) && isValidNCName(s.substring(colon + 1));
+    }
+
+    public static boolean isValidNCName(String s) {
+        if (s == null || s.isEmpty()) return false;
+        int cp0 = s.codePointAt(0);
+        if (cp0 == ':' || !isNameStartChar(cp0)) return false;
+        for (int i = Character.charCount(cp0); i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            if (cp == ':' || !isNameChar(cp)) return false;
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
+
+    public static boolean isValidName(String s) {
+        if (s == null || s.isEmpty()) return false;
+        int cp0 = s.codePointAt(0);
+        if (!isNameStartChar(cp0)) return false;
+        for (int i = Character.charCount(cp0); i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            if (!isNameChar(cp)) return false;
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
+
+    public static boolean isValidNmtoken(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            if (!isNameChar(cp)) return false;
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
+
+    private static boolean isNameStartChar(int c) {
+        return c == ':'
+                || (c >= 'A' && c <= 'Z')
+                || c == '_'
+                || (c >= 'a' && c <= 'z')
+                || (c >= 0xC0 && c <= 0xD6)
+                || (c >= 0xD8 && c <= 0xF6)
+                || (c >= 0xF8 && c <= 0x2FF)
+                || (c >= 0x370 && c <= 0x37D)
+                || (c >= 0x37F && c <= 0x1FFF)
+                || (c >= 0x200C && c <= 0x200D)
+                || (c >= 0x2070 && c <= 0x218F)
+                || (c >= 0x2C00 && c <= 0x2FEF)
+                || (c >= 0x3001 && c <= 0xD7FF)
+                || (c >= 0xF900 && c <= 0xFDCF)
+                || (c >= 0xFDF0 && c <= 0xFFFD)
+                || (c >= 0x10000 && c <= 0xEFFFF);
+    }
+
+    private static boolean isNameChar(int c) {
+        return isNameStartChar(c)
+                || c == '-'
+                || c == '.'
+                || (c >= '0' && c <= '9')
+                || c == 0xB7
+                || (c >= 0x0300 && c <= 0x036F)
+                || (c >= 0x203F && c <= 0x2040);
+    }
+}

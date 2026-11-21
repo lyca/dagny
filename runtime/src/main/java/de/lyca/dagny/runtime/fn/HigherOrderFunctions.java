@@ -241,26 +241,7 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence roundHalfToEven(Sequence val, Sequence precisionSeq) {
-        if (val == null || val.isEmpty()) return Sequence.empty();
-        int prec = 0;
-        if (precisionSeq != null && !precisionSeq.isEmpty()) {
-            prec = (int) toDouble(precisionSeq);
-        }
-        Item head = val.head();
-        if (head instanceof IntegerItem iv) {
-            if (prec >= 0) return iv;
-            BigDecimal bd = new BigDecimal(iv.asBigInteger());
-            bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
-            return NumericOperations.toIntegerItem(bd.toBigInteger());
-        }
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(prec, java.math.RoundingMode.HALF_EVEN));
-        }
-        double d = toDouble(val);
-        if (Double.isNaN(d) || Double.isInfinite(d) || d == 0.0) return DoubleValue.of(d);
-        BigDecimal bd = BigDecimal.valueOf(d);
-        bd = bd.setScale(prec, java.math.RoundingMode.HALF_EVEN);
-        return DoubleValue.of(bd.doubleValue());
+        return RoundingFunctions.roundHalfToEven(val, precisionSeq);
     }
 
     public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
