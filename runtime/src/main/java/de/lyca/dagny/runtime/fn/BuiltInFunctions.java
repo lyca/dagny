@@ -510,10 +510,14 @@ public final class BuiltInFunctions {
 
     public static String requireStringOrUntyped(Sequence seq) {
         if (seq == null || seq.isEmpty()) return "";
+        if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "Expected at most one item for string argument");
+        }
         Item item = seq.head();
         if (item instanceof StringValue sv) return sv.stringValue();
         if (item instanceof AnyUriValue auv) return auv.stringValue();
         if (item instanceof UntypedAtomic ua) return ua.stringValue();
+        if (item instanceof DoeStringValue dsv) return dsv.stringValue();
         if (item instanceof XdmNode ni) return ni.stringValue();
         if (de.lyca.dagny.runtime.xdm.NumericOperations.isBackwardsCompatible()) {
             return item.stringValue();
@@ -1030,10 +1034,10 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {
-        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
             throw new XsltTypeError("XPTY0004", "First argument to fn:apply must be a function item");
         }
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arr)) {
+        if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arr)) {
             throw new XsltTypeError("XPTY0004", "Second argument to fn:apply must be an array");
         }
         if (arr.arrayLength() != fn.arity()) {

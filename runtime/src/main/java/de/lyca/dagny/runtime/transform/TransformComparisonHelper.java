@@ -42,6 +42,34 @@ public final class TransformComparisonHelper {
         return compareAtomicPair(left, right, CompareOp.EQ, true, false, null, collation);
     }
 
+    public static int compareAtomicForSort(AtomicItem left, AtomicItem right, Collation collation) {
+        if (left instanceof UntypedAtomic ua) {
+            left = StringValue.of(ua.stringValue());
+        }
+        if (right instanceof UntypedAtomic ua) {
+            right = StringValue.of(ua.stringValue());
+        }
+        if (left instanceof NumericItem ln && right instanceof NumericItem rn) {
+            boolean lNaN = NumericOperations.isNaN(ln);
+            boolean rNaN = NumericOperations.isNaN(rn);
+            if (lNaN && rNaN) return 0;
+            if (lNaN) return -1;
+            if (rNaN) return 1;
+            return NumericOperations.compare(ln, rn);
+        }
+        if (isStringCompatible(left) && isStringCompatible(right)) {
+            Collation col = collation != null ? collation : CollationRegistry.getCollation(CollationContext.getDefaultCollation());
+            return col.compare(left.stringValue(), right.stringValue());
+        }
+        if (compareAtomicPair(left, right, CompareOp.LT, true, false, null, collation)) {
+            return -1;
+        }
+        if (compareAtomicPair(left, right, CompareOp.GT, true, false, null, collation)) {
+            return 1;
+        }
+        return 0;
+    }
+
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
         Controller effective = ctrl != null ? ctrl : Controller.current();
         boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());

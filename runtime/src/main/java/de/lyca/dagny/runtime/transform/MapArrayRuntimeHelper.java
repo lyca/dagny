@@ -14,9 +14,11 @@ import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -68,25 +70,20 @@ public final class MapArrayRuntimeHelper {
         if (targetSeq == null || targetSeq.isEmpty()) {
             return Sequence.empty();
         }
+        Sequence atomKey = null;
         if (!isWildcard && keySeq != null && !keySeq.isEmpty()) {
-            SequenceIterator checkIt = keySeq.iterate();
-            while (checkIt.hasNext()) {
-                Item k = checkIt.next();
-                if (!(k instanceof AtomicItem)) {
-                    throw new XsltTypeError("XPTY0004",
-                            "Key specifier in lookup must evaluate to atomic values, got: " + k.getClass().getSimpleName());
-                }
-            }
+            atomKey = XdmCoercion.atomize(keySeq);
         }
+        final Sequence effectiveKeySeq = atomKey;
 
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = targetSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof MapItem mapItem) {
-                lookupInMap(mapItem, keySeq, isWildcard, builder);
+                lookupInMap(mapItem, effectiveKeySeq, isWildcard, builder);
             } else if (item instanceof ArrayItem arrayItem) {
-                lookupInArray(arrayItem, keySeq, isWildcard, builder);
+                lookupInArray(arrayItem, effectiveKeySeq, isWildcard, builder);
             } else {
                 throw new XsltTypeError("XPTY0004",
                         "Lookup target must be a map or an array, got: " + item.getClass().getSimpleName());
@@ -118,6 +115,9 @@ public final class MapArrayRuntimeHelper {
             SequenceIterator kit = keySeq.iterate();
             while (kit.hasNext()) {
                 Item k = kit.next();
+                if (k instanceof UntypedAtomic ua) {
+                    k = de.lyca.dagny.runtime.xdm.NodeSequence.castStringToTargetType(ua.stringValue(), "xs:integer");
+                }
                 if (!(k instanceof IntegerItem)) {
                     throw new XsltTypeError("XPTY0004",
                             "Array lookup index must be an integer, got: " + k.getClass().getSimpleName());
@@ -129,8 +129,12 @@ public final class MapArrayRuntimeHelper {
                                 "Array index out of bounds: " + idx + " (size: " + arrayItem.arrayLength() + ")");
                     }
                     builder.addSequence(arrayItem.get((int) idx));
-                } else if (k instanceof BigIntegerValue) {
-                    throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
+                } else if (k instanceof BigIntegerValue biv) {
+                    BigInteger bi = biv.asBigInteger();
+                    if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(arrayItem.arrayLength())) > 0) {
+                        throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
+                    }
+                    builder.addSequence(arrayItem.get(bi.intValueExact()));
                 }
             }
         }

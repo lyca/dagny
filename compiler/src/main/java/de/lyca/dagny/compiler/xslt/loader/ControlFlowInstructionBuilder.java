@@ -137,7 +137,14 @@ final class ControlFlowInstructionBuilder {
         String test = context.getAttribute(store, elemId, "test").trim();
         XPathNode testAst = LoaderUtils.parseXPath(test, context.xpathDefaultNamespace(), context.namespaces());
         List<XsltInstruction> body = instructionBuilder.parseInstructionList(store, elemId, context);
-        return new IfInstruction(test, testAst, body);
+        Boolean backwardsCompatible = null;
+        String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
+        if (elemVer != null && !elemVer.isEmpty()) {
+            try {
+                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+            } catch (Exception ignored) {}
+        }
+        return new IfInstruction(test, testAst, body, backwardsCompatible);
     }
 
     ChooseInstruction parseChoose(FlatNodeStore store, int elemId, ParseContext context) {

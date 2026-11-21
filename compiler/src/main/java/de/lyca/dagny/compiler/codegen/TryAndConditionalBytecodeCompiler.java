@@ -27,9 +27,16 @@ final class TryAndConditionalBytecodeCompiler {
 
     static void emitIf(CodeBuilder cob, IfInstruction ifInst, InstructionBytecodeCompiler.InstructionContext ctx) {
         XPathNode testAst = BytecodeCompiler.resolveAst(ifInst.testAst(), ifInst.test(), ctx.stylesheet());
+        if (ifInst.backwardsCompatible() != null) {
+            cob.loadConstant(ifInst.backwardsCompatible() ? 1 : 0);
+            cob.invokestatic(ctx.cdHelper(), "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+        }
         if (testAst instanceof LiteralExpr lit) {
             if (XdmCoercion.effectiveBooleanValue(lit.value())) {
                 ctx.emitInstructions(cob, ifInst.body());
+            }
+            if (ifInst.backwardsCompatible() != null) {
+                cob.invokestatic(ctx.cdHelper(), "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
             }
             return;
         }
@@ -38,6 +45,9 @@ final class TryAndConditionalBytecodeCompiler {
         cob.ifeq(endIf);
         ctx.emitInstructions(cob, ifInst.body());
         cob.labelBinding(endIf);
+        if (ifInst.backwardsCompatible() != null) {
+            cob.invokestatic(ctx.cdHelper(), "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+        }
     }
 
     static void emitChoose(CodeBuilder cob, ChooseInstruction chooseInst, InstructionBytecodeCompiler.InstructionContext ctx) {

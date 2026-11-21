@@ -74,9 +74,13 @@ final class StylesheetInstructionAnalyzer {
                 yield new ParamInstruction(pi.name(), pi.select(), sel, pi.tunnel(), pi.required(), body, pi.asType(), slot);
             }
             case LiteralResultElement lre -> analyzeLre(lre, scope, ctx, state);
-            case IfInstruction ii -> new IfInstruction(
-                    ii.test(), analyzeExpr(ii.testAst(), scope, ctx, state),
-                    analyzeInstructions(ii.body(), scope.createChildScope(), ctx, state));
+            case IfInstruction ii -> {
+                StaticContext effCtx = ii.backwardsCompatible() != null ? withBc(ctx, ii.backwardsCompatible()) : ctx;
+                yield new IfInstruction(
+                        ii.test(), analyzeExpr(ii.testAst(), scope, effCtx, state),
+                        analyzeInstructions(ii.body(), scope.createChildScope(), effCtx, state),
+                        ii.backwardsCompatible());
+            }
             case ChooseInstruction ci -> analyzeChoose(ci, scope, ctx, state);
             case ForEachInstruction fe -> analyzeForEach(fe, scope, ctx, state);
             case ForEachGroupInstruction feg -> analyzeForEachGroup(feg, scope, ctx, state);

@@ -986,8 +986,8 @@ public final class XPathParser {
         private XPathNode parseKeySpecifier(XPath31Parser.KeySpecifierContext ctx) {
             SourceLocation location = loc(ctx);
             if (ctx == null) return new LiteralExpr(StringValue.of(""), location);
-            if (ctx.NCName() != null) {
-                return new LiteralExpr(StringValue.of(ctx.NCName().getText()), location);
+            if (ctx.localPart() != null) {
+                return new LiteralExpr(StringValue.of(ctx.localPart().getText()), location);
             }
             if (ctx.IntegerLiteral() != null) {
                 return new LiteralExpr(IntegerItem.of(ctx.IntegerLiteral().getText()), location);

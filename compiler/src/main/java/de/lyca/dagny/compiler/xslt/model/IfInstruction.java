@@ -7,6 +7,10 @@ import java.util.List;
 public record IfInstruction(
         String test,
         XPathNode testAst,
-        List<XsltInstruction> body
+        List<XsltInstruction> body,
+        Boolean backwardsCompatible
 ) implements XsltInstruction {
+    public IfInstruction(String test, XPathNode testAst, List<XsltInstruction> body) {
+        this(test, testAst, body, null);
+    }
 }

@@ -207,6 +207,70 @@ public class LookupTest {
         });
     }
 
+    @Test
+    void testKeywordKeySpecifierAndSequenceLookup() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="m1" select="map { 'or': 'yes', 'and': 'both' }"/>
+                        <xsl:variable name="m2" select="map { 'or': 'second' }"/>
+                        <out>
+                            <kw><xsl:value-of select="$m1?or || '-' || $m1?and"/></kw>
+                            <seq><xsl:value-of select="($m1, $m2)?or" separator=","/></seq>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
+        String outCompiled = runTransform(ss, "<root/>");
+        assertThat(outCompiled).contains("<kw>yes-both</kw>");
+        assertThat(outCompiled).contains("<seq>yes,second</seq>");
+    }
+
+    @Test
+    void testLookupKeyAtomizationAndErrorCodes() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="arr" select="['a', 'b', 'c']"/>
+                        <xsl:variable name="m" select="map { 'k': 'val' }"/>
+                        <out>
+                            <arr-key><xsl:value-of select="$arr?([1, 3])" separator=","/></arr-key>
+                            <node-idx><xsl:value-of select="$arr?(root/idx)"/></node-idx>
+                            <node-key><xsl:value-of select="$m?(root/key)"/></node-key>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
+        String outCompiled = runTransform(ss, "<root><idx>2</idx><key>k</key></root>");
+        assertThat(outCompiled).contains("<arr-key>a,c</arr-key>");
+        assertThat(outCompiled).contains("<node-idx>b</node-idx>");
+        assertThat(outCompiled).contains("<node-key>val</node-key>");
+
+        assertError("map {'a': 1}?(map {'b': 2})", "FOTY0013");
+        assertError("[1, 2]?0", "FOAY0001");
+        assertError("[1, 2]?9999999999999", "FOAY0001");
+        assertError("'not-a-map'?()", "XPTY0004");
+    }
+
+    private void assertError(String expr, String expectedCode) {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="%s"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(expr);
+        assertThatThrownBy(() -> {
+            Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
+            runCompiled(ss);
+        }).satisfies(e -> {
+            Throwable cause = findCauseWithErrorCode(e, expectedCode);
+            assertThat(cause).as("Expected " + expectedCode + " error for " + expr).isNotNull();
+        });
+    }
+
     private void runCompiled(Stylesheet ss) throws Exception {
         runTransform(ss, "<root/>");
     }

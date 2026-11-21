@@ -269,11 +269,10 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return Sequence.empty();
+        if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new XsltTypeError("XPTY0004", "First argument to array:get must be a single array");
         }
-        int pos = (int) Math.round(toDouble(posSeq));
-        return arrayItem.get(pos);
+        return arrayItem.invoke(List.of(posSeq != null ? posSeq : Sequence.empty()));
     }
 
     public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
@@ -341,10 +340,13 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence arrayTail(Sequence arraySeq) {
-        if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            return ArrayItem.EMPTY;
+        if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
+            throw new XsltTypeError("XPTY0004", "Argument to array:tail must be a single array");
         }
-        if (arrayItem.arrayLength() <= 1) return ArrayItem.EMPTY;
+        if (arrayItem.isEmptyArray()) {
+            throw new XsltDynamicError("FOAY0001", "array:tail called on empty array");
+        }
+        if (arrayItem.arrayLength() == 1) return ArrayItem.EMPTY;
         return arrayItem.subarray(2, arrayItem.arrayLength() - 1);
     }
 

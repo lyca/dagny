@@ -302,8 +302,8 @@ public final class StringFunctions {
     }
 
     public static Sequence contains(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = BuiltInFunctions.toString(sourceSeq);
-        String sub = BuiltInFunctions.toString(subSeq);
+        String src = BuiltInFunctions.requireStringOrUntyped(sourceSeq);
+        String sub = BuiltInFunctions.requireStringOrUntyped(subSeq);
         Collation collation = resolveCollation(collationSeq);
         return BooleanValue.of(collation.contains(src, sub));
     }
@@ -313,8 +313,8 @@ public final class StringFunctions {
     }
 
     public static Sequence startsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = BuiltInFunctions.toString(sourceSeq);
-        String sub = BuiltInFunctions.toString(subSeq);
+        String src = BuiltInFunctions.requireStringOrUntyped(sourceSeq);
+        String sub = BuiltInFunctions.requireStringOrUntyped(subSeq);
         Collation collation = resolveCollation(collationSeq);
         return BooleanValue.of(collation.startsWith(src, sub));
     }
@@ -324,8 +324,8 @@ public final class StringFunctions {
     }
 
     public static Sequence endsWith(Sequence sourceSeq, Sequence subSeq, Sequence collationSeq) {
-        String src = BuiltInFunctions.toString(sourceSeq);
-        String sub = BuiltInFunctions.toString(subSeq);
+        String src = BuiltInFunctions.requireStringOrUntyped(sourceSeq);
+        String sub = BuiltInFunctions.requireStringOrUntyped(subSeq);
         Collation collation = resolveCollation(collationSeq);
         return BooleanValue.of(collation.endsWith(src, sub));
     }

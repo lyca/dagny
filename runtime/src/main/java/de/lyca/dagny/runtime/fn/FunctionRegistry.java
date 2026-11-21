@@ -127,7 +127,8 @@ public final class FunctionRegistry {
         if (ARRAY_URI.equals(u)) {
             return switch (localName) {
                 case "size" -> SequenceType.INTEGER;
-                case "put", "append", "insert-before", "remove", "subarray", "tail", "reverse", "join" -> SequenceType.ARRAY;
+                case "put", "append", "insert-before", "remove", "subarray", "tail", "reverse", "join",
+                     "filter", "for-each", "for-each-pair", "sort" -> SequenceType.ARRAY;
                 case "flatten" -> SequenceType.ITEM_STAR;
                 default -> SequenceType.ANY;
             };
@@ -418,6 +419,14 @@ public final class FunctionRegistry {
         register(ARRAY_URI, "reverse", 1, args -> BuiltInFunctions.arrayReverse(args[0]));
         register(ARRAY_URI, "join", 1, args -> BuiltInFunctions.arrayJoin(args[0]));
         register(ARRAY_URI, "flatten", 1, args -> BuiltInFunctions.arrayFlatten(args[0]));
+        register(ARRAY_URI, "filter", 2, args -> ArrayHofFunctions.filter(args[0], args[1]));
+        register(ARRAY_URI, "for-each", 2, args -> ArrayHofFunctions.forEach(args[0], args[1]));
+        register(ARRAY_URI, "for-each-pair", 3, args -> ArrayHofFunctions.forEachPair(args[0], args[1], args[2]));
+        register(ARRAY_URI, "fold-left", 3, args -> ArrayHofFunctions.foldLeft(args[0], args[1], args[2]));
+        register(ARRAY_URI, "fold-right", 3, args -> ArrayHofFunctions.foldRight(args[0], args[1], args[2]));
+        register(ARRAY_URI, "sort", 1, args -> ArrayHofFunctions.sort(args[0]));
+        register(ARRAY_URI, "sort", 2, args -> ArrayHofFunctions.sort(args[0], args[1]));
+        register(ARRAY_URI, "sort", 3, args -> ArrayHofFunctions.sort(args[0], args[1], args[2]));
 
         // Map functions
         register(MAP_URI, "merge", 1, args -> BuiltInFunctions.mapMerge(args[0]));

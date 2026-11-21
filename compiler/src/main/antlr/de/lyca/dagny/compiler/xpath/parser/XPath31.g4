@@ -412,7 +412,7 @@ unaryLookup
     ;
 
 keySpecifier
-    : NCName
+    : localPart
     | IntegerLiteral
     | parenthesizedExpr
     | STAR

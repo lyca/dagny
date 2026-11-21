@@ -182,4 +182,59 @@ public class ArrayTest {
         String res = runTransform(stylesheet, "<root/>");
         assertThat(res).contains("<out>1,2,3</out>");
     }
+
+    @Test
+    void testArrayHigherOrderFunctionsAndApply() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:array="http://www.w3.org/2005/xpath-functions/array"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="array xs">
+                    <xsl:template match="/">
+                        <xsl:variable name="nums" select="[5, 2, 4, 1, 3]"/>
+                        <xsl:variable name="filt" select="array:filter($nums, function($x) { $x gt 2 })"/>
+                        <xsl:variable name="each" select="array:for-each([1, 2, 3], function($x) { $x * 10 })"/>
+                        <xsl:variable name="pair" select="array:for-each-pair(['a', 'b'], [1, 2, 3], concat#2)"/>
+                        <xsl:variable name="fl" select="array:fold-left(['a', 'b', 'c'], 'X', concat#2)"/>
+                        <xsl:variable name="fr" select="array:fold-right(['a', 'b', 'c'], 'X', concat#2)"/>
+                        <xsl:variable name="sorted" select="array:sort($nums)"/>
+                        <xsl:variable name="sortFn" select="function-lookup(xs:QName('array:sort'), 2)"/>
+                        <xsl:variable name="sortedByLen" select="array:sort(['ccc', 'a', 'bb'], (), string-length#1)"/>
+                        <out>
+                            <filt><xsl:value-of select="$filt?*" separator=","/></filt>
+                            <each><xsl:value-of select="$each?*" separator=","/></each>
+                            <pair><xsl:value-of select="$pair?*" separator=","/></pair>
+                            <fl><xsl:value-of select="$fl"/></fl>
+                            <fr><xsl:value-of select="$fr"/></fr>
+                            <sorted><xsl:value-of select="$sorted?*" separator=","/></sorted>
+                            <sortedByLen><xsl:value-of select="$sortedByLen?*" separator=","/></sortedByLen>
+                            <sorted3><xsl:value-of select="$sortFn(['ccc', 'a', 'bb'], string-length#1)?*" separator=","/></sorted3>
+                            <applied><xsl:value-of select="apply(contains#2, ['hello', 'ell'])"/></applied>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, "<root/>");
+        assertThat(res).contains("<filt>5,4,3</filt>");
+        assertThat(res).contains("<each>10,20,30</each>");
+        assertThat(res).contains("<pair>a1,b2</pair>");
+        assertThat(res).contains("<fl>Xabc</fl>");
+        assertThat(res).contains("<fr>abcX</fr>");
+        assertThat(res).contains("<sorted>1,2,3,4,5</sorted>");
+        assertThat(res).contains("<sortedByLen>a,bb,ccc</sortedByLen>");
+        assertThat(res).contains("<sorted3>a,bb,ccc</sorted3>");
+        assertThat(res).contains("<applied>true</applied>");
+    }
+
+    @Test
+    void testArrayAndApplyTypeAndBoundsErrors() {
+        assertTransformError("array:get([1, 2], 0)", "FOAY0001");
+        assertTransformError("array:get((), 1)", "XPTY0004");
+        assertTransformError("array:tail([])", "FOAY0001");
+        assertTransformError("array:tail(())", "XPTY0004");
+        assertTransformError("apply((abs#1, abs#1), [1])", "XPTY0004");
+        assertTransformError("apply(abs#1, [1, 2])", "FOAP0001");
+        assertTransformError("array:for-each-pair([1, 2], [1, 2], contains#2)", "XPTY0004");
+    }
 }
