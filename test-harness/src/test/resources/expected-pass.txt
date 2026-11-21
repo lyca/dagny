@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-20T23:11:31.821740192Z
-# Total passing test cases: 10508
+# Generated: 2026-11-21T02:41:51.441087678Z
+# Total passing test cases: 10519
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -1497,6 +1497,7 @@ core-function-078
 core-function-079
 core-function-080
 core-function-081
+core-function-082
 core-function-083
 core-function-084
 core-function-085
@@ -2521,6 +2522,7 @@ expression-1401
 expression-1501
 expression-1601
 expression-1701
+expression-1702
 expression-1801
 expression-2001
 expression-2101
@@ -3739,6 +3741,7 @@ math-3401
 math-3402
 math-3501
 math-3601
+math-3701
 math-3801
 math-3901
 merge-001
@@ -6713,6 +6716,7 @@ select-2002
 select-2003
 select-2004
 select-2006
+select-2007
 select-2008
 select-2009
 select-2010
@@ -6954,6 +6958,7 @@ sequence-1003
 sequence-1004
 sequence-1005
 sequence-1101
+sequence-1201
 sequence-1202
 sequence-1203
 sequence-1204
@@ -9876,6 +9881,7 @@ type-0127
 type-0128
 type-0129
 type-0130
+type-0131
 type-0132
 type-0133
 type-0134
@@ -9884,10 +9890,12 @@ type-0136
 type-0137
 type-0138
 type-0139
+type-0140
 type-0141
 type-0142
 type-0143
 type-0144
+type-0150
 type-0151
 type-0152
 type-0153
@@ -9900,6 +9908,9 @@ type-0162
 type-0163
 type-0164
 type-0165
+type-0166
+type-0167
+type-0168b
 type-0169
 type-0170
 type-0171
