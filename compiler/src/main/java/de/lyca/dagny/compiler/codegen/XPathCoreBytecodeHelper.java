@@ -40,14 +40,28 @@ final class XPathCoreBytecodeHelper {
     static boolean emitLiteral(CodeBuilder cob, AtomicItem val) {
         if (val instanceof StringValue sv) {
             cob.loadConstant(sv.value());
-            cob.invokestatic(XPathBytecodeCompiler.CD_STRING_VALUE, "of",
-                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_STRING_VALUE, ConstantDescs.CD_String));
+            if (sv.schemaTypeName() != null) {
+                cob.loadConstant(sv.schemaTypeName());
+                cob.invokestatic(XPathBytecodeCompiler.CD_STRING_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_STRING_VALUE,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(XPathBytecodeCompiler.CD_STRING_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_STRING_VALUE, ConstantDescs.CD_String));
+            }
             return true;
         }
         if (val instanceof IntegerValue iv) {
             cob.loadConstant(iv.asLong());
-            cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of",
-                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_INTEGER_VALUE, ConstantDescs.CD_long));
+            if (iv.schemaTypeName() != null) {
+                cob.loadConstant(iv.schemaTypeName());
+                cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_INTEGER_VALUE,
+                                ConstantDescs.CD_long, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_INTEGER_VALUE, ConstantDescs.CD_long));
+            }
             return true;
         }
         if (val instanceof DoubleValue dv) {

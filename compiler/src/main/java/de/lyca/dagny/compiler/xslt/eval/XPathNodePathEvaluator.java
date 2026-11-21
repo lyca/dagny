@@ -33,8 +33,6 @@ final class XPathNodePathEvaluator {
         }
         if (ctx.contextItem() instanceof StreamedNodeItem sni) {
             return XPathEvaluator.evalStreamedPath(sni, List.of(step), ctx);
-        } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
-            return XPathEvaluator.evalStreamedPath(ctx.controller().currentStreamedNode(), List.of(step), ctx);
         }
         NodeStore store;
         int nodeId;
@@ -44,6 +42,8 @@ final class XPathNodePathEvaluator {
         } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
             store = ctx.store();
             nodeId = ctx.contextNode();
+        } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
+            return XPathEvaluator.evalStreamedPath(ctx.controller().currentStreamedNode(), List.of(step), ctx);
         } else {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for axis step");
         }

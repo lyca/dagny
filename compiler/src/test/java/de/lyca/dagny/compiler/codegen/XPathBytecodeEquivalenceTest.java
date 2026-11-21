@@ -687,4 +687,18 @@ class XPathBytecodeEquivalenceTest {
     void testHigherOrderFunctionsEquivalence(String expr) throws Throwable {
         assertResolvedEquivalent(expr);
     }
+
+    @Test
+    @DisplayName("Constant-folded derived atomic literals preserve schemaTypeName in bytecode")
+    void testTypedLiteralPreservesSchemaSubtypeInBytecode() throws Throwable {
+        var folder = new de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder();
+        var longExpr = folder.fold(XPathParser.parse("Q{http://www.w3.org/2001/XMLSchema}long(5) instance of xs:long"));
+        var normExpr = folder.fold(XPathParser.parse("Q{http://www.w3.org/2001/XMLSchema}normalizedString('abc') instance of xs:normalizedString"));
+        assertSequencesEqual(evalInterpreter(longExpr, store, rootElem),
+                evalBytecode(longExpr, store, rootElem), "xs:long(5) instance of xs:long");
+        assertThat(evalBytecode(longExpr, store, rootElem).head().stringValue()).isEqualTo("true");
+        assertSequencesEqual(evalInterpreter(normExpr, store, rootElem),
+                evalBytecode(normExpr, store, rootElem), "xs:normalizedString('abc') instance of xs:normalizedString");
+        assertThat(evalBytecode(normExpr, store, rootElem).head().stringValue()).isEqualTo("true");
+    }
 }
