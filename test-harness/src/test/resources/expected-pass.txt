@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-21T02:41:51.441087678Z
-# Total passing test cases: 10519
+# Generated: 2026-11-21T12:16:26.320206766Z
+# Total passing test cases: 10581
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -198,6 +198,7 @@ accumulator-088
 accumulator-089
 accumulator-090
 accumulator-091
+analyze-string-001
 analyze-string-002
 analyze-string-003
 analyze-string-005
@@ -206,6 +207,7 @@ analyze-string-007
 analyze-string-008
 analyze-string-012
 analyze-string-033
+analyze-string-034
 analyze-string-035
 analyze-string-036
 analyze-string-037
@@ -228,6 +230,7 @@ analyze-string-073
 analyze-string-074
 analyze-string-075
 analyze-string-076
+analyze-string-077
 analyze-string-078
 analyze-string-079
 analyze-string-080
@@ -237,6 +240,7 @@ analyze-string-083
 analyze-string-084
 analyze-string-085
 analyze-string-090b
+analyze-string-091b
 analyze-string-092
 analyze-string-093
 analyze-string-094
@@ -700,14 +704,24 @@ axes-199
 axes-200
 axes-201
 axes-202
+backwards-001
+backwards-002
+backwards-003
+backwards-004
+backwards-005
+backwards-006
+backwards-007
+backwards-008
 backwards-009
 backwards-010
 backwards-011
 backwards-012
+backwards-013
 backwards-014
 backwards-015
 backwards-016
 backwards-017
+backwards-018
 backwards-019
 backwards-019b
 backwards-020
@@ -717,6 +731,7 @@ backwards-023
 backwards-024
 backwards-025
 backwards-026
+backwards-027
 backwards-028
 backwards-029
 backwards-030
@@ -725,6 +740,8 @@ backwards-032
 backwards-033
 backwards-034
 backwards-035
+backwards-036
+backwards-037
 backwards-038
 backwards-039
 backwards-040
@@ -4599,6 +4616,12 @@ on-empty-106b
 on-empty-106c
 on-empty-106d
 on-empty-106e
+on-empty-107
+on-empty-107a
+on-empty-107b
+on-empty-107c
+on-empty-107d
+on-empty-107e
 on-empty-108
 on-empty-108a
 on-empty-108b
@@ -4612,8 +4635,12 @@ on-empty-109d
 on-empty-110
 on-empty-111
 on-empty-112
+on-empty-113a
+on-empty-113b
+on-empty-114a
 on-empty-114b
 on-empty-115a
+on-empty-115b
 on-empty-115c
 on-empty-115d
 on-empty-115e
@@ -4800,6 +4827,10 @@ output-0205
 output-0206
 output-0207
 output-0208
+output-0209
+output-0210
+output-0211
+output-0212
 output-0213
 output-0214
 output-0215
@@ -4808,12 +4839,15 @@ output-0217
 output-0218
 output-0219
 output-0220
+output-0221
 output-0222
 output-0223
 output-0224
+output-0225
 output-0226
 output-0227
 output-0228
+output-0229
 output-0230
 output-0231
 output-0232
@@ -4838,6 +4872,8 @@ output-0310
 output-0311
 output-0501
 output-0601
+output-0602a
+output-0602b
 output-0602c
 output-0603a
 output-0603b
@@ -4845,13 +4881,26 @@ output-0603c
 output-0604
 output-0701
 output-0702
+output-0703
 output-0704
 output-0705
+output-0706
+output-0706a
+output-0707
 output-0708
+output-0709
 output-0710
 output-0711
 output-0712
 output-0714
+output-0715
+output-0716
+output-0717
+output-0718
+output-0719
+output-0720
+output-0721
+output-0722
 output-0723
 output-0724
 output-0725
@@ -5308,6 +5357,9 @@ position-8101
 position-8201
 position-8202
 position-8301
+predicate-001
+predicate-002
+predicate-003
 predicate-004
 predicate-005
 predicate-006
@@ -5508,6 +5560,7 @@ regex-classes-107
 regex-classes-108
 regex-classes-109
 regex-classes-110
+regex-classes-111
 regex-classes-112
 regex-classes-113
 regex-classes-114
@@ -6656,11 +6709,16 @@ result-document-1205
 result-document-1206
 result-document-1301
 result-document-1401
+result-document-1402
 result-document-1403
 result-document-1404
 result-document-1405
+result-document-1406
+result-document-1407
 result-document-1408
 result-document-1409
+result-document-1410
+result-document-1411
 result-document-1501
 result-document-1502
 root-0101
@@ -6823,6 +6881,7 @@ select-6901
 select-7001
 select-7101
 select-7201
+select-7301
 select-7401
 select-7502b
 seqtor-001
@@ -6914,6 +6973,7 @@ sequence-0115
 sequence-0116
 sequence-0117
 sequence-0118
+sequence-0119
 sequence-0120
 sequence-0121
 sequence-0123
@@ -10047,6 +10107,7 @@ use-when-0218
 use-when-0219
 use-when-0220
 use-when-0221
+use-when-0222
 use-when-0223
 use-when-0224
 use-when-0225
@@ -10509,6 +10570,7 @@ xsl-document-0605
 xsl-document-0606
 xsl-document-0701
 xsl-document-0801
+xslt-compat-001
 xslt-compat-002
 xslt-compat-003
 xslt-compat-004

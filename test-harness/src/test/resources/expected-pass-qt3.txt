@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-21T02:45:15.766936884Z
-# Total passing test cases: 19293
+# Generated: 2026-11-21T12:20:06.500288225Z
+# Total passing test cases: 19329
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -2570,7 +2570,9 @@ K-LowerCaseFunc-1
 K-LowerCaseFunc-2
 K-LowerCaseFunc-3
 K-LowerCaseFunc-4
+K-MatchesFunc-1
 K-MatchesFunc-2
+K-MatchesFunc-3
 K-MatchesFunc-4
 K-MatchesFunc-5
 K-MatchesFunc-6
@@ -3238,6 +3240,8 @@ K-RangeExpr-7
 K-RangeExpr-8
 K-RangeExpr-9
 K-ReplaceFunc-1
+K-ReplaceFunc-2
+K-ReplaceFunc-3
 K-ReplaceFunc-4
 K-ReplaceFunc-5
 K-ReplaceFunc-6
@@ -5965,6 +5969,7 @@ K2-Literals-8
 K2-Literals-9
 K2-LogicExpr-1
 K2-LogicExpr-2
+K2-MatchesFunc-1
 K2-MatchesFunc-10
 K2-MatchesFunc-11
 K2-MatchesFunc-12
@@ -5973,7 +5978,12 @@ K2-MatchesFunc-14
 K2-MatchesFunc-15
 K2-MatchesFunc-16
 K2-MatchesFunc-17
+K2-MatchesFunc-2
+K2-MatchesFunc-3
+K2-MatchesFunc-4
 K2-MatchesFunc-5
+K2-MatchesFunc-6
+K2-MatchesFunc-7
 K2-MatchesFunc-8
 K2-MatchesFunc-9
 K2-NameTest-1
@@ -7701,6 +7711,7 @@ boolean-014
 caselessmatch01
 caselessmatch02
 caselessmatch03
+caselessmatch04
 caselessmatch05
 caselessmatch06
 caselessmatch07
@@ -7710,6 +7721,8 @@ caselessmatch10
 caselessmatch11
 caselessmatch12
 caselessmatch13
+caselessmatch14
+caselessmatch15
 cast-derived-1
 cast-derived-10
 cast-derived-11
@@ -8228,6 +8241,10 @@ cbcl-fn-remove-002
 cbcl-fn-remove-003
 cbcl-fn-remove-004
 cbcl-fn-replace-001
+cbcl-fn-replace-002
+cbcl-fn-replace-003
+cbcl-fn-replace-004
+cbcl-fn-replace-005
 cbcl-fn-resolve-uri-001
 cbcl-fn-tokenize-001
 cbcl-fn-tokenize-002
@@ -11226,6 +11243,8 @@ fn-matches-33
 fn-matches-34
 fn-matches-35
 fn-matches-36
+fn-matches-37
+fn-matches-38
 fn-matches-39
 fn-matches-4
 fn-matches-40
@@ -11233,6 +11252,7 @@ fn-matches-41
 fn-matches-42
 fn-matches-43
 fn-matches-44
+fn-matches-45
 fn-matches-46
 fn-matches-47
 fn-matches-48
@@ -11250,6 +11270,8 @@ fn-matches2args-5
 fn-matchesErr-1
 fn-matchesErr-2
 fn-matchesErr-3
+fn-matchesErr-4
+fn-matchesErr-5
 fn-max-1
 fn-max-11
 fn-max-12
@@ -12143,6 +12165,7 @@ fn-replace-31
 fn-replace-32
 fn-replace-33
 fn-replace-34
+fn-replace-35
 fn-replace-36
 fn-replace-37
 fn-replace-38
@@ -12151,12 +12174,14 @@ fn-replace-4
 fn-replace-40
 fn-replace-41
 fn-replace-42
+fn-replace-43
 fn-replace-44
 fn-replace-45
 fn-replace-46
 fn-replace-47
 fn-replace-48
 fn-replace-5
+fn-replace-6
 fn-replace-7
 fn-replace-8
 fn-replace-9
@@ -12997,8 +13022,11 @@ fn-tokenize-30
 fn-tokenize-31
 fn-tokenize-32
 fn-tokenize-33
+fn-tokenize-34
 fn-tokenize-35
+fn-tokenize-36
 fn-tokenize-37
+fn-tokenize-38
 fn-tokenize-39
 fn-tokenize-4
 fn-tokenize-40
@@ -13012,6 +13040,7 @@ fn-tokenize-47
 fn-tokenize-48
 fn-tokenize-49
 fn-tokenize-5
+fn-tokenize-50
 fn-tokenize-51
 fn-tokenize-52
 fn-tokenize-7
@@ -19024,6 +19053,13 @@ re00993
 re00994
 re00995
 re00996
+re00997
+re00998
+re00999
+re01000
+re01001
+re01002
+re01003
 reverse-001
 reverse-002
 reverse-003
