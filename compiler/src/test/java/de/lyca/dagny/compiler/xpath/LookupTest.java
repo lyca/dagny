@@ -254,9 +254,112 @@ public class LookupTest {
         assertError("'not-a-map'?()", "XPTY0004");
     }
 
+    @Test
+    void testUnaryLookupComprehensiveSemantics() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <xsl:variable name="arrays" select="(['a', 'b', 'c'], ['b', 'c', 'd'], ['e', 'f', 'b'])"/>
+                        <xsl:variable name="idx" select="1"/>
+                        <xsl:variable name="maps" select="(map { 1: 'one', 'b-1': 'hyp' }, map { 1: 'two', 'b-1': 'hit' })"/>
+                        <xsl:variable name="fnMap" as="function(*)" select="map { 'ok': 'typed-fn' }"/>
+                        <xsl:variable name="fnArr" as="function(xs:integer) as item()*" select="['p', 'q']"/>
+                        <xsl:variable name="optInt" as="xs:integer?" select="()"/>
+                        <out>
+                            <arr-pred><xsl:value-of select="$arrays[?($idx) = 'b']?*"/></arr-pred>
+                            <arr-lead-zero><xsl:value-of select="$arrays[?001 = 'e']?3"/></arr-lead-zero>
+                            <map-comment><xsl:value-of select="$maps[? (: c :) b-1 = 'hit']?1"/></map-comment>
+                            <nested-map-bang><xsl:value-of select="[['x', 'y'], ['z', 'w']]?* ! ?2" separator=","/></nested-map-bang>
+                            <fn-call-from-map><xsl:value-of select="map { 'f': function($x) { $x * 3 } }?f(7)"/></fn-call-from-map>
+                            <dup-order><xsl:value-of select="map { 'a': 1, 'b': 2 }?('b', 'a', 'b')" separator=","/></dup-order>
+                            <mixed-seq><xsl:value-of select="(map { 'a': 1 }, ['first'])?1"/></mixed-seq>
+                            <typed-fn-map><xsl:value-of select="$fnMap?ok"/></typed-fn-map>
+                            <typed-fn-arr><xsl:value-of select="$fnArr?2"/></typed-fn-arr>
+                            <opt-target><xsl:value-of select="$optInt?a"/></opt-target>
+                            <partial-arg><xsl:value-of select="(['abc'], ['def'])[contains(?1, ?)('e')]?1"/></partial-arg>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
+        String outCompiled = runTransform(ss, "<root/>");
+        assertThat(outCompiled).contains("<arr-pred>b c d</arr-pred>");
+        assertThat(outCompiled).contains("<arr-lead-zero>b</arr-lead-zero>");
+        assertThat(outCompiled).contains("<map-comment>two</map-comment>");
+        assertThat(outCompiled).contains("<nested-map-bang>y,w</nested-map-bang>");
+        assertThat(outCompiled).contains("<fn-call-from-map>21</fn-call-from-map>");
+        assertThat(outCompiled).contains("<dup-order>2,1,2</dup-order>");
+        assertThat(outCompiled).contains("<mixed-seq>first</mixed-seq>");
+        assertThat(outCompiled).contains("<typed-fn-map>typed-fn</typed-fn-map>");
+        assertThat(outCompiled).contains("<typed-fn-arr>q</typed-fn-arr>");
+        assertThat(outCompiled).contains("<opt-target></opt-target>");
+        assertThat(outCompiled).contains("<partial-arg>def</partial-arg>");
+    }
+
+    @Test
+    void testUnaryLookupFocusIsolationAndErrors() {
+        assertError("(map { 'a': 1 })/?a", "XPTY0019");
+        assertError("/?a", "XPTY0004");
+        assertError("(map { 'a': 1 }) ! /root", "XPTY0020");
+        assertError("['a', 'b']?(xs:untypedAtomic('bad'))", "FORG0001");
+        assertError("map { 'a': 1 }?([true#0])", "FOTY0013");
+
+        assertThatThrownBy(() -> {
+            String xslt = """
+                    <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                        <xsl:template match="/">
+                            <out><xsl:value-of select="['a', 'b']?(root/bad)"/></out>
+                        </xsl:template>
+                    </xsl:stylesheet>
+                    """;
+            Stylesheet ss = new XsltLoader().load(new StringReader(xslt));
+            runTransform(ss, "<root><bad>bad</bad></root>");
+        }).satisfies(e -> assertThat(findCauseWithErrorCode(e, "FORG0001")).isNotNull());
+
+        assertThatThrownBy(() -> XPathParser.parse("?1.0"))
+                .hasMessageContaining("XPST0003");
+        assertThatThrownBy(() -> XPathParser.parse("?-1"))
+                .hasMessageContaining("XPST0003");
+
+        String fnFocusXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:f="urn:test">
+                    <xsl:function name="f:read-key">
+                        <xsl:sequence select="?a"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <xsl:for-each select="map { 'a': 1 }">
+                            <out><xsl:value-of select="f:read-key()"/></out>
+                        </xsl:for-each>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> {
+            Stylesheet ss = new XsltLoader().load(new StringReader(fnFocusXslt));
+            runCompiled(ss);
+        }).satisfies(e -> assertThat(findCauseWithErrorCode(e, "XPDY0002")).isNotNull());
+
+        String inlineFnFocusXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:for-each select="map { 'a': 1 }">
+                            <xsl:variable name="fn" select="function() { ?a }"/>
+                            <out><xsl:value-of select="$fn()"/></out>
+                        </xsl:for-each>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThatThrownBy(() -> {
+            Stylesheet ss = new XsltLoader().load(new StringReader(inlineFnFocusXslt));
+            runCompiled(ss);
+        }).satisfies(e -> assertThat(findCauseWithErrorCode(e, "XPDY0002")).isNotNull());
+    }
+
     private void assertError(String expr, String expectedCode) {
         String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
                     <xsl:template match="/">
                         <out><xsl:value-of select="%s"/></out>
                     </xsl:template>

@@ -578,7 +578,12 @@ class XPathBytecodeEquivalenceTest {
             "([1, 2], [3, 4])?2",
             "(map { 'a': 1, 'b': 2 })?*",
             "(map { 'a': 1 }, map { 'a': 2 }) ! ?a",
-            "(nonexistent)?(1 idiv 0)"
+            "(nonexistent)?(1 idiv 0)",
+            "([10, 20], [30, 40])[?2 = 40]?1",
+            "(map { 'a': 1 }, map { 'a': 2 })[?a = 2]?a",
+            "(map { 'a': 10, 'b': 20 }) ! ?('b', 'a')",
+            "([['x', 'y'], ['z', 'w']]?*) ! ?2",
+            "(map { 'k': [100, 200] })?k?2"
     })
     @DisplayName("Arrow, simple map, map/array constructors, and lookup expressions match interpreter")
     void testMapArrayArrowLookupEquivalence(String expr) throws Throwable {
@@ -602,6 +607,8 @@ class XPathBytecodeEquivalenceTest {
                 .hasMessageContaining("XPTY0019");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("item/(., 1)"), store, rootElem))
                 .hasMessageContaining("XPTY0018");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("/?a"), store, rootElem))
+                .hasMessageContaining("XPTY0004");
     }
 
     // --- Context-Dependent & XSLT Built-in Functions (Step 8.3) ---

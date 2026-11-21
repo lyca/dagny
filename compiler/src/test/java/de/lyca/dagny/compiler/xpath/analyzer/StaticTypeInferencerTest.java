@@ -194,6 +194,10 @@ class StaticTypeInferencerTest {
     void testLookupOnNonMapOrArrayThrowsXPTY0004() {
         TypeError err = assertThrows(TypeError.class, () -> parseAndInfer("'hello'?key"));
         assertEquals("XPTY0004", err.errorCode());
+
+        assertThat(parseAndInfer("(function($f as function(*)) { $f?a })(map { 'a': 1 })").staticType()).isNotNull();
+        assertThat(parseAndInfer("(function($f as function(xs:integer) as item()*) { $f?2 })([10, 20])").staticType()).isNotNull();
+        assertThat(parseAndInfer("(function($x as xs:integer?) { $x?a })(())").staticType()).isNotNull();
     }
 
     // --- Path Expressions & Early XPTY0019 ---

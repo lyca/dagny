@@ -772,7 +772,11 @@ public final class StaticTypeInferencer {
     }
 
     public static boolean isStaticallyNonMapOrArray(SequenceType st) {
-        if (st == null || st.occurrence() == Occurrence.EMPTY) return false;
+        if (st == null || st.occurrence() == Occurrence.EMPTY
+                || st.occurrence() == Occurrence.ZERO_OR_ONE
+                || st.occurrence() == Occurrence.ZERO_OR_MORE) {
+            return false;
+        }
         ItemType it = st.itemType();
         if (it == null || it instanceof AnyItemType) return false;
         return it instanceof AtomicItemType
@@ -784,8 +788,7 @@ public final class StaticTypeInferencer {
                 || it instanceof PiTest
                 || it instanceof DocumentTest
                 || it instanceof NamespaceNodeTest
-                || it instanceof FunctionTest
-                || it instanceof TypedFunctionTest;
+                || (it instanceof TypedFunctionTest tft && tft.paramTypes().size() != 1);
     }
 
     public static boolean isStaticallyIncompatibleArithmetic(SequenceType st) {

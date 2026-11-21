@@ -105,7 +105,9 @@ final class XPathAstAnalysis {
             }
             case LookupExpr l -> needsIterationPush(l.target(), hasPool) || needsIterationPush(l.keySpecifier(), hasPool);
             case SimpleMapExpr s -> needsIterationPush(s.left(), hasPool);
-            case PathExpr _, StepExpr _, FilterExpr _ -> false;
+            case PathExpr p -> needsIterationPush(p.initialExpr(), hasPool);
+            case FilterExpr f -> needsIterationPush(f.expr(), hasPool);
+            case StepExpr _ -> false;
             case LiteralExpr _, VariableRefExpr _, ContextItemExpr _, EmptySequenceExpr _ -> false;
             default -> true;
         };

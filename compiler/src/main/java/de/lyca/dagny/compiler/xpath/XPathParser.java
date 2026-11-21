@@ -624,41 +624,36 @@ public final class XPathParser {
 
             XPathNode rel = visit(ctx.relativePathExpr());
             List<StepExpr> steps = new ArrayList<>();
-            XPathNode initialExpr = null;
 
             if (ctx.SLASH_SLASH() != null) {
                 steps.add(new StepExpr(Axis.DESCENDANT_OR_SELF, new KindTest(NodeKind.ANY), List.of(), location));
             }
 
+            return prependRootSteps(isAbsolute, steps, rel, location);
+        }
+
+        private static XPathNode prependRootSteps(boolean isAbsolute, List<StepExpr> steps, XPathNode rel, SourceLocation location) {
             if (rel instanceof StepExpr step) {
-                steps.add(step);
-                return new PathExpr(isAbsolute, steps, location);
+                List<StepExpr> merged = new ArrayList<>(steps);
+                merged.add(step);
+                return new PathExpr(isAbsolute, merged, location);
             }
-            if (rel instanceof PathExpr path) {
-                initialExpr = path.initialExpr();
-                steps.addAll(path.steps());
-                return new PathExpr(isAbsolute, initialExpr, steps, location);
+            if (rel instanceof PathExpr path && ((!isAbsolute && steps.isEmpty()) || (!path.isAbsolute() && path.initialExpr() == null))) {
+                List<StepExpr> merged = new ArrayList<>(steps);
+                merged.addAll(path.steps());
+                return new PathExpr(isAbsolute, path.initialExpr(), merged, location);
             }
-            if (rel instanceof de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr mapExpr) {
-                XPathNode left = mapExpr.left();
-                XPathNode newLeft;
-                if (left instanceof StepExpr s) {
-                    List<StepExpr> leftSteps = new ArrayList<>(steps);
-                    leftSteps.add(s);
-                    newLeft = new PathExpr(isAbsolute, leftSteps, location);
-                } else if (left instanceof PathExpr p) {
-                    List<StepExpr> leftSteps = new ArrayList<>(steps);
-                    leftSteps.addAll(p.steps());
-                    newLeft = new PathExpr(isAbsolute, p.initialExpr(), leftSteps, location);
-                } else {
-                    newLeft = isAbsolute || !steps.isEmpty() ? new PathExpr(isAbsolute, left, steps, location) : left;
+            if (rel instanceof SimpleMapExpr mapExpr && mapExpr.isSlash()) {
+                if (!isAbsolute && steps.isEmpty()) {
+                    return mapExpr;
                 }
-                return new de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr(newLeft, mapExpr.right(), mapExpr.isSlash(), location);
+                XPathNode newLeft = prependRootSteps(isAbsolute, steps, mapExpr.left(), location);
+                return new SimpleMapExpr(newLeft, mapExpr.right(), true, location);
             }
-            if (isAbsolute || !steps.isEmpty()) {
-                return new PathExpr(isAbsolute, rel, steps, location);
+            if (!isAbsolute && steps.isEmpty()) {
+                return rel;
             }
-            return rel;
+            return new SimpleMapExpr(new PathExpr(isAbsolute, steps, location), rel, true, location);
         }
 
         @Override

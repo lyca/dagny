@@ -83,12 +83,14 @@ public final class TransformFunctionHelper {
         }
         ctrl.enterFocusReset();
         ctrl.pushStreamContextBarrier();
+        ctrl.pushIteration(0, 0, null);
         ctrl.pushCurrentItemBarrier();
         return prevDynamicEvaluation;
     }
 
     public static void exitFunction(Controller ctrl, boolean prevDynamicEvaluation, boolean hasPackage) {
         ctrl.popPinnedCurrent();
+        ctrl.popIteration();
         ctrl.popStreamContextBarrier();
         ctrl.exitFocusReset();
         if (hasPackage) {
