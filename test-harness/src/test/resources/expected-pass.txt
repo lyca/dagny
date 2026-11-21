@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-21T21:02:03.154276965Z
-# Total passing test cases: 10764
+# Generated: 2026-11-21T22:45:08.680779205Z
+# Total passing test cases: 10765
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -8845,6 +8845,7 @@ stream-014
 stream-200
 stream-201
 stream-202
+stream-203
 stream-204
 stream-205
 stream-206
