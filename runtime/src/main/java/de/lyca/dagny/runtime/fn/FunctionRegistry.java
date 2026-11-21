@@ -111,6 +111,7 @@ public final class FunctionRegistry {
                 case "anyURI" -> SequenceType.ANY_URI_OPTIONAL;
                 case "QName" -> SequenceType.QNAME_OPTIONAL;
                 case "untypedAtomic" -> new SequenceType(AtomicItemType.UNTYPED_ATOMIC, Occurrence.ZERO_OR_ONE);
+                case "error" -> SequenceType.ERROR_OPTIONAL;
                 default -> SequenceType.ANY_ATOMIC_TYPE_OPTIONAL;
             };
         }

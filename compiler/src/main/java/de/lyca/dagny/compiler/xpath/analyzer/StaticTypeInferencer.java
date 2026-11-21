@@ -961,6 +961,7 @@ public final class StaticTypeInferencer {
             case "anyURI" -> AtomicItemType.ANY_URI;
             case "QName" -> AtomicItemType.QNAME;
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
+            case "error" -> AtomicItemType.ERROR;
             default -> AtomicItemType.ANY_ATOMIC_TYPE;
         };
         return new SequenceType(itemType, occ);

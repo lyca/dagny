@@ -71,6 +71,8 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
     public static final SequenceType ANY_ATOMIC_TYPE = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.EXACTLY_ONE);
     public static final SequenceType ANY_ATOMIC_TYPE_STAR = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.ZERO_OR_MORE);
     public static final SequenceType ANY_ATOMIC_TYPE_OPTIONAL = new SequenceType(AtomicItemType.ANY_ATOMIC_TYPE, Occurrence.ZERO_OR_ONE);
+    public static final SequenceType ERROR = new SequenceType(AtomicItemType.ERROR, Occurrence.EXACTLY_ONE);
+    public static final SequenceType ERROR_OPTIONAL = new SequenceType(AtomicItemType.ERROR, Occurrence.ZERO_OR_ONE);
 
     public static final SequenceType ELEMENT_STAR = new SequenceType(ElementTest.ANY, Occurrence.ZERO_OR_MORE);
     public static final SequenceType ATTRIBUTE_STAR = new SequenceType(AttributeTest.ANY, Occurrence.ZERO_OR_MORE);
@@ -98,8 +100,8 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
         if (this.occurrence == Occurrence.EMPTY) {
             return other.allowsEmpty();
         }
-        if (this.itemType == AtomicItemType.ERROR && this.allowsEmpty() && other.occurrence == Occurrence.EMPTY) {
-            return true;
+        if (this.itemType == AtomicItemType.ERROR && this.allowsEmpty()) {
+            return other.allowsEmpty();
         }
         if (!this.occurrence.isSubtypeOf(other.occurrence)) {
             return false;

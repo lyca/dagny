@@ -80,6 +80,7 @@ public final class XsCastHelper {
     public static boolean isValidConstructorType(String localName) {
         return KNOWN_CAST_ATOMIC_TYPES.contains(localName)
                 || "numeric".equals(localName)
+                || "error".equals(localName)
                 || "NMTOKENS".equals(localName)
                 || "IDREFS".equals(localName)
                 || "ENTITIES".equals(localName);
@@ -95,7 +96,7 @@ public final class XsCastHelper {
             throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + targetType);
         }
         boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
-        if (!"numeric".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
+        if (!"numeric".equals(clean) && !"error".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
             throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
         }
         Sequence atomized = XdmCoercion.atomize(seq);
@@ -121,7 +122,7 @@ public final class XsCastHelper {
             throw new XsltStaticError("XPST0080", "Target type of castable cannot be " + targetType);
         }
         boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
-        if (!"numeric".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
+        if (!"numeric".equals(clean) && !"error".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
             throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
         }
         Sequence atomized;
@@ -156,6 +157,9 @@ public final class XsCastHelper {
 
     public static AtomicItem castAtomicItem(AtomicItem item, String targetType, Map<String, String> namespaces) {
         String clean = stripXsPrefix(targetType);
+        if ("error".equals(clean)) {
+            throw new XsltDynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
+        }
         if ("numeric".equals(clean)) {
             return XdmCoercion.castToNumeric(item);
         }

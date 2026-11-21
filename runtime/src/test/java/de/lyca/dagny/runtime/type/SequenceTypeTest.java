@@ -4,7 +4,10 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -115,5 +118,43 @@ class SequenceTypeTest {
         assertThatThrownBy(() -> emptyNodeSeq.atomize(integerPlus))
                 .isInstanceOf(XsltTypeError.class)
                 .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+    }
+
+    @Test
+    void testXsErrorTypeAndConstructorSemantics() {
+        assertThat(SequenceType.ERROR.matches(Sequence.empty())).isFalse();
+        assertThat(SequenceType.ERROR.matches(StringValue.of("x"))).isFalse();
+        assertThat(SequenceType.ERROR_OPTIONAL.matches(Sequence.empty())).isTrue();
+        assertThat(SequenceType.ERROR_OPTIONAL.matches(IntegerValue.of(1))).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:error*").matches(Sequence.empty())).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:error+").matches(Sequence.empty())).isFalse();
+
+        assertThat(SequenceType.ERROR_OPTIONAL.isSubtypeOf(SequenceType.EMPTY)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:error*").isSubtypeOf(SequenceType.EMPTY)).isTrue();
+        assertThat(SequenceType.ERROR.isSubtypeOf(SequenceType.EMPTY)).isFalse();
+
+        assertThat(XsCastHelper.castSequence(Sequence.empty(), "xs:error", true, null).isEmpty()).isTrue();
+        assertThatThrownBy(() -> XsCastHelper.castSequence(Sequence.empty(), "xs:error", false, null))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("XPTY0004"));
+        assertThatThrownBy(() -> XsCastHelper.castSequence(StringValue.of("abc"), "xs:error", true, null))
+                .isInstanceOf(XsltDynamicError.class)
+                .satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("FORG0001"));
+
+        assertThat(XsCastHelper.castableSequence(Sequence.empty(), "xs:error", true, null)).isTrue();
+        assertThat(XsCastHelper.castableSequence(Sequence.empty(), "xs:error", false, null)).isFalse();
+        assertThat(XsCastHelper.castableSequence(IntegerValue.of(1), "xs:error", true, null)).isFalse();
+
+        FunctionItem fnRef = FunctionLookupRuntimeHelper.resolveNamedRef(null, null, NodeStore.NULL_NODE, "xs:error", 1, null);
+        assertThat(fnRef.arity()).isEqualTo(1);
+        assertThat(fnRef.parameterTypes()).containsExactly(SequenceType.ANY_ATOMIC_TYPE_OPTIONAL);
+        assertThat(fnRef.returnType()).isEqualTo(SequenceType.ERROR_OPTIONAL);
+        assertThat(SequenceTypeParser.parse("function(xs:anyAtomicType?) as xs:error?").matches(fnRef)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(xs:string) as empty-sequence()").matches(fnRef)).isTrue();
+
+        Sequence lookedUp = FunctionLookupRuntimeHelper.lookup(null, null, NodeStore.NULL_NODE,
+                QNameValue.of("xs", FunctionRegistry.XS_URI, "error"), IntegerValue.of(1), null);
+        assertThat(lookedUp.head()).isInstanceOf(FunctionItem.class);
+        assertThat(((FunctionItem) lookedUp.head()).invoke(java.util.List.of(Sequence.empty())).isEmpty()).isTrue();
     }
 }

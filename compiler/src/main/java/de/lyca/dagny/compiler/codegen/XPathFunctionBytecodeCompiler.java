@@ -31,7 +31,7 @@ final class XPathFunctionBytecodeCompiler {
             "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary", "base64Binary",
             "token", "normalizedString", "QName", "NMTOKENS", "IDREFS", "ENTITIES",
             "anyURI", "untypedAtomic", "language", "NMTOKEN", "Name", "NCName",
-            "ID", "IDREF", "ENTITY"
+            "ID", "IDREF", "ENTITY", "error"
     );
 
     private XPathFunctionBytecodeCompiler() {}

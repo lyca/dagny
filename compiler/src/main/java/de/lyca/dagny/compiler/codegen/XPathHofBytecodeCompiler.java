@@ -144,9 +144,9 @@ final class XPathHofBytecodeCompiler {
         for (int i = 0; i < paramNames.length; i++) {
             paramSlots[i] = (astSlots != null && i < astSlots.size()) ? astSlots.get(i) : -1;
         }
-        SequenceType[] paramTypes = (ife.paramTypes() != null && !ife.paramTypes().isEmpty())
+        SequenceType[] paramTypes = ife.paramTypes() != null
                 ? ife.paramTypes().toArray(SequenceType[]::new)
-                : null;
+                : new SequenceType[0];
         int minSlots = Math.max(0, maxSlot(ife) + 1);
         HofRuntimeHelper.InlineFunctionMeta meta = new HofRuntimeHelper.InlineFunctionMeta(
                 fnIndex, paramNames, paramSlots, paramTypes, ife.returnType(), minSlots);

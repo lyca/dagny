@@ -111,7 +111,7 @@ final class XPathHofEvaluator {
 
             @Override
             public List<SequenceType> parameterTypes() {
-                return inlineFn.paramTypes();
+                return inlineFn.paramTypes() != null ? inlineFn.paramTypes() : List.of();
             }
 
             @Override
