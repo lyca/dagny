@@ -97,7 +97,7 @@ public final class PackageLinker {
                 Map.of(), this.uriResolver, false);
     }
 
-    public void processUsePackage(FlatNodeStore store, int elemId, String defaultMode, int thisPrecedence, int minImportPrecedence,
+    public Stylesheet processUsePackage(FlatNodeStore store, int elemId, String defaultMode, int thisPrecedence, int minImportPrecedence,
                                   List<TemplateRule> templates, List<VariableInstruction> globalVariables,
                                   List<FunctionDefinition> functions, List<AttributeSetDefinition> attributeSets,
                                   List<ModeDeclaration> modes, String baseUri, Set<String> declaredFunctionKeys,
@@ -193,6 +193,7 @@ public final class PackageLinker {
                 overriddenVars, usedPackagePrivates);
         importAttributeSets(store, elemId, usedPkg, accepts, thisPrecedence, attributeSets, acceptedAttributeSets,
                 declaredAttributeSets, overriddenAttrSets, usedPkgPrivateAsNames, pkgScopePrefix, usedPackagePrivates);
+        return usedPkg;
     }
 
     private static void collectOverrideElements(FlatNodeStore store, int ch, List<Integer> overrideElems,
@@ -357,6 +358,9 @@ public final class PackageLinker {
             if (overriddenVars.contains(vi.name()) || (viEq != null && overriddenVars.contains(viEq))) continue;
             String vis = vi.visibility();
             if ("private".equals(vis)) {
+                if (declaredVariables.contains(vi.name()) || (viEq != null && declaredVariables.contains(viEq))) {
+                    continue;
+                }
                 globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
                         vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(),
                         vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));

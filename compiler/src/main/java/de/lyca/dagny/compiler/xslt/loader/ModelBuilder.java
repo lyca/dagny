@@ -111,7 +111,7 @@ public class ModelBuilder {
             throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
         String trimmedMode = modeAttr.trim();
-        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \t\r\n\u00A0\u2007\u202F]+");
+        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \\t\\r\\n\\u00A0\\u2007\\u202F]+");
         Set<String> seen = new HashSet<>();
         List<String> modes = new ArrayList<>();
         boolean hasAll = false;
@@ -171,6 +171,8 @@ public class ModelBuilder {
                     if (contextItemCount > 1) {
                         throw new XsltStaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
                     }
+                    LoaderUtils.validateAllowedAttributes(store, c, Set.of("as", "use"), context.version(), context.attributeOverrides());
+                    LoaderUtils.validateEmptyElement(store, c, "xsl:context-item");
                     String defaultUse = context.hasAttribute(store, elemId, "name") ? "optional" : "required";
                     String use = context.hasAttribute(store, c, "use") ? context.getAttribute(store, c, "use").trim() : defaultUse;
                     if (!Set.of("required", "optional", "absent").contains(use)) {
@@ -178,6 +180,9 @@ public class ModelBuilder {
                     }
                     if (!context.hasAttribute(store, elemId, "name") && !"required".equals(use)) {
                         throw new XsltStaticError("XTSE0020", "If the containing xsl:template element has no name attribute then the only permitted value for use is \"required\"");
+                    }
+                    if ("absent".equals(use) && context.hasAttribute(store, c, "as")) {
+                        throw new XsltStaticError("XTSE3088", "as attribute is not allowed when use='absent' on xsl:context-item");
                     }
                     String as = context.getAttribute(store, c, "as");
                     if (as != null) as = as.trim();
@@ -189,18 +194,13 @@ public class ModelBuilder {
                             throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
                         }
                         try {
-                            LoaderUtils.parseSequenceType(as, store, c, context.xpathDefaultNamespace());
+                            SequenceType parsedAs = LoaderUtils.parseSequenceType(as, store, c, context.xpathDefaultNamespace());
+                            contextItemAs = parsedAs != null ? parsedAs.toString() : as;
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
                         }
                     }
-                    if ("absent".equals(use) && context.hasAttribute(store, c, "as")) {
-                        throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
-                    }
                     contextItemUse = use;
-                    if (context.hasAttribute(store, c, "as")) {
-                        contextItemAs = as;
-                    }
                     if ("absent".equals(use)) {
                         contextItemAbsent = true;
                     }

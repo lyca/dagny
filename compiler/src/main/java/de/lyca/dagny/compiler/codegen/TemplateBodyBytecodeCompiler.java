@@ -79,6 +79,11 @@ final class TemplateBodyBytecodeCompiler {
                 }
                 if (rule.contextItemAbsent()) {
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.iconst_0();
+                    cob.iconst_0();
+                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+                    cob.iconst_m1();
+                    cob.istore(3);
                 }
                 if (rule.defaultCollation() != null) {
                     cob.loadConstant(rule.defaultCollation());
@@ -151,6 +156,7 @@ final class TemplateBodyBytecodeCompiler {
                             catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                         }
                         if (rule.contextItemAbsent()) {
+                            catchBlock.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
                             catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                         }
                         if (rule.backwardsCompatible()) {
@@ -174,6 +180,7 @@ final class TemplateBodyBytecodeCompiler {
                     cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
                 if (rule.contextItemAbsent()) {
+                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
                 if (rule.backwardsCompatible()) {

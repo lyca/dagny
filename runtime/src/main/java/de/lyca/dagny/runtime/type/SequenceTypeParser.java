@@ -1,19 +1,33 @@
 package de.lyca.dagny.runtime.type;
 
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.type.*;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.Item;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
  * Parses W3C SequenceType expressions (e.g., "xs:string", "element()*", "item()?", "function(xs:int) as xs:string", "empty-sequence()").
  */
 public final class SequenceTypeParser {
+
+    private static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
+
+    private static final Set<String> BUILTIN_SCHEMA_TYPES = Set.of(
+            "anyType", "anySimpleType", "untyped", "anyAtomicType", "untypedAtomic",
+            "string", "normalizedString", "token", "language", "NMTOKEN", "NMTOKENS",
+            "Name", "NCName", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
+            "boolean", "decimal", "integer", "nonPositiveInteger", "negativeInteger",
+            "long", "int", "short", "byte", "nonNegativeInteger", "unsignedLong",
+            "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger",
+            "double", "float", "numeric", "date", "dateTime", "dateTimeStamp", "time",
+            "duration", "dayTimeDuration", "yearMonthDuration",
+            "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+            "hexBinary", "base64Binary", "anyURI", "QName", "NOTATION", "error"
+    );
 
     private SequenceTypeParser() {}
 
@@ -28,7 +42,7 @@ public final class SequenceTypeParser {
 
         String str = stripComments(typeStr).trim();
 
-        if ("empty-sequence()".equals(str) || "empty-sequence ( )".replaceAll("\\s+", "").equals(str)) {
+        if (isZeroArgTest(str, "empty-sequence")) {
             return SequenceType.EMPTY;
         }
 
@@ -36,24 +50,25 @@ public final class SequenceTypeParser {
         if (str.startsWith("(")) {
             int matching = findMatchingParen(str, 0);
             if (matching == str.length() - 1) {
-                // Entirely parenthesized: unwrap
                 return parse(str.substring(1, matching).trim(), namespaceResolver);
             }
-            String after = str.substring(matching + 1).trim();
-            Occurrence occ = switch (after) {
-                case "?" -> Occurrence.ZERO_OR_ONE;
-                case "*" -> Occurrence.ZERO_OR_MORE;
-                case "+" -> Occurrence.ONE_OR_MORE;
-                default -> null;
-            };
-            if (occ != null) {
-                ItemType inner = parseItemType(str.substring(1, matching).trim(), namespaceResolver);
-                return new SequenceType(inner, occ);
+            if (matching > 0) {
+                String after = str.substring(matching + 1).trim();
+                Occurrence occ = switch (after) {
+                    case "?" -> Occurrence.ZERO_OR_ONE;
+                    case "*" -> Occurrence.ZERO_OR_MORE;
+                    case "+" -> Occurrence.ONE_OR_MORE;
+                    default -> null;
+                };
+                if (occ != null) {
+                    ItemType inner = parseItemType(str.substring(1, matching).trim(), namespaceResolver);
+                    return new SequenceType(inner, occ);
+                }
             }
         }
 
         // Check function(...)
-        if (str.startsWith("function(") || str.startsWith("function (")) {
+        if (hasKeywordParenPrefix(str, "function")) {
             int openParen = str.indexOf('(');
             int closeParen = findMatchingParen(str, openParen);
             if (closeParen == -1) {
@@ -82,7 +97,7 @@ public final class SequenceTypeParser {
                 throw new XsltStaticError("XPST0003", "Function test must specify return type: " + str);
             }
 
-            if (after.startsWith("as")) {
+            if (after.startsWith("as") && after.length() > 2) {
                 String retStr = after.substring(2).trim();
                 List<String> paramStrs = splitCommaAtDepthZero(inside);
                 List<SequenceType> paramTypes = new ArrayList<>();
@@ -210,6 +225,25 @@ public final class SequenceTypeParser {
         return sb.toString();
     }
 
+    private static boolean hasKeywordParenPrefix(String s, String keyword) {
+        if (!s.startsWith(keyword)) return false;
+        int open = s.indexOf('(', keyword.length());
+        return open >= keyword.length() && s.substring(keyword.length(), open).isBlank();
+    }
+
+    private static String extractParenBody(String s, String keyword) {
+        if (!s.startsWith(keyword) || !s.endsWith(")")) return null;
+        int open = s.indexOf('(', keyword.length());
+        if (open < keyword.length() || !s.substring(keyword.length(), open).isBlank()) return null;
+        if (findMatchingParen(s, open) != s.length() - 1) return null;
+        return s.substring(open + 1, s.length() - 1).trim();
+    }
+
+    private static boolean isZeroArgTest(String s, String keyword) {
+        String body = extractParenBody(s, keyword);
+        return body != null && body.isEmpty();
+    }
+
     private static ItemType parseItemType(String str, Function<String, String> namespaceResolver) {
         String s = str.trim();
 
@@ -220,30 +254,30 @@ public final class SequenceTypeParser {
             }
         }
 
-        if ("item()".equals(s) || s.startsWith("item(")) {
+        if (isZeroArgTest(s, "item")) {
             return AnyItemType.INSTANCE;
         }
-        if ("node()".equals(s) || s.startsWith("node(")) {
+        if (isZeroArgTest(s, "node")) {
             return AnyNodeType.INSTANCE;
         }
-        if (s.startsWith("schema-element(") && s.endsWith(")")) {
-            String inside = s.substring("schema-element(".length(), s.length() - 1).trim();
-            String resolvedName = resolveName(inside, namespaceResolver);
+        String schemaElemBody = extractParenBody(s, "schema-element");
+        if (schemaElemBody != null) {
+            String resolvedName = resolveName(schemaElemBody, namespaceResolver);
             return new SchemaElementTest(resolvedName);
         }
-        if (s.startsWith("schema-attribute(") && s.endsWith(")")) {
-            String inside = s.substring("schema-attribute(".length(), s.length() - 1).trim();
-            String resolvedName = resolveName(inside, namespaceResolver);
+        String schemaAttrBody = extractParenBody(s, "schema-attribute");
+        if (schemaAttrBody != null) {
+            String resolvedName = resolveName(schemaAttrBody, namespaceResolver);
             return new SchemaAttributeTest(resolvedName);
         }
-        if (s.startsWith("element(") && s.endsWith(")")) {
-            String inside = s.substring("element(".length(), s.length() - 1).trim();
-            if (inside.isEmpty() || "*".equals(inside)) {
+        String elemBody = extractParenBody(s, "element");
+        if (elemBody != null) {
+            if (elemBody.isEmpty() || "*".equals(elemBody)) {
                 return ElementTest.ANY;
             }
-            int comma = inside.indexOf(',');
-            String namePart = comma >= 0 ? inside.substring(0, comma).trim() : inside;
-            String typePart = comma >= 0 ? inside.substring(comma + 1).trim() : null;
+            int comma = elemBody.indexOf(',');
+            String namePart = comma >= 0 ? elemBody.substring(0, comma).trim() : elemBody;
+            String typePart = comma >= 0 ? elemBody.substring(comma + 1).trim() : null;
             boolean nillable = false;
             String typeName = null;
             if (typePart != null && !typePart.isEmpty()) {
@@ -253,72 +287,71 @@ public final class SequenceTypeParser {
                 } else {
                     typeName = typePart;
                 }
+                validateBuiltinSchemaType(typeName, namespaceResolver);
             }
             String resolvedName = resolveName(namePart, namespaceResolver);
             return new ElementTest(resolvedName, typeName, nillable);
         }
-        if (s.startsWith("attribute(") && s.endsWith(")")) {
-            String inside = s.substring("attribute(".length(), s.length() - 1).trim();
-            if (inside.isEmpty() || "*".equals(inside)) {
+        String attrBody = extractParenBody(s, "attribute");
+        if (attrBody != null) {
+            if (attrBody.isEmpty() || "*".equals(attrBody)) {
                 return AttributeTest.ANY;
             }
-            int comma = inside.indexOf(',');
-            String namePart = comma >= 0 ? inside.substring(0, comma).trim() : inside;
-            String typePart = comma >= 0 ? inside.substring(comma + 1).trim() : null;
+            int comma = attrBody.indexOf(',');
+            String namePart = comma >= 0 ? attrBody.substring(0, comma).trim() : attrBody;
+            String typePart = comma >= 0 ? attrBody.substring(comma + 1).trim() : null;
+            if (typePart != null && !typePart.isEmpty()) {
+                validateBuiltinSchemaType(typePart, namespaceResolver);
+            }
             String resolvedName = resolveName(namePart, namespaceResolver);
             return new AttributeTest(resolvedName, typePart);
         }
-        if ("text()".equals(s)) {
+        if (isZeroArgTest(s, "text")) {
             return TextTest.INSTANCE;
         }
-        if ("comment()".equals(s)) {
+        if (isZeroArgTest(s, "comment")) {
             return CommentTest.INSTANCE;
         }
-        if (s.startsWith("processing-instruction(") && s.endsWith(")")) {
-            String inside = s.substring("processing-instruction(".length(), s.length() - 1).trim();
-            if (inside.isEmpty()) {
+        String piBody = extractParenBody(s, "processing-instruction");
+        if (piBody != null) {
+            if (piBody.isEmpty()) {
                 return PiTest.INSTANCE;
             }
-            if ((inside.startsWith("'") && inside.endsWith("'")) || (inside.startsWith("\"") && inside.endsWith("\""))) {
-                inside = inside.substring(1, inside.length() - 1).trim();
+            if ((piBody.startsWith("'") && piBody.endsWith("'")) || (piBody.startsWith("\"") && piBody.endsWith("\""))) {
+                piBody = piBody.substring(1, piBody.length() - 1).trim();
             }
-            return new PiTest(inside);
+            return new PiTest(piBody);
         }
-        if ("namespace-node()".equals(s) || s.startsWith("namespace-node(")) {
+        if (isZeroArgTest(s, "namespace-node")) {
             return NamespaceNodeTest.INSTANCE;
         }
-        if (s.startsWith("document-node(") && s.endsWith(")")) {
-            String inside = s.substring("document-node(".length(), s.length() - 1).trim();
-            if (inside.isEmpty()) {
+        String docBody = extractParenBody(s, "document-node");
+        if (docBody != null) {
+            if (docBody.isEmpty()) {
                 return DocumentTest.ANY;
             }
-            ItemType childTest = parseItemType(inside, namespaceResolver);
+            ItemType childTest = parseItemType(docBody, namespaceResolver);
             return new DocumentTest(childTest);
         }
-        if (s.startsWith("map(") && s.endsWith(")")) {
+        if (extractParenBody(s, "map") != null) {
             return MapTest.ANY;
         }
-        if (s.startsWith("array(") && s.endsWith(")")) {
+        if (extractParenBody(s, "array") != null) {
             return ArrayTest.ANY;
         }
-        if (s.startsWith("function(") && s.endsWith(")")) {
-            String inside = s.substring("function(".length(), s.length() - 1).trim();
-            if ("*".equals(inside)) {
+        String fnBody = extractParenBody(s, "function");
+        if (fnBody != null) {
+            if ("*".equals(fnBody)) {
                 return FunctionTest.ANY;
             }
             throw new XsltStaticError("XPST0003", "Function test must specify return type: " + s);
         }
-        if (s.contains("as ") && (s.startsWith("function(") || s.startsWith("function ("))) {
+        if (hasKeywordParenPrefix(s, "function")) {
             return parse(s, namespaceResolver).itemType();
         }
 
         // Atomic / schema types
-        String typeName = s;
-        if (typeName.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
-            typeName = typeName.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
-        } else if (typeName.startsWith("xs:") || typeName.startsWith("xsd:")) {
-            typeName = typeName.substring(typeName.indexOf(':') + 1);
-        }
+        String typeName = resolveAtomicTypeLocalName(s, namespaceResolver);
 
         return switch (typeName) {
             case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> AtomicItemType.STRING;
@@ -348,12 +381,62 @@ public final class SequenceTypeParser {
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
             case "anyAtomicType" -> AtomicItemType.ANY_ATOMIC_TYPE;
             default -> {
-                if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*")) {
+                if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*") && !s.startsWith("Q{")) {
                     throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);
                 }
-                yield new AtomicNamedType(s);
+                throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
             }
         };
+    }
+
+    private static String resolveAtomicTypeLocalName(String s, Function<String, String> resolver) {
+        if (s.startsWith("Q{")) {
+            int close = s.indexOf('}');
+            if (close < 0) {
+                throw new XsltStaticError("XPST0003", "Invalid EQName in SequenceType: " + s);
+            }
+            String uri = s.substring(2, close);
+            String local = s.substring(close + 1);
+            if (XS_URI.equals(uri)) {
+                return local;
+            }
+            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
+        }
+        int colon = s.indexOf(':');
+        if (colon > 0) {
+            String prefix = s.substring(0, colon);
+            String local = s.substring(colon + 1);
+            if ("xs".equals(prefix) || "xsd".equals(prefix)) {
+                if (resolver != null) {
+                    String uri = resolver.apply(prefix);
+                    if (uri != null && !XS_URI.equals(uri)) {
+                        throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
+                    }
+                }
+                return local;
+            }
+            if (resolver != null) {
+                String uri = resolver.apply(prefix);
+                if (XS_URI.equals(uri)) {
+                    return local;
+                }
+            }
+            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + s);
+        }
+        if (!s.matches("[a-zA-Z_][a-zA-Z0-9_.-]*")) {
+            throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);
+        }
+        if (resolver == null || XS_URI.equals(resolver.apply(""))) {
+            return s;
+        }
+        throw new XsltStaticError("XPST0051", "Unknown or unprefixed atomic type: " + s);
+    }
+
+    private static void validateBuiltinSchemaType(String typeName, Function<String, String> resolver) {
+        String local = resolveAtomicTypeLocalName(typeName, resolver);
+        if (!BUILTIN_SCHEMA_TYPES.contains(local)) {
+            throw new XsltStaticError("XPST0051", "Unknown schema type: " + typeName);
+        }
     }
 
     private static String resolveName(String name, Function<String, String> resolver) {
@@ -375,17 +458,5 @@ public final class SequenceTypeParser {
             }
         }
         return name;
-    }
-
-    private record AtomicNamedType(String name) implements ItemType {
-        @Override
-        public boolean matches(Item item) {
-            return item instanceof AtomicItem;
-        }
-
-        @Override
-        public String typeName() {
-            return name;
-        }
     }
 }

@@ -232,29 +232,38 @@ final class ModuleIncludeHelper {
             int countInModule,
             Map<String, String> globalContextItemDeclaration
     ) {
+        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("use", "as"), context.version(), context.attributeOverrides());
+        LoaderUtils.validateEmptyElement(store, elemId, "xsl:global-context-item");
         if (countInModule > 1) {
             throw new XsltStaticError("XTSE3087", "More than one xsl:global-context-item declaration in stylesheet module");
         }
-        String use = context.hasAttribute(store, elemId, "use") ? context.getAttribute(store, elemId, "use").trim() : "absent";
-        if (!use.isEmpty() && !Set.of("required", "optional", "absent").contains(use)) {
+        String use = context.hasAttribute(store, elemId, "use") ? context.getAttribute(store, elemId, "use").trim() : "optional";
+        if (use.isEmpty() || !Set.of("required", "optional", "absent").contains(use)) {
             throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:global-context-item: " + use);
         }
         String as = context.hasAttribute(store, elemId, "as") ? context.getAttribute(store, elemId, "as").trim() : "";
+        if ("absent".equals(use) && context.hasAttribute(store, elemId, "as")) {
+            throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
+        }
         if (context.hasAttribute(store, elemId, "as") && as.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
         }
-        if ("absent".equals(use) && context.hasAttribute(store, elemId, "as")) {
-            throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
+        String normalizedAs = "";
+        if (!as.isEmpty()) {
+            if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
+                throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed on xsl:global-context-item/@as: " + as);
+            }
+            normalizedAs = LoaderUtils.parseSequenceType(as, store, elemId, context.xpathDefaultNamespace()).toString();
         }
         if (globalContextItemDeclaration.containsKey("use")) {
             String prevUse = globalContextItemDeclaration.get("use");
             String prevAs = globalContextItemDeclaration.getOrDefault("as", "");
-            if (!prevUse.equals(use) || !prevAs.replaceAll("\\s+", "").equals(as.replaceAll("\\s+", ""))) {
+            if (!prevUse.equals(use) || !prevAs.replaceAll("\\s+", "").equals(normalizedAs.replaceAll("\\s+", ""))) {
                 throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
             }
         } else {
             globalContextItemDeclaration.put("use", use);
-            globalContextItemDeclaration.put("as", as);
+            globalContextItemDeclaration.put("as", normalizedAs);
         }
     }
 

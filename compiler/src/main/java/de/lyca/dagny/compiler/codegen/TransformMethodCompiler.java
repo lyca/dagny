@@ -108,6 +108,25 @@ final class TransformMethodCompiler {
                 bodyCob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
                 bodyCob.istore(8); // initNode in slot 8
 
+                if (stylesheet.globalContextItemUse() != null || (stylesheet.globalContextItemAs() != null && !stylesheet.globalContextItemAs().isEmpty()) || stylesheet.libraryGlobalContextItemRequired()) {
+                    bodyCob.aload(1); // controller
+                    bodyCob.aload(2); // store
+                    bodyCob.iload(8); // initNode
+                    if (stylesheet.globalContextItemUse() != null) {
+                        bodyCob.loadConstant(stylesheet.globalContextItemUse());
+                    } else {
+                        bodyCob.aconst_null();
+                    }
+                    if (stylesheet.globalContextItemAs() != null && !stylesheet.globalContextItemAs().isEmpty()) {
+                        bodyCob.loadConstant(stylesheet.globalContextItemAs());
+                    } else {
+                        bodyCob.aconst_null();
+                    }
+                    bodyCob.loadConstant(stylesheet.libraryGlobalContextItemRequired() ? 1 : 0);
+                    bodyCob.invokestatic(cdHelper, "validateGlobalContextItem", MethodTypeDesc.of(ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean));
+                    bodyCob.istore(8);
+                }
+
                 // Invoke batched global variable initializers
                 for (int b = 0; b < globalBatches; b++) {
                     bodyCob.aload(0);
@@ -297,6 +316,12 @@ final class TransformMethodCompiler {
             cob.loadConstant(gv.baseUri());
             cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
         }
+        if (gv.contextItemAbsent()) {
+            cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+            cob.iconst_0();
+            cob.iconst_0();
+            cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+        }
         if (gv.select() != null || gv.selectAst() != null) {
             int ctxSlot = 3;
             if (gv.contextItemAbsent()) {
@@ -350,6 +375,10 @@ final class TransformMethodCompiler {
 
                 cob.labelBinding(skipInit);
             }
+        }
+        if (gv.contextItemAbsent()) {
+            cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+            cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
         }
         if (gv.baseUri() != null) {
             cob.loadConstant(gv.baseUri());

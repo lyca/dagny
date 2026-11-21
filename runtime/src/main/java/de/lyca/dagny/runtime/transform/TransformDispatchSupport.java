@@ -7,6 +7,8 @@ import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.*;
 
 import java.util.*;
@@ -288,6 +290,39 @@ final class TransformDispatchSupport {
         Controller ctrl = getController();
         if (ctrl.isInitialContextNodeSet()) return ctrl.initialContextNode();
         return store != null ? store.getDocumentNode() : -1;
+    }
+
+    static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, String asTypeStr, boolean libraryRequired) {
+        if (libraryRequired) {
+            throw new XsltDynamicError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
+        }
+        Item contextItem = null;
+        if (ctrl != null && ctrl.isFocusReset()) {
+            contextItem = null;
+        } else if (initNode >= 1_000_000_000 && ctrl != null) {
+            contextItem = ctrl.getSyntheticItem(initNode);
+        } else if (initNode >= 0 && store != null) {
+            contextItem = NodeItem.of(store, initNode);
+        } else if (initNode == NodeStore.NULL_NODE && ctrl != null && ctrl.currentIterationItem() != null) {
+            contextItem = ctrl.currentIterationItem();
+        }
+        if ("absent".equals(use)) {
+            return -1;
+        }
+        if (contextItem == null) {
+            if ("required".equals(use)) {
+                throw new XsltDynamicError("XTDE3086", "Global context item is required but absent");
+            }
+            return initNode;
+        }
+        if (asTypeStr != null && !asTypeStr.isEmpty()) {
+            Sequence seq = Sequence.of(contextItem);
+            SequenceType st = SequenceTypeParser.parse(asTypeStr);
+            if (!st.matches(seq)) {
+                throw new XsltDynamicError("XTTE0590", "Global context item does not match required type " + asTypeStr + ": " + contextItem);
+            }
+        }
+        return initNode;
     }
 
     static void applyAttributeSets(NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) {

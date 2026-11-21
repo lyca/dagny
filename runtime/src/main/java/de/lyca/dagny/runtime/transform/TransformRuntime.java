@@ -449,6 +449,7 @@ public final class TransformRuntime {
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) { return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args); }
     public static void throwAbstractFunctionError(String name) { TransformInstructionHelper.throwAbstractFunctionError(name); }
     public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) { TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use); }
+    public static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, String asTypeStr, boolean libraryRequired) { return TransformDispatchSupport.validateGlobalContextItem(ctrl, store, initNode, use, asTypeStr, libraryRequired); }
     public static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) { TransformInstructionHelper.emitCapturedDocument(captureSerializer, targetSerializer); }
     public static void throwAbstractTemplateError(String name) { TransformInstructionHelper.throwAbstractTemplateError(name); }
     public static void throwInitialModePrivateOrNotFound(String name) { TransformInstructionHelper.throwInitialModePrivateOrNotFound(name); }

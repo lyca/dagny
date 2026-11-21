@@ -47,10 +47,14 @@ public final class ModuleReader {
     ) {
     }
 
+    private record StaticVarMeta(boolean isParam, int moduleId) {}
+
     private final URIResolver uriResolver;
     private final Map<String, Sequence> staticParameters;
     private final Map<String, Sequence> staticVars = new HashMap<>();
+    private final Map<String, StaticVarMeta> staticVarMeta = new HashMap<>();
     private final NamePool namePool;
+    private int nextModuleId = 1;
 
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters) {
         this(uriResolver, staticParameters, NamePool.getDefault());
@@ -60,6 +64,9 @@ public final class ModuleReader {
         this.uriResolver = uriResolver;
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
         this.staticVars.putAll(this.staticParameters);
+        for (String k : this.staticParameters.keySet()) {
+            this.staticVarMeta.put(k, new StaticVarMeta(true, -1));
+        }
         this.namePool = namePool != null ? namePool : NamePool.getDefault();
     }
 
@@ -197,7 +204,7 @@ public final class ModuleReader {
         Map<Integer, Map<String, String>> attributeOverrides = new HashMap<>();
         Set<Integer> excludedElements = new HashSet<>();
 
-        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, isImported, attributeOverrides, excludedElements);
+        preprocessStylesheet(store, rootId, this.staticVars, canonicalUri, isSecondary, attributeOverrides, excludedElements);
 
         if (!isSimplified && LoaderUtils.XSLT_NS.equals(rootUri)) {
             String effectiveVersion = getEffectiveAttribute(store, rootId, attributeOverrides, "version");
@@ -348,7 +355,7 @@ public final class ModuleReader {
             FlatNodeStore store, int rootId, String rootLocal, String version, boolean isSimplified,
             Map<Integer, Map<String, String>> attributeOverrides, Set<Integer> excludedElements,
             List<Integer> importElements, List<Integer> otherElements) {
-        if (isSimplified) return;
+        if (isSimplified || excludedElements.contains(rootId)) return;
         boolean seenNonImport = false;
         double verVal = Double.parseDouble(version);
         for (int child = store.getFirstChild(rootId); child != -1; child = store.getNextSibling(child)) {
@@ -402,7 +409,7 @@ public final class ModuleReader {
             int rootId,
             Map<String, Sequence> staticVars,
             String currentUri,
-            boolean isImported,
+            boolean isSecondaryRead,
             Map<Integer, Map<String, String>> attributeOverrides,
             Set<Integer> excludedElements) {
         Set<String> activeIncludeStack = new HashSet<>();
@@ -411,8 +418,8 @@ public final class ModuleReader {
             activeIncludeStack.add(currentUri);
             visitedStaticVarModules.add(currentUri);
         }
-        preprocessNode(store, rootId, rootId, staticVars, false, activeIncludeStack, visitedStaticVarModules, isImported,
-                null, currentUri, attributeOverrides, excludedElements);
+        preprocessNode(store, rootId, rootId, staticVars, false, activeIncludeStack, visitedStaticVarModules, isSecondaryRead,
+                0, new HashSet<>(), null, currentUri, attributeOverrides, excludedElements);
     }
 
     private boolean preprocessNode(
@@ -423,7 +430,9 @@ public final class ModuleReader {
             boolean isTopLevel,
             Set<String> activeIncludeStack,
             Set<String> visitedStaticVarModules,
-            boolean isImported,
+            boolean isSecondaryRead,
+            int currentModuleId,
+            Set<Integer> ancestorModuleIds,
             String xpathDefaultNs,
             String currentBaseUri,
             Map<Integer, Map<String, String>> attributeOverrides,
@@ -443,9 +452,9 @@ public final class ModuleReader {
                 excludedElements.add(elemId);
                 return false;
             }
-            if (!evaluateAndFilterUseWhen(store, elemId, staticVars, activeXpathNs, attributeOverrides, excludedElements)) {
-                return false;
-            }
+        }
+        if (!evaluateAndFilterUseWhen(store, elemId, staticVars, activeXpathNs, activeBaseUri, attributeOverrides, excludedElements)) {
+            return false;
         }
 
         if (LoaderUtils.XSLT_NS.equals(store.getUri(elemId))
@@ -456,11 +465,12 @@ public final class ModuleReader {
             String href = getEffectiveAttribute(store, elemId, attributeOverrides, "href");
             if (href != null && !href.trim().isEmpty()) {
                 preprocessIncludeOrImport(store, elemId, href.trim(), activeBaseUri, activeXpathNs, staticVars,
-                        activeIncludeStack, visitedStaticVarModules, isImported);
+                        activeIncludeStack, visitedStaticVarModules, isSecondaryRead, currentModuleId, ancestorModuleIds);
             }
         }
 
-        expandShadowAttributes(store, elemId, staticVars, activeXpathNs, attributeOverrides);
+        expandShadowAttributes(store, elemId, staticVars, activeXpathNs, activeBaseUri, attributeOverrides);
+        activeBaseUri = ModuleIncludeHelper.resolveEffectiveBase(store, elemId, attributeOverrides, currentBaseUri);
 
         boolean isChildTopLevel = (elemId == rootId);
         int child = store.getFirstChild(elemId);
@@ -468,19 +478,19 @@ public final class ModuleReader {
             int next = store.getNextSibling(child);
             if (store.getNodeKind(child) == NodeKind.ELEMENT) {
                 preprocessNode(store, child, rootId, staticVars, isChildTopLevel, activeIncludeStack, visitedStaticVarModules,
-                        isImported, activeXpathNs, activeBaseUri, attributeOverrides, excludedElements);
+                        isSecondaryRead, currentModuleId, ancestorModuleIds, activeXpathNs, activeBaseUri, attributeOverrides, excludedElements);
             }
             child = next;
         }
 
-        evaluateStaticVariableOrParam(store, elemId, isTopLevel, isImported, activeXpathNs, staticVars, attributeOverrides, excludedElements);
+        evaluateStaticVariableOrParam(store, elemId, isTopLevel, isSecondaryRead, currentModuleId, ancestorModuleIds, activeXpathNs, activeBaseUri, staticVars, attributeOverrides, excludedElements);
         return true;
     }
 
     private void preprocessIncludeOrImport(
             FlatNodeStore store, int elemId, String href, String activeBaseUri, String activeXpathNs,
             Map<String, Sequence> staticVars, Set<String> activeIncludeStack,
-            Set<String> visitedStaticVarModules, boolean isImported) {
+            Set<String> visitedStaticVarModules, boolean isSecondaryRead, int currentModuleId, Set<Integer> ancestorModuleIds) {
         try {
             InputSource incSource = ModuleIncludeHelper.resolveSource(href, activeBaseUri, uriResolver);
             String canonicalInc = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
@@ -497,14 +507,12 @@ public final class ModuleReader {
                     break;
                 }
             }
-            if (!visitedStaticVarModules.add(canonicalInc)) {
-                if (hasStaticVar) {
-                    throw new XsltStaticError("XTSE3450", LoaderUtils.getSourceLocation(store, elemId),
-                            "The same stylesheet module is imported or included more than once and declares a static variable: " + href);
-                }
+            if (!visitedStaticVarModules.add(canonicalInc) && !hasStaticVar) {
                 return;
             }
-            boolean isChildImported = isImported || "import".equals(store.getLocalName(elemId));
+            int childModuleId = isInc ? currentModuleId : nextModuleId++;
+            Set<Integer> childAncestors = isInc ? ancestorModuleIds : new HashSet<>(ancestorModuleIds);
+            if (!isInc) childAncestors.add(currentModuleId);
             Map<Integer, Map<String, String>> incAttrOverrides = new HashMap<>();
             Set<Integer> incExcludedElements = new HashSet<>();
             String incBaseUri = ModuleIncludeHelper.resolveEffectiveBase(incStore, incRoot, incAttrOverrides, ModuleIncludeHelper.stripFragment(canonicalInc));
@@ -512,12 +520,8 @@ public final class ModuleReader {
                 activeIncludeStack.add(canonicalInc);
             }
             try {
-                for (int incChild = incStore.getFirstChild(incRoot); incChild != -1; incChild = incStore.getNextSibling(incChild)) {
-                    if (incStore.getNodeKind(incChild) == NodeKind.ELEMENT) {
-                        preprocessNode(incStore, incChild, incRoot, staticVars, true, activeIncludeStack, visitedStaticVarModules,
-                                isChildImported, activeXpathNs, incBaseUri, incAttrOverrides, incExcludedElements);
-                    }
-                }
+                preprocessNode(incStore, incRoot, incRoot, staticVars, false, activeIncludeStack, visitedStaticVarModules,
+                        isSecondaryRead, childModuleId, childAncestors, activeXpathNs, incBaseUri, incAttrOverrides, incExcludedElements);
             } finally {
                 if (isInc) {
                     activeIncludeStack.remove(canonicalInc);
@@ -533,7 +537,7 @@ public final class ModuleReader {
 
     private boolean evaluateAndFilterUseWhen(
             FlatNodeStore store, int elemId, Map<String, Sequence> staticVars, String activeXpathNs,
-            Map<Integer, Map<String, String>> attributeOverrides, Set<Integer> excludedElements) {
+            String activeBaseUri, Map<Integer, Map<String, String>> attributeOverrides, Set<Integer> excludedElements) {
         String shadowUseWhenVal = null;
         String shadowUseWhenPrefix = null;
         String shadowUseWhenName = null;
@@ -550,7 +554,7 @@ public final class ModuleReader {
         }
 
         if (shadowUseWhenVal != null) {
-            String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId));
+            String expanded = LoaderUtils.evaluateStaticAvt(shadowUseWhenVal, store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId), activeBaseUri);
             String targetAttr = (LoaderUtils.XSLT_NS.equals(store.getUri(elemId)) || shadowUseWhenPrefix == null || shadowUseWhenPrefix.isEmpty())
                     ? "use-when" : shadowUseWhenPrefix + ":use-when";
             setAttributeOverride(attributeOverrides, elemId, targetAttr, expanded);
@@ -582,7 +586,7 @@ public final class ModuleReader {
         }
 
         if (useWhenExpr != null && !useWhenExpr.isBlank()) {
-            boolean keep = evaluateUseWhen(useWhenExpr, store, elemId, staticVars, activeXpathNs);
+            boolean keep = evaluateUseWhen(useWhenExpr, store, elemId, staticVars, activeXpathNs, activeBaseUri);
             if (!keep) {
                 excludedElements.add(elemId);
                 return false;
@@ -607,7 +611,7 @@ public final class ModuleReader {
 
     private static void expandShadowAttributes(
             FlatNodeStore store, int elemId, Map<String, Sequence> staticVars, String activeXpathNs,
-            Map<Integer, Map<String, String>> attributeOverrides) {
+            String activeBaseUri, Map<Integer, Map<String, String>> attributeOverrides) {
         if (!LoaderUtils.XSLT_NS.equals(store.getUri(elemId))) {
             for (int a = store.getFirstAttribute(elemId); a != -1; a = store.getNextAttribute(a)) {
                 String local = store.getLocalName(a);
@@ -625,7 +629,7 @@ public final class ModuleReader {
                 String prefix = store.getPrefix(a);
                 if ((name != null && name.startsWith("_") && !name.startsWith("__"))
                         || (local != null && local.startsWith("_") && !local.startsWith("__"))) {
-                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId));
+                    String expanded = LoaderUtils.evaluateStaticAvt(store.getStringValue(a), store, staticVars, activeXpathNs, store.getInScopeNamespaces(elemId), activeBaseUri);
                     String target;
                     if (prefix != null && !prefix.isEmpty()) {
                         target = prefix + ":" + (local != null && local.startsWith("_") ? local.substring(1) : local);
@@ -643,7 +647,8 @@ public final class ModuleReader {
     }
 
     private void evaluateStaticVariableOrParam(
-            FlatNodeStore store, int elemId, boolean isTopLevel, boolean isImported, String activeXpathNs,
+            FlatNodeStore store, int elemId, boolean isTopLevel, boolean isSecondaryRead, int currentModuleId,
+            Set<Integer> ancestorModuleIds, String activeXpathNs, String activeBaseUri,
             Map<String, Sequence> staticVars, Map<Integer, Map<String, String>> attributeOverrides, Set<Integer> excludedElements) {
         if (!LoaderUtils.XSLT_NS.equals(store.getUri(elemId))
                 || (!"variable".equals(store.getLocalName(elemId)) && !"param".equals(store.getLocalName(elemId)))) {
@@ -660,7 +665,7 @@ public final class ModuleReader {
         }
         if (!staticFlag) return;
         if (!isTopLevel) {
-            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "static='yes' is only allowed on top-level variable or param");
+            throw new XsltStaticError("param".equals(store.getLocalName(elemId)) ? "XTSE0020" : "XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "static='yes' is only allowed on top-level variable or param");
         }
         int c = store.getFirstChild(elemId);
         while (c != -1) {
@@ -680,10 +685,11 @@ public final class ModuleReader {
 
         String name = getEffectiveAttribute(store, elemId, attributeOverrides, "name");
         if (name != null) name = name.trim();
-        if ("param".equals(store.getLocalName(elemId))) {
-            if (hasEffectiveAttribute(store, elemId, attributeOverrides, "visibility")) {
-                throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, elemId), "visibility attribute is not allowed on xsl:param");
-            }
+        boolean isParam = "param".equals(store.getLocalName(elemId));
+        if (hasEffectiveAttribute(store, elemId, attributeOverrides, "visibility") && !LoaderUtils.isForwardsCompatible(store, elemId, null, attributeOverrides)) {
+            throw new XsltStaticError("XTSE0090", LoaderUtils.getSourceLocation(store, elemId), "visibility attribute is not allowed on static variable or param");
+        }
+        if (isParam) {
             if (hasEffectiveAttribute(store, elemId, attributeOverrides, "tunnel")) {
                 throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, elemId), "tunnel attribute is not allowed on static param");
             }
@@ -710,7 +716,7 @@ public final class ModuleReader {
         } else if (hasEffectiveAttribute(store, elemId, attributeOverrides, "select")) {
             String select = getEffectiveAttribute(store, elemId, attributeOverrides, "select");
             XPathNode ast = LoaderUtils.parseXPath(select, activeXpathNs, store.getInScopeNamespaces(elemId));
-            val = XPathEvaluator.eval(ast, store, -1, staticVars);
+            val = XPathEvaluator.evalStatic(ast, store, staticVars, store.getInScopeNamespaces(elemId), activeBaseUri);
         } else {
             val = Sequence.empty();
         }
@@ -718,28 +724,36 @@ public final class ModuleReader {
         if (hasEffectiveAttribute(store, elemId, attributeOverrides, "as")) {
             String asStr = getEffectiveAttribute(store, elemId, attributeOverrides, "as").trim();
             SequenceType asType = LoaderUtils.parseSequenceType(asStr, store, elemId, activeXpathNs);
-            val = TypeValidator.validateAndCoerce(name, val, asType.toString(), "XTTE0570");
+            String errCode = !isParam ? "XTTE0570" : (staticParameters.containsKey(name) ? "XTTE0590" : "XTDE0050");
+            val = TypeValidator.validateAndCoerce(name, val, asType.toString(), errCode);
         }
 
         if (staticVars.containsKey(name)) {
+            if (isSecondaryRead) return;
+            StaticVarMeta meta = staticVarMeta.get(name);
+            if (meta != null && (meta.moduleId() == -1 || ancestorModuleIds.contains(meta.moduleId()))) {
+                return;
+            }
             Sequence existing = staticVars.get(name);
-            if (!XdmCoercion.effectiveBooleanValue(de.lyca.dagny.runtime.fn.BuiltInFunctions.deepEqual(existing, val)) && !isImported) {
+            if ((meta != null && meta.isParam() != isParam)
+                    || !XdmCoercion.effectiveBooleanValue(de.lyca.dagny.runtime.fn.BuiltInFunctions.deepEqual(existing, val))) {
                 throw new XsltStaticError("XTSE3450", "Inconsistent static variable values for $" + name + ": " + existing + " vs " + val);
             }
         } else {
             staticVars.put(name, val);
             staticVars.put("$" + name, val);
+            staticVarMeta.put(name, new StaticVarMeta(isParam, currentModuleId));
         }
     }
 
-    private boolean evaluateUseWhen(String expr, FlatNodeStore store, int elemId, Map<String, Sequence> staticVars, String xpathDefaultNs) {
+    private boolean evaluateUseWhen(String expr, FlatNodeStore store, int elemId, Map<String, Sequence> staticVars, String xpathDefaultNs, String activeBaseUri) {
         String trimmed = expr != null ? expr.trim() : "";
         if ("true".equalsIgnoreCase(trimmed) || "1".equals(trimmed)) return true;
         if ("false".equalsIgnoreCase(trimmed) || "0".equals(trimmed)) return false;
         try {
             Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
             XPathNode ast = LoaderUtils.parseXPath(expr, xpathDefaultNs, inScopeNs);
-            Sequence result = XPathEvaluator.evalStatic(ast, store, staticVars, inScopeNs);
+            Sequence result = XPathEvaluator.evalStatic(ast, store, staticVars, inScopeNs, activeBaseUri);
             return XdmCoercion.effectiveBooleanValue(result);
         } catch (Exception e) {
             SourceLocation elemLoc = LoaderUtils.getSourceLocation(store, elemId);

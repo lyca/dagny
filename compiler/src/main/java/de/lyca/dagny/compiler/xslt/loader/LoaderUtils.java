@@ -682,13 +682,9 @@ public final class LoaderUtils {
         return uri;
     }
 
-
-    // imports
-
     public static Sequence inferStaticSequence(XPathNode node) {
         return de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder.evaluateConstant(node);
     }
-
     public static final java.util.concurrent.atomic.AtomicInteger INSTRUCTION_ID_COUNTER = new java.util.concurrent.atomic.AtomicInteger();
     public static final java.util.concurrent.atomic.AtomicInteger TEMPLATE_DECL_COUNTER = new java.util.concurrent.atomic.AtomicInteger();
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
@@ -1103,6 +1099,10 @@ public final class LoaderUtils {
     }
 
     public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace, Map<String, String> inScopeNamespaces) {
+        return evaluateStaticAvt(avtPattern, store, staticVars, defaultNamespace, inScopeNamespaces, null);
+    }
+
+    public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace, Map<String, String> inScopeNamespaces, String baseUri) {
         if (avtPattern == null || !avtPattern.contains("{")) {
             return avtPattern != null ? avtPattern : "";
         }
@@ -1116,7 +1116,7 @@ public final class LoaderUtils {
                     continue;
                 }
                 try {
-                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars, inScopeNamespaces);
+                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars, inScopeNamespaces, baseUri);
                     res = XdmCoercion.atomize(res);
                     var it = res.iterate();
                     boolean first = true;

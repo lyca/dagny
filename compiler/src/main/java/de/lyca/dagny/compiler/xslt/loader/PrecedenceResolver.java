@@ -150,6 +150,11 @@ public final class PrecedenceResolver {
 
             validateModule(loaded, st, context, isImported);
 
+            if ("absent".equals(st.globalContextItemDeclaration.get("use"))) {
+                for (int gi = 0; gi < st.globalVariables.size(); gi++) {
+                    st.globalVariables.set(gi, st.globalVariables.get(gi).withContextItemAbsent(true));
+                }
+            }
             String pkgName = loaded.isPackage() && LoaderUtils.hasAttribute(loaded.store(), loaded.rootId(), "name", loaded.attributeOverrides())
                     ? LoaderUtils.getAttribute(loaded.store(), loaded.rootId(), "name", loaded.attributeOverrides()) : null;
             String pkgVer = loaded.isPackage() && LoaderUtils.hasAttribute(loaded.store(), loaded.rootId(), "package-version", loaded.attributeOverrides())
@@ -178,7 +183,10 @@ public final class PrecedenceResolver {
                     loaded.declaredModesRequired(),
                     st.accumulators,
                     st.decimalFormats,
-                    loaded.defaultCollation());
+                    loaded.defaultCollation(),
+                    st.globalContextItemDeclaration.get("use"),
+                    st.globalContextItemDeclaration.get("as"),
+                    "true".equals(st.globalContextItemDeclaration.get("libraryRequired")));
 
             TextNodeCompiler.stripWhitespace(stylesheet);
             if (!isImported) {
@@ -460,7 +468,7 @@ public final class PrecedenceResolver {
         switch (localName) {
             case "include", "mode", "accumulator", "namespace-alias" -> { /* Handled in Pass 1 */ }
             case "use-package" -> {
-                packageLinker.processUsePackage(loaded.store(), elemId, loaded.defaultMode(), precedence, minImportPrecedence,
+                Stylesheet usedPkg = packageLinker.processUsePackage(loaded.store(), elemId, loaded.defaultMode(), precedence, minImportPrecedence,
                         st.templates, st.globalVariables, st.functions, st.attributeSets, st.modes, canonicalUri, st.declaredFunctionKeys,
                         st.acceptedFunctions, st.acceptedTemplates, st.acceptedVariables, st.acceptedAttributeSets, st.acceptedModeNames,
                         st.declaredFunctions, st.declaredTemplates, st.declaredVariables, st.declaredAttributeSets, st.declaredModeNames,
@@ -470,6 +478,9 @@ public final class PrecedenceResolver {
                         isPrimary ? st.overriddenVariables : new HashSet<>(),
                         isPrimary ? st.overriddenAttributeSets : new HashSet<>(),
                         this.staticParameters, this.uriResolver, this.streamingFallback);
+                if (usedPkg != null && ("required".equals(usedPkg.globalContextItemUse()) || usedPkg.libraryGlobalContextItemRequired())) {
+                    st.globalContextItemDeclaration.put("libraryRequired", "true");
+                }
                 return context.withUsedPackagePrivate(st.usedPackagePrivates.functions(), st.usedPackagePrivates.templates(),
                                 st.usedPackagePrivates.variables(), st.usedPackagePrivates.attributeSets())
                         .withDeclaredModeNames(st.declaredModeNames);
@@ -557,6 +568,7 @@ public final class PrecedenceResolver {
                     throw new XsltStaticError("XTSE0630", LoaderUtils.getSourceLocation(loaded.store(), elemId), "Duplicate global variable or parameter declaration with same name and precedence: " + vName);
                 }
                 VariableInstruction parsedVi = modelBuilder.parseVariable(loaded.store(), elemId, context);
+                st.globalVariables.removeIf(g -> "private".equals(g.visibility()) && g.name().equals(vName));
                 st.globalVariables.add(parsedVi);
                 st.localModuleInstructions.add(parsedVi);
             }

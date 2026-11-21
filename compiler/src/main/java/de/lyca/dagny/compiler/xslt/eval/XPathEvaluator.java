@@ -196,8 +196,12 @@ public final class XPathEvaluator {
         }
 
         public static DynamicContext ofStatic(NodeStore store, Map<String, Sequence> vars, Map<String, String> inScopeNamespaces) {
+            return ofStatic(store, vars, inScopeNamespaces, null);
+        }
+
+        public static DynamicContext ofStatic(NodeStore store, Map<String, Sequence> vars, Map<String, String> inScopeNamespaces, String explicitBaseUri) {
             Controller c = Controller.current();
-            String baseUri = c != null ? c.baseUri() : TransformRuntime.currentBaseUri();
+            String baseUri = explicitBaseUri != null ? explicitBaseUri : (c != null ? c.baseUri() : TransformRuntime.currentBaseUri());
             return new DynamicContext(c, store, -1, 1, 1, vars != null ? vars : Collections.emptyMap(), null, -1, null, false, true, false, baseUri, false, resolveDefaultCollation(c), true, null, false, inScopeNamespaces);
         }
 
@@ -359,7 +363,11 @@ public final class XPathEvaluator {
     }
 
     public static Sequence evalStatic(XPathNode node, NodeStore store, Map<String, Sequence> vars, Map<String, String> inScopeNamespaces) {
-        return eval(node, DynamicContext.ofStatic(store, vars, inScopeNamespaces));
+        return evalStatic(node, store, vars, inScopeNamespaces, null);
+    }
+
+    public static Sequence evalStatic(XPathNode node, NodeStore store, Map<String, Sequence> vars, Map<String, String> inScopeNamespaces, String baseUri) {
+        return eval(node, DynamicContext.ofStatic(store, vars, inScopeNamespaces, baseUri));
     }
 
     private XPathEvaluator() {}

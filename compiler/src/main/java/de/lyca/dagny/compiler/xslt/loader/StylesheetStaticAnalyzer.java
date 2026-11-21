@@ -80,7 +80,8 @@ public final class StylesheetStaticAnalyzer {
                 stylesheet.characterMaps(), stylesheet.whitespaceRules(), stylesheet.defaultMode(),
                 stylesheet.baseUri(), stylesheet.stylesheetStore(), stylesheet.isPackage(),
                 stylesheet.packageName(), stylesheet.packageVersion(), stylesheet.exposeDeclarations(),
-                stylesheet.declaredModesRequired(), accumulators, stylesheet.decimalFormats(), stylesheet.defaultCollation()
+                stylesheet.declaredModesRequired(), accumulators, stylesheet.decimalFormats(), stylesheet.defaultCollation(),
+                stylesheet.globalContextItemUse(), stylesheet.globalContextItemAs(), stylesheet.libraryGlobalContextItemRequired()
         );
     }
 

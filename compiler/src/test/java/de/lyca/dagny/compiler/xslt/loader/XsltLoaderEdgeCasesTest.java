@@ -552,7 +552,7 @@ class XsltLoaderEdgeCasesTest {
                 """);
         modules.put("mod2.xsl", """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    <xsl:import href="static_lib.xsl"/>
+                    <xsl:variable name="shared" static="yes" select="99"/>
                 </xsl:stylesheet>
                 """);
 

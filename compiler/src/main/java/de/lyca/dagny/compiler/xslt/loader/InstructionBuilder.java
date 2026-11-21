@@ -72,6 +72,7 @@ public class InstructionBuilder {
 
         boolean allowParam = LoaderUtils.XSLT_NS.equals(store.getUri(parent)) && "template".equals(store.getLocalName(parent));
         boolean seenInstruction = false;
+        boolean seenParam = false;
         Set<String> declaredParamNames = new HashSet<>();
         for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (childContext.isExcluded(c)) continue;
@@ -86,6 +87,8 @@ public class InstructionBuilder {
                     if (!allowParam || seenInstruction) {
                         throw new XsltStaticError("XTSE0010", "xsl:param is not allowed in this position");
                     }
+                    seenParam = true;
+                    instructions.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     ParamInstruction pi = parseParam(store, c, childContext);
                     String paramKey = (pi.tunnel() ? "tunnel:" : "non-tunnel:") + pi.name();
                     if (!declaredParamNames.add(paramKey)) {
@@ -93,9 +96,10 @@ public class InstructionBuilder {
                     }
                     instructions.add(pi);
                 } else if (LoaderUtils.XSLT_NS.equals(uri) && "context-item".equals(local)) {
-                    if (seenInstruction) {
-                        throw new XsltStaticError("XTSE0010", "xsl:context-item must precede all instructions");
+                    if (!allowParam || seenInstruction || seenParam) {
+                        throw new XsltStaticError("XTSE0010", "xsl:context-item must appear first in xsl:template");
                     }
+                    instructions.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     continue;
                 } else if (LoaderUtils.XSLT_NS.equals(uri) && "fallback".equals(local)) {
                     seenInstruction = true;
@@ -396,6 +400,12 @@ public class InstructionBuilder {
     }
 
     public ParamInstruction parseParam(FlatNodeStore store, int elemId, ParseContext context) {
+        if (context.hasAttribute(store, elemId, "static")) {
+            String st = context.getAttribute(store, elemId, "static").trim();
+            if ("yes".equals(st) || "true".equals(st) || "1".equals(st)) {
+                throw new XsltStaticError("XTSE0020", "static='yes' is only allowed on top-level xsl:param");
+            }
+        }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "select", "as", "required", "tunnel", "static"), context.version(), context.attributeOverrides());
         String paramNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
         String activeNs = paramNs != null ? (paramNs.isEmpty() ? null : paramNs) : context.xpathDefaultNamespace();

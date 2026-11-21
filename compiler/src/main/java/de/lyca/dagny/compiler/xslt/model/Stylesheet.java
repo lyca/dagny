@@ -35,8 +35,14 @@ public record Stylesheet(
         boolean declaredModesRequired,
         List<AccumulatorDefinition> accumulators,
         List<DecimalFormatDefinition> decimalFormats,
-        String defaultCollation
+        String defaultCollation,
+        String globalContextItemUse,
+        String globalContextItemAs,
+        boolean libraryGlobalContextItemRequired
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators, List<DecimalFormatDefinition> decimalFormats, String defaultCollation) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, decimalFormats, defaultCollation, null, null, false);
+    }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators, List<DecimalFormatDefinition> decimalFormats) {
         this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, decimalFormats, null);
     }
@@ -533,7 +539,8 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired, accumulators, decimalFormats
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
         );
     }
 
@@ -541,7 +548,8 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accs, decimalFormats
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accs, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
         );
     }
 
@@ -558,7 +566,8 @@ public record Stylesheet(
         return new Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
-                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, dfs
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, dfs, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
         );
     }
 }

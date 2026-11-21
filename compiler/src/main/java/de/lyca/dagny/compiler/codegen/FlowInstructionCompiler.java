@@ -607,6 +607,10 @@ final class FlowInstructionCompiler {
             if (iter.onCompletion() != null) {
                 clb.withMethodBody("iterateOnCompletion_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.iconst_0();
+                    cob.iconst_0();
+                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
                     if (iter.onCompletion().select() != null || iter.onCompletion().selectAst() != null) {
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
@@ -623,6 +627,8 @@ final class FlowInstructionCompiler {
                                 sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(),
                                 ctx.mergeIndexMap(), chunkManager);
                     }
+                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.return_();
                 });
@@ -655,7 +661,6 @@ final class FlowInstructionCompiler {
                     cob.return_();
                 });
             }
-
             if (asi.nonMatchingSubstring() != null && !asi.nonMatchingSubstring().isEmpty()) {
                 clb.withMethodBody("analyzeStringNonMatching_" + asiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     emitInstructions(cob, thisClass, asi.nonMatchingSubstring(), cdController, cdNodeStore, cdXmlSerializer,
@@ -666,7 +671,6 @@ final class FlowInstructionCompiler {
                     cob.return_();
                 });
             }
-
             clb.withMethodBody("analyzeString_" + asiIdx, analyzeStringType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
