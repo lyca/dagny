@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-21T12:20:06.500288225Z
-# Total passing test cases: 19329
+# Generated: 2026-11-21T21:06:32.795918485Z
+# Total passing test cases: 19354
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -1607,6 +1607,7 @@ FunctionCall-010
 FunctionCall-012
 FunctionCall-025
 FunctionCall-026
+FunctionCall-027
 FunctionCall-045
 FunctionCall-046
 FunctionCall-047
@@ -1718,16 +1719,21 @@ K-CodepointToStringFunc-15
 K-CodepointToStringFunc-16
 K-CodepointToStringFunc-17
 K-CodepointToStringFunc-18
+K-CodepointToStringFunc-19
 K-CodepointToStringFunc-2
+K-CodepointToStringFunc-20
 K-CodepointToStringFunc-21
 K-CodepointToStringFunc-22
 K-CodepointToStringFunc-23
+K-CodepointToStringFunc-24
+K-CodepointToStringFunc-25
 K-CodepointToStringFunc-26
 K-CodepointToStringFunc-27
 K-CodepointToStringFunc-28
 K-CodepointToStringFunc-29
 K-CodepointToStringFunc-3
 K-CodepointToStringFunc-4
+K-CodepointToStringFunc-5
 K-CodepointToStringFunc-6
 K-CodepointToStringFunc-7
 K-CodepointToStringFunc-8
@@ -5039,6 +5045,10 @@ K-SeqExprInstanceOf-45
 K-SeqExprInstanceOf-47
 K-SeqExprInstanceOf-48
 K-SeqExprInstanceOf-5
+K-SeqExprInstanceOf-50
+K-SeqExprInstanceOf-51
+K-SeqExprInstanceOf-52
+K-SeqExprInstanceOf-53
 K-SeqExprInstanceOf-54
 K-SeqExprInstanceOf-55
 K-SeqExprInstanceOf-56
@@ -5071,6 +5081,7 @@ K-SeqExprTreat-4
 K-SeqExprTreat-5
 K-SeqExprTreat-6
 K-SeqExprTreat-7
+K-SeqExprTreat-9
 K-SeqIndexOfFunc-1
 K-SeqIndexOfFunc-12
 K-SeqIndexOfFunc-13
@@ -7030,6 +7041,7 @@ K2-SeqSUMFunc-2
 K2-SeqSUMFunc-3
 K2-SeqSUMFunc-4
 K2-SeqSubsequenceFunc-1
+K2-SeqSubsequenceFunc-10
 K2-SeqSubsequenceFunc-2
 K2-SeqSubsequenceFunc-3
 K2-SeqSubsequenceFunc-4
@@ -8050,7 +8062,12 @@ cbcl-castable-unsignedShort-005
 cbcl-castable-yearMonthDuration-001
 cbcl-castable-yearMonthDuration-002
 cbcl-codepoints-to-string-005
+cbcl-codepoints-to-string-006
+cbcl-codepoints-to-string-007
+cbcl-codepoints-to-string-008
+cbcl-codepoints-to-string-009
 cbcl-codepoints-to-string-010
+cbcl-codepoints-to-string-011
 cbcl-codepoints-to-string-012
 cbcl-codepoints-to-string-013
 cbcl-codepoints-to-string-014
@@ -8418,6 +8435,7 @@ cbcl-string-less-than-004
 cbcl-subsequence-001
 cbcl-subsequence-002
 cbcl-subsequence-003
+cbcl-subsequence-004
 cbcl-subsequence-005
 cbcl-subsequence-006
 cbcl-subsequence-007
@@ -8429,11 +8447,14 @@ cbcl-subsequence-013
 cbcl-subsequence-014
 cbcl-subsequence-015
 cbcl-subsequence-016
+cbcl-subsequence-017
+cbcl-subsequence-018
 cbcl-subsequence-019
 cbcl-subsequence-020
 cbcl-subsequence-021
 cbcl-subsequence-022
 cbcl-subsequence-023
+cbcl-subsequence-024
 cbcl-subsequence-026
 cbcl-subsequence-027
 cbcl-substring-001
@@ -14979,6 +15000,8 @@ generate-id-008
 generate-id-009
 generate-id-010
 generate-id-011
+generate-id-012
+generate-id-013
 generate-id-018
 generate-id-901
 generate-id-902
@@ -15100,6 +15123,7 @@ instanceof107
 instanceof108
 instanceof109
 instanceof11
+instanceof111
 instanceof12
 instanceof121
 instanceof122
@@ -19306,6 +19330,7 @@ xs-error-030
 xs-error-036
 xs-error-044
 xs-error-047
+xs-error-048
 xs-error-049
 xs-error-050
 xs-error-051
